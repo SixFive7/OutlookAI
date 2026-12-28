@@ -87,6 +87,9 @@ function Test-CommentLine {
 function Get-FileFindings {
     param([string] $Text, [string] $Extension)
     $findings = @()
+    # Both rules are about a class whose name begins with Win32_, so a file without that, and below a line without it,
+    # is passed over. Judging every line of 771 files took 69 s under Windows PowerShell, and this takes 2 (2026-12-28).
+    if (([string]$Text).IndexOf('Win32_', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { return $findings }
     $inHelp = $false
     $n = 0
     foreach ($line in ([string]$Text -split "`r?`n")) {
@@ -101,6 +104,7 @@ function Get-FileFindings {
                 continue
             }
         }
+        if ($line.IndexOf('Win32_', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
         if (Test-CommentLine -Line $line -Extension $Extension) { continue }
         foreach ($rule in @(Get-WmiQueryFindings -Line $line)) {
             $findings += [pscustomobject]@{ Line = $n; Rule = $rule; Text = $line.Trim() }
@@ -156,6 +160,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'named properties keep it narrow' @($null, $null, $null) @((Get-WmiQueryFindings '$os = Get-CimInstance -ClassName Win32_OperatingSystem -Property FreePhysicalMemory, TotalVisibleMemorySize'), (Get-WmiQueryFindings 'Get-CimInstance -Query "SELECT LastBootUpTime FROM Win32_OperatingSystem"'), (Get-WmiQueryFindings '$x = "the Win32_OperatingSystem class"'))
     Assert-SelfTestEqual 'a comment or help text is no code' @(0, 0, 0, 1) @(@(Get-FileFindings -Text "# Get-CimInstance Win32_Process`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "<#`r`n  gcim Win32_Process`r`n#>`r`n" -Extension '.ps1').Count, @(Get-FileFindings -Text "// new ManagementObjectSearcher(""SELECT * FROM Win32_Process"")`n" -Extension '.cs').Count, @(Get-FileFindings -Text "<#`r`nhelp`r`n#>`r`ngcim Win32_Process`r`n" -Extension '.ps1').Count)
     Assert-SelfTestEqual 'a finding names its line' '3|process' ('{0}|{1}' -f @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Line, @(Get-FileFindings -Text "a`r`nb`r`n`$p = gwmi Win32_Process`r`n" -Extension '.ps1')[0].Rule)
+    Assert-SelfTestEqual 'and is found in any case, among lines that name no such class' '3|process' ((Get-FileFindings -Text "a`nb`n`$p = gwmi win32_process`nc" -Extension '.ps1' | ForEach-Object { '{0}|{1}' -f $_.Line, $_.Rule }) -join ';')
     $base = [pscustomobject]@{ allowed = [pscustomobject]@{ 'a.ps1' = [pscustomobject]@{ process = 1; why = 'x' } } }
     $cmp = Compare-WmiBaseline -Counts @{ 'a.ps1|process' = 2; 'b.ps1|osAll' = 1 } -Baseline $base
     Assert-SelfTestEqual 'one beyond the baseline fails, and one the baseline never allowed' 'a.ps1 - process 2, the baseline lets 1 stand|b.ps1 - osAll 1, the baseline lets 0 stand' ($cmp.Over -join '|')

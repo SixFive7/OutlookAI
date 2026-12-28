@@ -733,17 +733,22 @@ published under the MIT License and stay under it.
 
 - ✅ **A sixth guard refuses the WMI queries that list every process or read every system property.**
   On the maintainer's PC, with about 19,000 threads running, one `Win32_Process` query costs the WMI
-  service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with every
-  property about as much (the load investigation of 2026-11-20, 238). The testbed's runners stopped
-  polling with them on 2026-11-18; `Tools/Checks/check-wmi-queries.ps1` keeps them from creeping back.
-  It reads every tracked code file - PowerShell, C#, the installer, batch and script files, comments and
-  help text left out - and refuses a `Win32_Process` query, through `Get-CimInstance`, `Get-WmiObject`,
-  a WQL text or a C# searcher, and `Win32_OperatingSystem` read without `-Property` or with
-  `SELECT *`; starting a process through `Win32_Process.Create` lists none, and passes. Its baseline,
-  `Tools/Checks/wmi-queries.json`, lets the 15 that were there stand, each with why: they run inside
-  a test machine or once at install, never on the host while runs wait, and one removed makes the
-  guard say the number can drop. The release runs it with the other guards, its `-SelfTest` runs on
-  the build machine, and `AGENTS.md` counts six guards.
+  service 0.6 to 0.8 s of processor whatever it asks for, and `Win32_OperatingSystem` read with
+  every property about as much (the load investigation of 2026-11-20, 238). The testbed's runners
+  stopped polling with them on 2026-11-18; `Tools/Checks/check-wmi-queries.ps1` keeps them from
+  creeping back. It reads every tracked code file - PowerShell, C#, the installer, batch and script
+  files, comments and help text left out - and refuses a `Win32_Process` query, through
+  `Get-CimInstance`, `Get-WmiObject`, a WQL text or a C# searcher, and `Win32_OperatingSystem` read
+  without `-Property` or with `SELECT *`; starting a process through `Win32_Process.Create` lists
+  none, and passes. Its baseline, `Tools/Checks/wmi-queries.json`, lets the 15 that were there
+  stand, each with why: they run inside a test machine or once at install, never on the host while
+  runs wait, and one removed makes the guard say the number can drop. A file or a line that does not
+  name a `Win32_` class is passed over before the rules look at it: judging every line of 771 files
+  took 69 seconds under Windows PowerShell and 28 under PowerShell 7, and this takes 2, with the
+  same 22 findings. In `check-powershell-51.ps1` the search for bytes beyond ASCII went from 24
+  seconds to one, by a regular expression in place of a loop over 4 million bytes. The release runs
+  it with the other guards, its `-SelfTest` runs on the build machine, and `AGENTS.md` counts six
+  guards.
 
 - ✅ **The developer version, 99.99.99.0, is held to one value wherever it is written.**
   Every build that is not a release carries it: the add-in through the two version attributes in
@@ -2103,22 +2108,24 @@ published under the MIT License and stay under it.
 - ⚡ **The build machine runs the suite in two halves at once, with the scripts' self-tests beside them.**
   One after another they used about one of the machine's four processors: many tests wait on a
   server they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC,
-  110 are the 178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80.
-  By those numbers a run holds the machine for about 3 minutes where it was 6, and about half as
-  long on a full PC; the first run shows whether it does. The halves are one filter and its
-  opposite, so every test is in exactly one, each writes its own TRX file, and a half without one
-  fails the run, as does a file that does not come back or holds no test.
-  `Tools/Checks/measurement-gate.ps1`, which reads the suite's numbers from the log of `dotnet
-  test`, adds those of both halves: one of the two logs would have said "0 failed" over a failure in
-  the other. The self-tests run in a second copy of the commit, below normal priority, so neither
-  they nor the tests see a file the other made, and everything the machine starts has a hidden
-  console of its own. A shared one had failed the first whole run: `dotnet test` sets the console it
-  runs in to UTF-8, and the self-test of `Set-SignatureSettings.ps1` beside it then put a byte-order
-  mark before its first line to a stand-in server, which could not read it. The scripts' server
-  client, `Testbed/guest/McpStdioClient.ps1`, and the personal-data check's calls of git send no
-  such mark from any console now. The one that measures how busy the machine is waits until the
-  suite has ended, and the pass in the other time zone comes last, alone. A run with a filter of its
-  own keeps the suite in one piece.
+  110 are the tests that drive a server over its own pipe, 197 of 5,772, and the self-tests then add
+  71 to 80. On a full PC, on the afternoon of 2026-12-28, the tests and the self-tests took 614
+  seconds together where a run of the same tests earlier that afternoon took 1,201, with the same
+  results for each test, and the machine's lowest free memory was 2.5 GB where it was 1.9. On a
+  quiet PC it has not been measured yet. The halves are one filter and its opposite, so every test
+  is in exactly one, each writes its own TRX file, and a half without one fails the run, as does a
+  file that does not come back or holds no test. `Tools/Checks/measurement-gate.ps1`, which reads
+  the suite's numbers from the log of `dotnet test`, adds those of both halves: one of the two logs
+  would have said "0 failed" over a failure in the other. The self-tests run in a second copy of the
+  commit, below normal priority, so neither they nor the tests see a file the other made, and
+  everything the machine starts has a hidden console of its own. A shared one had failed the first
+  whole run: `dotnet test` sets the console it runs in to UTF-8, and the self-test of
+  `Set-SignatureSettings.ps1` beside it then put a byte-order mark before its first line to a
+  stand-in server, which could not read it. The scripts' server client,
+  `Testbed/guest/McpStdioClient.ps1`, and the personal-data check's calls of git send no such mark
+  from any console now. The one that measures how busy the machine is waits until the suite has
+  ended, and the pass in the other time zone comes last, alone. A run with a filter of its own keeps
+  the suite in one piece.
 
 - ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
   The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
@@ -2652,36 +2659,37 @@ published under the MIT License and stay under it.
   `Measure-ExchangeIndexIds.ps1`, `Measure-OfflineWindow.ps1`, and the `-Verify -WithOutlook` of the
   add-in's installer, which every live run of a commit's own add-in now runs. That attach asks the
   table first and the class factory only once an OUTLOOK.EXE runs in the caller's own session, so it
-  never starts one, and says which way it went. The same day the self-tests' stand-in for the
-  registry, which stood three times beside the code that reads the real one in two places, became
-  `New-OutlookHiveCandidate`, and the two readers of a comma list `Split-CommaList`. The MCP
-  server's stdio client is one copy too: `Invoke-GuestMeasure.ps1`, kept as found until then, and
-  `Measure-PinWindows.ps1`, whose sessions were a C# class of its own, both use
-  `Testbed/guest/McpStdioClient.ps1`. It took on what the second did that it did not: a read still
-  waiting when a reply's time runs out is kept for the next one, where the next read used to throw;
-  a server starts without the initialize for a caller that times it; a request goes out now and its
-  reply is read later; a silence can give back nothing instead of throwing; a reply must carry a
-  result or an error; and the end of the server's standard error is waited for. A server that cannot
-  be initialized is stopped, and the error says what it wrote. `Set-SignatureSettings.ps1`'s
-  self-test now talks to a stand-in server through it as well as checking its pure parts. The read
-  of whether another process's token is elevated, 1 or 0, or -1 when it cannot be read, was a class
-  of its own in four scripts, five times, and is `Get-ProcessElevation` in the shared file now.
-  `Register-InteractiveTask.ps1` dot-sources the file, which the trust-removal probe stages beside
-  it; the add-in installer's first-run job and `Restart-Guest.ps1`'s read of a guest's state run
-  where the file's functions are not, and are handed its text; and the unelevated Outlook start,
-  which travels alone, keeps a copy check 4 holds identical. `Restart-Guest.ps1`'s quit script kept
-  its own, inside the class that holds its window calls, until those calls became Core's: it is
-  handed the function's text too, in the preamble it runs after. The add-in's VSTO trust and payload
-  helpers went the same way: the guest's installer, `Tools/Switch-AddInBuild.ps1` and
-  `Testbed/host/Publish-AddInPayload.ps1` each restated how the VSTO runtime keys and compares a
-  trust entry, the key a signed manifest carries, how two keys compare, the trust entries, Outlook's
-  hard-disable list and the payload manifest's text forms, twelve functions in 24 copies, and call
-  one copy in the shared file now. The manifest check the builder and the installer each had is one
-  function: the builder hands it the pinned VSTO runtime and the contract files, and it then holds
-  the manifest to both, as the builder's copy did; the installer hands it neither, and it checks the
-  rest, as the installer's did, which compares each contract file with the suite's itself and
-  reports a drift. The trust entries' reader takes its registry key, where the installer's copy read
-  the script's own.
+  never starts one, and says which way it went. `check-testbed-references` check 9 takes a call of
+  it for an opened session, so a guest script that only attaches and reads still has to pass the
+  guest guard first. The same day the self-tests' stand-in for the registry, which stood three times
+  beside the code that reads the real one in two places, became `New-OutlookHiveCandidate`, and the
+  two readers of a comma list `Split-CommaList`. The MCP server's stdio client is one copy too:
+  `Invoke-GuestMeasure.ps1`, kept as found until then, and `Measure-PinWindows.ps1`, whose sessions
+  were a C# class of its own, both use `Testbed/guest/McpStdioClient.ps1`. It took on what the
+  second did that it did not: a read still waiting when a reply's time runs out is kept for the next
+  one, where the next read used to throw; a server starts without the initialize for a caller that
+  times it; a request goes out now and its reply is read later; a silence can give back nothing
+  instead of throwing; a reply must carry a result or an error; and the end of the server's standard
+  error is waited for. A server that cannot be initialized is stopped, and the error says what it
+  wrote. `Set-SignatureSettings.ps1`'s self-test now talks to a stand-in server through it as well
+  as checking its pure parts. The read of whether another process's token is elevated, 1 or 0, or -1
+  when it cannot be read, was a class of its own in four scripts, five times, and is
+  `Get-ProcessElevation` in the shared file now. `Register-InteractiveTask.ps1` dot-sources the
+  file, which the trust-removal probe stages beside it; the add-in installer's first-run job and
+  `Restart-Guest.ps1`'s read of a guest's state run where the file's functions are not, and are
+  handed its text; and the unelevated Outlook start, which travels alone, keeps a copy check 4 holds
+  identical. `Restart-Guest.ps1`'s quit script kept its own, inside the class that holds its window
+  calls, until those calls became Core's: it is handed the function's text too, in the preamble it
+  runs after. The add-in's VSTO trust and payload helpers went the same way: the guest's installer,
+  `Tools/Switch-AddInBuild.ps1` and `Testbed/host/Publish-AddInPayload.ps1` each restated how the
+  VSTO runtime keys and compares a trust entry, the key a signed manifest carries, how two keys
+  compare, the trust entries, Outlook's hard-disable list and the payload manifest's text forms,
+  twelve functions in 24 copies, and call one copy in the shared file now. The manifest check the
+  builder and the installer each had is one function: the builder hands it the pinned VSTO runtime
+  and the contract files, and it then holds the manifest to both, as the builder's copy did; the
+  installer hands it neither, and it checks the rest, as the installer's did, which compares each
+  contract file with the suite's itself and reports a drift. The trust entries' reader takes its
+  registry key, where the installer's copy read the script's own.
 
 - 📝 **The Exchange test machine's Office has its 30-day limit reset three times, then needs a key.**
   The maintainer's decisions Q206 (2026-11-18) and Q220 (2026-12-15), in AGENTS.md beside the
