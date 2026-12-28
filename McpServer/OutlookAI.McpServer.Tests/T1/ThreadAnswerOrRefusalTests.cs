@@ -221,13 +221,7 @@ public sealed class ThreadAnswerOrRefusalTests
         Folder outbox = alice.Mailbox.Holding(world, "Outbox", 0);
         world.Put(outbox, "one", Noon.AddMinutes(5), conversation: Talk);
         world.Put(outbox, "two", Noon.AddMinutes(6), conversation: Another);
-        world.Before = (step, _) =>
-        {
-            if (step == "sweep")
-            {
-                throw new InvalidOperationException("Outlook gives no table of this folder.");
-            }
-        };
+        outbox.NotGiven = true;
         using MailService service = world.Service();
 
         ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
@@ -236,6 +230,16 @@ public sealed class ThreadAnswerOrRefusalTests
         Assert.Equal(
             "Whether 2 mails waiting in the Outbox to be sent belong to this conversation is not known. The user can see them in the Outbox.",
             Assert.Single(outcome.Advice!));
+
+        // Outlook gave no new mail at all: one that came in while another went is in no number.
+        world.Before = (step, _) =>
+        {
+            if (step == "sweep")
+            {
+                throw new InvalidOperationException("Outlook gives no table of this folder.");
+            }
+        };
+        Assert.Equal("newMailNotRead", Assert.Throws<SearchRefusedException>(() => service.Thread(Talk, asked.EntryId, null)).Refusal.Reason);
     }
 
     [Theory]

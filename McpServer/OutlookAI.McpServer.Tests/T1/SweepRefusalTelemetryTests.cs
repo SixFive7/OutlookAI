@@ -121,10 +121,10 @@ public sealed class SweepRefusalTelemetryTests
         Set(tally, "RowsUnreadable", 5);
         Set(tally, "SortRefused", 7);
         Capped(tally, "ItemCapped").Add("alice@example.com/Inbox");
-        Capped(tally, "ItemCappedUnsorted").Add("alice@example.com/Sent Items");
         Capped(tally, "StoppedEarly").Add("0B");
         Capped(tally, "ReadWhole").Add("0A");
         Capped(tally, "StoresRead").Add("0C");
+        Capped(tally, "DraftsNotRead").Add("0D");
 
         ComSweepResult result = Build(
             tally,
@@ -140,10 +140,37 @@ public sealed class SweepRefusalTelemetryTests
         Assert.Equal(17, result.FoldersAbsent);
         Assert.Equal(2, result.Items.Count);
         Assert.Equal(new[] { "alice@example.com/Inbox" }, result.ItemCappedFolders);
-        Assert.Equal(new[] { "alice@example.com/Sent Items" }, result.ItemCappedFoldersUnsorted);
         Assert.Equal(new[] { "0B" }, result.FoldersStoppedEarly);
         Assert.Equal(new[] { "0A" }, result.FoldersReadWhole);
         Assert.Equal(new[] { "0C" }, result.StoresRead);
+        Assert.Equal(new[] { "0D" }, result.DraftsNotRead);
+    }
+
+    /// <summary>
+    /// A folder whose reading stopped before its end, at the cap or in time, is whole from its oldest mail read on, where Outlook sorted
+    /// it. Some mails of one it did not sort say nothing about which are missing: they are given back, and the folder was not read. It
+    /// says nothing of the folders beside it.
+    /// </summary>
+    [Fact]
+    public void AFolderThatStoppedEarly_WasReadOnlyWhereItWasSorted()
+    {
+        object tally = NewTally();
+        List<ComMailBrief> read = new() { Brief("AAA") };
+        Assert.Equal("ItemCapped", Stop("ItemCapped", readBefore: 1, sorted: true, "0A", "BBB"));
+        Assert.Equal("Failed", Stop("ItemCapped", readBefore: 2, sorted: false, "0B", "CCC"));
+        Assert.Equal("Failed", Stop("OutOfTime", readBefore: 2, sorted: false, "0C", "DDD"));
+        Assert.Equal("OutOfTime", Stop("OutOfTime", readBefore: 2, sorted: true, "0D", "EEE"));
+        Assert.Equal(new[] { "AAA", "BBB", "EEE" }, read.Select(m => m.EntryId));
+        Assert.Equal(new[] { "0A", "0D" }, Capped(tally, "StoppedEarly"));
+
+        string? Stop(string why, int readBefore, bool sorted, string folder, string mail)
+        {
+            read.Add(Brief(mail));
+            MethodInfo method = typeof(OutlookComSession).GetMethod("StopEarly", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new InvalidOperationException("OutlookComSession.StopEarly is gone or renamed; move this test with it.");
+            object outcome = Enum.Parse(method.GetParameters()[0].ParameterType, why);
+            return method.Invoke(null, new[] { outcome, read, readBefore, sorted, folder, tally })?.ToString();
+        }
     }
 
     /// <summary>

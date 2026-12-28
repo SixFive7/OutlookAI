@@ -546,9 +546,7 @@ public static class Q149RunGate
     /// </summary>
     public static bool ShouldRun(IReadOnlyList<string>? orderedCollections)
     {
-        return orderedCollections != null
-            && orderedCollections.Count > 0
-            && orderedCollections.All(c => string.Equals(c, Q149Cells.Collection, StringComparison.Ordinal));
+        return LiveTierRunPlan.SelectsOnly(orderedCollections, Q149Cells.Collection);
     }
 }
 

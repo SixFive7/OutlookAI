@@ -226,7 +226,7 @@ namespace OutlookAI.Core.Services
         public string? Scope { get; set; }
 
         /// <summary>
-        /// The same as a token: <c>default_folders</c> - Inbox, Sent Items, Deleted Items, Junk Email and the Outbox, without
+        /// The same as a token: <c>default_folders</c> - Inbox, Sent Items, Deleted Items, Junk Email, the Outbox and Drafts, without
         /// what is below them - <c>folder</c> or <c>folder_only</c> (<see cref="MailService.ClassifySweepScope"/>, gap E2). Null
         /// when it did not run. New mail in any other folder makes the numbers differ, and the search is refused until the
         /// index has it.

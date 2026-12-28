@@ -1390,8 +1390,9 @@ namespace OutlookAI.TaskPane
         ///
         /// This exists because <see cref="ApplyThemeTo"/> cannot reach a ComboBox: it takes the
         /// BackColor it is given and then lets the OS draw the entry anyway, which in dark mode
-        /// produced a white field. Themed by ROLE like everything else - the field colour for an
-        /// entry, the accent for the one the mouse or keyboard is on.
+        /// produced a white field. The field colour for an entry, and Windows' own pair of selection
+        /// colours for the one the mouse or keyboard is on: white on the dark theme's accent is too faint
+        /// to read.
         /// </summary>
         private void OnDrawModelChoice(object sender, DrawItemEventArgs e)
         {
@@ -1399,11 +1400,8 @@ namespace OutlookAI.TaskPane
             {
                 bool highlighted = (e.State & DrawItemState.Selected) == DrawItemState.Selected
                                    && (e.State & DrawItemState.ComboBoxEdit) != DrawItemState.ComboBoxEdit;
-                Color back = highlighted ? ThemeService.Accent : ThemeService.TextBoxBackground;
-                // White on both accent shades, and the only place in this window that needs a
-                // colour the theme does not carry: an accent is a background, and neither
-                // Text nor ButtonText is guaranteed to be legible on one.
-                Color fore = highlighted ? Color.White : ThemeService.Text;
+                Color back = highlighted ? SystemColors.Highlight : ThemeService.TextBoxBackground;
+                Color fore = highlighted ? SystemColors.HighlightText : ThemeService.Text;
 
                 using (var brush = new SolidBrush(back))
                     e.Graphics.FillRectangle(brush, e.Bounds);
@@ -1921,11 +1919,31 @@ namespace OutlookAI.TaskPane
             UiThread.Post(this, _disposedCustom, ApplyTheme);
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ThemeTitleBar();
+        }
+
+        /// <summary>
+        /// The title bar is Windows' to draw, and it draws a light one until the window asks for a dark one. A
+        /// Windows that does not know the question, before Windows 10 20H1, keeps the light one.
+        /// </summary>
+        private void ThemeTitleBar()
+        {
+            if (!IsHandleCreated)
+                return;
+            int dark = ThemeService.IsDarkMode ? 1 : 0;
+            NativeWindows.DwmSetWindowAttribute(
+                Handle, NativeWindows.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+        }
+
         private void ApplyTheme()
         {
             if (_disposedCustom || IsDisposed)
                 return;
 
+            ThemeTitleBar();
             SuspendLayout();
             try
             {

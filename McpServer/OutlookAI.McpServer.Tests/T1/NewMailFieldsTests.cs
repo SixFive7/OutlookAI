@@ -134,6 +134,35 @@ public sealed class NewMailFieldsTests
         }
     }
 
+    /// <summary>
+    /// A newsletter shows a text in the place of whom it is to, and its list of recipients is empty: nobody more can be looked for in
+    /// it. Until 2026-12-28 each one made every search that it did not match refuse, until the index had it.
+    /// </summary>
+    [Fact]
+    public void AMailToUndisclosedRecipients_IsNotInDoubt_WhereOutlookGivesItsEmptyList()
+    {
+        FakePropertyAccessor shown = Having((From, "The shop"), (FromSmtp, "shop@example.com"), (To, "undisclosed-recipients:"));
+        ComMailBrief newsletter = Mail(Read(new FakeNewMail { PropertyAccessor = shown, Recipients = FakeOutlookList.Of() }));
+        Assert.False(MayMatch(newsletter, query: "invoice"));
+        Assert.False(MayMatch(newsletter, to: "erin@example.com"));
+        Assert.True(FreshMerge.MatchesRecipient(newsletter, SearchWords.Parse("undisclosed", "to")));
+
+        // Without the list the name may be somebody's: where Outlook refuses it, and where the kind of item has none.
+        foreach (object item in new object[]
+        {
+            new FakeNewMail { PropertyAccessor = shown, Recipients = FakeOutlookList.Of().Refusing(0) }, new FakeReport { PropertyAccessor = shown },
+        })
+        {
+            Assert.True(MayMatch(Mail(Read(item)), query: "invoice"));
+            Assert.True(MayMatch(Mail(Read(item)), to: "erin@example.com"));
+        }
+
+        // A name beside a list that has somebody is nobody's either, and a bounce to an address alone hides none.
+        FakeOutlookList dave = FakeOutlookList.Of(new FakeOutlookRecipient("Dave", "dave@example.com"));
+        Assert.False(MayMatch(Mail(Read(new FakeNewMail { PropertyAccessor = shown, Recipients = dave })), to: "erin@example.com"));
+        Assert.False(MayMatch(Mail(Read(new FakeReport { PropertyAccessor = Having((To, "team@example.com")) })), to: "erin@example.com"));
+    }
+
     [Fact]
     public void AMailToManyPeople_IsAskedForTheFirstOfThem_AndIsNotReadWhole()
     {

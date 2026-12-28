@@ -70,10 +70,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static SweepOutcome ReadWaitingMail(
             object folder, string folderKind, string storeName, string storeId, string? folderEntryId, string? folderPath, List<ComMailBrief> results,
-            SweepTally tally, out int rowsUnreadable, out bool sorted)
+            SweepTally tally, out int rowsUnreadable)
         {
             rowsUnreadable = 0;
-            sorted = false;
             string? folderName = TryGetString(() => (string?)((dynamic)folder).Name);
             object? table = null;
             try
@@ -82,14 +81,14 @@ namespace OutlookAI.Core.Com
                 dynamic t = table!;
                 SetTableColumns(table!, WaitingMailColumns);
                 List<string> texts = WaitingMailTexts.Where(name => TryAddTableColumn(table!, name)).ToList();
-                TryOrderSweptTable(t, LastChangeSortProperties, out bool _, out sorted);
+                TryOrderSweptTable(t, LastChangeSortProperties, out bool _, out bool sorted);
                 int readBefore = results.Count;
                 int taken = 0;
                 while (!(bool)t.EndOfTable && taken < WholeFolderCap)
                 {
                     if (taken > 0 && tally.CheckSweepDeadline())
                     {
-                        return StopInTime(results, readBefore, sorted, folderEntryId, tally);
+                        return StopEarly(SweepOutcome.OutOfTime, results, readBefore, sorted, folderEntryId, tally);
                     }
 
                     Array page = ReadTableRows(t, Math.Min(WholeFolderCap - taken, WaitingRowsPerCall));
@@ -107,7 +106,9 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return EndOfReading(table!, folderEntryId, tally);
+                return (bool)t.EndOfTable
+                    ? SweepOutcome.Complete
+                    : StopEarly(SweepOutcome.ItemCapped, results, readBefore, sorted, folderEntryId, tally);
             }
             catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
             {

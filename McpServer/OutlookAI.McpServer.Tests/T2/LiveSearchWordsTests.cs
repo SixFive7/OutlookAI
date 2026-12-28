@@ -183,7 +183,8 @@ public sealed class LiveSearchWordsTests
         _output.WriteLine(
             $"read of the new mail: {read.SenderNames.Count} sender name(s), {read.SenderAddresses.Count} address(es), {read.RecipientNames.Count} recipient(s), "
             + $"{read.RecipientAddresses.Count} address(es), {read.Others.Count} other text(s); complete: recipients={read.RecipientsComplete} "
-            + $"attachments={read.AttachmentsComplete} others={read.OthersComplete}");
+            + $"attachments={read.AttachmentsComplete} others={read.OthersComplete}; addresses known: sender={read.SenderAddressesKnown} "
+            + $"recipients={read.RecipientAddressesKnown}");
         Assert.NotEmpty(read.SenderNames);
         Assert.Contains(read.SenderAddresses, address => string.Equals(address, Hub, StringComparison.OrdinalIgnoreCase));
         Assert.NotEmpty(read.RecipientNames);
@@ -192,6 +193,9 @@ public sealed class LiveSearchWordsTests
         Assert.Contains(Category, read.Others);
         Assert.Contains(ToDoTitle, read.Others);
         Assert.Equal((true, true, true), (read.RecipientsComplete, read.AttachmentsComplete, read.OthersComplete));
+
+        // Without these two the mail holds up every search with from, to or words that does not find it.
+        Assert.Equal((true, true), (read.SenderAddressesKnown, read.RecipientAddressesKnown));
         if (hasAnotherFrom)
         {
             Assert.Contains(FromName, read.SenderNames);
@@ -264,7 +268,8 @@ public sealed class LiveSearchWordsTests
             ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
                 new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), MailService.SweepPerFolderCap, includeBodies: everything, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
             int notWhole = sweep.Items.Count(mail => mail.SearchFields is { } fields
-                && !(fields.OthersComplete && fields.AttachmentsComplete && (fields.RecipientsComplete || fields.RecipientNames.Count > OutlookComSession.MostRecipientsRead)));
+                && !(fields.OthersComplete && fields.AttachmentsComplete && fields.SenderAddressesKnown
+                    && ((fields.RecipientsComplete && fields.RecipientAddressesKnown) || fields.RecipientNames.Count > OutlookComSession.MostRecipientsRead)));
             return (sweep.Items.Count, notWhole, clock.ElapsedMilliseconds);
         }
 

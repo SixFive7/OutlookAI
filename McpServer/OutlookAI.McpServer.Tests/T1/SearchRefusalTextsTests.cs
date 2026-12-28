@@ -497,6 +497,10 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(("newMailNotRead", 20, FolderId), (cut.Refusal.Reason, cut.Refusal.AskAgainInSeconds, cut.Refusal.FolderId));
         Assert.Contains("2 mails in 'Inbox' of 'alice@example.com' are not in the index yet", cut.Message, StringComparison.Ordinal);
 
+        SearchRefusedException failed = SearchRefusalTexts.NewMailCheckFailed(new TimeoutException("Outlook took too long"));
+        Reads(failed, null);
+        Assert.Equal(("newMailNotRead", 20, OutlookNextSteps.LookAtIt), (failed.Refusal.Reason, failed.Refusal.AskAgainInSeconds, failed.Refusal.ByHand));
+
         SearchRefusedException apart = SearchRefusalTexts.NotSearchable(Mailbox, StoreId, NotSearchableFolder.Name, FolderId);
         Reads(apart, null);
         Assert.Equal(("notSearchableFolder", null), (apart.Refusal.Reason, apart.Refusal.AskAgainInSeconds));
@@ -523,12 +527,16 @@ public sealed class SearchRefusalTextsTests
                 SearchRefusalTexts.WaitingInTheOutbox,
             },
             SearchRefusalTexts.OfWaitingMail(3, 1, amongHits: true));
+        Assert.Equal(NobodyKnowsHowMany, Assert.Single(SearchRefusalTexts.OfWaitingMail(0, null, amongHits: false)));
     }
+
+    private const string NobodyKnowsHowMany =
+        "Mail waiting in the Outbox to be sent may be missing from this answer: Outlook did not give all of that folder, nor how many mails it holds.";
 
     [Fact]
     public void WaitingMailOfUnknownConversation_IsToldByWhenItWasMade_AFewAtMost()
     {
-        static IReadOnlyList<string> Of(long notRead, bool among, params DateTime?[] made) => SearchRefusalTexts.OfWaitingMailInAConversation(made, notRead, among);
+        static IReadOnlyList<string> Of(long? notRead, bool among, params DateTime?[] made) => SearchRefusalTexts.OfWaitingMailInAConversation(made, notRead, among);
         DateTime noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
         Assert.Empty(Of(0, false));
         Assert.Equal(new[] { SearchRefusalTexts.WaitingInTheOutbox }, Of(0, true));
@@ -546,6 +554,15 @@ public sealed class SearchRefusalTextsTests
                 SearchRefusalTexts.WaitingInTheOutbox,
             },
             Of(1001, true, noon, noon.AddMinutes(1), noon.AddMinutes(2), noon.AddMinutes(3), null));
+
+        // And where nobody knows how many were not read.
+        Assert.Equal(
+            new[]
+            {
+                "Whether 1 mail waiting in the Outbox to be sent belongs to this conversation is not known: made 2026-07-01 12:00 UTC. The user can see it in the Outbox.",
+                NobodyKnowsHowMany,
+            },
+            Of(null, false, noon));
     }
 
     [Fact]

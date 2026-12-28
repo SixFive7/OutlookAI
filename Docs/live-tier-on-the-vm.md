@@ -688,8 +688,8 @@ the indexed guest and the two live tests on a guest installed this way.
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
 by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
-lives in its Outlook profile, which OutlookAI does not write yet: the settings dialog says how to set it
-in Account Settings (`McpServer/OutlookAI.Core/AddIn/CachedModeSettings.cs`, `McpServer/OutlookAI.Core/AddIn/AccountOfflinePeriods.cs`). Run on a
+lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
+(`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
 guest on 2026-11-18 (the next record). The record above stays as what was measured then.
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against

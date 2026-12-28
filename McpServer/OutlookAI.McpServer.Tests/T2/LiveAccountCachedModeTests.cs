@@ -76,9 +76,7 @@ public sealed class LiveAccountCachedModeTests
         _output.WriteLine("written while Outlook runs: " + wanted);
 
         _fixture.ReleaseService();
-        Assert.True(LiveOutlookRestart.Stop(_fixture.Settings, Scenario, _output.WriteLine), "somebody is at the keyboard");
-        Assert.Equal(wanted, Describe(Read(profile)));
-        LiveOutlookRestart.StartWindowed(Scenario, _output.WriteLine);
+        Assert.True(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine) != null, "somebody is at the keyboard");
         Assert.Equal(wanted, Describe(Read(profile)));
         Assert.Equal(others, Others(profile));
 

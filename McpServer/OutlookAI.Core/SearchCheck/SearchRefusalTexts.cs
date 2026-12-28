@@ -127,6 +127,22 @@ namespace OutlookAI.Core.SearchCheck
                 OtherPlacesWork);
         }
 
+        /// <summary>
+        /// Outlook gave its numbers and not the mail that came in or was changed just now.
+        /// </summary>
+        internal static SearchRefusedException NewMailCheckFailed(Exception failure)
+        {
+            string? byHand = NextStepWithOutlook(failure);
+            return Refuse(
+                new SearchRefusal
+                {
+                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds, ByHand = byHand,
+                },
+                "Outlook did not give the mail that came in or was changed just now. " + Why(failure),
+                byHand,
+                OtherPlacesWork);
+        }
+
         /// <summary>The search is only about mailboxes the user left out, and they still cannot be searched.</summary>
         internal static SearchRefusedException LeftOut(IReadOnlyList<LeftOutMailbox> mailboxes, string? storeId)
         {
@@ -204,10 +220,10 @@ namespace OutlookAI.Core.SearchCheck
             return Quote(mailbox) + " can be searched again and is included from now on.";
         }
 
-        /// <summary>What an answer says when new mail with attachments was read from Outlook and not from the index.</summary>
+        /// <summary>What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are.</summary>
         internal static string AttachmentTextNotSearched(int mails)
         {
-            return "The text inside the attachments of " + Count(mails, "mail") + " that came in just now was not searched. Windows Search has "
+            return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search has "
                 + (mails == 1 ? "it" : "them") + " in about " + Seconds(SoonSeconds) + ".";
         }
 
@@ -219,12 +235,19 @@ namespace OutlookAI.Core.SearchCheck
                 + (mails == 1 ? "it" : "them") + " after that is not found.";
         }
 
+        /// <summary>What an answer says of mailboxes whose Drafts Outlook did not give, when it gave the rest.</summary>
+        internal static string DraftsNotRead(IReadOnlyList<string> mailboxes)
+        {
+            return "Outlook did not give the drafts in " + NamesOf(mailboxes, "and")
+                + " for this search. They were searched as Windows Search last read them, so a change that was made in one after that is not found.";
+        }
+
         /// <summary>
         /// What an answer says of mail that waits in the Outbox, which never makes one refuse: how many mails were searched as far as
-        /// the folder's table shows them, how many were not read at all, and what to leave alone where a hit is
-        /// <paramref name="amongHits"/>. Empty when there is nothing to say.
+        /// the folder's table shows them, how many were not read at all - null where nobody knows how many - and what to leave alone
+        /// where a hit is <paramref name="amongHits"/>. Empty when there is nothing to say.
         /// </summary>
-        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long notRead, bool amongHits)
+        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long? notRead, bool amongHits)
         {
             List<string> said = new List<string>();
             if (readInPart > 0)
@@ -233,9 +256,13 @@ namespace OutlookAI.Core.SearchCheck
                     + " searched by subject, names and the beginning of the text only.");
             }
 
-            if (notRead > 0)
+            if (notRead == null)
             {
-                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
+                said.Add("Mail waiting in the Outbox to be sent may be missing from this answer: Outlook did not give all of that folder, nor how many mails it holds.");
+            }
+            else if (notRead > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead.Value, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
             }
 
             if (amongHits)
@@ -249,12 +276,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// The same for a conversation, to which a waiting mail belongs by its ID and by nothing else: how many there are of which
         /// Outlook's list gives no ID. They are told by when they were made, <paramref name="madeUtc"/>, and by nothing of what
-        /// they say, as nobody asked for them; <paramref name="notRead"/> more are known by their number alone.
+        /// they say, as nobody asked for them; <paramref name="notRead"/> more are known by their number alone, or not even by that.
         /// </summary>
-        internal static IReadOnlyList<string> OfWaitingMailInAConversation(IReadOnlyList<DateTime?> madeUtc, long notRead, bool amongMembers)
+        internal static IReadOnlyList<string> OfWaitingMailInAConversation(IReadOnlyList<DateTime?> madeUtc, long? notRead, bool amongMembers)
         {
             List<string> said = new List<string>();
-            long inDoubt = madeUtc.Count + notRead;
+            long inDoubt = madeUtc.Count + (notRead ?? 0);
             if (inDoubt > 0)
             {
                 List<string> named = madeUtc
@@ -269,7 +296,7 @@ namespace OutlookAI.Core.SearchCheck
                     + ". The user can see " + (inDoubt == 1 ? "it" : "them") + " in the Outbox.");
             }
 
-            said.AddRange(OfWaitingMail(0, 0, amongMembers));
+            said.AddRange(OfWaitingMail(0, notRead == null ? (long?)null : 0, amongMembers));
             return said;
         }
 
@@ -320,10 +347,12 @@ namespace OutlookAI.Core.SearchCheck
             };
         }
 
+        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
             Exception failure = judged.Failure!;
-            string why = Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+            string why = Why(failure);
             if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || failure is IOutlookAway || failure is TimeoutException)
             {
                 string? byHand = NextStepWithOutlook(failure);

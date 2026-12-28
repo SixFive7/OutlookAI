@@ -1845,11 +1845,12 @@ namespace OutlookAI.Core.Com
             int foldersAbsent = 0,
             IReadOnlyList<string>? storesRead = null,
             int rowsUnreadable = 0,
-            IReadOnlyList<string>? itemCappedFoldersUnsorted = null,
             int sortRefusedFolders = 0,
             IReadOnlyList<string>? foldersStoppedEarly = null,
-            IReadOnlyList<string>? foldersReadWhole = null)
+            IReadOnlyList<string>? foldersReadWhole = null,
+            IReadOnlyList<string>? draftsNotRead = null)
         {
+            DraftsNotRead = draftsNotRead ?? Array.Empty<string>();
             FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             FoldersStoppedEarly = foldersStoppedEarly ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
@@ -1862,7 +1863,6 @@ namespace OutlookAI.Core.Com
             FoldersAbsent = foldersAbsent;
             StoresRead = storesRead ?? Array.Empty<string>();
             RowsUnreadable = rowsUnreadable;
-            ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
         }
 
         /// <summary>
@@ -1889,9 +1889,16 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> FoldersReadWhole { get; }
 
         /// <summary>
+        /// The mailboxes of which nothing was read of Drafts, by entry id: Outlook did not open it or give its list, or the time was up
+        /// before. Not one that has no Drafts, nor a shared one that does not let the user in there: nobody sees those drafts, nor
+        /// counts them.
+        /// </summary>
+        public IReadOnlyList<string> DraftsNotRead { get; }
+
+        /// <summary>
         /// The folders whose reading stopped before their last mail, at the limit or because the time was up, by entry id: read
-        /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it, except for one in
-        /// <see cref="ItemCappedFoldersUnsorted"/>.
+        /// newest first, so whole from the oldest of their <see cref="Items"/> on and not before it. One that Outlook would not sort is
+        /// among <see cref="FoldersFailed"/> then, and gave no items.
         /// </summary>
         public IReadOnlyList<string> FoldersStoppedEarly { get; }
 
@@ -1932,7 +1939,8 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<string> StoresRead { get; }
 
         /// <summary>
-        /// Folders whose item enumeration FAILED through COM. Before soak fix 15 such a
+        /// Folders whose item enumeration FAILED through COM, or stopped before its end in a table without an order, where nobody can
+        /// say which mails are missing (gap H2). Before soak fix 15 such a
         /// folder was counted as successfully swept with zero rows, which reported a hole
         /// in freshness coverage as full coverage.
         /// </summary>
@@ -1953,34 +1961,8 @@ namespace OutlookAI.Core.Com
         /// newest-first, so the OLDEST items in the freshness window are the ones that
         /// vanish. Named so the caller can say which coverage is partial (section-12
         /// no-silent-caps discipline).
-        /// <para>
-        /// "Newest-first" holds only for the folders NOT in
-        /// <see cref="ItemCappedFoldersUnsorted"/>; this list stays the complete set of
-        /// capped folders, and the subset is what splits the claim from the exception.
-        /// </para>
         /// </summary>
         public IReadOnlyList<string> ItemCappedFolders { get; }
-
-        /// <summary>
-        /// The subset of <see cref="ItemCappedFolders"/> whose table Outlook refused to sort
-        /// by received time, so the cap kept an ARBITRARY slice of the window instead of its
-        /// newest end (gap H2).
-        /// <para>
-        /// The sort failure alone was already survivable and was treated as such - an
-        /// unsorted sweep still reads the whole window, and only the cap can turn the order
-        /// into a loss. What did not survive it was the SENTENCE the cap emits, which tells
-        /// the caller the oldest mail in the window is the part that is missing. Over an
-        /// unsorted folder that is not merely imprecise, it points at the wrong mail: the
-        /// hole is arbitrary, so narrowing with 'after' recovers no particular item and the
-        /// caller cannot reason about what it did not get.
-        /// </para>
-        /// <para>
-        /// Empty on every healthy sweep, which is why it is a SUBSET rather than a flag on
-        /// the sweep: one folder in a store may refuse the sort while its siblings sort
-        /// fine, and a whole-sweep boolean would then either overstate the damage or hide it.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string> ItemCappedFoldersUnsorted { get; }
     }
 
     /// <summary>
