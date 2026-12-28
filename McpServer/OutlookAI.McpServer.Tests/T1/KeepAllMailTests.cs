@@ -28,7 +28,7 @@ public sealed class KeepAllMailTests
         {
             Account = World.Account(Alice, "AA10", "1a2b");
             World.PutIndexed(Account.Holding(World, "Inbox", 3), "invoice one", Noon.AddDays(-2), conversation: ThreadAnswerOrRefusalTests.Talk);
-            World.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(Alice, "AA10", mode) });
+            World.Connect(mode);
             Section = World.Profile.AddAccount(Alice, months, days);
             Service = World.Service();
             Service.ReadOfflinePeriods = name =>

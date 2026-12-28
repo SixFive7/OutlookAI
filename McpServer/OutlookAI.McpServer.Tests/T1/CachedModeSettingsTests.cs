@@ -178,7 +178,7 @@ public sealed class CachedModeSettingsTests
         {
             Assert.DoesNotContain("overrid", s.Caption + " " + s.Detail, StringComparison.OrdinalIgnoreCase);
             Assert.False(string.IsNullOrWhiteSpace(s.Caption));
-            Assert.Contains(s.ValueNames[0], s.Detail, StringComparison.Ordinal);
+            Assert.All(s.ValueNames, name => Assert.DoesNotContain(name, s.Caption + " " + s.Detail, StringComparison.Ordinal)); // plain words
         });
     }
 
@@ -446,7 +446,7 @@ public sealed class CachedModeSettingsTests
     }
 
     [Theory]
-    [InlineData(CachedModeSettings.OfflinePeriodKey, 7, 12, null)] // a year
+    [InlineData(CachedModeSettings.OfflinePeriodKey, 6, 12, null)] // a year
     [InlineData(CachedModeSettings.OfflinePeriodKey, 11, null, null)] // no such period
     [InlineData(CachedModeSettings.DownloadSharedFolders, 0, null, true)]
     [InlineData(CachedModeSettings.DownloadSharedFolders, 1, null, false)]

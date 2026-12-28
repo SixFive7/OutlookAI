@@ -87,8 +87,8 @@ internal static class LiveInboxArrival
         bool realServer = !LiveMailSink.NudgeWhileWaiting;
         int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(deadline);
-        string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         bool askedAgain = false;
+        string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         int polls = 0;
         while (wait.HasTimeLeft)
         {

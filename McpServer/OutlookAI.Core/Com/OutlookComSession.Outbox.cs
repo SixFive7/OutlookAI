@@ -36,8 +36,11 @@ namespace OutlookAI.Core.Com
             return folderKind == WholeSweptFolderKind || folderKind == DraftsFolderKind;
         }
 
-        /// <summary>The columns of such a folder, in the order <see cref="WaitingMailOf"/> reads them; those of <see cref="WaitingMailTexts"/> come after them.</summary>
-        private static readonly string[] WaitingMailColumns =
+        /// <summary>
+        /// The columns of such a folder, in the order <see cref="WaitingMailOf"/> reads them; those of <see cref="WaitingMailTexts"/>
+        /// come after them. Internal for the live test of the Outbox.
+        /// </summary>
+        internal static readonly string[] WaitingMailColumns =
         {
             "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn,
             "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME_W

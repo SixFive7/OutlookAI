@@ -32,7 +32,7 @@ public sealed class ExistingAccountsWindowTests
         Assert.Matches(@"if \(MayTakeMailOffThisPc\(period, sharedFolders\)\)\s*SetExistingAccounts\(period, sharedFolders\);", Button);
 
         // After a No the list goes back to what holds.
-        Assert.EndsWith("RefreshFromState();\n        }", Choice.TrimEnd(), StringComparison.Ordinal);
+        Assert.EndsWith("\n            RefreshFromState();", Choice.TrimEnd(), StringComparison.Ordinal);
     }
 
     [Fact]

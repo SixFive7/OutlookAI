@@ -197,24 +197,24 @@ public static partial class OutlookTools
     // 260): an answer is complete or there is none, so nothing of it is left to be weighed.
     [McpServerTool(Name = "search")]
     [Description("Search locally indexed Outlook mail across all accounts, folders and delegate mailboxes. "
-        + "Cheap: iterate with refined terms instead of pulling large result sets; in one store or folder it is faster.\n\n"
+        + "Cheap: iterate with refined terms instead of pulling large result sets; one store or folder is faster.\n\n"
         + "MATCHING: a search finds what Outlook's own search box finds. Every word of query has to be in the mail, "
-        + "in any order and in any of its parts: subject, body, sender, recipients, attachment names "
+        + "in any order and any of its parts: subject, body, sender, recipients, attachment names "
         + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
         + "voice does not. In mail the index holds, invoices finds invoice too. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
         + "phrase of whole words, and of whole numbers: \"2024\" does not find 20245. There are no operators and no from: "
-        + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, which "
-        + "shows the user a list in Outlook, does take them. Omit query to filter only by from / to, date and flags.\n\n"
+        + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, a "
+        + "list in Outlook for the user, does take them. Omit query to filter only by from / to, date and flags.\n\n"
         + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
-        + "answer misses no mail, an empty one too, except older mail Outlook may still be fetching: advice names that. It does not "
-        + "check the words: one Windows Search did not read, in an attachment for one, is not found. Mail that came in just now is read from Outlook, which is started when "
-        + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
+        + "answer misses no mail, an empty one too, except what is not on this PC: notOnThisPc or advice names that. The "
+        + "words are not checked: one Windows Search did not read, as in an attachment, is not found. Mail that came in just now is read from Outlook, which is started when "
+        + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. One held back once is answered when called again. A repair "
         + "it names is started only after the user's yes, or when they told you up front.\n\n"
         + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Mails in a mailbox's folder "
         + "'Not searchable' are left out too, because Windows Search cannot read them, and so is Outlook's own 'Sync Issues' "
         + "unless folder_id names it; advice says how many.\n\n"
         + "RESULTS: each hit's id feeds read, thread, save_attachment, open_in_outlook, move_mail and "
-        + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
+        + "archive_mail (ids last this session). Relay notOnThisPc, and of advice what concerns the user.")]
     public static async Task<CallToolResult> Search(
         [Description("The words to look for, all of them required, each the beginning of a word anywhere in the mail (see "
             + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words; put a number in "
@@ -288,11 +288,11 @@ public static partial class OutlookTools
         + "and id has Outlook itself read the conversation in the mailbox that mail stands in - COM cannot look up a "
         + "conversation by id string, it needs a mail to start from. With id, thread also answers while Windows Search is "
         + "still taking in mail of that mailbox. New mail in every mailbox is read from Outlook, as in a search.\n\n"
-        + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete, except for older "
-        + "mail Outlook may still be fetching: advice names that. "
+        + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete, except for "
+        + "mail that is not on this PC: notOnThisPc or advice names that, and you pass it on. "
         + "Only of mail still waiting in the Outbox it can be unknown whether it belongs here: advice says so then, and you pass that on. "
         + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
-        + "then. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
+        + "then. 'Held back once' means that the same call again is answered. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
         + "notSearched names mailboxes the user left out of searches: say so with the answer. Members are oldest-first; "
         + "truncated=true means the conversation has more members than 'top', and the oldest are left out.")]
     public static async Task<CallToolResult> Thread(
@@ -1359,6 +1359,11 @@ public static partial class OutlookTools
                 DraftRefusalAdvice(ex.Reason),
                 ex.Reason,
                 outcome: DraftRefusalOutcome(ex.Reason));
+        }
+        catch (HeldBackException ex)
+        {
+            // Not a fault: the same call goes through (HeldBackOnce). The message is the whole of it.
+            return Error(HeldBackException.ErrorType, ex.Message, null, outcome: ex.Outcome);
         }
         catch (OperationOutcomeException ex)
         {
