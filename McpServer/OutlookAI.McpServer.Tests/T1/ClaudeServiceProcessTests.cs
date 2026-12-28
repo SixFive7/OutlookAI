@@ -35,7 +35,8 @@ public sealed class ClaudeServiceProcessTests
     /// <summary>
     /// "Draft new email" starts over: the maintainer's words of 2026-12-26 are that what is in the draft "would poison
     /// the context". So neither the draft nor the earlier turns go into its request, and a draft that holds something is
-    /// asked about before anything is cleared.
+    /// asked about before anything is cleared. What of the draft a request is given is <see cref="DraftRoundTests"/>' to
+    /// hold; this holds that the pane takes it from there and from nowhere else.
     /// </summary>
     [Fact]
     public void ANewDraftSendsNeitherTheDraftNorTheEarlierTurns_AndAsksBeforeItClearsThem()
@@ -49,8 +50,30 @@ public sealed class ClaudeServiceProcessTests
         Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
-        Assert.Contains("string sentDraft = freshDraft ? \"\" : draftText;", action, StringComparison.Ordinal);
-        Assert.Matches(@"ClaudeService\.ProcessEmailAsync\(\s*actionLabel, _editHistory,\s*sentDraft, signatureText, threadText, selectedText, stop, progress\)", action);
+        Assert.Contains("first = DraftRound.First(draft, startsOver: freshDraft);", action, StringComparison.Ordinal);
+        Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,", action);
+        string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", panePath));
+        Assert.Contains("ClaudeService.ProcessEmailAsync(actionLabel, _editHistory, round, stop, progress)", ask, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Question 264: every call of an edit goes through <c>DraftRound.RunAsync</c>, which puts an answer in only when the
+    /// draft is still the one it was made for, and every later call is told what changed since the one before.
+    /// </summary>
+    [Fact]
+    public void AnEditsAnswerGoesInOnlyThroughTheRounds_AndALaterCallIsToldWhatChanged()
+    {
+        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        Assert.Equal(1, Occurrences(pane, "DraftRound.RunAsync("));
+        Assert.Equal(1, Occurrences(pane, "ClaudeService.ProcessEmailAsync("));
+        Assert.Equal(1, Occurrences(pane, "put: (round, answer) => PutAnswerIntoDraft("));
+        Assert.Equal(2, Occurrences(pane, "PutAnswerIntoDraft("));
+        Assert.Equal(1, Occurrences(pane, "WriteDraftToDocument(turn.Result"));
+
+        string prompt = SourceText.CodeOnly(SourceText.MemberBody(ServiceLines(), "private static string BuildIterativePrompt(", "        ", ServicePath));
+        Assert.Contains("round.AppendWhatChanged(sb);", prompt, StringComparison.Ordinal);
+        Assert.Contains("sb.AppendLine(round.Request);", prompt, StringComparison.Ordinal);
+        Assert.Matches(@"if \(round\.StartsOver\)\s*sb\.AppendLine\(DraftRound\.TypedIntoANewEmail\);", prompt);
     }
 
     /// <summary>

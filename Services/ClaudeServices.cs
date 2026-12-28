@@ -290,18 +290,21 @@ namespace OutlookAI.Services
         ///
         /// A blank label is refused rather than sent. It would produce a request naming no action
         /// at all, and the model would then do something arbitrary to a real draft.
+        ///
+        /// One call of the request (<see cref="DraftRound"/>): it is given the draft as that round has it, and
+        /// after the first the answer before it and what the person changed since. Each is a run of its own -
+        /// Claude Code keeps no conversation to go on in, because a request saves no transcript.
         /// </summary>
         public static async Task<string> ProcessEmailAsync(
             string actionLabel, List<EditTurn> editHistory,
-            string draftText, string signatureText, string threadText,
-            string selectedText, CancellationToken stop, Action<string> progress)
+            DraftRound round, CancellationToken stop, Action<string> progress)
         {
             if (string.IsNullOrWhiteSpace(actionLabel))
                 throw new Exception("This action has no instruction text, so there is nothing to ask for. Check the button's prompt in OutlookAI Settings.");
 
-            var prompt = BuildIterativePrompt(actionLabel, editHistory, draftText, signatureText, threadText, selectedText);
+            var prompt = BuildIterativePrompt(actionLabel, editHistory, round);
 
-            return await Task.Run(() => ExecutePrompt(prompt, stop, progress));
+            return await AskAsync(prompt, stop, progress);
         }
 
         /// <summary>
@@ -333,7 +336,16 @@ namespace OutlookAI.Services
         {
             var prompt = BuildSignatureSelectionPrompt(signatures, draftText, threadText, recipientsText);
 
-            return await Task.Run(() => ExecutePrompt(prompt, stop, progress));
+            return await AskAsync(prompt, stop, progress);
+        }
+
+        private static async Task<string> AskAsync(string prompt, CancellationToken stop, Action<string> progress)
+        {
+            string answer = await Task.Run(() => ExecutePrompt(prompt, stop, progress));
+            // Stopped as the answer came: the person said no.
+            if (stop.IsCancellationRequested)
+                throw new OperationCanceledException(ClaudeProgressText.Stopped);
+            return answer;
         }
 
         private static string BuildSignatureSelectionPrompt(
@@ -435,18 +447,15 @@ namespace OutlookAI.Services
 
         private static void Fence(StringBuilder sb, string content)
         {
-            var fence = "---CONTENT-" + Guid.NewGuid().ToString("N").Substring(0, 12) + "---";
-            sb.AppendLine(fence);
-            sb.AppendLine(content);
-            sb.AppendLine(fence);
+            PromptFence.Append(sb, content);
         }
 
-        private static string BuildIterativePrompt(
-            string actionLabel,
-            List<EditTurn> editHistory,
-            string draftText, string signatureText, string threadText,
-            string selectedText)
+        private static string BuildIterativePrompt(string actionLabel, List<EditTurn> editHistory, DraftRound round)
         {
+            string draftText = round.Draft.Text;
+            string signatureText = round.Draft.Signature;
+            string threadText = round.Draft.Thread;
+            string selectedText = round.Draft.Selected;
             var sb = new StringBuilder();
 
             // The rules, from the editable sections: the preamble always, then each conditional
@@ -495,6 +504,8 @@ namespace OutlookAI.Services
             }
             else
             {
+                if (round.StartsOver)
+                    sb.AppendLine(DraftRound.TypedIntoANewEmail);
                 Fence(sb, draftText);
             }
             sb.AppendLine();
@@ -517,11 +528,19 @@ namespace OutlookAI.Services
                 sb.AppendLine();
             }
 
+            // The answer before this one and what the person changed since, when they did (question 264).
+            round.AppendWhatChanged(sb);
+
             // Current request
             sb.AppendLine("## Current Request");
             sb.AppendLine();
             sb.AppendLine($"Action: {actionLabel.Trim()}");
             sb.AppendLine();
+            if (round.Request.Length > 0)
+            {
+                sb.AppendLine(round.Request);
+                sb.AppendLine();
+            }
 
             // Selection constraint
             if (!string.IsNullOrWhiteSpace(selectedText))

@@ -6,8 +6,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// A stand-in for the Claude Code CLI, put where the add-in runs it, for the live tests that drive the
 /// task pane (Q168 (b), decided 2026-11-18): the pane's AI requests reach it instead of Claude, it answers
-/// what the test told it to - a signature's name to a signature request, the body to any other, or that says
-/// nothing or fails (<see cref="Behave"/>) - and it keeps every prompt and every argument it was given, for the test
+/// what the test told it to - a signature's name to a signature request, the body to any other, or it says
+/// nothing, waits for the test's word or fails (<see cref="Behave"/>) - and it keeps every prompt and every argument it was given, for the test
 /// to read. The product has no automation entry point; this
 /// is the one thing the tests put on the machine.
 /// <para>
@@ -28,6 +28,9 @@ internal sealed class ClaudeCliStandIn : IDisposable
     private const string PromptLogFileName = "outlookai-claude-standin-prompts.log";
     private const string CallLogFileName = "outlookai-claude-standin-calls.log";
     private const string BehaviourFileName = "outlookai-claude-standin-behaviour.txt";
+
+    /// <summary>With the number of a held call behind it: the file that lets that call go on.</summary>
+    private const string ReleaseFilePrefix = "outlookai-claude-standin-release-";
 
     /// <summary>What Claude Code itself says of a request the API was too busy for, and what the pane has to show of it.</summary>
     public const string FailureText = "API Error: Repeated 529 Overloaded errors.";
@@ -64,10 +67,12 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
                 bool signature = prompt.IndexOf("## Available Signatures", StringComparison.Ordinal) >= 0;
                 string answer = File.ReadAllText(Path.Combine(dir, signature ? "%SIGNATURE%" : "%BODY%"), Encoding.UTF8);
-                File.AppendAllText(Path.Combine(dir, "%LOG%"), "%SEPARATOR%\r\n" + prompt + "\r\n", Encoding.UTF8);
                 StringBuilder call = new StringBuilder(Encode(Environment.CurrentDirectory));
                 foreach (string arg in args) { call.Append(' ').Append(Encode(arg)); }
-                File.AppendAllText(Path.Combine(dir, "%CALLS%"), call.Append("\r\n").ToString());
+                string calls = Path.Combine(dir, "%CALLS%");
+                File.AppendAllText(calls, call.Append("\r\n").ToString());
+                string release = Path.Combine(dir, "%RELEASE%" + File.ReadAllLines(calls).Length);
+                File.AppendAllText(Path.Combine(dir, "%LOG%"), "%SEPARATOR%\r\n" + prompt + "\r\n", Encoding.UTF8);
 
                 StreamWriter stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
                 string behaviourFile = Path.Combine(dir, "%BEHAVIOUR%");
@@ -82,6 +87,12 @@ internal sealed class ClaudeCliStandIn : IDisposable
                     Process.Start(child);
                     Thread.Sleep(TimeSpan.FromMinutes(20));
                     return 0;
+                }
+
+                if (behaviour == "%HOLDING%")
+                {
+                    for (int look = 0; look < 12000 && !File.Exists(release); look++) { Thread.Sleep(100); }
+                    answer = File.ReadAllText(Path.Combine(dir, "%BODY%"), Encoding.UTF8);
                 }
 
                 if (behaviour == "%FAILING%")
@@ -172,6 +183,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
             File.Delete(Path.Combine(directory, PromptLogFileName));
             File.Delete(Path.Combine(directory, CallLogFileName));
             File.Delete(Path.Combine(directory, BehaviourFileName));
+            standIn.ForgetReleases();
 
             string source = Source
                 .Replace("%SIGNATURE%", SignatureAnswerFileName, StringComparison.Ordinal)
@@ -180,7 +192,9 @@ internal sealed class ClaudeCliStandIn : IDisposable
                 .Replace("%SEPARATOR%", PromptSeparator, StringComparison.Ordinal)
                 .Replace("%CALLS%", CallLogFileName, StringComparison.Ordinal)
                 .Replace("%BEHAVIOUR%", BehaviourFileName, StringComparison.Ordinal)
+                .Replace("%RELEASE%", ReleaseFilePrefix, StringComparison.Ordinal)
                 .Replace("%SILENT%", nameof(StandInBehaviour.Silent), StringComparison.Ordinal)
+                .Replace("%HOLDING%", nameof(StandInBehaviour.Holding), StringComparison.Ordinal)
                 .Replace("%FAILING%", nameof(StandInBehaviour.Failing), StringComparison.Ordinal)
                 .Replace("%FAILURE%", FailureText, StringComparison.Ordinal);
             string sourcePath = Path.Combine(directory, "outlookai-claude-standin.cs");
@@ -203,6 +217,28 @@ internal sealed class ClaudeCliStandIn : IDisposable
     /// </summary>
     public void AnswerSignaturesWith(string signatureName) =>
         File.WriteAllText(Path.Combine(_directory, SignatureAnswerFileName), signatureName, new UTF8Encoding(false));
+
+    /// <summary>What the stand-in answers any other request with from now on.</summary>
+    public void AnswerBodiesWith(string body) =>
+        File.WriteAllText(Path.Combine(_directory, BodyAnswerFileName), body, new UTF8Encoding(false));
+
+    /// <summary>
+    /// Lets the call that is held now (<see cref="StandInBehaviour.Holding"/>) answer with <paramref name="body"/>. Asked
+    /// for once its prompt is in <see cref="Prompts"/>: by then the call has its number.
+    /// </summary>
+    public void Release(string body)
+    {
+        AnswerBodiesWith(body);
+        File.WriteAllText(Path.Combine(_directory, ReleaseFilePrefix + Calls().Count), "", new UTF8Encoding(false));
+    }
+
+    private void ForgetReleases()
+    {
+        foreach (string file in Directory.GetFiles(_directory, ReleaseFilePrefix + "*"))
+        {
+            File.Delete(file);
+        }
+    }
 
     /// <summary>What the stand-in does with every request from now on but one for a signature.</summary>
     public void Behave(StandInBehaviour behaviour) =>
@@ -277,6 +313,11 @@ internal sealed class ClaudeCliStandIn : IDisposable
                 foreach (string name in new[] { "claude.exe", SignatureAnswerFileName, BodyAnswerFileName, PromptLogFileName, CallLogFileName, BehaviourFileName, "outlookai-claude-standin.cs", MarkerFileName })
                 {
                     File.Delete(Path.Combine(_directory, name));
+                }
+
+                if (Directory.Exists(_directory))
+                {
+                    ForgetReleases();
                 }
 
                 if (_createdDirectory && Directory.Exists(_directory) && !Directory.EnumerateFileSystemEntries(_directory).Any())
@@ -396,4 +437,7 @@ internal enum StandInBehaviour
 
     /// <summary>Says that it failed, as Claude Code does, and exits with 1.</summary>
     Failing,
+
+    /// <summary>Answers it when the test says so (<see cref="ClaudeCliStandIn.Release"/>), or after 20 minutes.</summary>
+    Holding,
 }

@@ -93,6 +93,17 @@ When using **Edit current draft**, each AI interaction is recorded in an edit hi
 
 Each step builds on the last, with full context of the conversation.
 
+### Typing While Claude Works
+
+You can go on working in the draft while a request runs. When Claude's answer comes, OutlookAI first looks whether the text of the draft, the quoted mail or your selection has changed since Claude was given it:
+
+- Nothing changed: the answer goes into the draft.
+- Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
+
+This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not count as changes, and neither does formatting alone: Claude is given text.
+
+After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since.
+
 ### Editable Prompts and Quick Buttons
 
 Every instruction OutlookAI sends to the AI is yours to change. **OutlookAI Settings** is one resizable window with tabs, two of which are yours to edit:

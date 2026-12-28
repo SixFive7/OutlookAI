@@ -55,11 +55,28 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **You can go on typing in a draft while Claude works on it.**
+  The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
+  version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
+  answer the ai gives is based on a version not touched since the last call?" An answer used to
+  replace the draft as it was when it came, with what you had typed meanwhile. The pane now looks at
+  the draft first. When nobody touched it the answer goes in. When somebody did, the answer stays out
+  and Claude is asked again, with the draft as it stands, its own previous answer and what changed,
+  and is told that what you typed or took out stays that way unless your instruction clearly asks
+  otherwise. The pane then says "Incorporating changes since the last AI call..." and the running
+  time. There is no limit on the number of calls: Stop, closing the draft or a failed call ends it,
+  with the draft as you have it. Looking at the draft and putting the answer in are one step on
+  Outlook's own thread, so nothing can be typed between the two. Changed is the text of the draft,
+  of the quoted mail or of your selection. A signature that OutlookAI or Outlook sets, a mail that
+  saves itself, a spelling mark and blank lines around the text are no change. After "Draft new
+  email" Claude is still never given what stood in the draft before: what you typed after the press
+  goes along, marked as typed since.
+
 - ✨ **The AI pane shows how long Claude has been working, and has a Stop button.**
   Until now it said "Processing..." until the answer came, and nothing could end a request but its
   time limit. The status line now counts - "Working... 3 min 20 s" - and says what Claude Code last
   reported: waiting, thinking, writing, or trying again after an error. Stop ends Claude Code and
-  every program it started, and the draft stays as it was. A request also ends when its draft or
+  every program it started, and the draft stays as you have it. A request also ends when its draft or
   inline reply closes or the pane moves on to another mail, so a late answer or signature no longer
   reaches the wrong mail, and Windows ends it when Outlook closes or crashes. None of that ended
   one before.
@@ -879,7 +896,11 @@ published under the MIT License and stay under it.
   with a signature. On `OutlookAI-Indexed` on 2026-12-28, with the add-in of `02b085d`, both tests
   passed: no process was left 1.0 s after Stop and 1.1 s after the draft closed. T1 kills a .NET
   Framework host in the middle of a request, which stands for Outlook ending, and finds both
-  processes gone.
+  processes gone. A third test holds each of the stand-in's answers back until it has typed a line in
+  the open window (question 264): two answers that were overtaken stay out of the draft, the third,
+  during which the mail was only saved, goes in, and the draft then holds it and both typed lines.
+  Stop in the second call leaves the draft with the typed line, and "Draft new email" sends a line
+  typed after the press and nothing of the draft it replaces.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings

@@ -51,10 +51,13 @@ namespace OutlookAI.Core.AddIn
     /// <summary>The words the pane uses for a running request. Pure.</summary>
     public static class ClaudeProgressText
     {
-        /// <summary>"Working... 3 min 20 s", with what Claude Code last said it was doing when that helps.</summary>
-        public static string Working(TimeSpan running, string? detail)
+        /// <summary>
+        /// "Working... 3 min 20 s", with what Claude Code last said it was doing when that helps. While it works in what the
+        /// person typed since it was last asked, the line says that, in the maintainer's words (question 264).
+        /// </summary>
+        public static string Working(TimeSpan running, string? detail, bool incorporating = false)
         {
-            string text = "Working... " + Duration(running);
+            string text = (incorporating ? "Incorporating changes since the last AI call... " : "Working... ") + Duration(running);
             return string.IsNullOrEmpty(detail) ? text : text + " (" + detail + ")";
         }
 
@@ -72,11 +75,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What the person reads when a request was ended for its silence.</summary>
         public static string NoSignOfLife(TimeSpan limit)
         {
-            return "Claude Code gave no sign of life for " + Limit(limit) + ", so OutlookAI stopped it. Your draft is unchanged. Please try again.";
+            return "Claude Code gave no sign of life for " + Limit(limit) + ", so OutlookAI stopped it. Your draft stays as you have it. Please try again.";
         }
 
         /// <summary>What the person reads after pressing Stop.</summary>
-        public const string Stopped = "Stopped. Your draft is unchanged.";
+        public const string Stopped = "Stopped. Your draft stays as you have it.";
 
         private static string Limit(TimeSpan limit)
         {

@@ -165,6 +165,9 @@ public sealed class ClaudeRequestTests
         Assert.Equal(words, ClaudeProgressText.Duration(TimeSpan.FromSeconds(seconds)));
         Assert.Equal("Working... " + words, ClaudeProgressText.Working(TimeSpan.FromSeconds(seconds), null));
         Assert.Equal("Working... " + words + " (thinking)", ClaudeProgressText.Working(TimeSpan.FromSeconds(seconds), "thinking"));
+        Assert.Equal(
+            "Incorporating changes since the last AI call... " + words + " (thinking)",
+            ClaudeProgressText.Working(TimeSpan.FromSeconds(seconds), "thinking", incorporating: true));
     }
 
     [Fact]

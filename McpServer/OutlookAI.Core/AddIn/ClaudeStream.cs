@@ -78,13 +78,13 @@ namespace OutlookAI.Core.AddIn
             if (!failed && subtype != null && subtype.StartsWith("error", StringComparison.Ordinal))
                 failed = true;
             if (!failed && string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal))
-                return ClaudeAnswer.Failed("Claude declined this request, so your draft is unchanged.");
+                return ClaudeAnswer.Failed("Claude declined this request, so your draft stays as you have it.");
             if (!failed && exitCode.HasValue && exitCode.Value != 0)
                 failed = true;
             if (failed)
                 return ClaudeAnswer.Failed(ClaudeFailure.OfResult(subtype, text, stderr));
             if (string.IsNullOrWhiteSpace(text))
-                return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft is unchanged. Please try again.");
+                return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft stays as you have it. Please try again.");
             return ClaudeAnswer.Of(text!);
         }
 

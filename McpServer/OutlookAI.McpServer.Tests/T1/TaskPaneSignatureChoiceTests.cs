@@ -20,6 +20,7 @@ public sealed class TaskPaneSignatureChoiceTests
     private static readonly string[] PaneActionMethods =
     {
         "ProcessAction",                        // the edit buttons: reads the region, then the choice after the body
+        "ReadDraftVersion",                     // what an edit's request is given from the draft, read for every call
         "ProcessSelectSignature",               // "Select the best signature"
         "ChooseSignatureAutomaticallyAsync",    // the AI's choice, asked by ProcessAction alone
         "ApplySignatureToDocument",             // puts the chosen signature in
