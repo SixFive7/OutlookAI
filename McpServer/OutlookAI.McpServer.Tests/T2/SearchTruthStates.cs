@@ -225,7 +225,27 @@ internal static class SearchServiceRequests
             Thread.Sleep(100);
         }
 
-        return File.ReadAllText(stem + ".answer");
+        return WhenLetGo(stem + ".answer", TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
+    /// The text of a file that somebody may still hold: the helper moves its answer into place, and one reading in
+    /// part A of the skipped mails met it in that moment. It is asked again until it opens, and refuses once the time is over.
+    /// </summary>
+    internal static string WhenLetGo(string path, TimeSpan patience)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (IOException) when (clock.Elapsed < patience)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 }
 

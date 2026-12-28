@@ -98,6 +98,24 @@ public sealed class SearchTruthHarnessTests
     }
 
     [Fact]
+    public void TheHelpersAnswer_IsWaitedForWhileItIsHeld_AndNotForEver()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "ended SearchFilterHost 12");
+            var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            Assert.Throws<IOException>(() => SearchServiceRequests.WhenLetGo(path, TimeSpan.Zero));
+            using var letGo = new Timer(_ => held.Dispose(), null, 200, Timeout.Infinite);
+            Assert.Equal("ended SearchFilterHost 12", SearchServiceRequests.WhenLetGo(path, TimeSpan.FromMinutes(1)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void OutlooksStatement_IsReadOutOfATraceEvent()
     {
         const string Line = "<Event><System><TimeCreated SystemTime=\"2026-10-03T19:57:06.0\" /><Execution ProcessID=\"12\" ThreadID=\"3\" /></System><EventData>"
