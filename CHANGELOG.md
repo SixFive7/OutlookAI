@@ -912,7 +912,16 @@ published under the MIT License and stay under it.
   from the moment the pane test closed its compose window. A tooltip comes up at the pointer, which
   nobody moves on a test machine, so the pane test now moves the pointer to the screen's bottom-left
   corner before its compose window comes up and after it closes, and lists what it leaves on screen
-  with the headless tests' own window listing.
+  with the headless tests' own window listing. A second test, since 2026-12-28, is about requests
+  that bring no answer. The stand-in says that it is thinking, starts a second process and falls
+  silent: the pane counts the time, and Stop, and closing the draft, each leave neither process
+  running and the draft as it was. It fails as Claude Code does, and the pane says why. The arguments
+  the add-in in Outlook starts it with are read back one by one, and "Draft new email" asks before it
+  replaces a draft that holds something, sends nothing of it, and starts at once on an empty mail
+  with a signature. On `OutlookAI-Indexed` on 2026-12-28, with the add-in of `02b085d`, both tests
+  passed: no process was left 1.0 s after Stop and 1.1 s after the draft closed. T1 kills a .NET
+  Framework host in the middle of a request, which stands for Outlook ending, and finds both
+  processes gone.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings

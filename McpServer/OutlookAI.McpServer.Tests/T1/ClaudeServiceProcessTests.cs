@@ -53,6 +53,28 @@ public sealed class ClaudeServiceProcessTests
         Assert.Matches(@"ClaudeService\.ProcessEmailAsync\(\s*actionLabel, _editHistory,\s*sentDraft, signatureText, threadText, selectedText, stop, progress\)", action);
     }
 
+    /// <summary>
+    /// A request belongs to the draft it was asked for. Its window closing disposes the pane, a reply in the reading pane
+    /// that closes only hides it, and the next such reply gets the same pane again: each ends the request. The live pane
+    /// test closes a window; the two in the reading pane are held here alone.
+    /// </summary>
+    [Fact]
+    public void ARequestEndsWithItsDraft_HoweverTheDraftGoes()
+    {
+        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+
+        foreach ((string[] lines, string member, string file) in new[]
+        {
+            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs"),
+            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs"),
+            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs"),
+        })
+        {
+            Assert.Contains("StopRequest();", SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void NoProcessIsStartedAhead_ByARequest_ByTheSettings_OrAsOutlookStarts()
     {
