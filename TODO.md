@@ -1661,3 +1661,39 @@
   during setup; setup by double-click over an Outlook with a dialog, several windows or administrator rights; setup killed, a full
   disk, two setups at once; the next update, with the runtime already there or an older one being replaced; a PC with .NET 11
   for the whole machine, an ARM64 PC, a user folder with an apostrophe.
+
+- [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
+  changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
+  - **`McpServer/README.md` does not say yet:** (a) for whoever changes the code: how the hidden lifetime pin is shared and
+    closed; that a window opened for a person goes through one class; that another Windows user's Outlook does not count;
+    that the server watches no file and keeps to its own folder; that a COM object an `Add` hands back is held and
+    released; that a time to live runs on `MonotonicClock`; which second walks and second tries the code allows; that a new
+    package needs its licence named, or the installer is not built; one trap of Outlook's and one of the SDK's at the build.
+    (b) On tests: the mark for a test that reads the machine's time zone; the ledger of items by EntryID; how a live test
+    says that it found nothing to test, and how it waits for its mail; the fields of the live-test settings.
+    (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
+    Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
+    how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
+    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
+    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
+    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
+    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
+    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
+    1 MB; that a server that ends lets a change finish.
+  - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
+    deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
+  - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
+    (section 0) and `Docs/live-tier-on-the-vm.md` (sections 8 and 9). It holds for reading only: past its grace Outlook makes
+    no item, as `Testbed/MEDIA.md` itself says further down.
+  - **`Docs/live-tier-on-the-vm.md` section 4.5** calls the cause of the moving guest clock open; section 4.5c has it.
+  - **`Testbed/MEDIA.md`** says that nothing outside the project prunes `.work/`; the PC clears what was not touched for 31 days
+    (`Testbed/host/RunCopies.ps1`), and the installation media stand there: check that they are spared. It also says that
+    the add-in is not on the Exchange VM, where it has been since 2026-11-17.
+  - **Comments:** `Testbed/guest/OutlookMapiInterop.ps1` (the cause it calls unknown is settled further down),
+    `Testbed/host/New-TestbedVm.ps1` and step 3a of `Testbed/README.md` (`-CompleteInstall` has run),
+    `Testbed/host/New-TestbedClone.ps1` (the memory rule from before 236 (d)), and `T2/LiveRunFilters.cs` (the signature tests
+    are out "until it is measured" whether the Exchange VM's Office roams signatures; it does).
+  - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
+    running time, "Select the best signature" and the version line.
+  - **Windows 10.** Microsoft supports .NET 11 there only for the LTSC and Enterprise editions, and all test machines run
+    Windows 11. `README.md` says so. Whether to go on naming Windows 10 is the maintainer's choice; setup does not check it.

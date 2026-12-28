@@ -340,7 +340,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 
 | Requirement | Details |
 |---|---|
-| **OS** | Windows 10 or 11 (also Windows Server 2019/2022/2025) |
+| **OS** | Windows 11, Windows 10, or Windows Server 2019/2022/2025. On Windows 10, Microsoft supports .NET 11, on which the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) runs, [only for the LTSC and Enterprise editions](https://learn.microsoft.com/dotnet/core/install/windows). OutlookAI's own tests run on Windows 11 |
 | **Outlook** | Microsoft Outlook 2016 or later (2016, 2019, 2021, 2024) — classic desktop version only. Outlook 2016 is the minimum supported version. |
 | **Runtime** | .NET Framework 4.8 or later 4.x - part of Windows 10 since version 1903, of Windows 11 and of Windows Server 2022 and later. Setup does not install it: when it is missing, setup says so and where to get it |
 | **VSTO Runtime** | [Visual Studio Tools for Office Runtime](https://aka.ms/VSTORuntimeDownload) (inside the installer, and installed automatically if missing — requires admin elevation) |

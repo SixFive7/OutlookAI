@@ -1714,33 +1714,35 @@ published under the MIT License and stay under it.
   found through Outlook their `folderId`; `move_mail`, `archive_mail` and `discard_draft` give
   `fromFolderId`, so an undo is `move_mail` with that ID. Display names still come with every
   answer, so a person can read along. A store whose name another store shares is told apart now,
-  where a name could only be refused. A name or path where an ID belongs is refused, with the
-  `find_folder` call that finds it; so is an argument this release removed, rather than being
-  ignored, which for `search` would have searched every mailbox. An Exchange store Outlook does not
-  cache has a 28-character ID too, made from its top folder, which is read once each time the list
-  of stores is refreshed (2 to 3 ms, measured on the Exchange test machine), so its ID stays the
-  same when the store's caching mode changes. While Outlook says it is offline, that top folder is
-  not asked for, since a call that needs the server can then wait, and such a store has a longer ID
-  until Outlook is connected again. A mailbox the profile holds twice, as its own cached store and
-  as the online entry Exchange automaps for an account with Full Access to it, has one store ID and
-  is listed and resolved once, through the cached entry; `outlook_health` calls the online entry a
-  second view of that mailbox, not a store the index holds nothing for, `list_accounts` names the
-  mailbox it shows (`secondViewOf`), and a search covers the mailbox once, through the cached entry,
-  without checking the same mail live through the online one (decision 207). An Exchange folder ID
-  no folder has is refused: Outlook in cached mode opens such an ID as an empty folder, which read
-  as the top of the mailbox, so a search scoped to it answered for the whole mailbox.
-  A search of one folder takes the folder's ID too, and a folder of a local data file is found
-  without Outlook, as it was by name (Q132): the ID carries the folder's node id, and the Windows
-  search index keeps that number on the folder's own row (`System.ProviderItemID`), so the search
-  finds the store by the identity its mail carries, then the folder's row. It searches where the
-  index files the folder's mail at that moment, also in the seconds after a rename or move before
-  the index catches up, which a search by the folder's new name could not. Measured on the indexed
-  test machine in October: correct after renames and moves, about a tenth of a second. A folder of
-  an Exchange mailbox now needs Outlook, which is started when needed; v3.1.0.325 looked it up in
-  the index alone, by its name. While Outlook is not answering, such a search is refused with a
-  message saying so. Measured on the Exchange test machine in November, that index row carries the
-  offline file's own node number, which an Exchange folder's ID does not hold and which changes when
-  the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every time.
+  where a name could only be refused; only the check for new mail still goes by the name, so with
+  two such stores a search of one can bring in new mail of the other. A name or path where an ID
+  belongs is refused, with the `find_folder` call that finds it; so is an argument this release
+  removed, rather than being ignored, which for `search` would have searched every mailbox. An
+  Exchange store Outlook does not cache has a 28-character ID too, made from its top folder, which
+  is read once each time the list of stores is refreshed (2 to 3 ms, measured on the Exchange test
+  machine), so its ID stays the same when the store's caching mode changes. While Outlook says it is
+  offline, that top folder is not asked for, since a call that needs the server can then wait, and
+  such a store has a longer ID until Outlook is connected again. A mailbox the profile holds twice,
+  as its own cached store and as the online entry Exchange automaps for an account with Full Access
+  to it, has one store ID and is listed and resolved once, through the cached entry;
+  `outlook_health` calls the online entry a second view of that mailbox, not a store the index holds
+  nothing for, `list_accounts` names the mailbox it shows (`secondViewOf`), and a search covers the
+  mailbox once, through the cached entry, without checking the same mail live through the online one
+  (decision 207). An Exchange folder ID no folder has is refused: Outlook in cached mode opens such
+  an ID as an empty folder, which read as the top of the mailbox, so a search scoped to it answered
+  for the whole mailbox. A search of one folder takes the folder's ID too, and a folder of a local
+  data file is found without Outlook, as it was by name (Q132): the ID carries the folder's node id,
+  and the Windows search index keeps that number on the folder's own row (`System.ProviderItemID`),
+  so the search finds the store by the identity its mail carries, then the folder's row. It searches
+  where the index files the folder's mail at that moment, also in the seconds after a rename or move
+  before the index catches up, which a search by the folder's new name could not. Measured on the
+  indexed test machine in October: correct after renames and moves, about a tenth of a second. A
+  folder of an Exchange mailbox now needs Outlook, which is started when needed; v3.1.0.325 looked
+  it up in the index alone, by its name. While Outlook is not answering, such a search is refused
+  with a message saying so. Measured on the Exchange test machine in November, that index row
+  carries the offline file's own node number, which an Exchange folder's ID does not hold and which
+  changes when the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every
+  time.
 
 - 🔧 **OutlookAI writes Outlook's Cached Mode settings as your own settings, never as policy.**
   Versions 3.0.0.319 to 3.1.0.325 wrote five of them under Windows' policy key for Outlook, which on
