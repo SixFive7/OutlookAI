@@ -76,6 +76,9 @@ internal class StandInSession : DispatchProxy
                 Interlocked.Increment(ref _storeListReads);
                 return TestFolders.WithRoots(_stores);
 
+            case nameof(IOutlookSession.CountStores):
+                return _stores.Count;
+
             case nameof(IOutlookSession.TryDescribeFolder):
                 return TestFolders.Describe(args);
 

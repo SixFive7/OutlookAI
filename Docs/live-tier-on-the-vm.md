@@ -4333,6 +4333,47 @@ So on this cached Exchange store, `Delete()` on the object `Move` hands back lea
 put it, under the same id, and the item opened afresh from the folder goes at once. Why Outlook does that is
 not established.
 
+**Disconnected, and no sign-in had lapsed: the VM had no network (2026-12-28).** In the night both accounts read
+`ExchangeConnectionMode` 400, twelve days after the VM's last run, and nothing on its screen asked for a
+sign-in. Taken in this order at 10:50:
+
+1. The guest held the address of 2026-12-16, its lease run out on 2026-12-17, and its gateway did not answer.
+   Hyper-V's Default Switch had another range of addresses since the host's restart of 2026-12-26. Neither
+   Microsoft 365 name resolved.
+2. `ipconfig /renew`, and `/release` with `/renew` after it: no answer from the DHCP server, event 1001 with
+   0x79, 122 s.
+3. `Restart-NetAdapter -Name Ethernet` on the guest, over PowerShell Direct, which does not use its network: an
+   address in the new range after 6 s, and both names resolved.
+4. `host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, 11:02: both accounts `SIGNED-IN` at mode 700, nothing typed.
+
+**So the network is the first thing to look at**, and since that day the script does it itself, in every mode and
+so before every live run: it asks the guest whether it reaches `login.microsoftonline.com` and
+`outlook.office365.com`, restarts the adapter once when it does not, and ends with `NO NETWORK` when that does
+not help. After a restart of the adapter the preflight waits five minutes for an account to connect, not one.
+
+**The live runs of 2026-12-28**, for the release (both `ec21c45`, carried forward, the VM saved after each):
+
+| Run | Filter | Total | Passed | Failed | Suite |
+| --- | --- | --- | --- | --- | --- |
+| `20261228-111358-exchange-ec21c45a321a` | the whole write filter | 161 | 160 | 1 | 37 min 2 s |
+| `20261228-123420-exchange-ec21c45a321a` | narrowed to `LiveMoveArchiveTests` | 2 | 2 | 0 | 1 min 46 s |
+
+Of the 160, 104 did their work, 54 wrote NOT RUN - 52 measurements that run only when a run selects them alone,
+the crash hunt, and `LiveDraftsLeaveAsNormalMailTests`, which needs a server that keeps a mail as it left - and 2
+proved nothing for want of a case. The one red, `LiveMoveArchiveTests.MoveChain_...`, never got to its moves: the
+mail it sends itself first was not in the Inbox after 180 s. Alone it passed. Where that mail was is not known,
+because the clean-up took it away before anything looked; the waits that run printed were 12.7 s and 14.2 s. The
+wait now says after 180 s in which folder the mail is, asks Outlook to deliver again, and goes on to ten minutes
+where mail really leaves the machine (`T2/LiveInboxArrival.cs`).
+
+**The call that ends Outlook: never ask Outlook's own store object for all its properties (2026-12-28).** From
+another process, `IMAPIProp::GetProps` with no list of properties, on the MAPI store that `Store.MAPIOBJECT` hands
+over, ended `OUTLOOK.EXE` (16.0.17932) both times it was made, once for each cached mailbox: 0xC0000005, a read
+through a null pointer inside `OUTLOOK.EXE`, called from `OLMAPI32.DLL`; the caller got 0x800706BE after 19 and
+12 s (`20261228-131127-exchange-2dc7002b7a5c`, a measurement on no branch). No mail was lost. The same question
+to a store that the process opened in a MAPI session of its own, on the server, was answered in about 0.1 s.
+Nothing in OutlookAI, its tools or its testbed uses `MAPIOBJECT`.
+
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
 **Why this section exists.** The maintainer's answer of 2026-10-03 to Q130
@@ -7104,7 +7145,8 @@ its flag (0x8542): every reply, and the forwards that held the signature's pictu
 **A rich-text mail is answered in rich text, and Outlook decides how that leaves.** `20261228-113826-indexed-b4fdd9d11a84`
 (`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS) made the same replies and forwards in three ways and read the 48
 raw: by hand, so opened, typed in and sent in Outlook's window by the test, with no code of OutlookAI's; by the steps of
-3.1.0.325, whose window was shown and whose draft was saved by its close; and by the product. Half of them answer a
+3.1.0.325, whose window was shown and whose draft was saved by its close (the code for that is commit e832b196, taken out
+again after the run); and by the product. Half of them answer a
 rich-text mail in Sent Items, half one that was received as rich text:
 
 | Left with a `winmail.dat` | by hand | by the steps of 3.1.0.325 | by the product |
@@ -7130,8 +7172,40 @@ that a signature's mark below the start of the quoted mail is never the draft's 
 therefore guards against a case Outlook did not make; what it does repair is a signature a person moved down there. A
 default signature for replies, set while Outlook ran, did not go into a reply that Outlook then made in its window.
 
-**Not measured:** an Exchange account; rich-text mail and mail signed in Outlook on Office LTSC 2021; and what an edit
-that changes no text (a picture alone) looks like to the product's own look at the draft, which cannot see one.
+**The whole class on the release's tree, on both Office versions.** `20261228-124445-indexed-743035226a09`
+(`OutlookAI-Indexed`, Office LTSC 2024) and `20261228-124456-unindexed-743035226a09` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`), both PASS without the add-in, 220 of 220 mails right on each. Office LTSC 2021 gave the same numbers
+in every row: Outlook dropped the senders' marks there too, 10 of 10, and the same rich-text mails left with a
+`winmail.dat`, made by hand or by the product.
+
+**The page on a mail that is thrown away: Word loads, and nothing is seen.** The page may never be on a draft that is
+kept, but it does load Word in an Outlook without a window. Question 223 asked whether it can do that on a mail that is
+never saved, so that the first draft after a start needs no window either. `20261228-145731-indexed-b363a408ed6b`
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in, PASS; the measuring code is commit 4d43598d, taken out again after
+it) did so in eight fresh starts without a window, a program of the test's in front as the person's own, four of them
+with the foreground lock run out:
+
+| | The page on a thrown-away mail | The window activated once, as now |
+|---|---|---|
+| the editor was there | 8 of 8, after 421 to 8,054 ms; a plain read before it gave none (4 of 4) | 4 of 4 |
+| a window was shown | 0 of 8 | 4 of 4 |
+| the person's program was not in front | 0 ms, 8 of 8 | 1,474 and 1,328 ms with the lock run out, 0 ms in the two others |
+| the drafts after it: editor by the plain read, no window, left as normal mail | 42 of 42 | 4 of 4 |
+
+Nothing stayed behind: no top folder of any store had an item more or fewer (8 of 8). The editor still came by a plain
+read 180 s later (2 of 2). The lifetime pin has to be there first: without it the close of the thrown-away mail ended
+Outlook (`20261228-131105-indexed-929534fa3c15`, 1 of 1). That run was red for it, and because the test asked every
+store for its Drafts with `GetDefaultFolder`, which makes the folder where there is none; the tripwire saw it, and the
+checkpoint took it back. An earlier measurement for question 223 saw the page on a draft that is kept take the
+foreground for 188 to 634 ms on the first load with the lock run out; why it did not here is not known.
+
+**What a draft costs a person who types in Outlook's own window.** In the same run a key was typed into that window
+every 40 ms while twelve drafts were made. With the plain read, which the product does now, the keyboard never left his
+window and no key went into a draft (6 of 6). With the page the hidden compose window took the keyboard for 777 to
+1,221 ms, and what he typed became a recipient of the draft (6 of 6).
+
+**Not measured:** an Exchange account; the thrown-away mail and the typing on Office LTSC 2021; and what an edit that changes no text (a picture alone) looks like to the
+product's own look at the draft, which cannot see one.
 
 ## 5. Which tests are in which bucket, and how to find out
 
@@ -7294,6 +7368,12 @@ Six guards arm themselves; none needs remembering.
   means the bystander store is empty or the hub is the only store.
 * `[tripwire] post-run census in T ms (identified ...); 0 failure(s), K note(s).` Notes are
   benign; failures throw.
+* **`summary.txt`'s suite line says how many of the passed tests did their work** (2026-12-28), for example
+  `203 passed (144 did their work, 53 NOT RUN, 6 PROVED NOTHING)`, and lists each reason below it with the tests
+  that gave it; every name is in `summary.json`, under `notRun` and `provedNothing`. The runner reads the lines the
+  next two bullets name from each test's own output in the TRX file. None of them changes the exit code.
+* `NOT RUN:` - a test that did none of its work, because this run did not ask for it: a measurement that runs only
+  when it is selected alone, the crash hunt, a comparison with a released server. It passes.
 * `PROVED NOTHING:` - a test that ran but found no population to test. On a machine declaring
   `machineProfile: "Portable"`
   that is expected for the handful of tests that discover their own population; on a Production

@@ -94,7 +94,8 @@ The release run is one command, and it needs the suite log and a live-run file:
 #    AGENTS.md); the runner keeps dotnet test's own output, which is what the gate reads.
 dotnet build McpServer/OutlookAI.Core/OutlookAI.Core.csproj
 pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSelfTests
-#    -> .work\build-vm-runs\<run>\vm\test.out.txt  (its summary line is the gate's input)
+#    -> .work\build-vm-runs\<run>\vm\test.out.txt  (its summary line is the gate's input, with that of
+#       test-t3.out.txt beside it, the suite's other half since 2026-12-28)
 # The "&FullyQualifiedName!~Tests.T3." half was retired on 2026-08-24. Category!=Live is now
 # honest - measured, with no COM host spawned across 481 process samples - so excluding tier 3
 # excludes real coverage for no reason.
@@ -117,7 +118,10 @@ pwsh -File Tools/Checks/measurement-gate.ps1 `
 section 1c), not this workstation's, so the first release run after that date compares a VM's
 `suite.durationMs` with a workstation baseline and should be read as a new baseline rather than a
 regression or a win. Pass `vm\test.out.txt`, not the TRX file beside it: `Read-TestLog` reads the
-summary line `dotnet test` prints, and a TRX file carries no such line. Note also that it reads
+summary line `dotnet test` prints, and a TRX file carries no such line. Since 2026-12-28 the whole
+suite is two test runs side by side, and `Read-TestLog` adds the numbers of `vm\test-t3.out.txt` to those
+of the `vm\test.out.txt` you name, with the longer of the two as the duration - another figure than one
+run after the other gave, so the first release run after that date is a new baseline for it. Note also that it reads
 `Duration: 2 m 10 s` as two minutes: the seconds after a minute figure are not parsed.
 
 `-Require All` is what makes it a *release* run: every catalogued metric must be present, so a

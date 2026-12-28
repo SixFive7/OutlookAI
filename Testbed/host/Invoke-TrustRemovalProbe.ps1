@@ -238,14 +238,7 @@ try {
     Say "restored $checkpoint and running"
 
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $VMName
-    $deadline = (Get-Date).AddMinutes(3)
-    while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $VMName -Credential $credential -ErrorAction Stop }
-        catch {
-            if ((Get-Date) -gt $deadline) { throw "PowerShell Direct did not answer within 3 minutes: $($_.Exception.Message)" }
-            Start-Sleep -Seconds 5
-        }
-    }
+    $session = Open-TestbedSession -VMName $VMName -Credential $credential -Say { param($line) Say $line }
     Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force -Path $d, (Join-Path $d 'results') | Out-Null } -ArgumentList $GuestDir
     $stage = @(
         (Join-Path $repo 'Testbed\guest\Measure-TrustRemoval.ps1'),
