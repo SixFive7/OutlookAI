@@ -1011,7 +1011,7 @@ public sealed class LiveDraftOnTheWireTests
                         (object)attachment,
                         new List<(string, string)> { ("hidden", Tag + "7FFE000B"), ("flags", Tag + "37140003"), ("cid", Tag + "3712001F"), ("mime", Tag + "370E001F"), ("method", Tag + "37050003"), ("rendering", Tag + "37090102") },
                         of);
-                    read["attachment" + i] = "[" + (string)attachment.FileName + " " + (int)attachment.Size + " bytes; "
+                    read["attachment" + i] = "[" + NameOf((object)attachment) + " " + (int)attachment.Size + " bytes; "
                         + string.Join("; ", of.Select(f => f.Key + " " + f.Value)) + "]";
                 }
                 finally
@@ -1023,6 +1023,19 @@ public sealed class LiveDraftOnTheWireTests
         finally
         {
             Q149Com.Release((object)attachments);
+        }
+    }
+
+    /// <summary>An attachment's file name; a picture in a rich-text mail is an object of its own to Outlook, which has none.</summary>
+    private static string NameOf(object attachment)
+    {
+        try
+        {
+            return (string)((dynamic)attachment).FileName;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return "(no file name)";
         }
     }
 
