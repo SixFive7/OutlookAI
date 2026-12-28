@@ -75,16 +75,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether <paramref name="path"/> is one this class may start: a full path to a file named claude.exe.</summary>
         public static bool MayStart(string path)
         {
-            if (!RegisterAiTool.IsFullPath(path))
-                return false;
-            try
-            {
-                return string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase);
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
+            return RegisterAiTool.IsProgram(path, FileName);
         }
 
         /// <summary>

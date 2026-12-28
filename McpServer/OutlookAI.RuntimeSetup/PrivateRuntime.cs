@@ -58,11 +58,24 @@ namespace OutlookAI.RuntimeSetup
         /// <summary>The package's SHA-512, as the release metadata prints it (<see cref="PinnedUrl"/>).</summary>
         public const string PinnedSha512 = "4c7d4abf3ed22e536e88bdabe2e928eb1fce7ab42166eff8dae0e35634a13d6247a41493bb62cf85173c8ee0f380c28ee73545e976ab2e8373c70c82d362859d";
 
-        /// <summary>The download's limit before the response starts, and the whole run's.</summary>
-        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMinutes(10);
+        /// <summary>
+        /// The download's two limits: how long it may go without one byte arriving, the answer's first one
+        /// included, and how long the whole run may take. Setup waits on this helper and holds its mutex
+        /// meanwhile, and the add-in starts nothing while that is held.
+        /// </summary>
+        private static readonly TimeSpan SilenceLimit = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(20);
 
-        /// <summary>What setup reads from the exit code. The log says which of the two ways 0 came about.</summary>
+        /// <summary>
+        /// The claim a run takes, one at a time: setup, the add-in at an Outlook start, and the add-in of an Outlook that
+        /// was closed and opened again while the first run still downloads. A second one waits, and finds the runtime there.
+        /// </summary>
+        public const string ClaimName = @"Local\OutlookAI.RuntimeSetup";
+
+        /// <summary>How long a run waits for another one: longer than that one can take.</summary>
+        private static readonly TimeSpan ClaimWait = RunTimeout + TimeSpan.FromMinutes(5);
+
+        /// <summary>What setup, and the add-in's <see cref="RuntimeSetupTool.Sentence"/>, read from the exit code. The log says which of the two ways 0 came about.</summary>
         public enum ExitCode
         {
             Ready = 0,
@@ -108,22 +121,26 @@ namespace OutlookAI.RuntimeSetup
         private readonly string _root;
         private readonly Package _package;
         private readonly Func<Uri, CancellationToken, Stream> _download;
+        private readonly TimeSpan _silenceLimit;
         private readonly StreamWriter _log;
 
         /// <param name="root">The runtime folder: <see cref="ServerDotnetRuntime.DefaultRoot"/> in setup, a scratch folder in a test.</param>
         /// <param name="package">What to fetch, and what it must hash to.</param>
-        /// <param name="download">Opens the package's bytes: an HTTP GET in setup, a file in a test.</param>
-        public PrivateRuntime(string root, Package package, Func<Uri, CancellationToken, Stream> download)
+        /// <param name="download">Opens the package's bytes: an HTTP GET in setup (<see cref="HttpDownload"/>), a file in a test.
+        /// A read under way on them has to end when the token it was given is cancelled.</param>
+        /// <param name="silenceLimit">How long the download may go without a byte: <see cref="SilenceLimit"/> unless a test says less.</param>
+        public PrivateRuntime(string root, Package package, Func<Uri, CancellationToken, Stream> download, TimeSpan? silenceLimit = null)
         {
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             _package = package;
             _download = download;
+            _silenceLimit = silenceLimit ?? SilenceLimit;
             Directory.CreateDirectory(Path.GetDirectoryName(_root)!);
             _log = new StreamWriter(LogPath(_root), append: false, new UTF8Encoding(false)) { AutoFlush = true };
         }
 
         /// <summary>The log of the last run, beside the runtime folder: <c>dotnet-setup.log</c>.</summary>
-        public static string LogPath(string root) => root + "-setup.log";
+        public static string LogPath(string root) => root + ServerDotnetRuntime.SetupLogSuffix;
 
         /// <summary>The prefix of a work folder's name, beside the runtime folder: <c>dotnet.setup-</c>.</summary>
         public static string WorkFolderPrefix(string root) => Path.GetFileName(root) + ".setup-";
@@ -144,9 +161,15 @@ namespace OutlookAI.RuntimeSetup
         public static ExitCode Run(string? from, string root)
         {
             PrivateRuntime? runtime = null;
+            IDisposable? claim = null;
             try
             {
-                using var http = new HttpClient { Timeout = ConnectTimeout };
+                // Before the log is opened, which is the other run's while it goes: without the claim this one leaves no line.
+                claim = ProcessClaim.Take(ClaimName, ClaimWait);
+                if (claim == null)
+                    return ExitCode.Failed;
+
+                using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // Fetch holds the limits
                 runtime = new PrivateRuntime(root, Package.Pinned, HttpDownload(http));
                 using var cancel = new CancellationTokenSource(RunTimeout);
                 string? staged = string.IsNullOrEmpty(from) ? null : Path.Combine(from, PackageFileName);
@@ -162,6 +185,7 @@ namespace OutlookAI.RuntimeSetup
             finally
             {
                 runtime?.Dispose();
+                claim?.Dispose();
             }
         }
 
@@ -247,6 +271,7 @@ namespace OutlookAI.RuntimeSetup
 
         private Outcome? Fetch(string? stagedPackage, string package, CancellationToken cancel)
         {
+            using var quiet = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             try
             {
                 if (!string.IsNullOrEmpty(stagedPackage) && File.Exists(stagedPackage))
@@ -259,13 +284,23 @@ namespace OutlookAI.RuntimeSetup
                 if (!string.IsNullOrEmpty(stagedPackage))
                     Log("no package at " + stagedPackage);
                 Log("downloading " + _package.Url);
-                using (Stream source = _download(_package.Url, cancel))
+                quiet.CancelAfter(_silenceLimit);
+                using (Stream source = _download(_package.Url, quiet.Token))
                 using (var target = new FileStream(package, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    CopyAtMost(source, target, _package.Length + 1, cancel);
+                    CopyAtMost(source, target, _package.Length + 1, quiet, _silenceLimit);
                 }
 
                 return null;
+            }
+            catch (Exception ex) when (quiet.IsCancellationRequested)
+            {
+                // Whatever the read ended with: a connection that is closed under it gives another exception on each framework.
+                Log("download failed: " + (cancel.IsCancellationRequested
+                    ? "it was not done within the time for the whole run"
+                    : "nothing arrived for " + _silenceLimit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " seconds")
+                    + " (" + ex.GetType().Name + ")");
+                return Outcome.DownloadFailed;
             }
             catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is OperationCanceledException
                                        || ex is UnauthorizedAccessException || ex is InvalidOperationException)
@@ -417,24 +452,34 @@ namespace OutlookAI.RuntimeSetup
             _log.WriteLine(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + " " + line);
         }
 
-        private static Func<Uri, CancellationToken, Stream> HttpDownload(HttpClient http)
+        /// <summary>
+        /// The package's bytes from <paramref name="http"/>. The response is disposed when the token is cancelled, because
+        /// the .NET Framework, which this helper runs on, does not end a read under way for a token: a server that went
+        /// quiet half-way held setup for ever (measured 2026-12-28: still waiting after 60 seconds with a limit of 6).
+        /// </summary>
+        public static Func<Uri, CancellationToken, Stream> HttpDownload(HttpClient http)
         {
             return (uri, cancel) =>
             {
                 HttpResponseMessage response = http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancel).GetAwaiter().GetResult();
+                cancel.Register(response.Dispose);
                 response.EnsureSuccessStatusCode();
                 return response.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
             };
         }
 
-        /// <summary>Copies at most <paramref name="limit"/> bytes: a package longer than pinned is refused by its length anyway.</summary>
-        private static void CopyAtMost(Stream source, Stream target, long limit, CancellationToken cancel)
+        /// <summary>
+        /// Copies at most <paramref name="limit"/> bytes - a package longer than pinned is refused by its length anyway -
+        /// and gives each read <paramref name="silenceLimit"/> before <paramref name="quiet"/> cancels it.
+        /// </summary>
+        private static void CopyAtMost(Stream source, Stream target, long limit, CancellationTokenSource quiet, TimeSpan silenceLimit)
         {
             byte[] buffer = new byte[81920];
             long total = 0;
             while (total < limit)
             {
-                int read = source.ReadAsync(buffer, 0, buffer.Length, cancel).GetAwaiter().GetResult();
+                quiet.CancelAfter(silenceLimit);
+                int read = source.ReadAsync(buffer, 0, buffer.Length, quiet.Token).GetAwaiter().GetResult();
                 if (read <= 0)
                     break;
                 int keep = (int)Math.Min(read, limit - total);

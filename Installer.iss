@@ -64,6 +64,11 @@ SetupMutex=OutlookAISetup
 CloseApplications=yes
 RestartApplications=no
 CreateAppDir=yes
+; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
+; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
+; Windows Settings passes, so a silent update that went wrong left nothing to read.
+SetupLogging=yes
+UninstallLogging=yes
 
 [Files]
 ; One recursive rule covers the whole payload: the VSTO publish output at the top level
@@ -207,6 +212,10 @@ end;
 // server is stopped this way simply spawn a fresh one on their next mail call; nothing is
 // persisted in the server process, so no state is lost. Best effort throughout: a machine
 // where this fails still gets the normal in-use handling from CloseApplications.
+//
+// The third name is the helper that sets up the server's .NET runtime, which the add-in starts
+// itself when setup could not: it can still be downloading after Outlook has closed. Stopped
+// half-way it leaves a work folder, which setup's own run of it removes before it starts over.
 procedure StopRunningMcpServers;
 var
   ResultCode: Integer;
@@ -217,7 +226,7 @@ begin
   if AppDir = '' then
     exit;
 
-  // Both image names, still matched by path under {app} so a developer build running
+  // Every image name, still matched by path under {app} so a developer build running
   // from a source tree is left alone. The COM host is stopped FIRST: stopping the parent
   // first would orphan it briefly, and an orphan still holds the file we are about to
   // replace.
@@ -230,7 +239,7 @@ begin
   // in-use handling from CloseApplications takes over, which is the same best-effort
   // outcome every other failure here already has.
   CmdLine := 'try { Get-CimInstance Win32_Process -OperationTimeoutSec 30 '
-    + '| Where-Object { ($_.Name -eq ''OutlookAI.ComHost.exe'' -or $_.Name -eq ''OutlookAI.McpServer.exe'') '
+    + '| Where-Object { ($_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''OutlookAI.RuntimeSetup.exe'') '
     + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + AppDir + ''', '
     + '[StringComparison]::OrdinalIgnoreCase) } '
     + '| Sort-Object { if ($_.Name -eq ''OutlookAI.ComHost.exe'') { 0 } else { 1 } } '
@@ -512,7 +521,8 @@ end;
 // (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went; its log,
 // {localappdata}\OutlookAI\dotnet-setup.log, says why. A failure is reported on an interactive
 // install and logged on a silent one - the add-in works without the mail server, OutlookAI
-// Settings says what is missing, and the next install or update tries again.
+// Settings says what is missing, and the add-in runs this same helper at every Outlook start until
+// the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
 // The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the
 // command line would read it as an escaped quote.
 procedure SetUpServerRuntime;
@@ -561,7 +571,8 @@ begin
     MsgBox('The .NET runtime the mail server needs could not be set up. ' + Reason + #13#10 + #13#10 +
       'The Outlook add-in will still work. The mail server that lets AI agents' + #13#10 +
       'search and read your mail needs it, and will not start without it.' + #13#10 + #13#10 +
-      'Run the installer again to retry, or install the .NET 11 runtime from:' + #13#10 +
+      'OutlookAI tries again at every Outlook start. You can also run the' + #13#10 +
+      'installer again, or install the .NET 11 runtime from:' + #13#10 +
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 
@@ -691,7 +702,9 @@ end;
 
 // Nothing to do on nearly every run. When the key is there again, something wrote settings after the
 // uninstall had set the others aside - an Outlook that was still open - and those are the newer: they
-// go over the ones set aside, value by value, and nothing is lost when any step here fails.
+// go over the ones set aside, value by value. Not the tuning: an OutlookAI Settings that opens while the
+// key is gone writes all its defaults there, and they are nobody's choice. When a step here fails, both
+// keys stay.
 procedure PutSettingsBack;
 var
   ResultCode: Integer;
@@ -701,6 +714,9 @@ begin
 
   if RegKeyExists(HKCU, SettingsKey) then
   begin
+    if RegKeyExists(HKCU, KeptSettingsKey + '\Tuning') then
+      RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey + '\Tuning');
+
     if not Exec(ExpandConstant('{sys}\reg.exe'), 'copy "HKCU\' + SettingsKey + '" "HKCU\' + KeptSettingsKey + '" /s /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       ResultCode := -1;
     if ResultCode <> 0 then
@@ -719,13 +735,27 @@ begin
 end;
 
 // InstallDir is setup's own value and goes, as [Registry] says: its line in the list finds no key now.
+// Without the rename the list would delete the settings, so the uninstall stops there unless the person
+// says otherwise; Abort at usUninstall ends it before anything is removed. The AI apps have lost their
+// entry by then, which the next Outlook start puts back.
 procedure SetSettingsAside;
 begin
   if not RegKeyExists(HKCU, SettingsKey) then
     exit;
-  if RegValueExists(HKCU, SettingsKey, 'InstallDir') then
-    RegDeleteValue(HKCU, SettingsKey, 'InstallDir');
-  RenameSettingsKey(SettingsKey, KeptSettingsName);
+
+  if not RenameSettingsKey(SettingsKey, KeptSettingsName) then
+  begin
+    if UninstallSilent or (MsgBox('OutlookAI could not put your settings in safety: your own prompts and buttons, and your choices.' + #13#10 + #13#10 +
+        'Uninstalling now can delete them. Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES) then
+    begin
+      Log('Settings: they could not be set aside, so the uninstall stops here.');
+      Abort;
+    end;
+    exit;
+  end;
+
+  if RegValueExists(HKCU, KeptSettingsKey, 'InstallDir') then
+    RegDeleteValue(HKCU, KeptSettingsKey, 'InstallDir');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
