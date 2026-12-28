@@ -177,7 +177,8 @@ public sealed class SessionRetryClassificationTests
 
             bool retryable = ComSessionOperations.IsRetryable(method.Name);
             Assert.Equal(
-                retryable ? ComSessionRecovery.RebuildOnce : ComSessionRecovery.None,
+                !retryable ? ComSessionRecovery.None
+                    : method.Name == nameof(IOutlookSession.ReadFolderRows) ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce,
                 gateway.RequestedRecovery);
 
             if (retryable)

@@ -214,13 +214,16 @@ namespace OutlookAI.Core.Com
                 object? store = null;
                 object? start = null;
                 IReadOnlyCollection<string>? syncIssues = null;
+                string? outbox = null;
                 try
                 {
                     if (folderEntryId == null)
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        syncIssues = SpecialFolders.SyncIssuesEntryIds(new ComSpecialFolderStore(store, _namespace!, storeEntryId));
+                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId);
+                        syncIssues = SpecialFolders.SyncIssuesEntryIds(special);
+                        SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }
                     else
                     {
@@ -232,7 +235,7 @@ namespace OutlookAI.Core.Com
                         throw new InvalidOperationException("Outlook opens no folder with this id.");
                     }
 
-                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues);
+                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues, outbox);
                 }
                 finally
                 {
@@ -248,9 +251,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static ComFolderCounts CountFrom(
             object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
-            IReadOnlyCollection<string>? syncIssues = null)
+            IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null)
         {
-            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>());
+            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId);
             if (ownEntryId != null)
             {
                 counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId, isSyncIssues: false);
@@ -274,14 +277,16 @@ namespace OutlookAI.Core.Com
             private readonly bool _untilMail;
             private readonly int _timeBudgetMs;
             private readonly IReadOnlyCollection<string> _syncIssues;
+            private readonly string? _outboxEntryId;
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
             private bool _allRead = true;
             private bool _mailFound;
             private bool _timeUsedUp;
 
-            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues)
+            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId)
             {
+                _outboxEntryId = outboxEntryId;
                 _syncIssues = syncIssues;
                 _maxFolders = maxFolders;
                 _untilMail = untilMail;
@@ -295,8 +300,9 @@ namespace OutlookAI.Core.Com
 
             internal void Add(object folder, string path, FolderFacts facts, string? entryId, bool isSyncIssues)
             {
-                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues));
-                _mailFound = _untilMail && !isSyncIssues && HoldsMail(folder, facts);
+                bool isOutbox = entryId != null && string.Equals(entryId, _outboxEntryId, StringComparison.OrdinalIgnoreCase);
+                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
+                _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder, facts);
             }
 
             /// <summary>Adds every folder below this one.</summary>
@@ -475,39 +481,51 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
-                object? folder = null;
-                object? table = null;
+                Stopwatch clock = Stopwatch.StartNew();
+                string about = folderEntryId + "/" + storeEntryId;
+                bool more = false;
                 try
                 {
-                    folder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
-                        ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
-                    table = ((dynamic)folder).GetTable();
-                    dynamic t = table!;
-                    SetTableColumns(table!, FolderRowColumns);
-
-                    int left = skipRows;
-                    while (left > 0 && !(bool)t.EndOfTable)
+                    if (_reading == null || _readingAbout != about || !_reading.GoesOnAt(skipRows))
                     {
-                        left -= ReadTableRows(t, Math.Min(left, TableRowsPerCall)).GetLength(0);
+                        EndReading();
+                        _readFolder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
+                            ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
+                        _readTable = ((dynamic)_readFolder).GetTable();
+                        dynamic t = _readTable!;
+                        SetTableColumns(_readTable!, FolderRowColumns);
+                        _readingAbout = about;
+                        _reading = new FolderReading(() => (bool)t.EndOfTable, rows => FolderRowsOf(ReadTableRows(t, rows)));
                     }
 
-                    List<ComFolderRow> rows = new List<ComFolderRow>();
-                    long bytes = 0;
-                    while (bytes < SweepBodyBytesBudget && !(bool)t.EndOfTable)
-                    {
-                        List<ComFolderRow> read = FolderRowsOf(ReadTableRows(t, TableRowsPerCall));
-                        rows.AddRange(read);
-                        bytes += read.Sum(EncodedRowByteCeiling);
-                    }
-
-                    return new ComFolderRows(rows, !(bool)t.EndOfTable);
+                    ComFolderRows page = _reading.Step(skipRows, SweepBodyBytesBudget, EncodedRowByteCeiling, () => clock.ElapsedMilliseconds);
+                    more = page.More;
+                    return page;
                 }
                 finally
                 {
-                    Release(table);
-                    Release(folder);
+                    if (!more)
+                    {
+                        EndReading();
+                    }
                 }
             });
+        }
+
+        // STA-side: the folder whose table ReadFolderRows stopped in, for the call that goes on there.
+        private FolderReading? _reading;
+        private string? _readingAbout;
+        private object? _readFolder;
+        private object? _readTable;
+
+        /// <summary>STA-side: lets go of the table a reading stopped in.</summary>
+        private void EndReading()
+        {
+            _reading = null;
+            Release(_readTable);
+            Release(_readFolder);
+            _readTable = null;
+            _readFolder = null;
         }
 
         /// <summary>
@@ -517,9 +535,8 @@ namespace OutlookAI.Core.Com
         private const int RowBytesBesideTheTexts = 200;
 
         /// <summary>
-        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends once these reach half of what
-        /// one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep): at some 300 to 400 bytes a mail that is
-        /// about a hundred thousand mails, so nearly every folder is one page. Pure.
+        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends at the latest once these reach half of
+        /// what one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep). Pure.
         /// </summary>
         internal static long EncodedRowByteCeiling(ComFolderRow row)
         {

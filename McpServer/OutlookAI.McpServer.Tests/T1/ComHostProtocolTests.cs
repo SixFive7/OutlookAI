@@ -705,7 +705,8 @@ public sealed class ComHostProtocolTests
         Assert.Equal("COMException 0x8004011D", unopened.OpenFailure);
 
         ComSweepResult sweep = RoundTrip(new ComSweepResult(
-            Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 4, storesUnopened: new[] { "(store 2, would not open): it answered X" }));
+            Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 4, storesUnopened: new[] { "(store 2, would not open): it answered X" }, foldersReadWhole: new[] { "0A" }));
+        Assert.Equal("0A", Assert.Single(sweep.FoldersReadWhole));
         Assert.Equal("(store 2, would not open): it answered X", Assert.Single(sweep.StoresUnopened));
 
         // And absent, an empty list - every reader reads it without a null check.

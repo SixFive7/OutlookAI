@@ -5,8 +5,9 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// What stands for a mailbox Outlook lists and does not open (question 270). It gives no id and no name, so it goes by
-    /// what is the same again after a restart of Outlook: its place in the list, and the error it answers with. A mailbox at
-    /// that place which fails in another way is not taken for it, so a yes covers no mailbox but the one it was given for. Pure.
+    /// what is the same again after a restart of Outlook: its place in the list, and the error it answers with. One that fails in
+    /// another way is not taken for it. Another mailbox that comes to that place and gives the same error is: nothing tells the two
+    /// apart, and a yes given for the one covers the other. Every answer names the place it leaves out. Pure.
     /// </summary>
     public static class UnopenedMailbox
     {

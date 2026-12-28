@@ -406,7 +406,8 @@ internal sealed class SearchWorld
                 }
 
                 Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0]);
-                return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend);
+                return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend,
+                    folder != null && IsOutbox(folder) ? SpecialFolderGuards.TargetIsOutbox : null);
             });
             s.Answering(nameof(IOutlookSession.TryCreateFolder), args => MakeFolder(args!));
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move(args!));
@@ -432,11 +433,11 @@ internal sealed class SearchWorld
             .Where(f => f.OutlookHasIt && (top == null || f.Path == top || (below && f.Path.StartsWith(top + "/", StringComparison.Ordinal))))
             .ToList();
         bool SyncIssues(Folder folder) => top == null && folder.IsSyncIssues;
-        int first = untilMail ? asked.FindIndex(f => f.ForMail && !SyncIssues(f) && f.InOutlook.Count > 0) : -1;
+        int first = untilMail ? asked.FindIndex(f => f.ForMail && !SyncIssues(f) && !IsOutbox(f) && f.InOutlook.Count > 0) : -1;
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
                 .Select(f => new ComFolderCount(
-                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.InOutlook.Count, f.ForMail, SyncIssues(f)))
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.InOutlook.Count, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -512,6 +513,7 @@ internal sealed class SearchWorld
             .ToList();
         List<ComMailBrief> read = new();
         List<string> capped = new();
+        List<string> readWhole = new();
         foreach (Folder folder in folders)
         {
             bool whole = OutlookComSession.IsReadWhole(KindOf(folder));
@@ -522,13 +524,18 @@ internal sealed class SearchWorld
             {
                 capped.Add(folder.Mailbox.Name + "/" + folder.Path);
             }
+            else if (whole)
+            {
+                readWhole.Add(folder.EntryId);
+            }
 
             read.AddRange(found.Select(m => BriefOf(folder, m)));
         }
 
         return new ComSweepResult(
             read, folders.Count, 0, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(), itemCappedFolders: capped,
-            perStore: folders.GroupBy(f => f.Mailbox.Name).Select(g => new ComStoreSweepCounters(g.Key, g.Count(), 0, 0, 0)).ToList());
+            perStore: folders.GroupBy(f => f.Mailbox.Name).Select(g => new ComStoreSweepCounters(g.Key, g.Count(), 0, 0, 0)).ToList(),
+            foldersReadWhole: readWhole);
     }
 
     private static ComMailBrief BriefOf(Folder folder, Mail mail) => new(
@@ -537,6 +544,8 @@ internal sealed class SearchWorld
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.Path);
 
     private static string ClassOf(Mail mail) => mail.NoMail ? "REPORT.IPM.Note.NDR" : "IPM.Note";
+
+    private static bool IsOutbox(Folder folder) => KindOf(folder) == OutlookComSession.WholeSweptFolderKind;
 
     private static string? KindOf(Folder folder) => folder.Path switch
     {

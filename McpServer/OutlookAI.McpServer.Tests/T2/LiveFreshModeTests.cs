@@ -65,11 +65,6 @@ public sealed class LiveFreshModeTests
                 // one SendAndReceive at send time can fetch before the submission is stored.
                 LiveInboxArrival.NudgeIfDue(polls++);
 
-                // D34: the sweep cache would blind rapid re-polls for its ~10 s TTL by
-                // design - this test measures RAW sweep arrival latency, so it clears
-                // the cache before each poll (dedicated cache behavior test:
-                // LiveSweepCacheTests).
-                _fixture.Service.ClearSweepCache();
                 SearchOutcome outcome = _fixture.Service.Search(new SearchRequest
                 {
                     Query = marker,

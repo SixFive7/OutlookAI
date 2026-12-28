@@ -444,7 +444,6 @@ public sealed class LiveDisconnectRecoveryTests
                     }
                     else
                     {
-                        service.ClearSweepCache(); // A <10 s-old cached sweep would mask the degradation path.
                         SearchOutcome degraded = clock.Step(
                             "degraded search while the installer mutex is held (D34)",
                             () => service.Search(new SearchRequest

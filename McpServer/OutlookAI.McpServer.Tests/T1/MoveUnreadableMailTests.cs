@@ -223,8 +223,8 @@ public sealed class MoveUnreadableMailTests
         using MailService service = Refusing(world);
         world.Before = (step, nth) =>
         {
-            // The first list says what is missing for certain, the second is made right before the move.
-            if (step == "mails" && nth == 2)
+            // The first look says what is missing for certain, the second is taken right before the move. Each reads the folder twice.
+            if (step == "mails" && nth == 3)
             {
                 world.Put(inbox, "A mail that has just come in");
             }
@@ -292,7 +292,7 @@ public sealed class MoveUnreadableMailTests
         using MailService service = Refusing(world);
         world.Before = (step, nth) =>
         {
-            if (step == "entries" && nth == 2)
+            if (step == "entries" && nth == 3)
             {
                 world.Index(inbox, inbox.InOutlook.Single(m => m.Subject == "Damaged offer"));
             }
@@ -367,7 +367,7 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder folder, "Damaged offer");
         using MailService service = Refusing(world);
-        world.Before = (step, nth) => folder.HoldsMailToSend = step == "mails" && nth == 2 ? true : folder.HoldsMailToSend;
+        world.Before = (step, nth) => folder.HoldsMailToSend = step == "mails" && nth == 4 ? true : folder.HoldsMailToSend;
 
         NothingHappened(world, folder, NotMoved(service, Move(folder, words: Words)), "mailToSend");
     }

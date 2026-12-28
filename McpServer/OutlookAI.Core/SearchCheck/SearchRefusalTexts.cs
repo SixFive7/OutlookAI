@@ -99,15 +99,6 @@ namespace OutlookAI.Core.SearchCheck
                 : OfMailbox(worst, judged, cannot);
         }
 
-        /// <summary>
-        /// Whether a search refused because of what it read in Outlook: with numbers some seconds old that says nothing, and with
-        /// new ones the same search can answer.
-        /// </summary>
-        internal static bool GoesByNumbers(SearchRefusal refusal)
-        {
-            return refusal.Reason is SearchRemedies.Behind or SearchRemedies.UnreadableMails or NewMailNotReadReason;
-        }
-
         /// <summary>The index gave other numbers after the search than before it, each time it was tried.</summary>
         internal static SearchRefusedException IndexChanging()
         {
@@ -226,6 +217,33 @@ namespace OutlookAI.Core.SearchCheck
                 + (mails == 1 ? "it" : "them") + " after that is not found.";
         }
 
+        /// <summary>
+        /// What an answer says of mail that waits in the Outbox, which never makes one refuse: how many mails were searched as far as
+        /// the folder's table shows them, how many were not read at all, and what to leave alone where a hit is
+        /// <paramref name="amongHits"/>. Empty when there is nothing to say.
+        /// </summary>
+        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long notRead, bool amongHits)
+        {
+            List<string> said = new List<string>();
+            if (readInPart > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(readInPart, "mail") + (readInPart == 1 ? " was" : " were")
+                    + " searched by subject, names and the beginning of the text only.");
+            }
+
+            if (notRead > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
+            }
+
+            if (amongHits)
+            {
+                said.Add(WaitingInTheOutbox);
+            }
+
+            return said;
+        }
+
         /// <summary>What an answer says of hits that wait to be sent.</summary>
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";
@@ -322,7 +340,7 @@ namespace OutlookAI.Core.SearchCheck
                         + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + "."
                         + FiledAsOne(refusal);
                     break;
-                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
+                case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done || worst.FolderMissing == 0:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
                     what = "mail in " + AllFolders(refusal, "or") + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet."
@@ -521,7 +539,9 @@ namespace OutlookAI.Core.SearchCheck
             refusal.FolderId = about?.FolderId;
             refusal.Folders = folders.Count > 1 ? folders : null;
             refusal.InOutlook = folder.InOutlook;
-            refusal.InIndex = folder.InOutlook - standing.FolderMissing;
+
+            // Where no mail is missing it is the index's own number that does not come out. Two equal ones would say that nothing is wrong.
+            refusal.InIndex = standing.FolderMissing > 0 ? folder.InOutlook - standing.FolderMissing : folder.ReadWhole ? folder.InIndex : folder.Held;
         }
 
         /// <summary>Of the folders the refusal is about those these mails stand in, by path; the one it names when that is not known.</summary>

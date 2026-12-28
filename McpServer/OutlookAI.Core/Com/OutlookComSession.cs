@@ -2256,11 +2256,6 @@ namespace OutlookAI.Core.Com
         /// seconds per search. These four cost 135 ms across all 5 stores (86 ms for
         /// the pre-fix Inbox+Sent pair).
         /// </para>
-        /// <para>
-        /// The set is identical for every store, which is what lets a cached all-stores
-        /// sweep serve a store-scoped request (SweepCache): both cover the same folders
-        /// per store.
-        /// </para>
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {
@@ -3082,7 +3077,8 @@ namespace OutlookAI.Core.Com
                 tally.BodyBudgetExhausted,
                 tally.SweepBudgetExpired,
                 tally.SortRefused,
-                storesUnopened);
+                storesUnopened,
+                tally.ReadWhole);
         }
 
         /// <summary>
@@ -3193,7 +3189,10 @@ namespace OutlookAI.Core.Com
             /// The Outbox and Drafts of the store a folder-scoped sweep is in, by which it knows them when it comes to them, with
             /// their kinds; a store-wide sweep asks the store for each. One the store has not, or did not name, is not here.
             /// </summary>
-            internal Dictionary<string, string> FoldersReadWhole { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            internal Dictionary<string, string> FoldersToReadWhole { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>See <see cref="ComSweepResult.FoldersReadWhole"/>.</summary>
+            internal List<string> ReadWhole { get; } = new List<string>();
 
             /// <summary>
             /// Latched once the WHOLE sweep's soft budget is spent, so the walk stopped at a
@@ -3521,7 +3520,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId) == DefaultFolderResolution.Resolved)
                     {
-                        tally.FoldersReadWhole[wholeEntryId!] = folderKind;
+                        tally.FoldersToReadWhole[wholeEntryId!] = folderKind;
                     }
                 }
 
@@ -9154,9 +9153,16 @@ namespace OutlookAI.Core.Com
             string? folderName = TryGetString(() => (string?)folder.Name);
             string? sweptFolderEntryId = TryReadFolderEntryId(folderObject);
             string? wholeKind = IsReadWhole(folderKind) ? folderKind : null;
-            if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
+            if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersToReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
             {
-                return ReadWaitingMail(folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, out rowsUnreadable, out sortApplied);
+                SweepOutcome waiting = ReadWaitingMail(
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, out rowsUnreadable, out sortApplied);
+                if (waiting == SweepOutcome.Complete && rowsUnreadable == 0 && sweptFolderEntryId != null)
+                {
+                    tally.ReadWhole.Add(sweptFolderEntryId);
+                }
+
+                return waiting;
             }
 
             // Year-first UTC literal (DaslDateLiteral). This one is the dangerous one to get
@@ -11165,6 +11171,7 @@ namespace OutlookAI.Core.Com
                     // session that heard Outlook's Quit closes it regardless, so the user's exit wins for every session.
                     LeaveRegistry();
 
+                    EndReading();
                     ComposeSurface.ForgetPin(_composeSurfacePin);
                     Release(_composeSurfacePin);
                     _composeSurfacePin = null;

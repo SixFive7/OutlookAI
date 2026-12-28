@@ -136,7 +136,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>The mailbox as it is now, when it may be left out; what helps instead when it may not.</summary>
         private MailboxStanding OneToLeaveOut(ComStoreDetail store, string name, bool otherFixRefused)
         {
-            SearchStanding standing = _service.LookAt(new SearchCheckScope { StoreEntryId = store.StoreId });
+            SearchStanding standing = _service.LookAt(new SearchCheckScope { StoreEntryId = store.StoreId, Looks = MailByMail.Whole });
             MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault();
             if (mailbox?.CanAnswer == true)
             {

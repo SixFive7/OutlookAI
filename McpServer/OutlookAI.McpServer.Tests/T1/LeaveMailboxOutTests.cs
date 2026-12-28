@@ -403,7 +403,7 @@ public sealed class LeaveMailboxOutTests
     }
 
     [Fact]
-    public void WhenItOpensAgain_ItIsSearched_AndTheAnswerSaysSoOnce()
+    public void WhenAMailboxAtItsPlaceOpens_ItIsSearched_AndIsNotCalledOneThatCameBack()
     {
         using MailService service = WithOneUnopened(out SearchWorld world, out Mailbox unopened);
         LeaveMailboxOut fix = new(service);
@@ -414,9 +414,10 @@ public sealed class LeaveMailboxOutTests
         SearchOutcome answer = service.Search(Request());
         Assert.Equal(new[] { "invoice in order", "invoice in the archive" }, Subjects(answer));
         Assert.Null(answer.NotSearched);
-        Assert.Contains("'Archive' can be searched again and is included from now on.", answer.Advice!);
+
+        // It can be the one that was away, or one that was never away and moved up in the list.
+        Assert.Null(answer.Advice);
         Assert.Empty(service.LeftOut.Read());
-        Assert.Null(service.Search(Request()).Advice);
     }
 
     [Fact]

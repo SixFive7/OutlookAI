@@ -84,8 +84,8 @@ public sealed class SearchCheckTests
             if (sql.Contains("System.DateModified", StringComparison.Ordinal))
             {
                 RowsAskedOf = sql;
-                return Rows.Select(r => IndexRows.Columns(
-                    ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
+                return Rows.Select((r, i) => IndexRows.Columns(
+                    ("SYSTEM.ITEMURL", "mapi16:/row" + i), ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
             }
 
             return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
@@ -538,6 +538,20 @@ public sealed class SearchCheckTests
         // Whether there is any mail: none of theirs is opened to see, or this folder would fail for want of a table.
         ComFolderCounts any = OutlookComSession.CountFrom(new WalkedFolder("top", null, logs), null, true, 100, untilMail: true, timeBudgetMs: 0, new[] { "0logs" });
         Assert.Equal((true, false, 3), (any.AllRead, any.MailFound, any.Folders.Count));
+    }
+
+    [Fact]
+    public void TheCount_SaysWhichFolderIsTheOutbox_AndTakesNothingInItForAMail()
+    {
+        ComFolderCounts counts = OutlookComSession.CountFrom(
+            new WalkedFolder("top", null, new WalkedFolder("1"), new WalkedFolder("to send")), null, true, 100, untilMail: false, timeBudgetMs: 0,
+            outboxEntryId: "0TO SEND");
+        Assert.Equal(new[] { ("1", false), ("to send", true) }, counts.Folders.Select(f => (f.Path, f.IsOutbox)));
+
+        // It is not opened to see whether a mail is there, or this folder would fail for want of a table.
+        ComFolderCounts any = OutlookComSession.CountFrom(
+            new WalkedFolder("top", null, new WalkedFolder("to send")), null, true, 100, untilMail: true, timeBudgetMs: 0, outboxEntryId: "0to send");
+        Assert.Equal((true, false, 1), (any.AllRead, any.MailFound, any.Folders.Count));
     }
 
     [Fact]
@@ -1114,7 +1128,6 @@ public sealed class SearchCheckTests
     [Trait("TimeZone", "Machine")]
     [InlineData(1, 6)]
     [InlineData(2, 7)]
-    [InlineData(int.MaxValue, 8)]
     public void AFolderThatShiftsBetweenTwoPages_IsReadAgainOnce_AndNoMailIsEverNamedForBeingReadTwice(int shifts, int calls)
     {
         // Two equal mails need two entries in the index, so a mail that was read twice would be named as missing.
@@ -1142,6 +1155,46 @@ public sealed class SearchCheckTests
         Assert.Equal((2, calls), (asked.Count(s => s == 0), asked.Count));
     }
 
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMailThatGoesBetweenTwoPages_HidesNoOther_AndAFolderThatNeverStandsStillIsNotCompared(bool standsStill)
+    {
+        // The first mail goes once the first page was read, and every row after it moves one place up.
+        ComFolderRow Of(string id) => new(id, "Mail " + id, "IPM.Note", 100, Noon, Noon);
+        List<ComFolderRow> mails = Enumerable.Range(1, 12).Select(i => Of(i.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        CountedIndex index = TwoIndexedFiles();
+        index.Rows.AddRange(mails.Select(m => (m.Subject!, 100L)));
+        int gone = 0;
+        using MailService service = Service(
+            Session(
+                new[] { DataFile(Mail) }, new Dictionary<string, StandInFolder[]> { [DataFileId(Mail)] = new[] { Folder(Mail, "Inbox", 12) } },
+                page: (_, skip) =>
+                {
+                    if (skip > 0 && (gone == 0 || !standsStill))
+                    {
+                        mails.RemoveAt(0);
+                        gone++;
+                    }
+
+                    return Page(mails.ToArray(), skip);
+                }),
+            index, new FakeWindowsSearch(Idle()));
+
+        if (standsStill)
+        {
+            MissingMailsView found = service.FindMissingMails(TestFolders.FolderId(Mail, "Inbox"));
+            Assert.Empty(found.Missing);
+            Assert.Equal((11, "Mail 1"), (found.InOutlook, Assert.Single(found.LeftoverEntries).Subject));
+        }
+        else
+        {
+            // Read twice, and mail went each time: an entry whose mail was passed over would look like one that is left over.
+            Assert.Contains("each time", Assert.Throws<InvalidOperationException>(() => service.FindMissingMails(TestFolders.FolderId(Mail, "Inbox"))).Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void WhatTheCheckReadsFromOutlook_CrossesToTheServerUnchanged()
     {
@@ -1159,10 +1212,11 @@ public sealed class SearchCheckTests
             rows.Rows.Select(r => (r.EntryId, r.Subject, r.MessageClass, r.Size, r.ReceivedUtc, r.ModifiedUtc)));
         Assert.Equal(DateTimeKind.Utc, rows.Rows[0].ReceivedUtc!.Value.Kind);
 
-        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true) }, allRead: false, mailFound: true, timeUsedUp: true));
+        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true));
         Assert.Equal((false, true, true), (counts.AllRead, counts.MailFound, counts.TimeUsedUp));
         ComFolderCount old = Assert.Single(counts.Folders);
-        Assert.Equal(("Contacts/Old", "Old", "01", null, false, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues));
+        Assert.Equal(
+            ("Contacts/Old", "Old", "01", null, false, true, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues, old.IsOutbox));
     }
 
     [Fact]

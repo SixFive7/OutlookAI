@@ -35,17 +35,14 @@ internal static class ServerRuntime
         () => new RemoteComGateway(allowStartingOutlook: true), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Lazy<MailService> LazyService = new(
-        () =>
-        {
-            MailService service = new(LazyGateway.Value);
-            service.LookAtEachFolderOnce();
-            return service;
-        },
-        LazyThreadSafetyMode.ExecutionAndPublication);
+        () => new MailService(LazyGateway.Value), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static int _released;
 
     internal static MailService Service => LazyService.Value;
+
+    /// <summary><see cref="MailService.SomebodyWaits"/>; null before the first tool that needs the service, which is not made for this.</summary>
+    internal static IDisposable? SomebodyWaits() => LazyService.IsValueCreated ? LazyService.Value.SomebodyWaits() : null;
 
     /// <summary>The COM-host gateway, for health reporting that must not go through the service layer.</summary>
     internal static RemoteComGateway Gateway => LazyGateway.Value;
@@ -1224,6 +1221,7 @@ public static partial class OutlookTools
         // failure that carries no operation name of its own - a bare COMException, a stray
         // cancellation - can still be told apart from a read.
         using IDisposable trace = ComHostRequestContext.TraceOperations();
+        using IDisposable? first = ServerRuntime.SomebodyWaits();
         try
         {
             // The ambient context is established here, on the caller's execution context,

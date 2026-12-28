@@ -118,6 +118,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 StoreEntryId = folder.StoreEntryId,
                 FolderEntryId = folder.EntryId,
                 IncludeSubfolders = false,
+                Looks = MailByMail.Whole,
             });
             MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault();
             if (mailbox?.Verdict == SearchVerdict.UnreadableMails)

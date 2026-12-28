@@ -1782,11 +1782,8 @@ namespace OutlookAI.Core.Com
     /// One store's share of a sweep's folder counters.
     /// <para>
     /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not - and a cached all-stores sweep may serve
-    /// a store-scoped search (SweepCache), which then reported another store's unreadable
-    /// folder as this search's coverage gap. Since those counters drive the coverage codes
-    /// they also drive <c>degraded</c>, the one field the search tool tells an agent to
-    /// relay, so the mis-attribution was visible to the user.
+    /// <c>store/path</c>), the counters were not. They drive the coverage codes and with them
+    /// <c>degraded</c>, so another store's unreadable folder must not count as this search's gap.
     /// </para>
     /// </summary>
     public sealed class ComStoreSweepCounters
@@ -1854,8 +1851,10 @@ namespace OutlookAI.Core.Com
             bool bodyBudgetExhausted = false,
             bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
-            IReadOnlyList<string>? storesUnopened = null)
+            IReadOnlyList<string>? storesUnopened = null,
+            IReadOnlyList<string>? foldersReadWhole = null)
         {
+            FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
             SweepBudgetExpired = sweepBudgetExpired;
@@ -1916,6 +1915,12 @@ namespace OutlookAI.Core.Com
         /// leaves such a store alone, as it leaves an unnamed one, and lists none.
         /// </summary>
         public IReadOnlyList<string> StoresUnopened { get; }
+
+        /// <summary>
+        /// The entry ids of the folders that were read from their first item to their last, whenever each was written - the Outbox and
+        /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
+        /// </summary>
+        public IReadOnlyList<string> FoldersReadWhole { get; }
 
         /// <summary>
         /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the

@@ -14,19 +14,13 @@ using static OutlookAI.McpServer.Tests.AliceMailbox;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Two things a search did and never said: WHAT text each tier matched (gap B4), and that the
-/// freshness sweep it reports may have run seconds ago rather than now (gap E3). Plus the last silent clamp on this surface, <c>snippet_chars</c>.
+/// What a search did and never said: WHAT text each tier matched (gap B4). Plus the last silent clamp on this surface,
+/// <c>snippet_chars</c>.
 /// <para>
 /// B4 - <c>search_in: "body"</c> names two different bodies. The index matches
 /// <c>System.Search.Contents</c>, which is the body stream PLUS attachment text; the sweep
 /// reads <c>MailItem.Body</c> through Outlook, and no attachment. Only the README said so. (Gap
 /// B5, that the two matched words differently, is closed: <see cref="SearchWords"/> is both's rule.)
-/// </para>
-/// <para>
-/// E3 - a sweep served from the ~10 s cache did its live check of Outlook up to that long ago,
-/// so an arrival inside the window is in neither tier. <c>sweep.cached</c> and
-/// <c>sweep.cacheAgeSeconds</c> have always been in the payload; they sat beside
-/// <c>freshness: "live"</c>, which is the one word an agent reads as "nothing is missing".
 /// </para>
 /// <para>
 /// Driven through the real <see cref="MailService"/> against a stand-in session and a stand-in
@@ -97,81 +91,16 @@ public sealed class TierSemanticsReportingTests
         Assert.Null(outcome.Sweep!.BodyTextScope);
     }
 
-    // ================================================== E3: the sweep that already ran
-
-    [Fact]
-    public void ACachedSweep_RaisesItsCode_AndMakesTheSearchPartial()
-    {
-        SweepInfo sweep = new SweepInfo
-        {
-            Performed = true,
-            FoldersSwept = 4,
-            Cached = true,
-            CacheAgeSeconds = 7.4,
-        };
-
-        Assert.Contains(FreshMerge.GapCachedSweep, FreshMerge.DescribeCoverageGaps(sweep)!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyFreshness(sweep));
-    }
+    // ======================================================= a sweep that covered its scope
 
     [Fact]
     public void ALiveSweepThatCoveredItsScope_IsStillFullyLive()
     {
-        // The cry-wolf guard: this must fire for a repeat inside the window and for nothing
-        // else, or it devalues every other code on the block.
+        // The cry-wolf guard: a code that is raised here devalues every other one.
         SweepInfo sweep = new SweepInfo { Performed = true, FoldersSwept = 4 };
 
         Assert.Null(FreshMerge.DescribeCoverageGaps(sweep));
         Assert.Equal(FreshMerge.FreshnessLive, FreshMerge.ClassifyFreshness(sweep));
-    }
-
-    [Fact]
-    public void TheCachedSentence_QuotesTheAge_TheTtl_AndSaysTheHoleClosesItself()
-    {
-        SweepInfo sweep = new SweepInfo
-        {
-            Performed = true,
-            FoldersSwept = 4,
-            Cached = true,
-            CacheAgeSeconds = 7.4,
-            CoverageGaps = new[] { FreshMerge.GapCachedSweep },
-        };
-
-        string line = Assert.Single(MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped: false));
-
-        Assert.Contains("7.4 s ago", line, StringComparison.Ordinal);
-        Assert.Contains("10 s", line, StringComparison.Ordinal);
-        Assert.Contains("closes by itself", line, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheSecondOfTwoRapidSearches_SaysItsSweepWasNotRunAgain()
-    {
-        // End to end, and the state the cache exists to produce: two searches inside the TTL,
-        // the second served from the first's sweep. Before this the second answered
-        // freshness "live" with nothing but a cache age to contradict it.
-        //
-        // STORE-SCOPED deliberately, and it was not an arbitrary fixture choice: an unscoped
-        // search used to key the cache on a window base recomputed from the wall clock every
-        // call, so no two unscoped searches shared a key and none of them could ever hit. That
-        // defect is fixed (the unscoped key is the profile frontier again) and pinned in
-        // T1/SweepCacheKeyTests; this test pins the REPORTING, which is the same either way.
-        using MailService service = Service(Index(), Sweep);
-
-        SearchOutcome first = service.Search(ScopedRequest());
-        SearchOutcome second = service.Search(ScopedRequest());
-
-        Assert.Null(first.Sweep!.Cached);
-        Assert.Equal(FreshMerge.FreshnessLive, first.Freshness);
-
-        Assert.True(second.Sweep!.Cached);
-        Assert.Contains(FreshMerge.GapCachedSweep, second.Sweep.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, second.Freshness);
-        Assert.True(second.Degraded);
-        Assert.Contains(
-            second.Advice!,
-            a => a.Contains("served from cache", StringComparison.Ordinal));
     }
 
     // ============================================== the last silent clamp on this surface

@@ -49,8 +49,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Creates a count.</summary>
         public OutlookFolderCount(
             string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true, bool readWhole = false,
-            bool isSyncIssues = false)
+            bool isSyncIssues = false, bool isOutbox = false)
         {
+            IsOutbox = isOutbox;
             IsSyncIssues = isSyncIssues;
             ReadWhole = readWhole;
             IsMailFolder = isMailFolder;
@@ -94,6 +95,19 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether it is "Sync Issues" or stands below it; see <see cref="MailboxToJudge.SyncIssues"/>.</summary>
         internal bool IsSyncIssues { get; }
+
+        /// <summary>
+        /// Whether it is the Outbox. A search reads the mails that wait there from Outlook itself, as far as their table goes, and says
+        /// so (<see cref="SearchRefusalTexts.OfWaitingMail"/>). Windows Search may never take one of them in, so the folder is not
+        /// compared, never makes a search refuse, and nothing the index holds of it is a hit.
+        /// </summary>
+        internal bool IsOutbox { get; }
+
+        /// <summary>The same folder with other numbers.</summary>
+        internal OutlookFolderCount With(long? items, long? foundWithNewMail, bool readWhole = false)
+        {
+            return new OutlookFolderCount(Path, Name, EntryId, items, foundWithNewMail, IsMailFolder, readWhole, IsSyncIssues, IsOutbox);
+        }
     }
 
     /// <summary>One mailbox to judge.</summary>
@@ -483,7 +497,7 @@ namespace OutlookAI.Core.SearchCheck
 
             internal long? FoundWithNewMail { get; private set; }
 
-            /// <summary>Whether any of the folders behind it is for mail.</summary>
+            /// <summary>Whether any of the folders behind it is for mail and compared.</summary>
             internal bool HoldsMail { get; private set; }
 
             /// <summary>Whether all of them were read whole from Outlook.</summary>
@@ -493,6 +507,11 @@ namespace OutlookAI.Core.SearchCheck
 
             internal void Add(OutlookFolderCount folder)
             {
+                if (folder.IsOutbox)
+                {
+                    return;
+                }
+
                 Items = Items.HasValue && folder.Items.HasValue ? Items.Value + folder.Items.Value : (long?)null;
                 FoundWithNewMail ??= folder.FoundWithNewMail;
                 HoldsMail |= folder.IsMailFolder;

@@ -470,6 +470,20 @@ public sealed class SearchRefusalTextsTests
     }
 
     [Fact]
+    public void WhatWaitsInTheOutbox_IsSaidInTheAnswer_AndOnlyWhereThereIsSomethingToSay()
+    {
+        Assert.Empty(SearchRefusalTexts.OfWaitingMail(0, 0, amongHits: false));
+        Assert.Equal(
+            new[]
+            {
+                "Of the mail waiting in the Outbox to be sent, 3 mails were searched by subject, names and the beginning of the text only.",
+                "Of the mail waiting in the Outbox to be sent, 1 mail was not searched.",
+                SearchRefusalTexts.WaitingInTheOutbox,
+            },
+            SearchRefusalTexts.OfWaitingMail(3, 1, amongHits: true));
+    }
+
+    [Fact]
     public void AMailboxLeftOut_SaysSinceWhenAndWhy_AndHowItIsTakenBack()
     {
         LeftOutMailbox one = new() { StoreEntryId = "AA", Name = "Archive", Reason = "unreadableMails", SinceUtc = new DateTime(2026, 6, 28, 9, 0, 0, DateTimeKind.Utc) };

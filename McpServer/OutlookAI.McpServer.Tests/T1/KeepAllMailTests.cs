@@ -55,9 +55,9 @@ public sealed class KeepAllMailTests
         /// <summary>The user sets the account's period in Outlook, by hand.</summary>
         internal void SetByHand(int months) => World.Profile.AddAccount(Alice, months);
 
-        /// <summary>What answers over this mailbox say of older mail that is still to come.</summary>
+        /// <summary>What the answer to a search says of older mail that is still to come; one that is refused fails the test.</summary>
         internal string? StillComing(Mailbox? of = null) =>
-            Service.LookAt(new SearchCheckScope { StoreEntryId = (of ?? Account).StoreEntryId }).Mailboxes.Single().Compared.Mailbox.StillComing;
+            Service.Search(Request((of ?? Account).Id)).Advice?.SingleOrDefault(a => a.Contains("still be fetching", StringComparison.Ordinal));
 
         internal SearchFixOutcome Fix(string? token = null, string? words = null, Mailbox? of = null) =>
             Service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, ConfirmToken = token, UserDirection = words });
@@ -226,6 +226,13 @@ public sealed class KeepAllMailTests
         scene.World.RestartOutlook();
         Assert.Empty(scene.Service.Search(Request(sales.Id)).Hits);
         Assert.NotNull(scene.StillComing(sales));
+
+        // A search over everything answers as well, and says it of each.
+        SearchOutcome all = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice one" }, Subjects(all));
+        Assert.Equal(
+            new[] { StillFetching, StillFetching.Replace(Alice, "Sales", StringComparison.Ordinal) },
+            all.Advice!.Where(a => a.Contains("still be fetching", StringComparison.Ordinal)).Order(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>What was noted decides whether a mailbox is whole, so where it does not read the mailbox is not called that.</summary>
