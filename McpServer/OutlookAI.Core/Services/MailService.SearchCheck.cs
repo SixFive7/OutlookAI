@@ -465,14 +465,15 @@ namespace OutlookAI.Core.Services
             HashSet<string>? there = pairs.Missing.Count == 0
                 ? null
                 : new HashSet<string>(ReadAll().Select(r => r.Mail.EntryId), StringComparer.OrdinalIgnoreCase);
+            List<MissingMailView> missing = pairs.Missing.Where(m => there!.Contains(m.EntryId)).Select(Describe).ToList();
             MissingMailView Describe(ComFolderRow mail) => DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath));
             return new MissingMailsView
             {
                 Folder = folderPath,
                 Store = mailbox.Name,
-                InOutlook = mails.Count,
+                InOutlook = mails.Count - (pairs.Missing.Count - missing.Count),
                 InIndex = entries.Count,
-                Missing = pairs.Missing.Where(m => there!.Contains(m.EntryId)).Select(Describe).ToList(),
+                Missing = missing,
                 IndexedAsTheyWere = pairs.IndexedAsItWas.Select(Describe).ToList(),
                 Leftovers = pairs.Leftovers,
                 LeftoverEntries = pairs.LeftoverEntries,

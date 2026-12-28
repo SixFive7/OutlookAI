@@ -1,20 +1,18 @@
 # TODO
 
 - [ ] **Search answers or refuses: what nobody has seen or measured yet (Q260 (e), Q270; `QUESTIONS.md` decision log).**
-  The searches, the refusals and `fix_search` are built. Left:
-  (1) a test machine whose index is stopped, stuck, half built, missing a mail or missing a mailbox has to get a refusal
-  each time, and a healthy one answers. (2) The restart of Windows Search has to be seen on a test machine: a service that
-  is off, one that is stuck, the question for administrator rights, a service that depends on it. (3) Whether Outlook
-  fetches the older mail after `keep_all_mail` is not measured, and no way is known to see when it has it all: until then
-  every answer says for three days that older mail may be missing (`OfflinePeriodHistory`). The server's own number of
-  mails per folder would do away with the three days, if Outlook gives it. (4) Windows can file an attachment without its
-  text, and no number shows that; no sign of it in the index is known. (5) "Sync Issues" is left out of a search over a
-  mailbox (`OutlookComSession.LeftOutOfAWholeMailbox`) and the answer says so; if Outlook's own search box finds mail
-  there, it comes in. (6) What a look at a folder found, and since when its two numbers differ, are in one server's memory,
-  so the first search of a new chat refuses for a time over a mailbox with entries of mail that is gone in a folder of more
-  than 10,000 mails. If the index and Outlook say at the first look that a difference is final, `DifferenceWatch` and
-  `WindowsSearchWatch` go; if not, that memory goes where every server reads it. Done when (1) to (3) have been seen on a
-  machine and (4) to (6) are measured or decided.
+  The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
+  built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
+  restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
+  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
+  `keep_all_mail` is not measured, and until it has it all every answer says for three days that older mail may be
+  missing (`OfflinePeriodHistory`). The server's own number of mails per folder, which can be read (measured
+  2026-12-28), takes the place of the three days. (4) Windows can file an attachment without its text, and no number
+  shows that; no sign of it in the index is known. (5) What a look at a folder found, and since when its two numbers
+  differ, are in one server's memory, so the first search of a new chat refuses for a time over a mailbox with entries
+  of mail that is gone in a folder of more than 10,000 mails. If the index and Outlook say at the first look that a
+  difference is final, `DifferenceWatch` and `WindowsSearchWatch` go; if not, that memory goes where every server
+  reads it. Done when (1) to (3) have been seen on a machine and (4) and (5) are measured or decided.
 
 - [ ] **Before the next release: three things on a clean machine that nobody has seen work.** Left over from the
   clean-machine test of August 2026, handed over 2026-12-26 by the chat that ran it. (1) The updater's own last step on

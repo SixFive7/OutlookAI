@@ -9,31 +9,77 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>What one look at every mail of a folder found (<see cref="MissingMails"/>).</summary>
     internal sealed class FolderLook
     {
-        /// <summary>A look taken because of two numbers, which it stands for: while they stay the same it is not taken again.</summary>
-        internal FolderLook(MissingMailsView found, long inOutlook, long inIndex)
-            : this(found, inOutlook, inIndex, found.LeftoverEntries)
-        {
-        }
-
-        private FolderLook(MissingMailsView found, long inOutlook, long inIndex, IReadOnlyList<IndexFolderRow> leftovers)
+        /// <summary>
+        /// A look that began at <paramref name="takenUtc"/>, under the indexer's process <paramref name="indexer"/>: one that was started
+        /// anew is told again what the one before had been told. <paramref name="before"/> is the look before it, and
+        /// <paramref name="stood"/> how long the folder's two numbers had stood apart.
+        /// </summary>
+        internal FolderLook(MissingMailsView found, DateTime takenUtc, int? indexer, FolderLook? before, TimeSpan stood)
         {
             Found = found;
-            InOutlook = inOutlook;
-            InIndex = inIndex;
-            Leftovers = leftovers;
+            Leftovers = found.LeftoverEntries;
+            TakenUtc = takenUtc;
+            Indexer = indexer;
+
+            // A mail the look before did not find missing has become so since it. If the numbers were these then too, their time says
+            // nothing about this mail, and it counts from now on.
+            FolderLook? known = before?.Indexer == indexer ? before : null;
+            DateTime since = takenUtc - stood;
+            if (known != null)
+            {
+                since = known.IsOf(found.InOutlook, found.InIndex) ? takenUtc : since > known.TakenUtc ? since : known.TakenUtc;
+            }
+
+            MissingSince = found.Missing.ToDictionary(
+                m => m.EntryId,
+                m => known != null && known.MissingSince.TryGetValue(m.EntryId, out DateTime earlier) ? earlier : since,
+                StringComparer.OrdinalIgnoreCase);
         }
+
+        private FolderLook(FolderLook look, IReadOnlyList<IndexFolderRow> leftovers, bool isPast = false)
+        {
+            Found = isPast ? look.Found.With(Array.Empty<MissingMailView>()) : look.Found;
+            Leftovers = leftovers;
+            _isPast = isPast || look._isPast;
+            TakenUtc = look.TakenUtc;
+            Indexer = look.Indexer;
+            MissingSince = isPast ? new Dictionary<string, DateTime>() : look.MissingSince;
+        }
+
+        /// <summary>Whether the folder was found whole after this look, so that only its leftovers still say something.</summary>
+        private readonly bool _isPast;
 
         /// <summary>The look's own report, with the mails the index misses.</summary>
         internal MissingMailsView Found { get; }
 
-        /// <summary>Outlook's number it was taken for.</summary>
-        internal long InOutlook { get; }
-
-        /// <summary>The index's number it was taken for.</summary>
-        internal long InIndex { get; }
-
         /// <summary>The entries of mail that is gone.</summary>
         internal IReadOnlyList<IndexFolderRow> Leftovers { get; }
+
+        /// <summary>When it began.</summary>
+        internal DateTime TakenUtc { get; }
+
+        /// <summary>The process of the indexer that ran then.</summary>
+        internal int? Indexer { get; }
+
+        /// <summary>Since when each of the mails it found missing has been, as far as the looks of this server show, by entry id.</summary>
+        internal IReadOnlyDictionary<string, DateTime> MissingSince { get; }
+
+        /// <summary>
+        /// Whether it read this many mails and this many entries. A folder that changed while it was read has other numbers by then,
+        /// and the look says nothing about those.
+        /// </summary>
+        internal bool IsOf(long inOutlook, long inIndex) => !_isPast && Found.InOutlook == inOutlook && Found.InIndex == inIndex;
+
+        /// <summary>
+        /// How long the one of <paramref name="mails"/> has been missing that is missing the shortest, while the indexer of process
+        /// <paramref name="indexer"/> ran; zero for one this look did not find.
+        /// </summary>
+        internal TimeSpan MissingFor(IEnumerable<MissingMailView> mails, int? indexer, DateTime nowUtc)
+        {
+            return indexer != Indexer
+                ? TimeSpan.Zero
+                : mails.Select(m => MissingSince.TryGetValue(m.EntryId, out DateTime since) ? nowUtc - since : TimeSpan.Zero).DefaultIfEmpty(TimeSpan.Zero).Min();
+        }
 
         /// <summary>How many of them the index's count of mail from before <paramref name="borderUtc"/> holds, or its whole count when that is null.</summary>
         internal long LeftoversBefore(DateTime? borderUtc)
@@ -41,10 +87,16 @@ namespace OutlookAI.Core.SearchCheck
             return borderUtc == null ? Leftovers.Count : Leftovers.Count(l => l.ReceivedUtc == null || l.ReceivedUtc < borderUtc);
         }
 
+        /// <summary>
+        /// The same look once the index holds the whole folder: what was missing is indexed by now, or gone. A mail that is missing
+        /// later has been so since then, even if it is one of those that were.
+        /// </summary>
+        internal FolderLook NothingMissingAnyMore() => new FolderLook(this, Leftovers, isPast: true);
+
         /// <summary>The same look with only the leftovers the index still holds. The mails it found missing stand for its own two numbers.</summary>
         internal FolderLook KeepOnly(ICollection<string> urls)
         {
-            return new FolderLook(Found, InOutlook, InIndex, Leftovers.Where(l => l.ItemUrl != null && urls.Contains(l.ItemUrl)).ToList());
+            return new FolderLook(this, Leftovers.Where(l => l.ItemUrl != null && urls.Contains(l.ItemUrl)).ToList());
         }
     }
 
