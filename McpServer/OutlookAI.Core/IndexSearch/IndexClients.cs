@@ -140,9 +140,6 @@ namespace OutlookAI.Core.IndexSearch
             {
                 connection = Activator.CreateInstance(connectionType)
                     ?? throw new InvalidOperationException("Failed to create ADODB.Connection.");
-
-                // Recordset.Open runs a statement's text under the connection's limit.
-                connection.CommandTimeout = commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds;
                 connection.Open(OleDbIndexClient.ConnectionString);
 
                 recordset = Activator.CreateInstance(recordsetType)

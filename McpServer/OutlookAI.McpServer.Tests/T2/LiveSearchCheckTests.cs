@@ -60,9 +60,10 @@ public sealed class LiveSearchCheckTests
         Assert.True(check.Mailboxes is { Count: > 0 }, check.Message);
         foreach (MailboxCheckView mailbox in check.Mailboxes!)
         {
-            if (_fixture.Settings.IndexedStores.Contains(mailbox.Store, StringComparer.OrdinalIgnoreCase))
+            if (mailbox.InIndex > 0 || _fixture.Settings.IndexedStores.Contains(mailbox.Store, StringComparer.OrdinalIgnoreCase))
             {
                 Assert.Equal("complete", mailbox.Verdict);
+                Assert.Equal(mailbox.InOutlook, mailbox.InIndex);
             }
             else if (mailbox.InOutlook > 0)
             {
