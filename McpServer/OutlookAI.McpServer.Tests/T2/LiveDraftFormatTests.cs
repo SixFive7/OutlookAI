@@ -9,8 +9,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// The format of a draft in Outlook's own compose window when the pane's AI edits it (question 262): the AI reads bold,
 /// italics, links and lists, what its answer says of them becomes Outlook's own, what it repeats keeps the colours it never
-/// saw, a line that goes or comes leaves its neighbours their paragraph, and one undo takes all of it back. Each reading
-/// goes to the output as well.
+/// saw, a line that goes or comes leaves its neighbours their paragraph, and one undo takes all of it back. The three
+/// tests below it hold what the unit tests' stand-in only supposes of Word: the empty line above a table and what stands
+/// behind Shift+Enter, the document's last paragraph mark, and a reply without a signature. Each reading goes to the
+/// output as well.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -65,7 +67,7 @@ public sealed class LiveDraftFormatTests
                     .Replace("words stay", "words *really* stay", StringComparison.Ordinal)
                     .Replace("- Second", "- Second one\n    - Deeper\n- **Third**", StringComparison.Ordinal)
                     .Replace("2. Two", "2. Two\n3. Three", StringComparison.Ordinal)
-                    .Replace("c=2).", "c=2) and [the other](https://example.com/b).", StringComparison.Ordinal)
+                    .Replace("c=2).", "c=2) and [the other](https://example.com/b#part).", StringComparison.Ordinal)
                     .Replace("here first", "here now", StringComparison.Ordinal)
                     + "\nTo do:\n1. Eins\n2. Zwei\n\nBye");
                 string after = Look(document);
@@ -75,9 +77,11 @@ public sealed class LiveDraftFormatTests
                 }
 
                 Check(after.Contains("list \"3.\"", StringComparison.Ordinal), "an item added to a numbered list counts on");
+                Answers(document, ComposeDocument.ReadDraftText(document));
                 Check(LinkAt(document, "plan") == LinkAt(document, "here") && LinkAt(document, "plan").Contains("plan.docx", StringComparison.Ordinal), "a link to a file stays: " + LinkAt(document, "plan"));
                 Check((bool)((dynamic)document).Undo(1), "something to undo");
-                Check(OpenDraftDocument.Whole(document) == before && Look(document) == look, "one undo takes the text and its format back");
+                Check(OpenDraftDocument.Whole(document) == before && Look(document) == look,
+                    "one undo takes the text and its format back, and the answer that repeated the draft made no step of its own");
 
                 Answers(document, AsRead.Replace("\nLast line", string.Empty, StringComparison.Ordinal));
                 Check(OpenDraftDocument.Whole(document) != before && LookOf(document, "plan") is var plan && look.Contains(plan, StringComparison.Ordinal), "the line above one that goes keeps its paragraph");
@@ -103,6 +107,175 @@ public sealed class LiveDraftFormatTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
         Assert.True(_wrong.Count == 0, "not as it should be:\n" + string.Join("\n", _wrong));
     }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void AnEmptyLineAboveATable_AndWhatStandsBehindShiftEnter_StayAsTheyWere()
+    {
+        const string Html = "<p>Dear all,</p><table border=\"1\"><tr><td>a</td><td>b</td></tr></table><p>Mail anna@example.com on Monday</p>"
+            + "<ul><li>one<br>two</li></ul><p>three</p><p style=\"text-align:center\">Beta</p><p>Gamma</p>";
+        const string Read = "Dear all,\n[[table:1 holding: a | b]]\nMail anna@example.com on Monday\n- one\ntwo\nthree\nBeta\nGamma";
+        using TestSignature signature = TestSignature.Create(Marker);
+        Edits(
+            () => Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-lines"),
+                body: null, display: true, signature: signature.Name, bodyHtml: Html),
+            document =>
+            {
+                Reads(document, Read, "the draft");
+                string spaced = Read.Replace("all,\n", "all,\n\n", StringComparison.Ordinal).Replace("Beta\n", "Beta\n\n", StringComparison.Ordinal)
+                    .Replace("Monday", "Friday", StringComparison.Ordinal);
+                Answers(document, spaced);
+                Check(!LinkAt(document, "anna@example.com").Contains("mailto", StringComparison.OrdinalIgnoreCase), "an address nobody made a link of stays text");
+
+                Answers(document, spaced.Replace("Dear", "Hello", StringComparison.Ordinal).Replace("Beta\n\n", "\nBeta\n", StringComparison.Ordinal));
+                Check(LookOf(document, "Beta").Contains("align 1 ", StringComparison.Ordinal), "a line an empty one moved past keeps its paragraph: " + LookOf(document, "Beta"));
+                string before = OpenDraftDocument.Whole(document);
+
+                string now = ComposeDocument.ReadDraftText(document);
+                foreach (string answer in new[]
+                {
+                    // The item stays one when its second line goes with the paragraph below it, or becomes an item; and a
+                    // line that is a paragraph of its own now is no item.
+                    now.Replace("\ntwo\nthree", string.Empty, StringComparison.Ordinal),
+                    now.Replace("\ntwo\n", "\n- two\n", StringComparison.Ordinal),
+                    now.Replace("- one\ntwo\n", "two\n", StringComparison.Ordinal),
+                })
+                {
+                    Answers(document, answer);
+                    Check((bool)((dynamic)document).Undo(1), "something to undo");
+                    Check(OpenDraftDocument.Whole(document) == before, "one undo takes it back");
+                }
+            });
+    }
+
+    /// <summary>
+    /// Nothing stands behind the draft's last line here but the document's last paragraph mark, which Word does not let go:
+    /// the line that comes to end there keeps its own look, and the last line can be taken out.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void WithoutASignature_TheLastLineCanGo_AndTheOneAboveItKeepsItsLook()
+    {
+        Edits(
+            () => Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-no-signature"),
+                body: null, display: true, signature: "none", bodyHtml: "<p>Dear all,</p><p>Text</p><p>CONFIDENTIAL</p>"),
+            document =>
+            {
+                (_, int end) = OpenDraftDocument.Find(document, "CONFIDENTIAL");
+                int last = ComposeDocument.GetDocumentEnd(document) - 1;
+                Say($"[{end},{last}) stands below the last line, and goes: " + Delete(document, end, last));
+                Say("the last line centred: " + On(document, end, end, range =>
+                {
+                    object? format = null;
+                    try
+                    {
+                        format = range.ParagraphFormat;
+                        ((dynamic)format!).Alignment = 1;
+                    }
+                    finally
+                    {
+                        ComObjects.Release(format);
+                    }
+                }));
+                Reads(document, "Dear all,\nText\nCONFIDENTIAL", "the draft");
+                string before = OpenDraftDocument.Whole(document);
+
+                Answers(document, "Dear all,\nText");
+                Check(LookOf(document, "Text").Contains("align 0 ", StringComparison.Ordinal), "the last line now has its own look: " + LookOf(document, "Text"));
+                Check((bool)((dynamic)document).Undo(1), "something to undo");
+                Check(OpenDraftDocument.Whole(document) == before, "one undo takes it back");
+                Check(LookOf(document, "CONFIDENTIAL").Contains("align 1 ", StringComparison.Ordinal), "with its look: " + LookOf(document, "CONFIDENTIAL"));
+
+                OpenDraftDocument.Select(document, 0, ComposeDocument.GetDocumentEnd(document));
+                using DraftSelection? selection = DraftSelection.Take(document, out string? refusal);
+                Check(selection != null, "everything selected is taken: " + refusal);
+                if (selection != null)
+                {
+                    (bool written, string? error) = selection.Replace(document, "Dear all,", DraftWriteOptions.KeepEverything, out _);
+                    Check(written, "everything selected becomes one line: " + error);
+                    Reads(document, "Dear all,", "the answer to the selection");
+                }
+            });
+    }
+
+    /// <summary>A person typed right above the quoted mail, with no empty line left: no edit puts one there.</summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "Transport")]
+    public void AReplyWithoutASignature_GetsNoEmptyParagraphAboveTheQuotedMail()
+    {
+        string subject = _fixture.TaggedSubject("draft-reply-seed");
+        DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The mail to reply to. " + Marker, attachmentPath: null);
+        string seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc).EntryId;
+        Edits(
+            () => Service.ReplyDraft(seed, "Agreed.", replyAll: false, display: true, signature: "none"),
+            document =>
+            {
+                Say(OpenDraftDocument.Whole(document));
+                (_, int end) = OpenDraftDocument.Find(document, "Agreed.");
+                string below = ComposeDocument.RangeText(document, end, end + 12);
+                int blank = below.Length - below.TrimStart('\r', '\u00A0').Length;
+                Say("below the text stands \"" + OpenDraftDocument.Escaped(below) + "\"; the empty paragraphs go: " + Delete(document, end, end + blank - 1));
+                string before = OpenDraftDocument.Whole(document);
+                Check(ComposeDocument.RangeText(document, end, end + 2) is ['\r', > ' '], "the quoted mail starts right below the text");
+
+                Answers(document, "Agreed.");
+                Check(OpenDraftDocument.Whole(document) == before, "an answer that repeats the draft changes nothing");
+                foreach (string answer in new[] { "Agreed!", "Agreed!\nUntil Monday", "- Agreed\n- Until Monday" })
+                {
+                    Answers(document, answer);
+                    (_, int now) = OpenDraftDocument.Find(document, answer.Split('\n', '-')[^1].Trim());
+                    Check(ComposeDocument.RangeText(document, now, now + 2) is ['\r', > ' '], "nothing comes between the text and the quoted mail");
+                }
+
+                Say(OpenDraftDocument.Whole(document));
+            });
+    }
+
+    /// <summary>Makes a draft, has <paramref name="work"/> done in its open window, and takes it away again.</summary>
+    private void Edits(Func<DraftOutcome> make, Action<object> work)
+    {
+        DraftOutcome? draft = null;
+        try
+        {
+            draft = make();
+            In(draft, work);
+        }
+        finally
+        {
+            if (draft != null)
+            {
+                LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            }
+
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+        Assert.True(_wrong.Count == 0, "not as it should be:\n" + string.Join("\n", _wrong));
+    }
+
+    /// <summary>Takes out what stands there. Word deletes the next character when there is nothing.</summary>
+    private static string Delete(object document, int start, int end) =>
+        end > start ? On(document, start, end, range => _ = range.Delete()) : "nothing there";
+
+    /// <summary>Does something to <c>[start, end)</c> as a person would, and says whether Word took it.</summary>
+    private static string On(object document, int start, int end, Action<dynamic> act) => OpenDraftDocument.Try(() =>
+    {
+        object? range = null;
+        try
+        {
+            range = ((dynamic)document).Range(start, end);
+            act(range!);
+            return "done";
+        }
+        finally
+        {
+            ComObjects.Release(range);
+        }
+    });
 
     private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false) =>
         Assert.True(LiveOutlookTestMailer.WorkInOpenDraft(Hub, draft.EntryId, Marker, work, saveAndClose), "no open window shows the draft");
