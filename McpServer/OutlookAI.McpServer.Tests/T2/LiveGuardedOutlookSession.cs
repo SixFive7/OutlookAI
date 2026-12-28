@@ -308,7 +308,47 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
         => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
 
+    /// <inheritdoc/>
+    public ComContactFolders ListContactFolders(string? storeEntryId) => _inner.ListContactFolders(storeEntryId);
+
+    /// <inheritdoc/>
+    public ComContactFolder? TryDescribeContactFolder(string folderEntryId, out string? error)
+        => _inner.TryDescribeContactFolder(folderEntryId, out error);
+
+    /// <inheritdoc/>
+    public ComContactRows ReadContactRows(string folderEntryId, string? storeEntryId, int skipRows)
+        => _inner.ReadContactRows(folderEntryId, storeEntryId, skipRows);
+
+    /// <inheritdoc/>
+    public ComContact? TryReadContact(string entryIdHex, string? storeId, out string? error)
+        => _inner.TryReadContact(entryIdHex, storeId, out error);
+
     // ---------------------------------------------------------------- writes: checked first
+
+    // Every contact write is refused until this run's own contacts can be told from a person's.
+
+    /// <inheritdoc/>
+    public ComContactCopy? TryCopyContact(string entryIdHex, string? storeId, string directory, string name, out string? error)
+        => throw RefuseContact();
+
+    /// <inheritdoc/>
+    public ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error)
+        => throw RefuseContact();
+
+    /// <inheritdoc/>
+    public ComContact? TryChangeContact(
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, IReadOnlyDictionary<string, string> values, out string? error)
+        => throw RefuseContact();
+
+    /// <inheritdoc/>
+    public ComContact? TryMoveContact(
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+        => throw RefuseContact();
+
+    /// <inheritdoc/>
+    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error) => throw RefuseContact();
+
+    private static InvalidOperationException RefuseContact() => new(LiveRunItemCheck.Refused + ": no contact may be written here.");
 
     /// <inheritdoc/>
     public ComOpenResult? TryDisplayItem(string entryIdHex, string? storeId, out string? error)

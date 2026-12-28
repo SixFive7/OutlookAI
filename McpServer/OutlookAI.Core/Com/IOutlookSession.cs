@@ -328,5 +328,69 @@ namespace OutlookAI.Core.Com
         /// anew, so a mail that comes in or goes between two calls shifts the rows. Throws when no folder has the id.
         /// </summary>
         ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows);
+
+        /// <summary>
+        /// The contacts folders of one mailbox - named by <c>Store.StoreID</c> - or of every mailbox when null: the folders whose
+        /// container class is <c>IPF.Contact</c>, without those Outlook hides for itself, without search folders and without
+        /// what lies under Deleted Items. Public folders are named in <see cref="ComContactFolders.NotRead"/> and not walked.
+        /// Read-only.
+        /// </summary>
+        ComContactFolders ListContactFolders(string? storeEntryId);
+
+        /// <summary>
+        /// Opens one contacts folder by its entry id. Read-only. Null with <paramref name="error"/> <c>FolderNotFound</c>, or
+        /// <c>NotAContactsFolder</c> for a folder of another kind.
+        /// </summary>
+        ComContactFolder? TryDescribeContactFolder(string folderEntryId, out string? error);
+
+        /// <summary>
+        /// One page of a contacts folder's own table, from row <paramref name="skipRows"/> on: the fields a list shows, and no
+        /// contact is opened. The page ends with the folder, or where the answer would come near the largest one the Outlook
+        /// helper may send. Throws when no folder has the id.
+        /// </summary>
+        ComContactRows ReadContactRows(string folderEntryId, string? storeEntryId, int skipRows);
+
+        /// <summary>
+        /// Opens one contact or contact group and reads every filled field. Read-only. Null with <paramref name="error"/>
+        /// <c>ItemNotFound</c> or <c>NotAContact</c>.
+        /// </summary>
+        ComContact? TryReadContact(string entryIdHex, string? storeId, out string? error);
+
+        /// <summary>
+        /// Copies one contact whole to files in <paramref name="directory"/>, OutlookAI's own folder of a run of changes, under
+        /// <paramref name="name"/>: Outlook's own file of it, its notes with their formatting, and its picture. The contact is
+        /// not changed.
+        /// </summary>
+        ComContactCopy? TryCopyContact(string entryIdHex, string? storeId, string directory, string name, out string? error);
+
+        /// <summary>
+        /// Creates one contact - or a contact group, when <paramref name="values"/> has <c>DLName</c> - in the folder
+        /// <paramref name="folderEntryId"/>, and reads it back. <paramref name="values"/> are by the names and in the text
+        /// form of <c>ContactFields</c>.
+        /// </summary>
+        /// <param name="savedEntryId">The new contact's entry id as soon as it was saved, reported also when a later step fails.</param>
+        ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error);
+
+        /// <summary>
+        /// Sets these fields of one contact, saves it and reads it back; an empty value empties the field and the others stay as
+        /// they are. Refused with nothing written when it changed since <paramref name="expectedModifiedUtc"/>
+        /// (<c>ChangedSince</c>), and when a window has it open with edits that are not saved (<c>OpenWithUnsavedEdits</c>).
+        /// </summary>
+        ComContact? TryChangeContact(
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, IReadOnlyDictionary<string, string> values, out string? error);
+
+        /// <summary>
+        /// Moves one contact to the contacts folder <paramref name="targetFolderEntryId"/>, in its own mailbox or another, or to
+        /// the Deleted Items of its own mailbox when that is null, and reads it back there under its new entry id. Refused as
+        /// <see cref="TryChangeContact"/> is. Nothing is ever deleted for good.
+        /// </summary>
+        ComContact? TryMoveContact(
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error);
+
+        /// <summary>
+        /// Makes a contact again in the folder <paramref name="folderEntryId"/> from <see cref="ComContactCopy.MessageFile"/>, for
+        /// the undo of a delete whose contact is no longer there.
+        /// </summary>
+        ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error);
     }
 }
