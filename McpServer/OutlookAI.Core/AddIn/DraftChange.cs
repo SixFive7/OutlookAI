@@ -18,11 +18,12 @@ namespace OutlookAI.Core.AddIn
         private static readonly Regex Piece = new Regex(
             ObjectTokens.Any + @"|\n|[^\S\n]+|(?:(?!" + ObjectTokens.Any + @")\S)+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-        private DraftChange(string was, string now, bool inQuotedMail)
+        private DraftChange(string was, string now, bool inQuotedMail, bool inTitle = false)
         {
             Was = was;
             Now = now;
             InQuotedMail = inQuotedMail;
+            InTitle = inTitle;
         }
 
         /// <summary>What stood there; empty when nothing did.</summary>
@@ -34,10 +35,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether it is in the quoted mail and not in the draft's own text.</summary>
         public bool InQuotedMail { get; }
 
-        /// <summary>What changed from one version of a draft to the next, whole lines at a time, first to last.</summary>
+        /// <summary>Whether it is the mail's title.</summary>
+        public bool InTitle { get; }
+
+        /// <summary>What changed from one version of a draft to the next: the title, and whole lines at a time, first to last.</summary>
         public static IReadOnlyList<DraftChange> Between(DraftVersion before, DraftVersion now)
         {
-            return Lines(before.Text, now.Text).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: false))
+            return new[] { new DraftChange((before.Title?.Now ?? "").Trim(), (now.Title?.Now ?? "").Trim(), inQuotedMail: false, inTitle: true) }
+                .Where(_ => !before.HasTheTitleOf(now))
+                .Concat(Lines(before.Text, now.Text).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: false)))
                 .Concat(Lines(before.Thread, now.Thread).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: true)))
                 .Where(c => c.Was.Length > 0 || c.Now.Length > 0)
                 .ToList();

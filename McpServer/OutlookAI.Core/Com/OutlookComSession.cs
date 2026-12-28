@@ -117,22 +117,6 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private const int DiscardRelocateScanCap = 40;
 
-        /// <summary>
-        /// PR_CONVERSATION_TOPIC. The object model exposes ConversationTopic read-only,
-        /// so preserving a thread's grouping across a subject override goes through the
-        /// PropertyAccessor with the MAPI proptag DASL (batch A - A3).
-        /// </summary>
-        private const string ConversationTopicDasl = "http://schemas.microsoft.com/mapi/proptag/0x0070001F";
-
-        /// <summary>
-        /// PR_CONVERSATION_INDEX (PT_BINARY). LIVE-PROVEN on this build (batch A - A3):
-        /// assigning <c>MailItem.Subject</c> on a derived draft makes Outlook REGENERATE
-        /// the conversation index header, which detaches the draft from its thread. The
-        /// correct child index produced by Reply()/ReplyAll()/Forward() is captured before
-        /// the subject write and restored through the PropertyAccessor afterwards.
-        /// </summary>
-        private const string ConversationIndexDasl = "http://schemas.microsoft.com/mapi/proptag/0x00710102";
-
         private readonly PumpedStaRunner _runner;
         private object? _application;
         private object? _namespace;
@@ -4906,29 +4890,16 @@ namespace OutlookAI.Core.Com
                     AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
                     ApplyDraftOptions(draft, options);
 
-                    // A3: a subject override replaces Outlook's RE:/FW: subject. Outlook
-                    // recomputes PR_CONVERSATION_TOPIC from the new subject, which is the
-                    // grouping key whenever a conversation cannot be resolved from the
-                    // ConversationIndex GUID - so the SOURCE topic is written back after
-                    // the subject write and before Save(). ConversationIndex itself is
-                    // never touched: Reply()/Forward() already produced the correct child.
+                    // A3: a subject override replaces Outlook's RE:/FW: subject, and the draft
+                    // stays in the source's thread (MailTitle): the child index Reply()/Forward()
+                    // produced and the SOURCE topic are written back before Save().
                     bool? topicPreserved = null;
                     if (!string.IsNullOrWhiteSpace(options?.SubjectOverride))
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
-                            ?? TryGetPropertyString(sourceItem, ConversationTopicDasl);
+                            ?? TryGetPropertyString(sourceItem, MailTitle.ConversationTopicProperty);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
-
-                        draft.Subject = options!.SubjectOverride;
-
-                        // Order matters: index first (it carries the GUID the desktop
-                        // groups by), topic second (the fallback grouping key).
-                        byte[]? indexBytes = Hex.TryDecode(childIndex, out byte[] childIndexBytes) ? childIndexBytes : null;
-                        bool indexRestored = indexBytes != null
-                            && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes);
-                        bool topicRestored = !string.IsNullOrEmpty(sourceTopic)
-                            && TrySetPropertyString(draft, ConversationTopicDasl, sourceTopic!);
-                        topicPreserved = indexRestored && topicRestored;
+                        topicPreserved = MailTitle.Set((object)draft, options!.SubjectOverride!, sourceTopic, childIndex, answers: true);
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
@@ -6877,10 +6848,9 @@ namespace OutlookAI.Core.Com
                         changed.Add("bcc");
                     }
 
-                    // Subject, with the A3 threading restore: assigning Subject makes
-                    // Outlook REGENERATE PR_CONVERSATION_INDEX, detaching the draft from
-                    // its thread - capture the draft's OWN index/topic and write them back
-                    // afterwards (live-proven on this build in batch A).
+                    // Subject: a reply or a forward stays in its thread, by the draft's OWN
+                    // index and topic, and a new mail keeps nothing of its earlier title
+                    // (MailTitle).
                     bool? topicPreserved = null;
                     if (subject != null)
                     {
@@ -6892,22 +6862,12 @@ namespace OutlookAI.Core.Com
                         string? currentTopic = ComDraftUpdateResume.ThreadTopicFor(
                             resume,
                             TryGetString(() => (string?)draft.ConversationTopic)
-                                ?? TryGetPropertyString(draft, ConversationTopicDasl));
+                                ?? TryGetPropertyString(draft, MailTitle.ConversationTopicProperty));
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        draft.Subject = subject;
+                        topicPreserved = MailTitle.Set((object)draft, subject, currentTopic, currentIndex);
                         changed.Add("subject");
-
-                        byte[]? indexBytes = Hex.TryDecode(currentIndex, out byte[] currentIndexBytes) ? currentIndexBytes : null;
-                        if (indexBytes != null || !string.IsNullOrEmpty(currentTopic))
-                        {
-                            bool indexRestored = indexBytes != null
-                                && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes!);
-                            bool topicRestored = !string.IsNullOrEmpty(currentTopic)
-                                && TrySetPropertyString(draft, ConversationTopicDasl, currentTopic!);
-                            topicPreserved = indexRestored && topicRestored;
-                        }
                     }
 
                     // Plain item properties.
@@ -8467,46 +8427,6 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// PropertyAccessor WRITE (MAPI proptag DASL). Mirrors
-        /// <see cref="TryGetPropertyString"/>'s failure handling: a store/provider that
-        /// refuses the write is reported as false, never thrown - callers degrade
-        /// gracefully and report the fact.
-        /// </summary>
-        private static bool TrySetPropertyString(dynamic comObject, string schemaName, string value)
-        {
-            return TrySetProperty(comObject, schemaName, value);
-        }
-
-        /// <summary>PropertyAccessor write of a PT_BINARY MAPI property.</summary>
-        private static bool TrySetPropertyBinary(dynamic comObject, string schemaName, byte[] value)
-        {
-            return TrySetProperty(comObject, schemaName, value);
-        }
-
-        private static bool TrySetProperty(dynamic comObject, string schemaName, object value)
-        {
-            object? accessor = null;
-            try
-            {
-                accessor = comObject.PropertyAccessor;
-                ((dynamic)accessor!).SetProperty(schemaName, value);
-                return true;
-            }
-            catch (COMException)
-            {
-                return false;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                return false;
-            }
-            finally
-            {
-                Release(accessor);
-            }
-        }
-
-        /// <summary>
         /// STA-side: when the saved item's parent folder differs from
         /// <paramref name="targetFolder"/>, moves it there (EntryIDs CHANGE on move -
         /// v3.MD section 12; callers snapshot AFTER this). Returns the item to use from
@@ -8706,7 +8626,7 @@ namespace OutlookAI.Core.Com
             string? conversationIndex = TryGetString(() => (string?)item.ConversationIndex);
             string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
             string? conversationTopic = TryGetString(() => (string?)item.ConversationTopic)
-                ?? TryGetPropertyString(item, ConversationTopicDasl);
+                ?? TryGetPropertyString(item, MailTitle.ConversationTopicProperty);
             int? importance = null;
             bool readReceiptRequested = false;
             try

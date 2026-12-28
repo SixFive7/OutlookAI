@@ -11,7 +11,8 @@ namespace OutlookAI.Core.AddIn
     /// before it and what the person changed since. Pure.
     /// <para>
     /// A request for a new draft starts over, so no call for it is given what stood in the draft when the button was
-    /// pressed (question 262): the first gets an empty draft, a later one only what was put in after that.
+    /// pressed (question 262): the first gets an empty draft, a later one only what was put in after that. Nor is it given
+    /// a title Claude wrote for the old draft (<see cref="DraftTitle"/>).
     /// </para>
     /// </summary>
     public sealed class DraftRound
@@ -54,7 +55,7 @@ namespace OutlookAI.Core.AddIn
         /// <param name="startsOver">Whether the request is for a new draft.</param>
         public static DraftRound First(DraftVersion draft, bool startsOver)
         {
-            return new DraftRound(draft, startsOver ? draft.WithText("") : draft, startsOver, null, None, selectionChanged: false, filesChanged: false);
+            return new DraftRound(draft, startsOver ? draft.StartingOver("") : draft, startsOver, null, None, selectionChanged: false, filesChanged: false);
         }
 
         /// <summary>
@@ -65,7 +66,7 @@ namespace OutlookAI.Core.AddIn
         /// <param name="now">The draft as it stands.</param>
         public DraftRound? After(string answer, DraftVersion now)
         {
-            DraftVersion given = StartsOver ? now.WithText(DraftChange.Typed(_atPress.Text, now.Text)) : now;
+            DraftVersion given = StartsOver ? now.StartingOver(DraftChange.Typed(_atPress.Text, now.Text)) : now;
             return Draft.StillStandsIn(given)
                 ? null
                 : new DraftRound(
@@ -166,7 +167,7 @@ namespace OutlookAI.Core.AddIn
             foreach (DraftChange change in Changes)
             {
                 prompt.AppendLine();
-                string where = change.InQuotedMail ? " in the quoted thread" : "";
+                string where = change.InQuotedMail ? " in the quoted thread" : change.InTitle ? " in the title" : "";
                 if (change.Was.Length == 0)
                     prompt.AppendLine("Added" + where + ":");
                 else if (change.Now.Length == 0)

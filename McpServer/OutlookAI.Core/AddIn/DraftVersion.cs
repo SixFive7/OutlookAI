@@ -14,7 +14,8 @@ namespace OutlookAI.Core.AddIn
     /// a mail saved by itself or a spelling mark, nor blank space before and after the draft, which every answer replaces.
     /// </para>
     /// <para>
-    /// A picture or an attachment that came, went or became another one is a change like typed words, when Claude got them.
+    /// A picture or an attachment that came, went or became another one is a change like typed words, when Claude got them,
+    /// and so is another title (question 285).
     /// </para>
     /// </summary>
     public sealed class DraftVersion
@@ -24,13 +25,16 @@ namespace OutlookAI.Core.AddIn
         /// <param name="thread">The quoted mail's text; empty for none.</param>
         /// <param name="selected">The part of the draft the request is about; null for all of it.</param>
         /// <param name="files">The pictures and attachments of the mail; null when Claude does not get them.</param>
-        public DraftVersion(string? text, string? signature, string? thread, string? selected = null, IReadOnlyList<DraftSource>? files = null)
+        /// <param name="title">The mail's title; null when the request is not about it.</param>
+        public DraftVersion(
+            string? text, string? signature, string? thread, string? selected = null, IReadOnlyList<DraftSource>? files = null, DraftTitle? title = null)
         {
             Text = text ?? "";
             Signature = signature ?? "";
             Thread = thread ?? "";
             Selected = selected;
             Files = files;
+            Title = title;
         }
 
         /// <summary>The draft's own text.</summary>
@@ -48,10 +52,20 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The pictures and attachments of the mail; null when Claude does not get them.</summary>
         public IReadOnlyList<DraftSource>? Files { get; }
 
+        /// <summary>The mail's title; null when the request is not about it.</summary>
+        public DraftTitle? Title { get; }
+
         /// <summary>Whether an answer made for this version still fits a draft that now reads as <paramref name="now"/>.</summary>
         public bool StillStandsIn(DraftVersion now)
         {
-            return Same(Text, now.Text) && Same(Thread, now.Thread) && Same(Selected ?? "", now.Selected ?? "") && HasTheFilesOf(now);
+            return Same(Text, now.Text) && Same(Thread, now.Thread) && Same(Selected ?? "", now.Selected ?? "") && HasTheFilesOf(now)
+                && HasTheTitleOf(now);
+        }
+
+        /// <summary>Whether the title is that of <paramref name="now"/>.</summary>
+        internal bool HasTheTitleOf(DraftVersion now)
+        {
+            return DraftTitle.Same(Title?.Now, now.Title?.Now);
         }
 
         /// <summary>Whether the pictures and attachments are those of <paramref name="now"/>.</summary>
@@ -60,10 +74,13 @@ namespace OutlookAI.Core.AddIn
             return DraftSource.AreTheSame(Files, now.Files);
         }
 
-        /// <summary>This version with another text for the draft.</summary>
-        internal DraftVersion WithText(string text)
+        /// <summary>
+        /// This version for a request that starts over: <paramref name="typed"/> in place of the draft, and the title without
+        /// what Claude made of it for the old one.
+        /// </summary>
+        internal DraftVersion StartingOver(string typed)
         {
-            return new DraftVersion(text, Signature, Thread, Selected, Files);
+            return new DraftVersion(typed, Signature, Thread, Selected, Files, Title?.StartingOver());
         }
 
         private static bool Same(string one, string other)

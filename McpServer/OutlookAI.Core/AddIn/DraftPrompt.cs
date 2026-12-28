@@ -94,6 +94,12 @@ namespace OutlookAI.Core.AddIn
             if (first && history != null && history.Count > 0)
                 AppendHistory(prompt, history);
 
+            if (draft.Title != null)
+            {
+                draft.Title.Append(prompt);
+                prompt.AppendLine();
+            }
+
             prompt.AppendLine("## Current Draft");
             prompt.AppendLine();
             if (string.IsNullOrWhiteSpace(draft.Text))
@@ -129,7 +135,8 @@ namespace OutlookAI.Core.AddIn
 
             if (string.IsNullOrWhiteSpace(draft.Selected))
             {
-                prompt.AppendLine("Write the updated draft text only.");
+                prompt.AppendLine("Write the updated draft text only." + (draft.Title == null
+                    ? "" : " The line for the title goes in front of it when the email gets another one."));
                 return prompt.ToString();
             }
 
