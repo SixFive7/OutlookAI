@@ -59,14 +59,17 @@ published under the MIT License and stay under it.
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
   under `searchCheck`: `complete`; `behind`, while Windows is still working or may not have heard of
-  the change yet; `stopped`, when it does not answer, was paused or has stood still for longer than
-  the indexer gives any one item; `unreadableMails`, when Windows is done and mails are missing,
+  the change yet; `stopped`, when its service does not run, was paused or has stood still for longer
+  than the indexer gives any one item, and then equal numbers count for nothing; `noAnswer`, when it
+  did not say in time what it is doing; `unreadableMails`, when Windows is done and mails are missing,
   with the folders they are missing from; `moreInIndex`, when the index still lists mail that is
   gone from a folder that holds other mail, which can go on for weeks and is no sign that any is
   missing; or `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from
-  its server, one that is not connected, one that Windows Search leaves out or has not taken in yet,
-  a data file that was moved after it was indexed, or a count that failed, with what it answered.
-  Only folders for mail are compared, and a mailbox or data file without a single mail, one that
+  its server, an Exchange mailbox of which no mail is here yet, an IMAP or Outlook.com mailbox, of
+  which Outlook does not say how much is here, one that is not connected, one that Windows Search
+  leaves out or has not taken in yet, a data file that was moved after it was indexed, or a count
+  that failed or was not done in the 8 seconds health has for it, with the reason.
+  Only folders for mail are compared, and a data file without a single mail, one that
   holds only contacts say, is complete whether or not the index knows it. Windows Search calls
   itself idle until Outlook has told it of a change, so missing mail is final only once the numbers
   have stood still for 40 seconds; until then the answer says when to ask again. No mail is opened
@@ -75,8 +78,8 @@ published under the MIT License and stay under it.
   says that it does not. It only reports: searches answer as before, and `status` does not change
   with it. The check can also be asked about the folders of one search alone, with the mail that
   search read from Outlook itself counted in, which is what a search will ask before it answers.
-  Outlook does not say whether an Exchange mailbox has finished downloading, so the answer says that
-  this was not checked. A lookup that names the missing mails of one folder, by pairing Outlook's
+  Outlook does not say whether an Exchange mailbox has finished downloading, so the answer names the
+  mailboxes of which this was not checked. A lookup that names the missing mails of one folder, by pairing Outlook's
   list of the folder with the index's, is in the server's code, and no tool offers it yet.
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**

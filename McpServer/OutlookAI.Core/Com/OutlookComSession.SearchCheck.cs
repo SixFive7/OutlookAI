@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using OutlookAI.Core.AddIn;
@@ -30,6 +31,7 @@ namespace OutlookAI.Core.Com
             {
                 object ns = _namespace!;
                 List<ComAccountConnection> found = new List<ComAccountConnection>();
+                bool allRead = true;
                 object? accounts = null;
                 try
                 {
@@ -44,14 +46,8 @@ namespace OutlookAI.Core.Com
                             account = ((dynamic)accounts!)[i];
                             object probe = account!;
                             string? address = TryGetString(() => (string?)((dynamic)probe).SmtpAddress);
-                            int? mode = null;
-                            try
-                            {
-                                mode = (int)((dynamic)probe).ExchangeConnectionMode;
-                            }
-                            catch (Exception ex) when (IsComCallFailure(ex))
-                            {
-                            }
+                            int? mode = TryReadNumber(() => (int)((dynamic)probe).ExchangeConnectionMode);
+                            int? type = TryReadNumber(() => (int)((dynamic)probe).AccountType);
 
                             string? storeId = null;
                             try
@@ -64,10 +60,11 @@ namespace OutlookAI.Core.Com
                             {
                             }
 
-                            found.Add(new ComAccountConnection(address, storeId, mode));
+                            found.Add(new ComAccountConnection(address, storeId, mode, type));
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
+                            allRead = false;
                         }
                         finally
                         {
@@ -78,14 +75,77 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
+                    allRead = false;
                 }
                 finally
                 {
                     Release(accounts);
                 }
 
-                return new ComConnectionModes(TryReadConnectionMode(ns), found);
+                return new ComConnectionModes(TryReadConnectionMode(ns), found, allRead);
             });
+        }
+
+        private static int? TryReadNumber(Func<int> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc />
+        public int CountStores()
+        {
+            EnsureNotDisposed();
+            return _runner.Run(() =>
+            {
+                object stores = ((dynamic)_namespace!).Stores;
+                try
+                {
+                    return StoreWalker.Count(stores);
+                }
+                finally
+                {
+                    Release(stores);
+                }
+            });
+        }
+
+        /// <summary>
+        /// STA-side: the store with this ID, the caller's to release. Of a mailbox and its second view, which carry one ID
+        /// (<see cref="StoreTwins"/>), Outlook opens by the ID whichever it likes, and one of the two reads from the server: so the
+        /// one at the given position is taken, when it still has the ID.
+        /// </summary>
+        private object OpenStore(string storeEntryId, int? position)
+        {
+            if (position.HasValue)
+            {
+                object stores = ((dynamic)_namespace!).Stores;
+                try
+                {
+                    object? there = StoreWalker.Open(stores, position.Value);
+                    if (there != null)
+                    {
+                        if (string.Equals(TryGetString(() => (string?)((dynamic)there).StoreID), storeEntryId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return there;
+                        }
+
+                        Release(there);
+                    }
+                }
+                finally
+                {
+                    Release(stores);
+                }
+            }
+
+            return ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
         }
 
         /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id, and what it is for.</summary>
@@ -135,7 +195,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <inheritdoc />
-        public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail)
+        public ComFolderCounts CountFolders(
+            string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(storeEntryId))
@@ -156,7 +217,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (folderEntryId == null)
                     {
-                        store = ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
+                        store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
                     }
                     else
@@ -169,22 +230,7 @@ namespace OutlookAI.Core.Com
                         throw new InvalidOperationException("Outlook opens no folder with this id.");
                     }
 
-                    List<ComFolderCount> counts = new List<ComFolderCount>();
-                    bool allRead = true;
-                    bool mailFound = false;
-                    if (folderEntryId != null)
-                    {
-                        FolderFacts own = ReadFolderFacts(start);
-                        counts.Add(new ComFolderCount(string.Empty, own.Name, folderEntryId, own.Items, own.IsMailFolder));
-                        mailFound = untilMail && HoldsMail(start, own);
-                    }
-
-                    if (!mailFound && (folderEntryId == null || includeSubfolders))
-                    {
-                        allRead = CountFoldersBelow(start, string.Empty, 1, maxFolders, untilMail, counts, ref mailFound);
-                    }
-
-                    return new ComFolderCounts(counts, allRead, mailFound);
+                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
                 }
                 finally
                 {
@@ -195,97 +241,152 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: counts every folder below this one, or up to the first that holds a mail. False when one would not
-        /// open or the walk's bounds ended it.
+        /// STA-side: the count from a folder that is open, itself included when <paramref name="ownEntryId"/> names it and
+        /// left out when it is the top of a store. Internal so T1 can hand it folders of its own.
         /// </summary>
-        private static bool CountFoldersBelow(
-            object folder, string path, int depth, int maxFolders, bool untilMail, List<ComFolderCount> counts, ref bool mailFound)
+        internal static ComFolderCounts CountFrom(
+            object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs)
         {
-            if (depth > FolderWalkDepthGuard)
+            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs);
+            if (ownEntryId != null)
             {
-                return false;
+                counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId);
             }
 
-            bool allRead = true;
-            object? children = null;
-            try
+            if (ownEntryId == null || includeSubfolders)
             {
-                children = ((dynamic)folder).Folders;
-                int count = ((dynamic)children!).Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    if (counts.Count >= maxFolders)
-                    {
-                        return false;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = ((dynamic)children!)[i];
-                        FolderFacts facts = ReadFolderFacts(child!);
-                        string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                        counts.Add(new ComFolderCount(childPath, facts.Name, facts.EntryId, facts.Items, facts.IsMailFolder));
-                        mailFound = untilMail && HoldsMail(child!, facts);
-                        if (facts.HasFolders && !mailFound)
-                        {
-                            allRead &= CountFoldersBelow(child!, childPath, depth + 1, maxFolders, untilMail, counts, ref mailFound);
-                        }
-
-                        if (mailFound)
-                        {
-                            return allRead;
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        allRead = false;
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            finally
-            {
-                Release(children);
+                counting.AddBelow(start, string.Empty, 1);
             }
 
-            return allRead;
+            return counting.Outcome();
         }
 
         /// <summary>
-        /// STA-side: whether this folder holds a mail. Its table is read up to the first one, because a count does not
-        /// tell a mail from the deleted contact in the Deleted Items of a file that holds only contacts.
+        /// STA-side: one count of folders under way. It ends at the first mail when only that is asked, when its time is used
+        /// up, and at the walk's own bounds.
         /// </summary>
-        private static bool HoldsMail(object folder, FolderFacts facts)
+        private sealed class FolderCounting
         {
-            if (!facts.IsMailFolder || facts.Items == 0)
+            private readonly int _maxFolders;
+            private readonly bool _untilMail;
+            private readonly int _timeBudgetMs;
+            private readonly Stopwatch _clock = Stopwatch.StartNew();
+            private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
+            private bool _allRead = true;
+            private bool _mailFound;
+            private bool _timeUsedUp;
+
+            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs)
             {
-                return false;
+                _maxFolders = maxFolders;
+                _untilMail = untilMail;
+                _timeBudgetMs = timeBudgetMs;
             }
 
-            object? table = null;
-            try
+            internal ComFolderCounts Outcome()
             {
-                table = ((dynamic)folder).GetTable();
-                SetTableColumns(table!, new[] { "MessageClass" });
-                dynamic t = table!;
-                while (!(bool)t.EndOfTable)
+                return new ComFolderCounts(_counts, _allRead && !_timeUsedUp, _mailFound, _timeUsedUp);
+            }
+
+            internal void Add(object folder, string path, FolderFacts facts, string? entryId)
+            {
+                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder));
+                _mailFound = _untilMail && HoldsMail(folder, facts);
+            }
+
+            /// <summary>Adds every folder below this one.</summary>
+            internal void AddBelow(object folder, string path, int depth)
+            {
+                if (Ended())
                 {
-                    Array classes = ReadTableRows(t, TableRowsPerCall);
-                    if (classes.Cast<object?>().Any(c => IsMailItemClass(c as string)))
-                    {
-                        return true;
-                    }
+                    return;
                 }
 
-                return false;
+                if (depth > FolderWalkDepthGuard)
+                {
+                    _allRead = false;
+                    return;
+                }
+
+                object? children = null;
+                try
+                {
+                    children = ((dynamic)folder).Folders;
+                    int count = ((dynamic)children!).Count;
+                    for (int i = 1; i <= count && !Ended(); i++)
+                    {
+                        if (_counts.Count >= _maxFolders)
+                        {
+                            _allRead = false;
+                            return;
+                        }
+
+                        object? child = null;
+                        try
+                        {
+                            child = ((dynamic)children!)[i];
+                            FolderFacts facts = ReadFolderFacts(child!);
+                            string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
+                            Add(child!, childPath, facts, facts.EntryId);
+                            if (facts.HasFolders)
+                            {
+                                AddBelow(child!, childPath, depth + 1);
+                            }
+                        }
+                        catch (Exception ex) when (IsComCallFailure(ex))
+                        {
+                            _allRead = false;
+                        }
+                        finally
+                        {
+                            Release(child);
+                        }
+                    }
+                }
+                finally
+                {
+                    Release(children);
+                }
             }
-            finally
+
+            private bool Ended()
             {
-                Release(table);
+                _timeUsedUp |= !_mailFound && SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds);
+                return _mailFound || _timeUsedUp;
+            }
+
+            /// <summary>
+            /// Whether this folder holds a mail. Its table is read up to the first one, because a count does not tell a mail
+            /// from the deleted contact in the Deleted Items of a file that holds only contacts.
+            /// </summary>
+            private bool HoldsMail(object folder, FolderFacts facts)
+            {
+                if (!facts.IsMailFolder || facts.Items == 0)
+                {
+                    return false;
+                }
+
+                object? table = null;
+                try
+                {
+                    table = ((dynamic)folder).GetTable();
+                    SetTableColumns(table!, new[] { "MessageClass" });
+                    dynamic t = table!;
+                    while (!(bool)t.EndOfTable && !Ended())
+                    {
+                        Array classes = ReadTableRows(t, TableRowsPerCall);
+                        if (classes.Cast<object?>().Any(c => IsMailItemClass(c as string)))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+                finally
+                {
+                    Release(table);
+                }
             }
         }
 

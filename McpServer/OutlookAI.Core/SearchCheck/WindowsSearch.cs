@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using Microsoft.Win32;
 
+using OutlookAI.Core.Services;
 using OutlookAI.Testbed.SearchScope;
 
 namespace OutlookAI.Core.SearchCheck
@@ -9,10 +10,10 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>What Windows Search is doing, for the search check.</summary>
     public enum WindowsSearchCondition
     {
-        /// <summary>It does not answer: the service is off, disabled or hung.</summary>
+        /// <summary>It runs, and did not say in time what it is doing: a busy PC is late, and so is a hung service.</summary>
         NoAnswer = 0,
 
-        /// <summary>It answers and is paused until somebody or something else lets it go on, or it is shutting down.</summary>
+        /// <summary>Its service does not run, or it is paused until somebody or something else lets it go on, or it is shutting down.</summary>
         Stopped = 1,
 
         /// <summary>It has work, and nothing has moved for longer than one item can take it.</summary>
@@ -28,6 +29,9 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One look at Windows Search: what its catalog says of itself (ISearchCatalogManager).</summary>
     public sealed class WindowsSearchReading
     {
+        /// <summary>False when the service does not run. Then nothing else was asked.</summary>
+        public bool Running { get; set; } = true;
+
         /// <summary>CatalogStatus (SearchAPI.h); null when Windows Search did not answer.</summary>
         public int? Status { get; set; }
 
@@ -52,7 +56,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The status by its SearchAPI.h name, in lower case.</summary>
         public string StatusName => Status switch
         {
-            null => "noAnswer",
+            null => Running ? "noAnswer" : "notRunning",
             0 => "idle",
             1 => "paused",
             2 => "recovering",
@@ -92,6 +96,12 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>Windows Search as the check asks it. Read-only and without administrator rights.</summary>
     public interface IWindowsSearch
     {
+        /// <summary>
+        /// Whether its service runs; null when that does not read. Asked before anything else, because asking the catalog
+        /// starts a stopped service within a second (measured 2026-12-28).
+        /// </summary>
+        bool? IsRunning();
+
         /// <summary>One look at its catalog. Never throws: a failure is the reading's <see cref="WindowsSearchReading.Error"/>.</summary>
         WindowsSearchReading Read();
 
@@ -103,8 +113,20 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class LiveWindowsSearch : IWindowsSearch
     {
         /// <inheritdoc />
+        public bool? IsRunning()
+        {
+            // The service is this program and nothing else. outlook_health's own problem goes by it too.
+            return HealthReporting.TryIsProcessRunning("SearchIndexer");
+        }
+
+        /// <inheritdoc />
         public WindowsSearchReading Read()
         {
+            if (IsRunning() == false)
+            {
+                return new WindowsSearchReading { Running = false };
+            }
+
             CatalogCounters counters;
             try
             {
@@ -225,6 +247,11 @@ namespace OutlookAI.Core.SearchCheck
             if (reading == null)
             {
                 throw new ArgumentNullException(nameof(reading));
+            }
+
+            if (!reading.Running)
+            {
+                return WindowsSearchCondition.Stopped;
             }
 
             if (reading.Status == null)
