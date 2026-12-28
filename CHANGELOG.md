@@ -360,6 +360,11 @@ published under the MIT License and stay under it.
   stored, which means anything you leave alone keeps following the built-in default and still
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
+  The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
+  the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
+  was being built, Windows could remember a distance from before Outlook had given the sidebar its
+  width, and a new mail then opened with the right edge of both frames cut off, at 150% with a
+  scroll bar that had nothing to scroll; seen in the rehearsal of this release on 2026-12-28.
 
 - 🔒 **The prompt editor warns before you weaken a prompt.**
   If an edited preamble no longer tells the AI to ignore instructions hidden inside an email you

@@ -68,16 +68,14 @@ namespace OutlookAI.TaskPane
         private Font _quickButtonFont;
 
         /// <summary>
-        /// Guards <see cref="LayoutPane"/> against itself. It resizes the very group whose
-        /// SizeChanged brings it back, so without this the first pass would recurse.
+        /// Where <see cref="LayoutPane"/> last put everything, for which width and at which scale; null until it has.
         /// </summary>
-        private bool _layingOut;
+        private PaneLayout _placed;
+        private int _placedWidth;
+        private float _placedScale;
 
-        /// <summary>Set when a pass was re-entered, meaning its own result changed its input.</summary>
-        private bool _layoutDirty;
-
-        /// <summary>Quick-action group width the last layout pass worked from.</summary>
-        private int _layoutWidth = -1;
+        /// <summary>Whether <see cref="LayoutPane"/> is at work: what it moves lays the pane out again.</summary>
+        private bool _placing;
 
         // Iterative editing state
         private readonly List<EditTurn> _editHistory = new List<EditTurn>();
@@ -138,9 +136,6 @@ namespace OutlookAI.TaskPane
             ApplyTheme();
             ThemeService.ThemeChanged += OnThemeChanged;
             PromptStore.Changed += OnPromptsChanged;
-            // A width change reaches the buttons only through here: the group is anchored, so
-            // widening the pane widens it, and how many buttons fit on a row follows from that.
-            grpQuickActions.SizeChanged += grpQuickActions_SizeChanged;
             this.FontChanged += AITaskPane_FontChanged;
             RefreshSignatureAvailability();
             lblVersion.Click += lblVersion_Click;
@@ -335,25 +330,6 @@ namespace OutlookAI.TaskPane
 
         // === Quick actions: built from the store, laid out by measurement ===
 
-        // The design-time units the layout is written in, at the 96 DPI / default-font baseline
-        // the Designer's own literals assume. LayoutPane scales them by UiScale, because nothing
-        // computed at runtime goes through the AutoScaleMode.Font pass the Designer's do.
-        private const int PaneMargin = 10;             // pane and group inner left margin
-        private const int GroupTopInset = 22;          // first row, clear of the group caption
-        private const int QuickActionsDesignTop = 40;  // the group's own Y, set in the Designer
-        private const int GroupBottomInset = 8;        // below a group's last control
-        private const int ControlGap = 5;              // between neighbours, and between groups
-        private const int MinQuickButtonWidth = 70;    // narrowest quick button; sets the columns
-        private const int MinQuickButtonHeight = 28;
-        private const int QuickButtonPadding = 10;     // button chrome around its caption
-
-        /// <summary>
-        /// This control's design width, the same number <c>AITaskPane.Designer.cs</c> assigns
-        /// to <c>this.Size</c>. Named on both sides so the pane's own width and the width the
-        /// host is asked for cannot drift apart.
-        /// </summary>
-        internal const int DesignWidth = 260;
-
         /// <summary>
         /// What the CustomTaskPane adds around this control: its border and the docked pane's
         /// own chrome. Measured once against the shipped 280-wide pane at 96 DPI.
@@ -385,13 +361,13 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void RebuildQuickActions(IList<PromptButton> buttons)
         {
-            flowQuickActions.SuspendLayout();
+            pnlQuickButtons.SuspendLayout();
             try
             {
                 var stale = new List<Control>();
-                foreach (Control ctrl in flowQuickActions.Controls)
+                foreach (Control ctrl in pnlQuickButtons.Controls)
                     stale.Add(ctrl);
-                flowQuickActions.Controls.Clear();
+                pnlQuickButtons.Controls.Clear();
                 foreach (Control ctrl in stale)
                 {
                     var btn = ctrl as Button;
@@ -424,7 +400,7 @@ namespace OutlookAI.TaskPane
                     btn.TabIndex = tabIndex++;
                     btn.UseVisualStyleBackColor = true;
                     btn.Click += QuickAction_Click;
-                    flowQuickActions.Controls.Add(btn);
+                    pnlQuickButtons.Controls.Add(btn);
                     // The tip IS the prompt. It used to be a second hand-written copy of the same
                     // wording, which could only ever drift once the prompt became editable.
                     if (_toolTip != null)
@@ -433,7 +409,7 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                flowQuickActions.ResumeLayout(false);
+                pnlQuickButtons.ResumeLayout(false);
             }
 
             // New buttons start with the Designer's light-mode look, so they need the current
@@ -445,168 +421,108 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Sizes the quick-action group to the buttons it holds and slides everything below it
-        /// down to match. Nothing here is a literal position: the group's height falls out of how
-        /// many rows the buttons wrapped onto, and grpInstruction and lblStatus are placed from
-        /// that measured bottom. The old fixed geometry clipped a seventh button and overlapped
-        /// anything taller than the two rows it was drawn for.
-        ///
-        /// For the six shipped buttons this reproduces the previous layout exactly (group 122 tall,
-        /// instruction at y=167, status at y=342), which is the check that the constants above are
-        /// the same ones the literals encoded.
+        /// Puts everything in its place for the width the pane has now: <see cref="PaneLayout"/> works it out, and this only
+        /// follows it. The height of the quick buttons comes out of how many rows they need, and the rest stands below them.
         /// </summary>
         private void LayoutPane()
         {
-            if (_layingOut)
-            {
-                // Re-entered from inside a pass. Do not lay out on top of a half-finished pass;
-                // note that the width moved and let the driver below run another one.
-                _layoutDirty = true;
+            if (_placing)
                 return;
-            }
 
-            _layingOut = true;
+            _placing = true;
+            SuspendLayout();
             try
             {
-                // A pass can invalidate its own input: making the group taller can push the pane
-                // past its height, and the scrollbar that then appears takes its own width off the client
-                // width, which narrows this anchored group and changes how many buttons fit a row.
-                // That arrives re-entrantly, so it is recorded rather than acted on, and answered
-                // by running again. Capped, because a scrollbar that is needed at one width and
-                // not at the other would otherwise alternate forever.
-                for (int pass = 0; pass < 4; pass++)
-                {
-                    _layoutDirty = false;
-                    LayoutQuickActions();
-                    if (!_layoutDirty)
-                        break;
-                }
+                PaneLayout.Settle(
+                    () => ClientSize.Width,
+                    width =>
+                    {
+                        Place(width);
+                        // The scroll bar now, not at the next layout: it takes its width off the pane. Left to Windows Forms,
+                        // which does nothing about it while the pane is being laid out, it also stayed on a pane that no
+                        // longer needed it.
+                        AdjustFormScrollbars(AutoScroll);
+                    });
             }
             finally
             {
-                _layingOut = false;
-                _layoutDirty = false;
+                ResumeLayout(true);
+                _placing = false;
             }
-        }
-
-        private void LayoutQuickActions()
-        {
-            float scale = UiScale;
-            int pad = Scaled(PaneMargin, scale);
-            int gap = Scaled(ControlGap, scale);
-            int minWidth = Scaled(MinQuickButtonWidth, scale);
-
-            // Recorded so grpQuickActions_SizeChanged can tell this group being resized BY this
-            // method - its height, which changes nothing here - from it being resized by anything
-            // else, which means its width, which changes everything.
-            _layoutWidth = grpQuickActions.ClientSize.Width;
-
-            int inner = _layoutWidth - 2 * pad;
-            if (inner < minWidth)
-                inner = minWidth;
-
-            // The panel is one gap wider than the content it holds. Every button carries a right
-            // margin to space it from its neighbour, and FlowLayoutPanel counts that margin when
-            // deciding where to wrap - so a panel exactly `inner` wide would fit one button fewer
-            // per row than there is room for. The extra width is margin, so nothing draws in it.
-            int panelWidth = inner + gap;
-            flowQuickActions.SuspendLayout();
-            try
-            {
-                SizeQuickButtons(inner, gap, minWidth, scale);
-                flowQuickActions.Location = new Point(pad, Scaled(GroupTopInset, scale));
-                // Asking the layout engine for the height at a known width rather than letting
-                // AutoSize find it: this answers now, with no dependency on when the next layout
-                // pass happens to run.
-                flowQuickActions.Size = new Size(
-                    panelWidth,
-                    flowQuickActions.GetPreferredSize(new Size(panelWidth, 0)).Height);
-            }
-            finally
-            {
-                flowQuickActions.ResumeLayout(true);
-            }
-
-            // No gap added here: the bottom margin of the last button row is already in the panel's
-            // height, and with no buttons at all there is nothing to space away from.
-            btnSelectSignature.Location = new Point(pad, flowQuickActions.Bottom);
-            btnSelectSignature.Width = inner;
-            grpQuickActions.Height = btnSelectSignature.Bottom + Scaled(GroupBottomInset, scale);
-
-            grpInstruction.Location = new Point(pad, grpQuickActions.Bottom + gap);
-            lblStatus.Location = new Point(pad, grpInstruction.Bottom + gap);
-            btnStop.Location = new Point(pad, lblStatus.Bottom + gap);
         }
 
         /// <summary>
-        /// Widths and one shared height for the current buttons. Widths snap to a column grid so
-        /// rows pack evenly: a short caption gets one column (the same 70px the six shipped
-        /// buttons always had), and a caption too long for that spans two or three rather than
-        /// being cut off. The height is the tallest caption's wrapped height, applied to all of
-        /// them, so no row comes out ragged.
+        /// Every change of the pane's width ends here, whoever made it: the person dragging its edge, Outlook giving it its
+        /// first width, a scroll bar that comes or goes, Windows Forms scaling it for the display.
         /// </summary>
-        private void SizeQuickButtons(int inner, int gap, int minWidth, float scale)
+        protected override void OnLayout(LayoutEventArgs e)
         {
-            int columns = (inner + gap) / (minWidth + gap);
-            if (columns < 1)
-                columns = 1;
-            int columnWidth = (inner - (columns - 1) * gap) / columns;
-            if (columnWidth < 1)
-                columnWidth = 1;
+            base.OnLayout(e);
+            if (_placed == null || _placing || StandsAsPlaced())
+                return;
 
-            int chrome = Scaled(QuickButtonPadding, scale);
-            var margin = new Padding(0, 0, gap, gap);
-            int height = Scaled(MinQuickButtonHeight, scale);
-
-            foreach (Control ctrl in flowQuickActions.Controls)
-            {
-                var btn = ctrl as Button;
-                if (btn == null)
-                    continue;
-
-                Size needed = MeasureCaption(btn, Math.Max(1, inner - chrome));
-                int columnsUsed = 1;
-                while (columnsUsed < columns &&
-                       needed.Width > SpanWidth(columnsUsed, columnWidth, gap) - chrome)
-                    columnsUsed++;
-
-                btn.Margin = margin;
-                // The span is the ceiling, not the width. A caption that overflows one column by a
-                // few pixels - which is what a display-scaled font does to a caption sized for 96
-                // DPI - gets those pixels rather than a whole extra column it would not fill.
-                btn.Width = Math.Min(
-                    SpanWidth(columnsUsed, columnWidth, gap),
-                    Math.Max(columnWidth, needed.Width + chrome));
-
-                // Re-measure at the width it actually got: a caption that wrapped onto a second
-                // line there needs a taller button, and a name at the store's MaxButtonNameLength cap
-                // does exactly that.
-                int wrapped = MeasureCaption(btn, Math.Max(1, btn.Width - chrome)).Height + chrome;
-                if (wrapped > height)
-                    height = wrapped;
-            }
-
-            foreach (Control ctrl in flowQuickActions.Controls)
-                ctrl.Height = height;
+            LayoutPane();
+            // The lines at the bottom follow the scroll bar, which may have come or gone.
+            base.OnLayout(e);
         }
 
-        private Size MeasureCaption(Button btn, int availableWidth)
+        private bool StandsAsPlaced()
+        {
+            return _placedWidth == ClientSize.Width
+                && _placedScale.Equals(UiScale)
+                && lblTitle.Width == _placed.Width
+                && grpQuickActions.Width == _placed.Width
+                && grpInstruction.Width == _placed.Width
+                && lblStatus.Width == _placed.Width
+                && btnStop.Width == _placed.Width;
+        }
+
+        private void Place(int width)
+        {
+            var buttons = new List<Control>();
+            foreach (Control ctrl in pnlQuickButtons.Controls)
+                buttons.Add(ctrl);
+
+            PaneLayout layout = PaneLayout.For(
+                width, UiScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available),
+                new PaneHeights(btnSelectSignature.Height, grpInstruction.Height, lblStatus.Height, btnStop.Height));
+            _placed = layout;
+            _placedWidth = width;
+            _placedScale = UiScale;
+
+            lblTitle.SetBounds(layout.Left, 0, layout.Width, lblTitle.PreferredHeight, BoundsSpecified.X | BoundsSpecified.Size);
+
+            // The group's top is never set: UiScale reads the scale off it. A pane that is scrolled shows everything higher by
+            // as much as that top is.
+            int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
+            grpQuickActions.SetBounds(
+                layout.Left, 0, layout.Width, layout.QuickActions.Height, BoundsSpecified.X | BoundsSpecified.Size);
+            pnlQuickButtons.Bounds = layout.QuickButtons;
+            for (int i = 0; i < buttons.Count; i++)
+                buttons[i].Bounds = layout.QuickButton(i);
+            btnSelectSignature.Bounds = layout.SelectSignature;
+
+            PlaceBelow(grpInstruction, layout.Instruction, scrolled);
+            foreach (Control ctrl in grpInstruction.Controls)
+                ctrl.SetBounds(layout.Left, 0, layout.InnerWidth, 0, BoundsSpecified.X | BoundsSpecified.Width);
+            PlaceBelow(lblStatus, layout.Status, scrolled);
+            PlaceBelow(btnStop, layout.Stop, scrolled);
+        }
+
+        private static void PlaceBelow(Control ctrl, Rectangle place, int scrolled)
+        {
+            place.Offset(0, scrolled);
+            ctrl.Bounds = place;
+        }
+
+        /// <summary>A caption measured the way a Button paints it: wrapped, not clipped.</summary>
+        private Size MeasureCaption(Control btn, int availableWidth)
         {
             return TextRenderer.MeasureText(
                 btn.Text ?? string.Empty,
                 btn.Font ?? Font,
                 new Size(availableWidth, int.MaxValue),
-                QuickButtonMeasureFlags);
-        }
-
-        private static int SpanWidth(int columns, int columnWidth, int gap)
-        {
-            return columns * columnWidth + (columns - 1) * gap;
-        }
-
-        private static int Scaled(int value, float scale)
-        {
-            return (int)Math.Round(value * scale);
+                TextFormatFlags.WordBreak);
         }
 
         /// <summary>
@@ -632,7 +548,7 @@ namespace OutlookAI.TaskPane
         /// ContainerControl sets AutoScaleDimensions to the dimensions it just scaled TO, so the
         /// ratio it reports once the scaling has happened is always 1. The probe is
         /// grpQuickActions.Top because that is a Designer literal nothing else ever assigns -
-        /// LayoutPane moves everything BELOW that group and never the group itself.
+        /// LayoutPane moves everything BELOW that group and never this group up or down.
         ///
         /// AutoScrollPosition has to come back out of it. This pane scrolls, and a scrolled
         /// ScrollableControl reports its children's positions relative to the scrolled viewport, so
@@ -646,7 +562,7 @@ namespace OutlookAI.TaskPane
             get
             {
                 float top = grpQuickActions.Top - AutoScrollPosition.Y;
-                float scale = top / QuickActionsDesignTop;
+                float scale = top / PaneLayout.QuickActionsTop;
                 return scale < 1f ? 1f : scale;
             }
         }
@@ -665,16 +581,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         internal int PreferredHostWidth
         {
-            get { return Scaled(DesignWidth + TaskPaneChromeWidth, UiScale); }
-        }
-
-        private void grpQuickActions_SizeChanged(object sender, EventArgs e)
-        {
-            // Only a width change is news. LayoutPane sets this group's height itself, and
-            // answering that with another layout would mean every pass triggering the next.
-            if (grpQuickActions.ClientSize.Width == _layoutWidth)
-                return;
-            LayoutPane();
+            get { return PaneLayout.Scaled(PaneLayout.DesignWidth + TaskPaneChromeWidth, UiScale); }
         }
 
         private void AITaskPane_FontChanged(object sender, EventArgs e)
@@ -1703,7 +1610,6 @@ namespace OutlookAI.TaskPane
             // Static for the same reason and with the same consequence: one pane per compose
             // window, and a pane left subscribed is a pane that never goes away.
             UpdateService.StateChanged -= OnUpdateStateChanged;
-            grpQuickActions.SizeChanged -= grpQuickActions_SizeChanged;
             this.FontChanged -= AITaskPane_FontChanged;
             _versionTimer?.Stop();
             _versionTimer?.Dispose();

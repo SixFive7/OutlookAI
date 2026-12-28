@@ -132,7 +132,7 @@ Scope: root `*.cs`, `Services\`, `TaskPane\`, `Properties\`, `OutlookAI.csproj`,
 | `ExcerptMaxChars = 160` | `Services\SignatureStore.cs` | signature excerpt length sent to the model | XML doc | Kept - defensible. |
 | `MaxDepth = 200` | `McpServer\OutlookAI.Core\AddIn\McpConfigEditor.cs` | JSON nesting limit in the validator | yes ("so a hostile/broken file cannot blow the stack") | Kept - defensible. |
 | `MaxJsonLength = int.MaxValue` | `Services\ClaudeServices.cs`, `Services\McpRegistrationService.cs` x2 | `JavaScriptSerializer` limit | partially | Kept - defensible. Deliberate: `~/.claude.json` is large, and these are local files only. |
-| `pass < 4` | `TaskPane\AITaskPane.cs` `LayoutPane` | layout re-entrancy cap | thoroughly | Kept - defensible. Bounded because a scrollbar needed at one width and not the other would otherwise alternate for ever. The comment no longer states the scrollbar's width as "17px" - that was a 96-DPI system metric quoted as prose, which is ~25 px at 150%. |
+| `time <= 3` | `McpServer\OutlookAI.Core\AddIn\PaneLayout.cs` `Settle` | how often the pane is laid out for one change of width | yes | Kept - defensible. A scroll bar needed at one width and not at the other would otherwise come and go for ever; the third time the narrowest width seen is taken, which is inside the pane either way. Was `pass < 4` in `AITaskPane.LayoutPane`, which ended on whichever width came last. |
 | `ServerSearchParentLevels = 4` | `Services\McpRegistrationService.cs` | directory levels walked upward looking for the installed server | the comment said the real layout is 2 levels up and "is not worth hard-coding", then hard-coded 4 | **Fixed** - named, and the doc comment now says what it actually is: a search bound, not a statement about the layout. Running out of levels returns `null`, which every caller already handles. |
 | `Stream.Size >= 1000000` | `Installer.iss` `IsWindowsExecutable` | the 1 MB floor in the MZ/PE check before executing a downloaded prerequisite | at length, reasoned from the real payload sizes, with the v3.0.1 incident recorded inline | Kept - defensible. |
 | `new byte[81920]` | `Services\UpdateService.cs` | download copy buffer | the .NET default `CopyTo` size - now said so in a comment | Kept - defensible. |
@@ -143,7 +143,7 @@ Scope: root `*.cs`, `Services\`, `TaskPane\`, `Properties\`, `OutlookAI.csproj`,
 
 Most pixel values in the add-in are correct by construction and are not listed individually.
 Three mechanisms do the work: `UiScale.ScaledFor(font, designPixels)` with `DesignLineHeight`
-as the single 96-DPI baseline (`ThemedTabControl`); eight **named** design constants scaled by a
+as the single 96-DPI baseline (`ThemedTabControl`); **named** design constants (`PaneLayout`) scaled by a
 `UiScale` probe read back off a Designer literal (`AITaskPane`); and dock/anchor plus
 `TableLayoutPanel` with **measured** wrapped-label heights (`SettingsDialog`). Only these stood
 out.
