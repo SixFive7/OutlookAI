@@ -26,13 +26,13 @@ public sealed class DraftSessionTests : IClassFixture<ConversationStub>
 
     private DraftSession New() => new(_stub.Executable, _stub.EmptyFolder, Draw, new DraftPrompt(section => "RULE " + section));
 
-    private DrawnPicture? Draw(ContentSource picture, VisiblePart visible)
+    private DrawnPicture? Draw(ContentSource picture, PictureView visible)
     {
         _drawn.Add(picture.Start(1)[0]);
         return new DrawnPicture(picture.ToArray(), "image/png", 10, 10, 1);
     }
 
-    private static DraftSource Picture(string name, byte seed) => DraftSource.Object(name, ContentSource.Of(new[] { seed }), VisiblePart.All);
+    private static DraftSource Picture(string name, byte seed) => DraftSource.Object(name, "picture", ContentSource.Of(new[] { seed }), PictureView.Whole);
 
     private static DraftSource Note(string name, string text) => DraftSource.Attachment(name, ContentSource.Of(Encoding.UTF8.GetBytes(text)));
 

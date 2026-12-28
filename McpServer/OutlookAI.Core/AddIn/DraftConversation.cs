@@ -74,7 +74,8 @@ namespace OutlookAI.Core.AddIn
                 _handover = parcel.Next;
                 if (run.Stopped || run.Answer.Text != null)
                 {
-                    return run.RemovedMedia == null ? run : WithRefused(run, parcel);
+                    string said = (parcel.Notice() + " " + (run.RemovedMedia == null ? "" : WhatWasRefused(run.RemovedMedia, parcel))).Trim();
+                    return said.Length == 0 ? run : run.WithFileNotice(said);
                 }
 
                 if (!first && run.Trouble != ClaudeTrouble.Other)
@@ -134,15 +135,15 @@ namespace OutlookAI.Core.AddIn
         /// Claude Code says that Anthropic refused a picture or a PDF, not which. When there was one of that kind, it is that
         /// one, and it does not go again.
         /// </summary>
-        private ClaudeRun WithRefused(ClaudeRun run, DraftParcel parcel)
+        private string WhatWasRefused(string kind, DraftParcel parcel)
         {
-            bool pdf = run.RemovedMedia == "document";
+            bool pdf = kind == "document";
             List<DraftFile> maybe = parcel.Contents.Where(file => file.Content != null && file.Content.IsPdf == pdf).ToList();
             if (maybe.Count == 1)
                 _refused[maybe[0].Key] = DraftHandover.Refused;
-            return run.WithFileNotice(maybe.Count == 1
+            return maybe.Count == 1
                 ? "Claude could not read " + maybe[0].Name + ", so this answer does without it."
-                : "Claude could not read one of these, so this answer does without it: " + string.Join(", ", maybe.Select(file => file.Name)) + ".");
+                : "Claude could not read one of these, so this answer does without it: " + string.Join(", ", maybe.Select(file => file.Name)) + ".";
         }
     }
 }

@@ -64,6 +64,9 @@ namespace OutlookAI.Core.AddIn
             return string.IsNullOrEmpty(files) ? text : text + "\n" + files;
         }
 
+        /// <summary>What it is doing before Claude is asked, when the draft has pictures or attachments.</summary>
+        public const string Reads = "reading your draft";
+
         /// <summary>"45 s", "3 min 20 s", "1 h 2 min".</summary>
         public static string Duration(TimeSpan time)
         {

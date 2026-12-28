@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -18,6 +19,11 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string FilesSettingValueName = "GiveDraftFiles";
 
+        /// <summary>
+        /// What Outlook gets for its own work, and for what the person types, between two steps of <see cref="ReadAsync"/>.
+        /// </summary>
+        private static readonly TimeSpan Breath = TimeSpan.FromMilliseconds(50);
+
         private readonly DraftConversation _conversation;
         private readonly DraftFileReader _reader;
         private readonly DraftPrompt _prompt;
@@ -27,12 +33,12 @@ namespace OutlookAI.Core.AddIn
         /// <param name="executable">The full path of claude.exe.</param>
         /// <param name="workFolder">Gives the empty folder it runs in (<see cref="ClaudeWorkFolder"/>).</param>
         /// <param name="draw">Draws a picture: PictureDrawing.Draw.</param>
-        public DraftSession(string executable, Func<string> workFolder, Func<ContentSource, VisiblePart, DrawnPicture?> draw)
+        public DraftSession(string executable, Func<string> workFolder, Func<ContentSource, PictureView, DrawnPicture?> draw)
             : this(executable, workFolder, draw, new DraftPrompt())
         {
         }
 
-        internal DraftSession(string executable, Func<string> workFolder, Func<ContentSource, VisiblePart, DrawnPicture?> draw, DraftPrompt prompt)
+        internal DraftSession(string executable, Func<string> workFolder, Func<ContentSource, PictureView, DrawnPicture?> draw, DraftPrompt prompt)
         {
             _conversation = new DraftConversation(executable, workFolder);
             _reader = new DraftFileReader(draw);
@@ -54,6 +60,48 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<DraftSource> ReadFiles(object document, object? item)
         {
             return _scan.Read(document, item);
+        }
+
+        /// <summary>
+        /// Reads the next few of those ahead, for <see cref="ReadAsync"/>; false when <see cref="ReadFiles"/> has nothing left
+        /// that takes long.
+        /// </summary>
+        public bool ReadFilesAhead(object document, object? item)
+        {
+            return _scan.ReadAhead(document, item);
+        }
+
+        /// <summary>
+        /// The quoted mail's text for a request that gets the pictures: each has its name in the place where it stands.
+        /// </summary>
+        public string ReadThread(object document)
+        {
+            return _scan.ReadThread(document);
+        }
+
+        /// <summary>
+        /// Reads the draft with its pictures and attachments, one step at a time on Outlook's own thread. Ten photos take Word
+        /// some seconds, in which Outlook would answer nothing; this way it stands still for one photo at a time. The draft
+        /// itself is read in one go with the last look that nothing new is left, so its text and its pictures belong together.
+        /// Null when the pane has gone.
+        /// </summary>
+        /// <param name="onOutlooksThread">Runs its argument there and waits for it; may not run it when the pane has gone.</param>
+        /// <param name="isFree">Whether Outlook asks nothing about the mail at this moment.</param>
+        /// <param name="ahead">Calls <see cref="ReadFilesAhead"/>.</param>
+        /// <param name="read">Reads the draft.</param>
+        /// <param name="stop">The person's Stop, or the mail going away.</param>
+        public static async Task<DraftVersion?> ReadAsync(
+            Action<Action> onOutlooksThread, Func<bool> isFree, Func<bool> ahead, Func<DraftVersion> read, CancellationToken stop)
+        {
+            while (true)
+            {
+                DraftVersion? draft = null;
+                bool ran = await WhenOutlookIsFree.RunAsync(
+                    onOutlooksThread, isFree, () => { }, () => draft = ahead() ? null : read(), stop);
+                if (!ran || draft != null)
+                    return draft;
+                await Task.WhenAny(Task.Delay(Breath, stop));
+            }
         }
 
         /// <summary>

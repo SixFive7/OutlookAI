@@ -10,17 +10,17 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public sealed class DraftSource
     {
-        private readonly VisiblePart _visible;
+        private readonly PictureView _view;
         private readonly long _size;
         private readonly string _what;
         private readonly string _why;
 
-        private DraftSource(string name, bool inText, ContentSource? content, VisiblePart visible, long size, string what, string why)
+        private DraftSource(string name, bool inText, ContentSource? content, PictureView view, long size, string what, string why)
         {
             Name = name;
             InText = inText;
             Content = content;
-            _visible = visible;
+            _view = view;
             _size = size;
             _what = what;
             _why = why;
@@ -36,15 +36,19 @@ namespace OutlookAI.Core.AddIn
         public ContentSource? Content { get; }
 
         /// <summary>Something in the text, by the picture that the draft shows of it.</summary>
-        public static DraftSource Object(string name, ContentSource picture, VisiblePart visible)
+        /// <param name="name">Its name.</param>
+        /// <param name="what">What it is, in one word: "picture", "chart".</param>
+        /// <param name="picture">The picture.</param>
+        /// <param name="view">How the draft shows it.</param>
+        public static DraftSource Object(string name, string what, ContentSource picture, PictureView view)
         {
-            return new DraftSource(name, true, picture ?? throw new ArgumentNullException(nameof(picture)), visible, picture.Length, "", "");
+            return new DraftSource(name, true, picture ?? throw new ArgumentNullException(nameof(picture)), view, picture.Length, what, "");
         }
 
         /// <summary>An attachment.</summary>
         public static DraftSource Attachment(string name, ContentSource file)
         {
-            return new DraftSource(name, false, file ?? throw new ArgumentNullException(nameof(file)), VisiblePart.All, file.Length, "", "");
+            return new DraftSource(name, false, file ?? throw new ArgumentNullException(nameof(file)), PictureView.Whole, file.Length, "", "");
         }
 
         /// <summary>One of which only the name goes.</summary>
@@ -55,20 +59,20 @@ namespace OutlookAI.Core.AddIn
         /// <param name="why">Why only its name goes, in a few words.</param>
         public static DraftSource ByName(string name, bool inText, long size, string what, string why)
         {
-            return new DraftSource(name, inText, null, VisiblePart.All, size, what, why);
+            return new DraftSource(name, inText, null, PictureView.Whole, size, what, why);
         }
 
         /// <summary>The same one under another name.</summary>
         internal DraftSource Named(string name)
         {
-            return name == Name ? this : new DraftSource(name, InText, Content, _visible, _size, _what, _why);
+            return name == Name ? this : new DraftSource(name, InText, Content, _view, _size, _what, _why);
         }
 
         /// <summary>Makes of it what goes to Claude. Drawing and unpacking take time, so never on Outlook's thread.</summary>
         internal DraftFile Make(DraftFileReader reader)
         {
             return Content == null ? reader.NameOnly(Name, InText, _size, _what, _why)
-                : InText ? reader.Object(Name, Content, _visible)
+                : InText ? reader.Object(Name, _what, Content, _view)
                 : reader.Attachment(Name, Content);
         }
 
@@ -102,7 +106,7 @@ namespace OutlookAI.Core.AddIn
 
         private bool IsWhat(DraftSource other)
         {
-            return Content != null && ReferenceEquals(Content, other.Content) && _visible.Equals(other._visible) && (InText || Name == other.Name);
+            return Content != null && ReferenceEquals(Content, other.Content) && _view.Key == other._view.Key && (InText || Name == other.Name);
         }
 
         private string Identity()
@@ -118,7 +122,7 @@ namespace OutlookAI.Core.AddIn
                 content = "?";
             }
 
-            return name + "\n" + content + "\n" + _visible.Left + " " + _visible.Top + " " + _visible.Width + " " + _visible.Height;
+            return name + "\n" + content + "\n" + _view.Key;
         }
     }
 }

@@ -312,11 +312,26 @@ namespace OutlookAI.Core.AddIn
             var parts = new List<string>();
             Say(parts, _news.Where(item => item.File.OnlyName == null), "goes to Claude", "go to Claude");
             Say(parts, _unchanged.Concat(_renamed).Concat(_back).Where(item => item.File.OnlyName == null), "was already sent", "were already sent");
-            List<DraftHandover.Item> names = _news.Where(item => item.File.OnlyName != null).ToList();
-            if (names.Count > 0)
-                parts.Add("Only by name: " + List(names.SelectMany(item => item.Names.Select(
-                    name => name + " (" + ByteSize.Text(item.File.Size) + ", " + item.File.OnlyName + ")"))) + ".");
+            string names = NamesWithReasons();
+            if (names.Length > 0)
+                parts.Add("Only by name: " + names + ".");
             return string.Join(" ", parts);
+        }
+
+        /// <summary>
+        /// What the pane says of it once the answer is there: "Claude got only the name of groot.pdf (30.0 MB, over ...)."
+        /// Empty when everything new went whole.
+        /// </summary>
+        public string Notice()
+        {
+            string names = NamesWithReasons();
+            return names.Length == 0 ? "" : "Claude got only the name of " + names + ".";
+        }
+
+        private string NamesWithReasons()
+        {
+            return List(_news.Where(item => item.File.OnlyName != null).SelectMany(item => item.Names.Select(
+                name => name + " (" + (item.File.Size > 0 ? ByteSize.Text(item.File.Size) + ", " : "") + item.File.OnlyName + ")")));
         }
 
         /// <summary>"offerte.pdf (attachment, PDF of 3 pages, 1.2 MB)"; "picture:1 and picture:4 (the same)"; "picture:2".</summary>
@@ -326,12 +341,15 @@ namespace OutlookAI.Core.AddIn
             var about = new List<string>();
             if (item.Names.Count > 1)
                 about.Add("the same");
+            // What stands in the text says it in its name.
             if (!file.InText)
                 about.Add("attachment");
-            if (!file.InText || file.What != "picture")
-                about.Add(file.What);
             if (!file.InText)
+            {
+                about.Add(file.What);
                 about.Add(ByteSize.Text(file.Size));
+            }
+
             if (item.Replaces.Count > 0)
                 about.Add("not the " + string.Join(" or ", item.Replaces) + " you had before");
             return string.Join(" and ", item.Names) + (about.Count == 0 ? "" : " (" + List(about) + ")");
@@ -355,13 +373,11 @@ namespace OutlookAI.Core.AddIn
                         continue;
                     }
 
-                    int colon = name.IndexOf(':');
-                    string kind = colon > 0 ? name.Substring(0, colon) : "picture";
-                    int at = objects.FindIndex(pair => pair.Key == kind);
+                    int at = objects.FindIndex(pair => pair.Key == item.File.What);
                     if (at < 0)
-                        objects.Add(new KeyValuePair<string, int>(kind, 1));
+                        objects.Add(new KeyValuePair<string, int>(item.File.What, 1));
                     else
-                        objects[at] = new KeyValuePair<string, int>(kind, objects[at].Value + 1);
+                        objects[at] = new KeyValuePair<string, int>(item.File.What, objects[at].Value + 1);
                 }
             }
 

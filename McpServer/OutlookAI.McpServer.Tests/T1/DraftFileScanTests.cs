@@ -1,0 +1,402 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using OutlookAI.Core.AddIn;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// What is read of a draft's pictures, objects and attachments, under which name, and how often Outlook is asked for what takes
+/// long. What Word and Outlook really answer is <c>LiveDraftFilesTests</c>' to say.
+/// </summary>
+public sealed class DraftFileScanTests
+{
+    private const string Mail = "Look {P 400x300} here|{C 500x300}|{T a^;b^}|{O 400x200}|{R 600x2}|";
+    private const string Signature = "Regards {P 100x40}|";
+    private const string Quote = "From: Ann|{P 200x100} and/or {C 300x200}|{P 1x1}|{P 200x100}|";
+
+    private readonly DraftFileScan _scan = new();
+    private readonly DraftFileReader _reader = new((file, view) => new DrawnPicture(file.ToArray(), "image/png", 100, 100, 1));
+
+    private static FakeWordDocument Draft(string text = Mail, string? signature = Signature, string? quote = Quote)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(text, signature, quote);
+        for (int number = 1; number <= 20; number++)
+        {
+            document.Files[number] = Encoding.ASCII.GetBytes("file of " + number);
+        }
+
+        return document;
+    }
+
+    /// <summary>What was read, a line each: its name, what it is, and the content that goes on, or why none does.</summary>
+    private string[] Read(FakeWordDocument document, FakeMailWithFiles? mail = null)
+    {
+        string[] read = _scan.Read(document, mail).Select(source => (Source: source, File: source.Make(_reader)))
+            .Select(s => s.Source.Name + (s.Source.InText ? " (" : " [") + s.File.What + (s.Source.InText ? "): " : "]: ")
+                + (s.File.OnlyName ?? Encoding.ASCII.GetString(s.Source.Content!.ToArray()))).ToArray();
+        _reader.Done();
+        return read;
+    }
+
+    [Fact]
+    public void EverythingThatShows_UnderTheNameTheTextHasForIt()
+    {
+        FakeWordDocument document = Draft();
+        Assert.Equal(
+            new[]
+            {
+                "picture:1 (picture): file of 1",
+                "chart:2 (chart): drawing of 2",
+                "picture 1 in table:3 (picture): file of 3",
+                "picture 2 in table:3 (picture): file of 4",
+                "object:4 (object): drawing of 5",
+                "quoted picture 1 (picture): file of 8",
+                "quoted chart 2 (chart): drawing of 9",
+                "quoted picture 3 (picture): file of 11",
+            },
+            Read(document));
+        foreach (string token in new[] { "[[picture:1]]", "[[chart:2]]", "[[table:3", "[[object:4]]" })
+        {
+            Assert.Contains(token, ComposeDocument.ReadDraftText(document), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, document.Changes);
+    }
+
+    /// <summary>The quoted mail as Claude reads it: each picture has its name where Word has a stroke, and a stroke somebody typed stays.</summary>
+    [Fact]
+    public void TheQuotedMailNamesItsPicturesWhereTheyStand()
+    {
+        Assert.Equal("From: Ann\r[quoted picture 1] and/or [quoted chart 2]\r/\r[quoted picture 3]", _scan.ReadThread(Draft()));
+        Assert.Equal("", _scan.ReadThread(Draft(quote: null)));
+        Assert.Equal("Words/alone", _scan.ReadThread(Draft(quote: "Words/alone|")));
+    }
+
+    [Fact]
+    public void NamesComeInThePlaceOfOneCharacterEach()
+    {
+        KeyValuePair<int, string> At(int at, string name) => new(at, name);
+        Assert.Equal("a[one]b[two]", DraftFileScan.WithNames("a/b/", new[] { At(1, "one"), At(3, "two") }));
+        Assert.Equal("[one]b", DraftFileScan.WithNames("/b", new[] { At(0, "one"), At(0, "again") }));
+    }
+
+    [Fact]
+    public void WhatTakesLongIsAskedOnce_AndAChangedPictureAgain()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{P 500x300}|{C 500x300}|", null, null);
+        string[] first = Read(document);
+        Assert.NotEmpty(document.Slow);
+
+        document.Slow.Clear();
+        document.Put(0, "Typed above them. ");
+        Assert.Equal(first, Read(document));
+        Assert.Empty(document.Slow);
+
+        document.Edits[2] = 7;
+        document.Files[2] = Encoding.ASCII.GetBytes("another file");
+        Assert.Equal("picture:2 (picture): another file", Read(document)[1]);
+        Assert.Single(document.Slow);
+
+        document.Edits[3] = 1;
+        Assert.Equal("chart:3 (chart): drawing of 3, edit 1", Read(document)[2]);
+        Assert.Equal(2, document.Slow.Count);
+    }
+
+    /// <summary>Logos are read together, photos one at a time; and what was read ahead is not read again.</summary>
+    [Fact]
+    public void ReadAheadGoesInSteps_AndLeavesNothingForTheReadItself()
+    {
+        FakeWordDocument document = Draft("{P 100x40}|{P 100x40}|{P 1x1}{P 100x40}|{P 600x450}|{P 600x450}|{C 100x40}|{C 100x40}|", null, null);
+        var mail = new FakeMailWithFiles(new FakeAttachment("a.txt", "one"), new FakeAttachment("b.txt", "two"));
+        int steps = 0;
+        while (_scan.ReadAhead(document, mail))
+        {
+            Assert.InRange(++steps, 1, 20);
+        }
+
+        Assert.Equal(1 + 2 + 2 + 2, steps);
+        int asked = document.Slow.Count;
+        Assert.Equal((asked, 2), (document.Slow.Count, mail.Read));
+        Assert.Equal(9, Read(document, mail).Length);
+        Assert.Equal((asked, 2), (document.Slow.Count, mail.Read));
+
+        // The next request: the pictures are known, and the attachments are looked at again.
+        Read(document, mail);
+        Assert.Equal((asked, 4), (document.Slow.Count, mail.Read));
+    }
+
+    /// <summary>
+    /// Ten photos pasted at once stand in one paragraph, where Word gives none but the first when it is asked for one. Each is
+    /// read once all the same, and has its own file.
+    /// </summary>
+    [Fact]
+    public void PicturesThatStandAgainstEachOther_AreReadWithTheirNeighbours()
+    {
+        FakeWordDocument document = Draft("One {P 400x300}{P 400x300}{C 400x300}{P 400x300}{P 400x300}{P 400x300}|{P 400x300}|", null, null);
+        int[] numbers = { 1, 2, 4, 5, 6, 7 };
+        string[] read = Read(document);
+        Assert.Equal(numbers.Select(n => "picture:" + n + " (picture): file of " + n), read.Where(line => line.StartsWith("picture", StringComparison.Ordinal)));
+        Assert.Equal("chart:3 (chart): drawing of 3", read[2]);
+        Assert.Single(document.Slow, asked => asked.StartsWith("drawing", StringComparison.Ordinal));
+        Assert.InRange(document.Slow.Count, 7, 12);
+    }
+
+    /// <summary>One that is only linked, or that Word's XML does not give, is the picture that Word draws of it.</summary>
+    [Fact]
+    public void APictureWithoutAFileInTheMail_IsDrawnByWord()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{P 400x300}|", null, null);
+        _ = document.Files.Remove(2);
+        Assert.Equal(new[] { "picture:1 (picture): file of 1", "picture:2 (picture): drawing of 2" }, Read(document));
+
+        FakeWordDocument silent = Draft("{P 400x300}|", null, null);
+        _ = silent.FailReads.Add("WordOpenXML");
+        Assert.Equal(new[] { "picture:1 (picture): drawing of 1" }, new DraftFileScanTests().Read(silent));
+    }
+
+    /// <summary>A picture beside the text, as Word makes one of a mail that puts its picture at the left or the right.</summary>
+    [Fact]
+    public void WhatFloatsBesideTheQuotedText_GoesToo_AndHasNoPlaceInIt()
+    {
+        FakeWordDocument document = Draft("Text {P 400x300}|", "Regards {F 100x40}|", "From: Ann|{F 300x200}Words {P 200x100}|{F 90x90}{F 80x80}Two|");
+        Assert.Equal(
+            new[]
+            {
+                "picture:1 (picture): file of 1",
+                "quoted picture 1 (picture): file of 3",
+                "quoted picture 2 (picture): file of 4",
+                "quoted picture 3 (picture): drawing of 5",
+                "quoted picture 4 (picture): drawing of 5",
+            },
+            Read(document));
+        Assert.Equal("From: Ann\rWords [quoted picture 2]\rTwo", _scan.ReadThread(document));
+    }
+
+    [Fact]
+    public void WhatFloatsBesideTheDraftsOwnText_HasTheNameTheTextHasForIt()
+    {
+        FakeWordDocument document = Draft("{F 300x200}Words {P 200x100}|{F 90x90}{F}Two|{T a^;b}|", null, null);
+
+        Assert.StartsWith("[[picture:1 300x200]]Words [[picture:2 200x100]]\n[[picture:3 90x90]][[drawing:4 80x40]]Two\n[[table:5 ", ComposeDocument.ReadDraftText(document), StringComparison.Ordinal);
+        Assert.Equal(
+            new[]
+            {
+                "picture:1 (picture): file of 1",
+                "picture:2 (picture): file of 2",
+                "picture:3 (picture): drawing of 3",
+                "drawing:4 (drawing): drawing of 3",
+                "picture 1 in table:5 (picture): file of 5",
+            },
+            Read(document));
+    }
+
+    [Fact]
+    public void WhatWordDoesNotGive_GoesByNameOnly_AndIsAskedAgainTheNextTime()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{C 400x300}|", null, null);
+        _ = document.FailReads.Add("EnhMetaFileBits");
+        int steps = 0;
+        while (_scan.ReadAhead(document, null))
+        {
+            Assert.InRange(++steps, 1, 5);
+        }
+
+        Assert.Equal(new[] { "picture:1 (picture): file of 1", "chart:2 (chart): " + DraftFileReader.Unreadable }, Read(document));
+        document.FailReads.Clear();
+        Assert.Equal("chart:2 (chart): drawing of 2", Read(document)[1]);
+    }
+
+    /// <summary>A Word that does not number its shapes: everything is read for every request, and nothing goes on for ever.</summary>
+    [Fact]
+    public void WithoutWordsNumbers_EverythingIsReadEveryTime()
+    {
+        FakeWordDocument document = Draft("{P 400x300}|{C 400x300}|", null, null);
+        _ = document.FailReads.Add("AnchorID");
+        int steps = 0;
+        while (_scan.ReadAhead(document, null))
+        {
+            Assert.InRange(++steps, 1, 5);
+        }
+
+        string[] first = Read(document);
+        int asked = document.Slow.Count;
+        Assert.Equal(first, Read(document));
+        Assert.Equal(asked * 2, document.Slow.Count);
+    }
+
+    // ===== The attachments
+
+    [Fact]
+    public void AttachmentsGoWithTheirBytes_WithoutThoseThatBelongToTheText()
+    {
+        var mail = new FakeMailWithFiles(
+            new FakeAttachment("image001.png", "in the text") { Hidden = true },
+            new FakeAttachment("image002.png", "in the text of the forwarded mail") { Flags = 5 },
+            new FakeAttachment("offerte.txt", "the offer") { Hidden = false, Flags = 0 },
+            new FakeAttachment("Question.msg", "") { Type = 5, Size = 5000 },
+            new FakeAttachment("plan.docx", "") { Type = 7 },
+            new FakeAttachment(null, "") { Type = 6 },
+            new FakeAttachment("broken.pdf", null));
+        Assert.Equal(
+            new[]
+            {
+                "offerte.txt [TXT file]: the offer",
+                "Question.msg [mail]: an attached mail",
+                "plan.docx [file]: a link to a file, not the file",
+                "attachment 6 [object]: an object in a mail without HTML",
+                "broken.pdf [file]: " + DraftFileReader.Unreadable,
+            },
+            Read(FakeWordDocument.Draft("Text|"), mail));
+        Assert.Empty(Read(FakeWordDocument.Draft("Text|")));
+    }
+
+    /// <summary>One taken off and another attached, of the same name and size, before the mail was saved.</summary>
+    [Fact]
+    public void AnAttachmentReplacedByAnother_IsSeenByItsContent_AndTheSameOneIsKeptOnce()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|");
+        var mail = new FakeMailWithFiles(new FakeAttachment("prices.txt", "10 euro"));
+        IReadOnlyList<DraftSource> first = _scan.Read(document, mail);
+        Assert.Same(first[0].Content, _scan.Read(document, mail)[0].Content);
+
+        mail.Attachments.Clear();
+        mail.Attachments.Add(new FakeAttachment("prices.txt", "20 euro"));
+        IReadOnlyList<DraftSource> now = _scan.Read(document, mail);
+        Assert.Equal("20 euro", Encoding.ASCII.GetString(now[0].Content!.ToArray()));
+        Assert.False(DraftSource.AreTheSame(first, now));
+    }
+
+    /// <summary>One that is too large to go as it is, is read once as long as it has the same name, size, number and time.</summary>
+    [Fact]
+    public void AVeryLargeAttachmentIsReadOnce()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|");
+        var large = new FakeAttachment("photos.zip", "content") { Size = (int)(DraftHandover.MostMedia / 4 * 3) + 1, Changed = new DateTime(2026, 12, 28) };
+        var mail = new FakeMailWithFiles(large);
+        Read(document, mail);
+        Read(document, mail);
+        Assert.Equal(1, mail.Read);
+        large.Changed = new DateTime(2026, 12, 29);
+        Read(document, mail);
+        Assert.Equal(2, mail.Read);
+    }
+
+    // ===== Reading in steps, for the pane
+
+    [Fact]
+    public async Task ThePaneReadsInSteps_AndTheDraftInOneGoWithTheLast()
+    {
+        var said = new List<string>();
+        int left = 3;
+        var draft = new DraftVersion("text", null, null);
+        DraftVersion? read = await DraftSession.ReadAsync(
+            work => { said.Add("on Outlook's thread"); work(); }, () => true,
+            () => { said.Add("ahead " + left); return left-- > 0; },
+            () => { said.Add("read"); return draft; }, CancellationToken.None);
+        Assert.Same(draft, read);
+        Assert.Equal(
+            "on Outlook's thread, ahead 3, on Outlook's thread, ahead 2, on Outlook's thread, ahead 1, on Outlook's thread, ahead 0, read",
+            string.Join(", ", said));
+    }
+
+    [Fact]
+    public async Task ReadingEndsWithThePane_WithStop_AndWithItsOwnFailure()
+    {
+        Assert.Null(await DraftSession.ReadAsync(_ => { }, () => true, () => true, () => throw new InvalidOperationException(), CancellationToken.None));
+
+        using var stop = new CancellationTokenSource();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => DraftSession.ReadAsync(
+            work => work(), () => true, () => { stop.Cancel(); return true; }, () => throw new InvalidOperationException(), stop.Token));
+
+        await Assert.ThrowsAsync<COMException>(() => DraftSession.ReadAsync(
+            work => work(), () => true, () => throw new COMException("refused"), () => throw new InvalidOperationException(), CancellationToken.None));
+    }
+}
+
+/// <summary>A mail as far as its attachments go. Public, because the scan works late-bound.</summary>
+public sealed class FakeMailWithFiles
+{
+    public FakeMailWithFiles(params FakeAttachment[] attachments)
+    {
+        Attachments = new FakeAttachments(this);
+        foreach (FakeAttachment attachment in attachments)
+        {
+            Attachments.Add(attachment);
+        }
+    }
+
+    public FakeAttachments Attachments { get; }
+
+    /// <summary>How often the bytes of one were asked for.</summary>
+    public int Read { get; internal set; }
+
+    public sealed class FakeAttachments
+    {
+        private readonly FakeMailWithFiles _mail;
+        private readonly List<FakeAttachment> _all = new();
+
+        internal FakeAttachments(FakeMailWithFiles mail) => _mail = mail;
+
+        public int Count => _all.Count;
+
+        [System.Runtime.CompilerServices.IndexerName("At")]
+        public FakeAttachment this[int index] => _all[index - 1];
+
+        public void Add(FakeAttachment attachment)
+        {
+            attachment.Asked = () => _mail.Read++;
+            _all.Add(attachment);
+        }
+
+        public void Clear() => _all.Clear();
+    }
+}
+
+/// <summary>An attachment as Outlook gives one: a property it does not have is an error.</summary>
+public sealed class FakeAttachment
+{
+    private readonly string? _name;
+    private readonly byte[]? _content;
+
+    public FakeAttachment(string? name, string? content)
+    {
+        _name = name;
+        _content = content == null ? null : Encoding.ASCII.GetBytes(content);
+        Size = _content?.Length ?? 1000;
+    }
+
+    internal Action Asked { get; set; } = () => { };
+
+    public int Type { get; set; } = 1;
+
+    public int Size { get; set; }
+
+    public string FileName => _name ?? throw new COMException("no name");
+
+    public string DisplayName => FileName;
+
+    public FakeAttachment PropertyAccessor => this;
+
+    internal bool? Hidden { get; set; }
+
+    internal int? Flags { get; set; }
+
+    internal DateTime? Changed { get; set; }
+
+    public object GetProperty(string name)
+    {
+        object? value = null;
+        switch (name[^8..])
+        {
+            case "37010102": Asked(); value = _content; break;
+            case "7FFE000B": value = Hidden; break;
+            case "37140003": value = Flags; break;
+            case "30080040": value = Changed; break;
+            case "0E210003": value = 0; break;
+            default: break;
+        }
+
+        return value ?? throw new COMException("The property \"" + name + "\" is unknown or cannot be found.", unchecked((int)0x8004010F));
+    }
+}

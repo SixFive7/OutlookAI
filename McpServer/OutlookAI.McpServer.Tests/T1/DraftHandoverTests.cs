@@ -44,6 +44,8 @@ public sealed class DraftHandoverTests
         Assert.Equal(
             "1 picture, offerte.pdf and notitie.txt go to Claude. Only by name: alles.zip (2.0 KB, not a kind of file that Claude takes).",
             parcel.Sentence());
+        Assert.Equal("Claude got only the name of alles.zip (2.0 KB, not a kind of file that Claude takes).", parcel.Notice());
+        Assert.Equal("", parcel.Next.Pack(new[] { Picture(1, 1), Name("alles.zip", "z") }).Notice());
         Assert.True(parcel.Fits);
         Assert.True(parcel.Next.HasAny);
     }
@@ -216,7 +218,7 @@ public sealed class DraftHandoverTests
     [Fact]
     public void ManyFiles_AreCounted_AndObjectsByTheirKind()
     {
-        DraftFile chart = DraftFile.Picture("chart:1", true, 5, ContentSource.Of(new byte[] { 77 }), "image/png", 10, 10);
+        DraftFile chart = DraftFile.Picture("chart:1", true, 5, ContentSource.Of(new byte[] { 77 }), "image/png", 10, 10, "chart");
         IEnumerable<DraftFile> files = Enumerable.Range(1, 6).Select(i => Pdf(i + ".pdf", (byte)i));
         Assert.Equal("1 chart, 1.pdf, 2.pdf, 3.pdf and 3 more files go to Claude.", DraftHandover.Nothing.Pack(files.Append(chart).ToList()).Sentence());
         Assert.Equal("1.pdf, 2.pdf, 3.pdf and 4.pdf go to Claude.", DraftHandover.Nothing.Pack(files.Take(4).ToList()).Sentence());
