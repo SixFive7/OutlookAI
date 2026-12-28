@@ -67,7 +67,7 @@ public sealed record WireMailPart(
 /// while every other mail program shows that part as an attachment called winmail.dat. So a test that asks how a draft
 /// leaves reads this.
 /// </summary>
-public sealed record WireMail(IReadOnlyDictionary<string, string> Headers, WireMailPart Root)
+public sealed record MailOnTheWire(IReadOnlyDictionary<string, string> Headers, WireMailPart Root)
 {
     /// <summary>Whether the mail carries Outlook's own TNEF part - winmail.dat in every program but Outlook.</summary>
     public bool HasTnef => Root.All().Any(p =>
@@ -98,12 +98,12 @@ public sealed record WireMail(IReadOnlyDictionary<string, string> Headers, WireM
     public string? Header(string name) => Headers.TryGetValue(name, out string? value) ? value : null;
 
     /// <summary>Reads a raw message apart.</summary>
-    public static WireMail Parse(byte[] raw)
+    public static MailOnTheWire Parse(byte[] raw)
     {
         ArgumentNullException.ThrowIfNull(raw);
         string text = Encoding.Latin1.GetString(raw);
         (Dictionary<string, string> headers, string body) = Split(text);
-        return new WireMail(headers, Part(headers, body, depth: 0));
+        return new MailOnTheWire(headers, Part(headers, body, depth: 0));
     }
 
     private static WireMailPart Part(Dictionary<string, string> headers, string body, int depth)
