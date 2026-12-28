@@ -1090,6 +1090,28 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
+    public void AnotherFormOfTheWord_IsFoundInADraftTheIndexHoldsAsItIs()
+    {
+        // The index knows that "invoices" and "invoice" are one word, the check of new mail does not. No draft is in doubt here, so
+        // only the index's own hit finds this one, and it counts because the index holds the draft as it is now.
+        SearchRequest invoices = new() { Query = "invoices", Top = 25 };
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "Offer with an invoice", Noon.AddDays(-20));
+        world.Index(drafts, offer);
+        world.PutIndexed(drafts, "Another offer", Noon.AddDays(-21));
+        using MailService service = world.Service();
+        Assert.Equal(new[] { ("index", "Offer with an invoice") }, service.Search(invoices).Hits.Select(h => (h.Source, h.Subject!)));
+        Assert.Equal((1, 0), (world.Times("entries"), world.Times("open")));
+
+        // Since then the word was taken out, and Outlook's list shows all of the draft: what the index has of it is old.
+        drafts.InOutlook[0] = offer with { Subject = "Offer", ReceivedUtc = Noon };
+        Assert.Empty(service.Search(invoices).Hits);
+        Assert.Equal(new[] { "Offer", "Another offer" }, Subjects(service.Search(new SearchRequest { FolderId = drafts.Id, Top = 25 })));
+        Assert.Equal((2, 0), (world.Times("entries"), world.Times("open")));
+    }
+
+    [Fact]
     public void MoreDraftsThanASearchOpens_WaitForWindowsSearch_AndThenGoByWhatItHas()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
