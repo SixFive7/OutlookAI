@@ -334,7 +334,7 @@ chat's own record together with the two questions. The numbers are that chat's, 
   in the AI apps tab and in `outlook_health`. While an app is off and RegisterAI cannot list the apps it knows, nothing is
   registered at all: a call without the switch would put back the entry that the switch took out.
 
-### 2026-12-28 - Q264, Q265 and Q268, Q223 at last, and Outlook counted as finished
+### 2026-12-28 - Q264, Q265, Q268 and Q269, Q223 at last, and Outlook counted as finished
 
 **What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended
 the pause of 2026-12-27 with *"resume all work"*.
@@ -361,8 +361,15 @@ the pause of 2026-12-27 with *"resume all work"*.
   stopped at 45 seconds; (c) a start call and a result call per slow tool. **His answer: (a)** - *"265\* - should we expire the
   results to prevent them getting stored in memory forever. discuss with me. Also, can we set these limits using the latest
   version of registerai? what are these limits? does the 45 sec. match these?"* And: *"coordinate with browserai on the slow
-  tool call strategy. It might have different or better ideas. And I would like both programs to work the same."* How long a
-  result is kept, and the names both programs use, are open until he has answered and BrowserAI has been heard.
+  tool call strategy. It might have different or better ideas. And I would like both programs to work the same."* BrowserAI
+  takes over the same design: the same limit, words and waiting tool. Joining a repeated call is OutlookAI's alone, because
+  two equal clicks are two clicks. RegisterAI sets no limit: DeepSeek Harness gives up after 60 seconds, Codex and the ChatGPT
+  app after 300, Claude Code after 30 minutes without an answer, so 45 fits all of them.
+- **Q269 - how long a finished result stays in memory.** Options: (a) one hour, fetched or not - recommended; (b) until it is
+  fetched, and an hour at most; (c) until the program closes. **His answer: (b)** - *"269 the result stay in mem for max 1 hour.
+  And can only be fetched once. Once fetched the mem is released. I see no reason why it should be able to fetch twice. Make
+  sure the number is long random and long enough to not be guessable by other chats to prevent stealing data. Though that treat
+  model is not very important."* So the number is 128 random bits, and it stands in no log and no error text.
 
 ### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
 
