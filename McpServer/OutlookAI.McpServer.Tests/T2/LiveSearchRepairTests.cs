@@ -71,13 +71,11 @@ public sealed class LiveSearchRepairTests
         Assert.Null(refused.Refused.Refusal.LeaveOut);
         SearchFixRequest repair = RequestOf(refused.Refused.Refusal.Repair, SearchFixNames.RestartWindowsSearch);
 
-        // Without a yes it only looks, and neither the refused search nor the look started the service.
-        SearchFixOutcome shown = Fix(service, repair);
-        Assert.Equal("needs_yes", shown.Status);
+        // Held back it only looks, and neither the refused search nor that look started the service.
+        HeldBack(service, repair);
         Assert.Empty(windows.Did);
         Assert.Equal("stopped", CatalogAsks.Read(askCatalog: false).Service);
 
-        repair.ConfirmToken = shown.ConfirmToken;
         SearchFixOutcome done = Fix(service, repair);
         Say("the product's way: " + string.Join("; ", windows.Did));
         Assert.Equal("done", done.Status);
@@ -116,15 +114,13 @@ public sealed class LiveSearchRepairTests
         JsonElement repair = refused.GetProperty("refused").GetProperty("repair");
         Assert.True(repair.GetProperty("needsUsersYes").GetBoolean());
         string tool = repair.GetProperty("tool").GetString()!;
-        JsonElement shown = await client.CallToolAsync(tool, repair.GetProperty("arguments"));
-        Say("fix_search: " + shown.GetProperty("message").GetString());
-        Assert.Equal("needs_yes", shown.GetProperty("status").GetString());
+        JsonElement held = (await client.CallToolAsync(tool, repair.GetProperty("arguments"))).GetProperty("error");
+        Say("fix_search: " + held.GetProperty("message").GetString());
+        Assert.Equal(HeldBackException.ErrorType, held.GetProperty("type").GetString());
         Assert.Equal("stopped", CatalogAsks.Read(askCatalog: false).Service);
 
-        Dictionary<string, object?> withTheYes = repair.GetProperty("arguments").EnumerateObject().ToDictionary(a => a.Name, a => (object?)a.Value);
-        withTheYes["confirm_token"] = shown.GetProperty("confirmToken").GetString();
-        JsonElement done = await client.CallToolAsync(tool, withTheYes);
-        Say("fix_search with the code: " + done.GetProperty("message").GetString());
+        JsonElement done = await client.CallToolAsync(tool, repair.GetProperty("arguments"));
+        Say("fix_search, the same call again: " + done.GetProperty("message").GetString());
         Assert.Equal("done", done.GetProperty("status").GetString());
         Assert.Equal("running", CatalogAsks.Read(askCatalog: false).Service);
 
@@ -164,19 +160,19 @@ public sealed class LiveSearchRepairTests
             AskedSearch whole = Ask(service, ofTheRun);
             Assert.True(whole.Reason == "unreadableMails", whole.Describe());
 
-            // The yes is given only once every mail it covers is shown to be this run's own. The code alone, never words: those
-            // would cover a mail that went missing a moment later.
-            SearchFixOutcome shown = Fix(service, repair);
-            Assert.Equal("needs_yes", shown.Status);
-            Assert.Equal(refused.Refusal.MailsInAll, shown.MailsInAll);
-            RequireOwn(shown.Mails, shown.MailsInAll);
+            // The call is sent again only once every mail it covers is shown to be this run's own, and never with words: those
+            // would cover a mail that went missing a moment later, where the same call is then held back anew.
+            IReadOnlyList<MissingMailView> mails = new MoveUnreadableMail(service).Plan(repair).Mails!;
+            RequireOwn(mails, refused.Refusal.MailsInAll);
+            string would = HeldBack(service, repair, mails);
+            Assert.StartsWith(SearchRefusalTexts.Count(mails.Count, "mail") + " in ", would, StringComparison.Ordinal);
+            Assert.True(would.Contains(": " + SearchRefusalTexts.Named(mails) + ".", StringComparison.Ordinal), "the call was held back over other mails than were just looked up" + NothingShown);
             Assert.Null(LiveNotSearchableFolder.Find(Hub));
             LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Move, SearchFixNames.MoveUnreadableMail);
             LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Folder, SearchFixNames.MoveUnreadableMail);
-            repair.ConfirmToken = shown.ConfirmToken;
             SearchFixOutcome done = Fix(service, repair);
             Assert.Equal("done", done.Status);
-            Assert.Equal(shown.MailsInAll, done.Moved!.Count);
+            Assert.Equal(mails.Count, done.Moved!.Count);
             string aside = Assert.IsType<string>(LiveNotSearchableFolder.Find(Hub));
             Assert.All(done.Moved, m => Assert.Equal(aside, ParentOf(m.Id!), ignoreCase: true));
 
@@ -255,12 +251,10 @@ public sealed class LiveSearchRepairTests
             SearchFixRequest repair = RequestOf(refused.Refused.Refusal.Repair, SearchFixNames.RestartWindowsSearch);
 
             int? stuck = SearchGuest.Indexer();
-            SearchFixOutcome shown = Fix(service, repair);
-            Assert.Equal("needs_yes", shown.Status);
+            HeldBack(service, repair);
             Assert.Empty(windows.Did);
             Assert.Equal(stuck, SearchGuest.Indexer());
 
-            repair.ConfirmToken = shown.ConfirmToken;
             SearchFixOutcome done = Fix(service, repair);
             Say("the product's way: " + string.Join("; ", windows.Did) + "; the indexer was process " + stuck + " and is " + SearchGuest.Indexer());
             Assert.Equal(new[] { nameof(IWindowsSearchService.Restart) + " " + ServiceRestart.Restarted }, windows.Did);
@@ -324,10 +318,8 @@ public sealed class LiveSearchRepairTests
             SearchFixRequest leaveOut = RequestOf(refused.Refused.Refusal.LeaveOut, SearchFixNames.LeaveMailboxOut);
             Assert.Equal(hubId, leaveOut.StoreId);
 
-            SearchFixOutcome shown = Fix(service, leaveOut);
-            Assert.Equal("needs_yes", shown.Status);
-            Assert.True(Ask(service, everywhere).Reason == "leftOutOfWindowsSearch", "the look alone changed what a search says");
-            leaveOut.ConfirmToken = shown.ConfirmToken;
+            HeldBack(service, leaveOut);
+            Assert.True(Ask(service, everywhere).Reason == "leftOutOfWindowsSearch", "the call that was held back changed what a search says");
             Assert.Equal("done", Fix(service, leaveOut).Status);
 
             // The rest is answered for, and every answer names it; a search of the hub alone has nothing to answer.
@@ -532,9 +524,16 @@ public sealed class LiveSearchRepairTests
     private SearchFixOutcome Fix(MailService service, SearchFixRequest request)
     {
         SearchFixOutcome outcome = service.FixSearch(request);
-        Say(request.Fix + (request.ConfirmToken == null ? string.Empty : " with the code") + ": " + outcome.Status + ". "
-            + LiveSearches.WithoutOthersSubjects(outcome.Message, outcome.Mails?.Select(m => m.Subject)));
+        Say(request.Fix + ": " + outcome.Status + ". " + LiveSearches.WithoutOthersSubjects(outcome.Message, outcome.Moved?.Select(m => m.Subject)));
         return outcome;
+    }
+
+    /// <summary>The first call, which is held back: what it would do, over these <paramref name="mails"/>.</summary>
+    private string HeldBack(MailService service, SearchFixRequest request, IEnumerable<MissingMailView>? mails = null)
+    {
+        string would = RepairAsks.HeldBack(service, request);
+        Say(request.Fix + ", held back: " + LiveSearches.WithoutOthersSubjects(would, mails?.Select(m => m.Subject)));
+        return would;
     }
 
     /// <summary>What a refusal offers, as the tool takes it.</summary>

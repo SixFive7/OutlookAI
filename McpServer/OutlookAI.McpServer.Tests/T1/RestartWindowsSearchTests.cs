@@ -3,6 +3,7 @@ using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
+using static OutlookAI.McpServer.Tests.RepairAsks;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -20,11 +21,11 @@ public sealed class RestartWindowsSearchTests
     private const int Before = 100;
     private const int After = 200;
 
-    private static SearchFixRequest Restart(string? token = null, string? words = null) =>
-        new() { Fix = SearchFixNames.RestartWindowsSearch, ConfirmToken = token, UserDirection = words };
+    private static SearchFixRequest Restart(string? words = null) =>
+        new() { Fix = SearchFixNames.RestartWindowsSearch, UserDirection = words };
 
-    private static SearchFixRefusedException NotRestarted(MailService service, string? token = null, string? words = Words) =>
-        Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Restart(token, words)));
+    private static SearchFixRefusedException NotRestarted(MailService service, string? words = Words) =>
+        Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Restart(words)));
 
     private static WindowsSearchReading AtWork(int process, long waiting = 1069)
     {
@@ -48,21 +49,21 @@ public sealed class RestartWindowsSearchTests
     // ================================================================ when it helps
 
     [Fact]
-    public void AStuckWindowsSearch_IsRestartedOnlyAfterTheYes_AndTheLookSaysWhatWindowsMayAsk()
+    public void AStuckWindowsSearch_IsRestartedAfterTheYes_AndHeldBackItSaysWhatWindowsMayAsk()
     {
         using MailService service = WhileStuck(out SearchWorld world);
         SearchFixOffer offer = Refused(service).Refusal.Repair!;
         Assert.Equal(new Dictionary<string, object> { ["fix"] = SearchFixNames.RestartWindowsSearch }, offer.Arguments);
 
-        SearchFixOutcome shown = service.FixSearch(Restart());
+        string would = HeldBack(service, Restart());
 
-        Assert.Equal(("needs_yes", 0), (shown.Status, world.WindowsSearchService.Restarts));
-        Assert.StartsWith("Nothing was changed yet. Windows Search stopped moving 23 minutes ago while 1,069 items wait. ", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("Windows may ask for administrator rights, and the person at this PC has to say yes to that too", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("the prompt names the Windows Command Processor, and can show as no more than a blinking button in the taskbar", shown.Message, StringComparison.Ordinal);
+        Assert.Equal(0, world.WindowsSearchService.Restarts);
+        Assert.StartsWith("Windows Search stopped moving 23 minutes ago while 1,069 items wait. ", would, StringComparison.Ordinal);
+        Assert.Contains("Windows may ask for administrator rights, and the person at this PC has to say yes to that too", would, StringComparison.Ordinal);
+        Assert.Contains("the prompt names the Windows Command Processor, and can show as no more than a blinking button in the taskbar", would, StringComparison.Ordinal);
 
         world.WindowsSearchService.WhenItStarts = () => world.Windows = AtWork(After, 900);
-        SearchFixOutcome done = service.FixSearch(Restart(shown.ConfirmToken));
+        SearchFixOutcome done = service.FixSearch(Restart());
 
         // It runs, so it is not started by asking it something.
         Assert.Equal(("done", 1, 0), (done.Status, world.WindowsSearchService.Restarts, world.WindowsSearchService.Asked));
@@ -130,12 +131,13 @@ public sealed class RestartWindowsSearchTests
         SearchRefusal refusal = Refused(service).Refusal;
         Assert.Equal(("windowsSearchDoesNotRun", SearchFixNames.RestartWindowsSearch), (refusal.Reason, refusal.Repair!.Arguments["fix"]));
 
-        SearchFixOutcome shown = service.FixSearch(Restart());
-        Assert.StartsWith("Nothing was changed yet. The Windows Search service does not run. The Windows Search service of this PC would be started. As a rule that takes no administrator rights.", shown.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The Windows Search service does not run. The Windows Search service of this PC would be started. As a rule that takes no administrator rights.",
+            HeldBack(service, Restart()), StringComparison.Ordinal);
         Assert.Equal((0, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
         world.WindowsSearchService.StartsWhenAsked = startsWhenAsked;
         world.WindowsSearchService.WhenItStarts = () => world.Windows = new WindowsSearchReading { ProcessId = After, Error = "no answer within 30 seconds" };
-        SearchFixOutcome done = service.FixSearch(Restart(shown.ConfirmToken));
+        SearchFixOutcome done = service.FixSearch(Restart());
 
         Assert.Equal((1, startsWhenAsked ? 0 : 1), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
         Assert.Equal(
@@ -179,7 +181,7 @@ public sealed class RestartWindowsSearchTests
         Assert.Equal(later, Refused(service).Refusal.Reason);
         (int Folders, int Count) counted = (world.Times("folders"), world.Times("count"));
 
-        SearchFixOutcome done = service.FixSearch(Restart(service.FixSearch(Restart()).ConfirmToken));
+        SearchFixOutcome done = AfterTheYes(service, Restart());
 
         Assert.Equal(("done", 1), (done.Status, world.WindowsSearchService.Restarts));
         Assert.Equal(counted, (world.Times("folders"), world.Times("count")));
@@ -215,15 +217,15 @@ public sealed class RestartWindowsSearchTests
     public void AYesGivenWhileItWasStuck_RestartsNothingOnceItMovesAgain()
     {
         using MailService service = WhileStuck(out SearchWorld world);
-        string? token = service.FixSearch(Restart()).ConfirmToken;
+        HeldBack(service, Restart());
         world.Windows = AtWork(Before, 1068);
 
-        Assert.Equal("windowsSearchWorks", NotRestarted(service, token, words: null).Reason);
+        Assert.Equal("windowsSearchWorks", NotRestarted(service, words: null).Reason);
 
         // Nor when something else is wrong with it than what the user said yes to.
         world.Windows = new WindowsSearchReading { Running = false };
-        Assert.Equal("stateChanged", NotRestarted(service, token, words: null).Reason);
-        Assert.Equal(0, world.WindowsSearchService.Restarts);
+        Assert.StartsWith("The Windows Search service does not run.", HeldBack(service, Restart()), StringComparison.Ordinal);
+        Assert.Equal((0, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
     }
 
     /// <summary>A yes is for the standstill the user was told of. Stuck once more, in the same process or in a new one, is another.</summary>
@@ -233,14 +235,14 @@ public sealed class RestartWindowsSearchTests
     public void AYesGivenForOneStandstill_DoesNotServeForTheNext(int process, long waiting)
     {
         using MailService service = WhileStuck(out SearchWorld world);
-        string? token = service.FixSearch(Restart()).ConfirmToken;
+        HeldBack(service, Restart());
         world.Windows = AtWork(process, waiting);
         Assert.Equal("behind", Refused(service).Refusal.Reason);
         world.Now += TimeSpan.FromMinutes(23);
 
-        Assert.Equal("stateChanged", NotRestarted(service, token, words: null).Reason);
+        HeldBack(service, Restart());
         Assert.Equal(0, world.WindowsSearchService.Restarts);
-        Assert.Equal("done", service.FixSearch(Restart(service.FixSearch(Restart()).ConfirmToken)).Status);
+        Assert.Equal("done", service.FixSearch(Restart()).Status);
     }
 
     /// <summary>Stopped, a disabled service would not start again, so no refusal offers the repair and the repair does not do it.</summary>
