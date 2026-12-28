@@ -10,11 +10,11 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>What pairing a folder's mails with its index entries found.</summary>
     public sealed class MissingMailsResult
     {
-        internal MissingMailsResult(IReadOnlyList<ComFolderRow> missing, IReadOnlyList<ComFolderRow> indexedAsItWas, int leftovers)
+        internal MissingMailsResult(IReadOnlyList<ComFolderRow> missing, IReadOnlyList<ComFolderRow> indexedAsItWas, IReadOnlyList<IndexFolderRow> leftoverEntries)
         {
             Missing = missing;
             IndexedAsItWas = indexedAsItWas;
-            Leftovers = leftovers;
+            LeftoverEntries = leftoverEntries;
         }
 
         /// <summary>Mails of Outlook's the index holds no entry for.</summary>
@@ -27,7 +27,10 @@ namespace OutlookAI.Core.SearchCheck
         public IReadOnlyList<ComFolderRow> IndexedAsItWas { get; }
 
         /// <summary>Index entries no mail of the folder answers to.</summary>
-        public int Leftovers { get; }
+        public int Leftovers => LeftoverEntries.Count;
+
+        /// <summary>Those entries, with the address a search's hit is known by.</summary>
+        public IReadOnlyList<IndexFolderRow> LeftoverEntries { get; }
     }
 
     /// <summary>
@@ -56,7 +59,7 @@ namespace OutlookAI.Core.SearchCheck
             List<ComFolderRow> unpaired = PairOn(changed, left, out left, withSize: true, withLastChange: false);
             List<ComFolderRow> missing = PairOn(unpaired, left, out List<IndexFolderRow> leftovers, withSize: false, withLastChange: false);
             HashSet<ComFolderRow> stillMissing = new HashSet<ComFolderRow>(missing);
-            return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers.Count);
+            return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers);
         }
 
         private static List<ComFolderRow> PairOn(

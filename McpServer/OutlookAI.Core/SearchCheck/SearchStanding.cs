@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace OutlookAI.Core.SearchCheck
@@ -5,8 +6,16 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>Whether one mailbox can answer a search now, and what helps where it cannot.</summary>
     internal sealed class MailboxStanding
     {
-        internal MailboxStanding(MailboxVerdict compared, SearchVerdict verdict, FolderVerdict? folder, MissingMailsView? missing, SearchRemedy? remedy)
+        internal MailboxStanding(
+            MailboxVerdict compared, SearchVerdict verdict, FolderVerdict? folder, MissingMailsView? missing, SearchRemedy? remedy,
+            IReadOnlyCollection<string>? leftoverUrls = null, IReadOnlyCollection<string>? heldWhole = null, long mailsMissing = 0,
+            long folderMissing = 0, IReadOnlyCollection<string>? foldersNotComplete = null)
         {
+            LeftoverUrls = leftoverUrls ?? Array.Empty<string>();
+            HeldWhole = heldWhole ?? Array.Empty<string>();
+            MailsMissing = mailsMissing;
+            FolderMissing = folderMissing;
+            FoldersNotComplete = foldersNotComplete ?? Array.Empty<string>();
             Compared = compared;
             Verdict = verdict;
             Folder = folder;
@@ -31,6 +40,23 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>What helps; null when this mailbox can answer.</summary>
         internal SearchRemedy? Remedy { get; }
+
+        /// <summary>The entries its folders hold of mail that is gone, by their address in the index: no hit of a search.</summary>
+        internal IReadOnlyCollection<string> LeftoverUrls { get; }
+
+        /// <summary>
+        /// The folders, by Outlook's id, of which the index holds every mail by itself, without what the new-mail check read.
+        /// </summary>
+        internal IReadOnlyCollection<string> HeldWhole { get; }
+
+        /// <summary>How many of its mails a search would miss, over all its folders and without the entries of mail that is gone.</summary>
+        internal long MailsMissing { get; }
+
+        /// <summary>How many of those stand in <see cref="Folder"/>.</summary>
+        internal long FolderMissing { get; }
+
+        /// <summary>The folders whose numbers do not come out, by Outlook's id.</summary>
+        internal IReadOnlyCollection<string> FoldersNotComplete { get; }
 
         /// <summary>Whether it can answer.</summary>
         internal bool CanAnswer => Remedy == null;

@@ -9,7 +9,7 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public sealed class SearchRefusal
     {
-        /// <summary>What is wrong, as a word to branch on: a <see cref="SearchRemedies"/> reason.</summary>
+        /// <summary>What is wrong, as a word to branch on: a <see cref="SearchRemedies"/> reason or one of <see cref="SearchRefusalTexts"/>'.</summary>
         public string Reason { get; set; } = string.Empty;
 
         /// <summary>The mailbox it is about, by its name in Outlook; null when it is about none in particular.</summary>

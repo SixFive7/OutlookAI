@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.IndexSearch;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>
@@ -16,8 +18,10 @@ namespace OutlookAI.Core.SearchCheck
             TimeSpan standstill,
             long elapsedMs,
             string? failedStep = null,
-            Exception? failure = null)
+            Exception? failure = null,
+            IndexFolderCounts? counts = null)
         {
+            Counts = counts;
             Mailboxes = mailboxes;
             Reading = reading;
             Windows = windows;
@@ -29,6 +33,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>One verdict per mailbox in scope; empty when the comparison failed or Outlook has none open.</summary>
         internal IReadOnlyList<MailboxVerdict> Mailboxes { get; }
+
+        /// <summary>
+        /// The index's count per folder it was judged by: a search that counted before its query as well answers only when
+        /// both counts say the same. Null when the comparison failed.
+        /// </summary>
+        internal IndexFolderCounts? Counts { get; }
 
         /// <summary>What Windows Search said of itself.</summary>
         internal WindowsSearchReading Reading { get; }

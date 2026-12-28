@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
     /// its reason. Nothing was dispatched to Outlook when it is raised.
     /// </para>
     /// </summary>
-    public sealed class OutlookNotRespondingException : TimeoutException
+    public sealed class OutlookNotRespondingException : TimeoutException, IRetryAfter
     {
         /// <summary>
         /// What the agent is told to do with the report (Q177 (a), decided by the maintainer 2026-11-18:
@@ -26,7 +26,7 @@ namespace OutlookAI.Core.Com
         public const string AgentAdvice =
             "TELL THE USER what the message says: what is stuck and why, the process ID, how to end it and what ending it "
             + "risks. Let the user decide; end the process yourself only if the user asks you to. OutlookAI never ends "
-            + "Outlook itself. search still returns indexed mail meanwhile, and outlook_health shows the details. If it "
+            + "Outlook itself. outlook_health shows the details. If it "
             + "happens again, the start log named in the message is what a report to OutlookAI's developers needs.";
 
         /// <summary>Creates the exception.</summary>

@@ -2240,7 +2240,8 @@ namespace OutlookAI.Core.Com
         /// Default folders a store-wide (or all-stores) sweep covers: the four folders
         /// mail can LAND in without any user action - Inbox (delivery), Sent Items
         /// (dispatch), Deleted Items (server-side delete/sweep rules - the live
-        /// discovery case) and Junk Email (spam filter). Anything else a rule files
+        /// discovery case) and Junk Email (spam filter) - and the Outbox, where it waits
+        /// (<see cref="WholeSweptFolderKind"/>). Anything else a rule files
         /// into is reachable by scoping the search to that folder (soak fix 13).
         /// <para>
         /// Deliberately NOT the whole folder tree: measured on this machine a full walk
@@ -2256,7 +2257,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {
-            "inbox", "sent", "deleted", "junk",
+            "inbox", "sent", "deleted", "junk", WholeSweptFolderKind,
         };
 
         /// <summary>
@@ -2589,10 +2590,10 @@ namespace OutlookAI.Core.Com
             return timeBudgetMs > 0 && elapsedMilliseconds > timeBudgetMs;
         }
 
-        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk.
+        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the Outbox.
         private static readonly (int FolderId, string Kind)[] DefaultSweepFolders =
         {
-            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"),
+            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
         };
 
         /// <summary>How a store answered when asked for one of its default folders.</summary>
@@ -3181,6 +3182,12 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
+            /// The Outbox of the store a folder-scoped sweep is in, by which it knows that folder when it comes to it; a
+            /// store-wide sweep asks the store for it. Null when the store has none or did not say.
+            /// </summary>
+            internal string? OutboxEntryId { get; set; }
+
+            /// <summary>
             /// Latched once the WHOLE sweep's soft budget is spent, so the walk stopped at a
             /// store or folder boundary with folders left unvisited.
             /// <para>
@@ -3501,6 +3508,9 @@ namespace OutlookAI.Core.Com
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
                 (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
+                SpecialFolderGuards.ResolveEntryId(
+                    new ComSpecialFolderStore(storeObject, (object)ns, storeId), SpecialFolders.OlFolderOutbox, out string? outboxEntryId);
+                tally.OutboxEntryId = outboxEntryId;
 
                 // The hits' folder path only from a walk that reached the store's top: a path cut short
                 // would print as a folder it is not.
@@ -3541,6 +3551,12 @@ namespace OutlookAI.Core.Com
             ref int skipped,
             SweepTally tally)
         {
+            // The mail Windows Search cannot read is left out of searches, by its place, and so is it here.
+            if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
+            {
+                return;
+            }
+
             // Bounds are checked PER FOLDER, and against folders VISITED. The old check
             // was `sweptFolders.Count >= MaxScopedSweepFolders`, which counted only
             // SUCCESSFUL sweeps: a non-mail folder and a folder that failed to open were
@@ -9092,6 +9108,12 @@ namespace OutlookAI.Core.Com
             dynamic folder = folderObject;
             string? folderName = TryGetString(() => (string?)folder.Name);
             string? sweptFolderEntryId = TryReadFolderEntryId(folderObject);
+            if (folderKind == WholeSweptFolderKind
+                || (sweptFolderEntryId != null && string.Equals(sweptFolderEntryId, tally.OutboxEntryId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return ReadWaitingMail(folderObject, storeName, storeId, sweptFolderEntryId, folderPath, cap, results, out rowsUnreadable);
+            }
+
             // Year-first UTC literal (DaslDateLiteral). This one is the dangerous one to get
             // wrong: a sweep whose window is misparsed into the future selects nothing while
             // the caller still reports foldersSwept and freshness "live" - a silent empty

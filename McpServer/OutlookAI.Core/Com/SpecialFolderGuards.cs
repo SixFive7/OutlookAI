@@ -157,7 +157,7 @@ namespace OutlookAI.Core.Com
         /// <see cref="OutlookComSession.DefaultFolderResolution.Unreadable"/>: an identity the
         /// guard cannot compare is a check it cannot make.
         /// </summary>
-        private static OutlookComSession.DefaultFolderResolution ResolveEntryId(
+        internal static OutlookComSession.DefaultFolderResolution ResolveEntryId(
             ISpecialFolderStore store,
             int olDefaultFolderId,
             out string? entryId)

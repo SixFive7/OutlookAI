@@ -203,6 +203,12 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public IReadOnlyList<string>? ExcludedStorePrefixes { get; set; }
 
+        /// <summary>
+        /// Which entries may be hits, for a rule only the caller knows: a search shows no entry of mail that is gone and
+        /// none of a mailbox it leaves out. Applied like <see cref="ExcludedStorePrefixes"/>. Null admits everything.
+        /// </summary>
+        internal Func<IndexHit, bool>? Admits { get; set; }
+
         /// <summary>The words searched for, all required; null for a search by filters alone.</summary>
         public SearchWords? Words { get; set; }
 
