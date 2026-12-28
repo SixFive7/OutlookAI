@@ -111,8 +111,8 @@ $TestbedLoadLimitPercent = 70       # a run starts only while work at normal pri
 # threads were measured beside test VMs at work, on a full host: they got 92 to 97 % of a processor each
 # (runbook section 4.13). It is given out in the order the runs came (Select-TestbedFirstStarts).
 $TestbedVmProcessorShare = 0.5
-# THE MEMORY BUDGET (236 (d), decided 2026-11-30; how it counts decided by the coordinating chat on the
-# maintainer's behalf, 2026-12-15): before a VM starts, the memory the host has available must cover the
+# THE MEMORY BUDGET (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
+# 2026-12-15): before a VM starts, the memory the host has available must cover the
 # new VM and what the test VMs in use will still take as they grow to their realistic sizes, with 16 GB
 # (TestbedPool.ps1's $TestbedHostReserveBytes) kept free for the maintainer. Realistic is what a VM holds
 # once a run has it going: a build VM its static 6 GB, the Exchange VM its static 8 GB, an Outlook guest
