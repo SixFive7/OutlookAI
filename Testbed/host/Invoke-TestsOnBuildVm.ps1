@@ -330,8 +330,13 @@ $ZonePassTimeZone = 'W. Europe Standard Time'
 # had already finished as INFRA. The guest now appends with sharing, and this still never throws
 # on a busy log: the next poll reads what this one could not. FileShare.ReadWrite on this side so
 # the guest's writer is never shut out either.
+# WITH A WAIT IT ANSWERS WHEN THERE IS SOMETHING TO SAY (2026-12-28): it returns once done.txt is there or the
+# script has ended, and after $wait seconds at the latest. Until then the host slept between two calls, so a run
+# that had finished held its VM for up to 15 seconds more. It costs the host no more calls: one every 15 s, as before.
 $PollGuestBlock = {
-    param($log, $from, $procId, $done)
+    param($log, $from, $procId, $done, $wait = 0)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $wait -and -not (Test-Path -LiteralPath $done) -and $null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
     $text = ''
     $next = $from
     $busy = $false
@@ -1127,6 +1132,15 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         [System.IO.File]::WriteAllText($done, '1')
         $p = & $PollGuestBlock $log 0 $PID $done
         Assert-SelfTestEqual 'done.txt ends the wait, and its exit code is read' 'True|1' ('{0}|{1}' -f $p.Done, $p.Code)
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 $PID $done 60
+        Assert-SelfTestEqual 'a call that may wait 60 s answers at once when the run is done' 'True|1|True' ('{0}|{1}|{2}' -f $p.Done, $p.Code, (((Get-Date) - $t0).TotalSeconds -lt 30))
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 ([int]::MaxValue) (Join-Path $scratch 'absent.txt') 60
+        Assert-SelfTestEqual 'and when the script has ended without it' 'False|False|True' ('{0}|{1}|{2}' -f $p.Done, $p.Alive, (((Get-Date) - $t0).TotalSeconds -lt 30))
+        $t0 = Get-Date
+        $p = & $PollGuestBlock $log 0 $PID (Join-Path $scratch 'absent.txt') 1
+        Assert-SelfTestEqual 'one that goes on is waited for as long as was said, and its log is read then' 'False|True|True|True' ('{0}|{1}|{2}|{3}' -f $p.Done, $p.Alive, $p.Text.Contains('second'), (((Get-Date) - $t0).TotalSeconds -ge 1))
         $s = & $GuestStateBlock $PID $done
         Assert-SelfTestEqual 'the state block Wait-GuestDone asks: alive, and done' 'True|True' ('{0}|{1}' -f $s.Alive, $s.Done)
         Assert-SelfTestEqual 'and no done.txt is not done' $false (& $GuestStateBlock $PID (Join-Path $scratch 'absent.txt')).Done
@@ -1212,7 +1226,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     $runText = [System.IO.File]::ReadAllText($PSCommandPath)
     $guestRun = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-GuestRun' }, $true))
     $guestDone = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Wait-GuestDone' }, $true))
-    Assert-SelfTestEqual 'a running run asks its guest every 15 s, and so does the wait for a guest that outlives its run' $true ($guestRun.Count -eq 1 -and $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and $guestDone.Count -eq 1 -and $guestDone[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and -not $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds 3'))
+    Assert-SelfTestEqual 'a running run asks its guest every 15 s, and so does the wait for a guest that outlives its run' $true ($guestRun.Count -eq 1 -and $guestRun[0].Body.Extent.Text.Contains('-ArgumentList @($logPath, $offset, $guestPid, $donePath, $TestbedGuestPollSeconds) -Block $PollGuestBlock') -and $guestDone.Count -eq 1 -and $guestDone[0].Body.Extent.Text.Contains('Start-Sleep -Seconds $TestbedGuestPollSeconds') -and -not $guestRun[0].Body.Extent.Text.Contains('Start-Sleep -Seconds 3'))
     $waitAt = $poolText.IndexOf('function Wait-TestbedHeartbeat')
     $waitBody = ''
     if ($waitAt -ge 0) { $waitBody = $poolText.Substring($waitAt, [Math]::Min(600, $poolText.Length - $waitAt)) }
@@ -2079,14 +2093,14 @@ function Invoke-GuestRun([int] $Attempt) {
     # Only for a script that has died does a busy log stop counting, after about half a minute of
     # polls: there is nothing more to wait for, and the results are fetched as they are.
     # The guest is asked every $TestbedGuestPollSeconds (15 s, TestbedPool.ps1) - every 3 s until
-    # 2026-11-18 - so its log arrives in batches of that length.
+    # 2026-11-18 - so its log arrives in batches of that length; the call that finds it done returns at once.
     $failedPolls = 0
     $busyPolls = 0
     $busyLimit = [Math]::Max(2, [int][Math]::Ceiling(30 / $TestbedGuestPollSeconds))
     while ($true) {
         if ((Get-Date) -ge $deadline) { $script:guestTimedOut = $true; throw "the guest run did not finish within $RunTimeoutMinutes minute(s)" }
         $poll = $null
-        try { $poll = Invoke-InGuest -ArgumentList @($logPath, $offset, $guestPid, $donePath) -Block $PollGuestBlock }
+        try { $poll = Invoke-InGuest -ArgumentList @($logPath, $offset, $guestPid, $donePath, $TestbedGuestPollSeconds) -Block $PollGuestBlock }
         catch {
             $failedPolls++
             if ($failedPolls -ge 12) { throw "the guest did not answer $failedPolls polls in a row: $($_.Exception.Message)" }
@@ -2116,7 +2130,8 @@ function Invoke-GuestRun([int] $Attempt) {
             }
             return $null
         }
-        Start-Sleep -Seconds $TestbedGuestPollSeconds
+        # The wait is in the call itself; only a log that is held, which the call does not wait for, needs one here.
+        if ($poll.Busy) { Start-Sleep -Seconds $TestbedGuestPollSeconds }
     }
 }
 

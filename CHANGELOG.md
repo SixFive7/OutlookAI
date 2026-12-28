@@ -1932,6 +1932,12 @@ published under the MIT License and stay under it.
   NuGet takes the other version and only warns (NU1603). A live run takes its packages from the same
   store: staging them was 43 to 63 seconds of its build on a quiet PC and 185 that night.
 
+- ⚡ **A finished build-machine run is noticed at once, not up to 15 seconds later.**
+  `Testbed/host/Invoke-TestsOnBuildVm.ps1` asked the machine every 15 seconds whether the run was done
+  and slept in between, so a finished run held its machine for 7 or 8 seconds more on average. The question now
+  waits on the machine, for as long, and is answered the moment the run is done: the same number of
+  calls, and no wait after the last.
+
 - ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
   build of the suite and a list of its tests, and `dotnet test` then built once more before the first
