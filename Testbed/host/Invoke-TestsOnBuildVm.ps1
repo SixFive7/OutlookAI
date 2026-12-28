@@ -39,7 +39,8 @@
          here with Testbed/host/Publish-LiveTierPayload.ps1, adds them to the VM's feed and runs
          step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
-         and TRX file one at a time, each read with sharing - restores the base checkpoint again,
+         and TRX file one at a time, each read with sharing; up to five tries, each over a new
+         connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
          which leaves the VM SAVED, holding no RAM, releases the lease and the lock, and writes
          summary.txt and summary.json.
       8. When it passed, removes its copies of what the commit can make again - the archive and the
@@ -1093,6 +1094,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
+    $sessionAt = $mainCode.IndexOf('function Get-VmSession {')
+    $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession)') -and ([regex]::Matches($mainCode, 'New-PSSession')).Count -eq 1 -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
@@ -1897,8 +1902,18 @@ $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
 $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
+# The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
+# broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
+# included. One try to open it: whoever calls tries again, each as long as it did.
+function Get-VmSession {
+    if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
+    if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
+    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
+    $script:session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop
+    return $script:session
+}
 function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -Session $session -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+    Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -2009,18 +2024,16 @@ try {
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
-    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
     $psDeadline = (Get-Date).AddMinutes(3)
     $lastError = ''
     while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop }
+        try { [void](Get-VmSession) }
         catch {
             $lastError = $_.Exception.Message
             if ((Get-Date) -ge $psDeadline) { throw "PowerShell Direct did not answer within 3 minutes: $lastError" }
             Start-Sleep -Seconds 2
         }
     }
-    $credential = $null
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
@@ -2119,21 +2132,21 @@ finally {
         if ($infraError) { Wait-GuestDone -Minutes 5 }
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
-            $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
-                param($root)
-                @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
-            }
-            foreach ($name in @($present)) {
-                # Retried: a file the guest still holds for a moment is not a missing result.
-                for ($attempt = 1; $true; $attempt++) {
-                    try {
-                        Copy-Item -FromSession $session -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name)
-                        break
+            # Tried again, over a new session when the one there was has broken: neither a connection that fails
+            # once nor a file the guest still holds for a moment is a missing result.
+            for ($attempt = 1; $true; $attempt++) {
+                try {
+                    $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
+                        param($root)
+                        @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
                     }
-                    catch {
-                        if ($attempt -ge 5) { throw }
-                        Start-Sleep -Seconds (2 * $attempt)
-                    }
+                    foreach ($name in @($present)) { Copy-Item -FromSession (Get-VmSession) -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name) }
+                    break
+                }
+                catch {
+                    if ($attempt -ge 5) { throw }
+                    Say "fetch: try $attempt failed: $($_.Exception.Message) - again in $(2 * $attempt) s"
+                    Start-Sleep -Seconds (2 * $attempt)
                 }
             }
             $zip = Join-Path $vmDir 'results.zip'

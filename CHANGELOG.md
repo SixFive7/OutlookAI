@@ -1951,9 +1951,9 @@ published under the MIT License and stay under it.
   a run has it going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about 6 GB of its
   dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. What the machines hold now
   comes from one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, which gives the
-  processor budget its sizes too; a run that waits asks nothing. The maintainer chose this budget
-  (236 (d)); how it counts - realistic sizes, one query a start, 16 GB free - was decided on his behalf by
-  the coordinating chat on 2026-12-15, as a technical detail he had delegated. The runners' own memory
+  processor budget its sizes too; a run that waits asks nothing. This budget
+  (236 (d)) and how it counts - realistic sizes, one query a start, 16 GB free - were decided on the
+  maintainer's behalf, on 2026-11-30 and 2026-12-15. The runners' own memory
   check is gone; the pause switch's self-test pins the sizes and the decision, and the runners' theirs.
 
 - ⚡ **The testbed's check that a run's process still lives takes 0.4 ms instead of 21 ms (238 (b)).**
@@ -3547,6 +3547,17 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
+  In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
+  results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
+  counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
+  second later, opened; the PC was 99 % busy at that hour, and neither its event logs nor the run's say why
+  one connection failed. The runner of the live tests (`Testbed/host/Invoke-LiveTierOnGuest.ps1`) now
+  fetches the results and the crash events again over a new connection, with a growing pause, for as long
+  as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
+  The build machines' runner tried five times but every time over the same connection; it opens a new one
+  now when the old one has broken, for every call it makes.
 
 - ✅ **The live test that closes Outlook waits until Outlook says it quits.**
   It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the

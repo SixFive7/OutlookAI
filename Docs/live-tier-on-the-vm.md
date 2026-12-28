@@ -5529,8 +5529,8 @@ Hyper-V query at the start (since 2026-12-15; one `Get-VM` a run before), the le
 the gate's claim, so two runs never both fit on one reading. A VM may always start while no test VM is in use. Fewer virtual processors per VM, and the build VMs' own background work trimmed (237 (b), (c)),
 wait for the next base rebuild or refreeze.
 
-**The memory budget (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf by
-the coordinating chat, 2026-12-15).** Until then a pool's second and third members started only while the
+**The memory budget (236 (d), decided on the maintainer's behalf 2026-11-30, and how it counts
+2026-12-15).** Until then a pool's second and third members started only while the
 memory free at that moment covered their startup memory - 6 GB for a build VM, 12 GB for an Outlook guest -
 plus 16 GB; the first members and the Exchange VM were never checked, and runs that looked at once all saw
 the same free memory, so they could pile up. Now the gate's start step decides it for every VM, under its
