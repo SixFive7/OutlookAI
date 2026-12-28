@@ -149,6 +149,12 @@ namespace OutlookAI.Core.Com
         /// <summary><c>Folder.EntryID</c>, or null when it would not read.</summary>
         string? EntryIdOf(object folder);
 
+        /// <summary><c>Folder.Parent</c>, or null when it would not read; the caller releases it. Above the store's root stands the session, which has no EntryID.</summary>
+        object? ParentOf(object folder);
+
+        /// <summary>The <c>EntryID</c> of the folder <c>Store.GetRootFolder</c> hands out, at which a walk up its folders ends; null when it would not read.</summary>
+        string? RootEntryId { get; }
+
         /// <summary>The facts the archive answer and its verification need, read without side effects.</summary>
         SpecialFolderFacts Describe(object folder);
 
@@ -1187,6 +1193,29 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
                 return null;
+            }
+        }
+
+        /// <inheritdoc />
+        public object? ParentOf(object folder)
+        {
+            try
+            {
+                return ((dynamic)folder).Parent;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc />
+        public string? RootEntryId
+        {
+            get
+            {
+                OutlookComSession.TryReadRootFolder(_store, out _, out string? entryId);
+                return entryId;
             }
         }
 

@@ -4364,6 +4364,11 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("not_in_drafts_folder", operation, entryId,
                         "That item does not live in a Drafts folder, so it is not a draft this server may touch. "
                         + "Move it to Drafts in Outlook first if it really is an unfinished message.");
+                case SpecialFolderGuards.ItemFolderUnreadable:
+                    return RefuseDraft("item_folder_unreadable", operation, entryId,
+                        "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook did not give the "
+                        + "folder it stands in, or one above that - so it was refused, as an item outside Drafts is. Retry when "
+                        + "Outlook is responsive (see outlook_health).");
                 case SpecialFolderGuards.DraftsFolderUnreadable:
                     return RefuseDraft("drafts_folder_unreadable", operation, entryId,
                         "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook would not "
@@ -5618,6 +5623,7 @@ namespace OutlookAI.Core.Services
                 case "TargetIsDeletedItems":
                 case "TargetIsOutbox":
                 case SpecialFolderGuards.TargetGuardUnreadable:
+                case SpecialFolderGuards.TargetPathUnreadable:
                 case "AlreadyInTargetFolder":
                 case "RootFolderUnavailable":
                     return Com.MutationOutcome.Unchanged;
@@ -5727,6 +5733,10 @@ namespace OutlookAI.Core.Services
                         + "Outbox could not be checked - Outlook would not say which folders those are - so the move was "
                         + "refused rather than risk deletion semantics. Nothing was moved. Retry when Outlook is responsive "
                         + "(see outlook_health).";
+                case SpecialFolderGuards.TargetPathUnreadable:
+                    return "Refused: whether '" + targetFolder + "' stands in Deleted Items could not be checked - Outlook did not "
+                        + "give every folder above it - so the move was refused rather than risk deletion semantics. Nothing was "
+                        + "moved. Retry when Outlook is responsive (see outlook_health).";
                 case "AlreadyInTargetFolder":
                     return "The item is already in the target folder - nothing to move.";
                 case "RootFolderUnavailable":

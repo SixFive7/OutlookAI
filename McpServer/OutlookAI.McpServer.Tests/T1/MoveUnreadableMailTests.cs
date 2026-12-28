@@ -342,7 +342,7 @@ public sealed class MoveUnreadableMailTests
         LeavingOutInstead(offers, refused);
         Assert.Contains("a mail moved out of the Outbox is never sent", refused.Message, StringComparison.Ordinal);
         Assert.Contains(
-            holdsMailToSend == true ? "'Drafts/Offers' of 'alice@example.com' holds mail that is still to be sent" : "Outlook did not say which folders of 'alice@example.com' are Drafts and the Outbox",
+            holdsMailToSend == true ? "'Drafts/Offers' of 'alice@example.com' holds mail that is still to be sent" : "Outlook did not say where Drafts and the Outbox of 'alice@example.com' are, or did not give every folder above 'Offers', so mail that is still to be sent could stand there",
             refused.Message, StringComparison.Ordinal);
     }
 

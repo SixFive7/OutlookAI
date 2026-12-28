@@ -175,7 +175,8 @@ namespace OutlookAI.Core.Services.SearchFixes
                 "mailToSend",
                 (folder.HoldsMailToSend == true
                     ? where + " holds mail that is still to be sent"
-                    : "Outlook did not say which folders of " + SearchRefusalTexts.Quote(folder.StoreDisplayName) + " are Drafts and the Outbox, so " + where + " could be one of them")
+                    : "Outlook did not say where Drafts and the Outbox of " + SearchRefusalTexts.Quote(folder.StoreDisplayName) + " are, or did not give every folder above "
+                        + SearchRefusalTexts.Quote(FolderScopeResolver.JoinNames(folder.PathSegments)) + ", so mail that is still to be sent could stand there")
                 + ", and no repair moves that: a mail moved out of the Outbox is never sent. In Outlook the user can send it or delete it.");
         }
 

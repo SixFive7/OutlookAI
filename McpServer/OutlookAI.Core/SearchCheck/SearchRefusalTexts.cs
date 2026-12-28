@@ -365,7 +365,7 @@ namespace OutlookAI.Core.SearchCheck
                     what = "Windows Search cannot read " + Count(mails.Count, "mail") + " in " + NamesOf(holding, "and") + " of " + Quote(mailbox.Name)
                         + ", so no search finds " + (mails.Count == 1 ? "it" : "them") + ", Outlook's own included: " + Named(mails) + "." + FiledAsOne(refusal);
                     help = remedy.Fix == null
-                        ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say which folders those are: "
+                        ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say whether it is: "
                             + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
                         + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + MoveByHand(mails.Count) + " "

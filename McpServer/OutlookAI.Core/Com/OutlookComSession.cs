@@ -1953,7 +1953,7 @@ namespace OutlookAI.Core.Com
         /// under - and its entry id, which the store's ID is built from (Q133); each null when it would
         /// not read. Read-only.
         /// </summary>
-        private static void TryReadRootFolder(object store, out string? name, out string? entryId)
+        internal static void TryReadRootFolder(object store, out string? name, out string? entryId)
         {
             name = null;
             entryId = null;
@@ -3514,7 +3514,7 @@ namespace OutlookAI.Core.Com
                 string storeName = storeNameHint ?? TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
-                (List<string> segments, bool complete, _, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
+                (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
                 ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, (object)ns, storeId);
                 foreach ((int folderId, string folderKind) in DefaultSweepFolders.Where(f => IsReadWhole(f.Kind)))
                 {
@@ -5691,14 +5691,14 @@ namespace OutlookAI.Core.Com
                 string storeName = TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string? storeEntryId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
-                (List<string> segments, bool complete, bool shared, IReadOnlyList<string> upwards) = ReadPathSegments(
+                (List<string> segments, bool complete, bool shared) = ReadPathSegments(
                     folderObject, entryId, rootEntryId, checkSiblings: true);
                 bool isRoot = rootEntryId != null && string.Equals(entryId, rootEntryId, StringComparison.OrdinalIgnoreCase);
                 string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
                     refused, complete, shared,
-                    HoldsMailToSend(storeObject, session, upwards, known: complete && rootEntryId != null && defaultItemType != null, refused));
+                    HoldsMailToSend(new ComSpecialFolderStore(storeObject, session, storeEntryId), folderObject, entryId, typeRead: defaultItemType != null, refused));
             }
             finally
             {
@@ -5708,29 +5708,26 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: whether a folder is the Outbox, or Drafts or under it; null when that cannot be told.
-        /// <paramref name="upwards"/> are the entry ids of the folder and of those above it, and <paramref name="known"/> says that
-        /// they reach the top of the store and that the folder's type was read. <paramref name="refusedAsTarget"/> is the move
-        /// guard's verdict on it, which has looked for the Outbox already, except where the type is not a mail folder's.
+        /// <paramref name="refusedAsTarget"/> is the move guard's verdict on it, which has looked for the Outbox already, except
+        /// where the type is not a mail folder's or, by <paramref name="typeRead"/>, was not read.
         /// </summary>
-        private static bool? HoldsMailToSend(object storeObject, object session, IReadOnlyList<string> upwards, bool known, string? refusedAsTarget)
+        private static bool? HoldsMailToSend(ISpecialFolderStore special, object folderObject, string entryId, bool typeRead, string? refusedAsTarget)
         {
             if (refusedAsTarget == SpecialFolderGuards.TargetIsOutbox)
             {
                 return true;
             }
 
-            string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
-            string? notInDrafts = SpecialFolderGuards.DraftsFolderRefusal(
-                new ComSpecialFolderStore(storeObject, session, storeId),
-                draftsEntryId => upwards.Contains(draftsEntryId, StringComparer.OrdinalIgnoreCase));
-            if (notInDrafts == null)
+            switch (SpecialFolderGuards.DraftsFolderRefusal(
+                special, draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, folderObject, entryId, draftsEntryId)))
             {
-                return true;
+                case null:
+                    return true;
+                case SpecialFolderGuards.NotInDraftsFolder when typeRead && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable:
+                    return false;
+                default:
+                    return null;
             }
-
-            return known && notInDrafts == SpecialFolderGuards.NotInDraftsFolder && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable
-                ? false
-                : (bool?)null;
         }
 
         /// <summary>PR_RECORD_KEY, which every MAPI folder carries.</summary>
@@ -5770,14 +5767,12 @@ namespace OutlookAI.Core.Com
         /// <c>FolderPath</c>, which escapes characters inside names (Q99). Stops at the folder whose entry
         /// id is <paramref name="rootEntryId"/>, or - when that is unknown - at the top of the hierarchy,
         /// whose parent (the NameSpace) has no entry id. Complete is false when the walk stopped short:
-        /// a parent that would not answer, or <see cref="FolderWalkDepthGuard"/>. Upwards are the entry ids it
-        /// passed, the folder's own first.
+        /// a parent that would not answer, or <see cref="FolderWalkDepthGuard"/>.
         /// </summary>
-        private static (List<string> Segments, bool Complete, bool Shared, IReadOnlyList<string> Upwards) ReadPathSegments(
+        private static (List<string> Segments, bool Complete, bool Shared) ReadPathSegments(
             object folderObject, string folderEntryId, string? rootEntryId, bool checkSiblings = false)
         {
             List<string> names = new List<string>();
-            List<string> upwards = new List<string> { folderEntryId };
             bool shared = false;
             object? above = null;
             try
@@ -5789,7 +5784,7 @@ namespace OutlookAI.Core.Com
                     if (rootEntryId != null && string.Equals(currentEntryId, rootEntryId, StringComparison.OrdinalIgnoreCase))
                     {
                         names.Reverse();
-                        return (names, true, shared, upwards);
+                        return (names, true, shared);
                     }
 
                     object here = current;
@@ -5812,7 +5807,7 @@ namespace OutlookAI.Core.Com
                         // expected root that never matched is a walk that stopped short.
                         Release(up);
                         names.Reverse();
-                        return (names, rootEntryId == null, shared, upwards);
+                        return (names, rootEntryId == null, shared);
                     }
 
                     // A folder of the same name beside this one gives the two one names path - the index's
@@ -5827,11 +5822,10 @@ namespace OutlookAI.Core.Com
                     above = up;
                     current = up!;
                     currentEntryId = upEntryId;
-                    upwards.Add(upEntryId);
                 }
 
                 names.Reverse();
-                return (names, false, shared, upwards);
+                return (names, false, shared);
             }
             finally
             {
@@ -6107,7 +6101,8 @@ namespace OutlookAI.Core.Com
         /// ask <c>GetDefaultFolder(3)</c> and <c>(4)</c>, which may make the folder on a store
         /// that lacks it, and it skipped a check whose lookup failed - letting the move through.
         /// A folder the store does not have cannot be the target; a lookup that cannot be
-        /// completed now refuses the move (<c>TargetGuardUnreadable</c>).
+        /// completed now refuses the move (<c>TargetGuardUnreadable</c>), and so does a folder above
+        /// the target that does not read (<c>TargetPathUnreadable</c>).
         /// </para>
         /// </summary>
         private static string? VerifyMoveTarget(dynamic store, object session, object targetFolderObject, string sourceParentEntryId)
@@ -6152,59 +6147,7 @@ namespace OutlookAI.Core.Com
             return SpecialFolderGuards.MoveTargetRefusal(
                 special,
                 targetEntryId,
-                deletedItemsEntryId => IsOrIsUnder(targetFolderObject, targetEntryId, deletedItemsEntryId));
-        }
-
-        /// <summary>
-        /// STA-side: true when <paramref name="folder"/> itself, or any folder above it, has the
-        /// EntryID <paramref name="wantedEntryId"/> - compared by EntryID, never by name. Walks up
-        /// through <c>Parent</c> at most <see cref="FolderWalkDepthGuard"/> levels and ends at the
-        /// store root, whose parent (the NameSpace) has no EntryID. <paramref name="folderEntryId"/>
-        /// is the start folder's EntryID when the caller already read it, or null to read it here.
-        /// Releases every folder it acquires and never <paramref name="folder"/>, which the caller
-        /// owns.
-        /// </summary>
-        private static bool IsOrIsUnder(object folder, string? folderEntryId, string wantedEntryId)
-        {
-            object? above = null;
-            try
-            {
-                object current = folder;
-                string? currentEntryId = folderEntryId ?? TryReadFolderEntryId(current);
-                for (int depth = 0; depth < FolderWalkDepthGuard && currentEntryId != null; depth++)
-                {
-                    if (string.Equals(currentEntryId, wantedEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    object? up;
-                    try
-                    {
-                        up = ((dynamic)current).Parent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        return false;
-                    }
-
-                    Release(above);
-                    above = up;
-                    if (up == null)
-                    {
-                        return false;
-                    }
-
-                    current = up;
-                    currentEntryId = TryReadFolderEntryId(current); // null at the namespace/store level
-                }
-
-                return false;
-            }
-            finally
-            {
-                Release(above);
-            }
+                deletedItemsEntryId => SpecialFolderGuards.IsOrIsUnder(special, targetFolderObject, targetEntryId, deletedItemsEntryId));
         }
 
         private static string? TryReadFolderEntryId(object folder)
@@ -7136,9 +7079,10 @@ namespace OutlookAI.Core.Com
         /// Drafts is looked up WITHOUT creating it (<see cref="SpecialFolderGuards.DraftsFolderRefusal"/>,
         /// Q84 decision A). This used to ask <c>GetDefaultFolder(16)</c>, which makes a Drafts
         /// folder on a store that lacks one. A store with no Drafts folder holds no draft
-        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder - or the item's own folder or
-        /// store - cannot be read is refused as <c>DraftsFolderUnreadable</c>, where it used to
-        /// be refused with the claim that the item was not in Drafts.
+        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder or store cannot be read is refused
+        /// as <c>DraftsFolderUnreadable</c>, and an item whose own folder, or one above it, cannot
+        /// be as <c>ItemFolderUnreadable</c>, where both used to be refused with the claim that the
+        /// item was not in Drafts.
         /// </para>
         /// </summary>
         private static string? CheckInDraftsFolder(object itemObject, object session)
@@ -7150,7 +7094,7 @@ namespace OutlookAI.Core.Com
                 folder = ((dynamic)itemObject).Parent;
                 if (folder == null)
                 {
-                    return SpecialFolderGuards.NotInDraftsFolder;
+                    return SpecialFolderGuards.ItemFolderUnreadable;
                 }
 
                 store = ((dynamic)folder!).Store;
@@ -7167,7 +7111,7 @@ namespace OutlookAI.Core.Com
                 // Walk up from the item's folder: Drafts itself, or any folder below it.
                 return SpecialFolderGuards.DraftsFolderRefusal(
                     special,
-                    draftsEntryId => IsOrIsUnder(itemFolder, null, draftsEntryId));
+                    draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, draftsEntryId));
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
