@@ -44,7 +44,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(BaseQuery());
 
         Assert.StartsWith("SELECT TOP 25 ", sql, StringComparison.Ordinal);
-        Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND CONTAINS(#G0, '\"factuur*\"', 1031)", WhereClause(sql), StringComparison.Ordinal);
+        Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND " + InTwo(Forms("factuur")) + " ORDER BY", WhereClause(sql), StringComparison.Ordinal);
 
         // Soak fix 16: under a mapi SCOPE the default (attachment-bearing) shape emits NO
         // Kind predicate at all. An attachment-content row carries the ATTACHMENT's kind,
@@ -105,10 +105,10 @@ public sealed class WsSqlBuilderTests
 
     [Theory]
     [Trait("TimeZone", "Machine")]
-    [InlineData(SearchIn.SubjectOnly, "CONTAINS(System.Subject, '{0}', 1031)", "System.Search.Contents")]
+    [InlineData(SearchIn.SubjectOnly, "CONTAINS(System.Subject, '{0}')", "System.Search.Contents")]
     [InlineData(
         SearchIn.BodyOnly,
-        "(CONTAINS(System.Search.Contents, '{0}', 1031) OR CONTAINS(System.Message.AttachmentContents, '{0}', 1031))",
+        "(CONTAINS(System.Search.Contents, '{0}') OR CONTAINS(System.Message.AttachmentContents, '{0}'))",
         "CONTAINS(System.Subject")]
     public void Build_NarrowedSearchIn_LooksInTheSubjectOrInTheTextAndThatOfTheAttachments(SearchIn searchIn, string condition, string other)
     {
@@ -121,8 +121,8 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(query);
 
         Assert.EndsWith(
-            " AND " + condition.Replace("{0}", "\"balans*\"", StringComparison.Ordinal) + " AND "
-            + condition.Replace("{0}", "\"energie*\"", StringComparison.Ordinal) + " ORDER BY System.Message.DateReceived DESC",
+            " AND " + InTwo(condition.Replace("{0}", "\"balans*\" OR FORMSOF(INFLECTIONAL,\"balans\")", StringComparison.Ordinal)) + " AND "
+            + InTwo(condition.Replace("{0}", "\"energie*\" OR FORMSOF(INFLECTIONAL,\"energie\")", StringComparison.Ordinal)) + " ORDER BY System.Message.DateReceived DESC",
             sql,
             StringComparison.Ordinal);
         Assert.DoesNotContain("WITH (", sql, StringComparison.Ordinal);
@@ -141,7 +141,7 @@ public sealed class WsSqlBuilderTests
         query.Words = Words("factuur betaling \"laatste herinnering\"");
 
         Assert.Contains(
-            " AND CONTAINS(#G0, '\"factuur*\"', 1031) AND CONTAINS(#G0, '\"betaling*\"', 1031) AND CONTAINS(#G0, '\"laatste herinnering\"', 1031) ORDER BY",
+            " AND " + InTwo(Forms("factuur")) + " AND " + InTwo(Forms("betaling")) + " AND CONTAINS(#G0, '\"laatste herinnering\"', 1031) ORDER BY",
             WsSqlBuilder.Build(query),
             StringComparison.Ordinal);
     }
@@ -155,8 +155,8 @@ public sealed class WsSqlBuilderTests
         query.Words = Words("o'brien.txt walnut");
 
         Assert.Contains(
-            " AND " + InBothLanguages("((CONTAINS(#G0, '\"o*\"') AND CONTAINS(#G0, '\"brien*\"') AND CONTAINS(#G0, '\"txt*\"')) OR CONTAINS(#G0, '\"o''brien.txt*\"'))")
-            + " AND CONTAINS(#G0, '\"walnut*\"', 1031) ORDER BY",
+            " AND " + InThree("((" + Forms("o") + " AND " + Forms("brien") + " AND " + Forms("txt") + ") OR CONTAINS(#G0, '\"o''brien.txt*\"'))")
+            + " AND " + InTwo(Forms("walnut")) + " ORDER BY",
             WsSqlBuilder.Build(query),
             StringComparison.Ordinal);
     }
@@ -179,30 +179,34 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The language decides where Windows cuts what is asked (question 260, guest-q8-language-numbers.txt). A word of
-    /// letters has nothing to cut and is asked once; one with a digit, an underscore or a mark in it is asked in the
-    /// language handed over and once more without one. This was one condition without a number until the measurement.
+    /// The language decides which forms a word has, and where Windows cuts one with a digit, an underscore or a mark
+    /// (question 260, guest-q8-language-numbers.txt). Words in quotes have neither and are asked once; the others in the
+    /// language handed over and without one, and what can be cut in English as well.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
-    [InlineData("invoice", "CONTAINS(#G0, '\"invoice*\"', 1031)")]
-    [InlineData("\"annual report\"", "CONTAINS(#G0, '\"annual report\"', 1031)")]
-    [InlineData("3.5", "(CONTAINS(#G0, '\"3.5*\"', 1031) OR CONTAINS(#G0, '\"3.5*\"'))")]
-    [InlineData("2026", "(CONTAINS(#G0, '\"2026*\"', 1031) OR CONTAINS(#G0, '\"2026*\"'))")]
-    [InlineData("part_number", "(CONTAINS(#G0, '\"part_number*\"', 1031) OR CONTAINS(#G0, '\"part_number*\"'))")]
-    [InlineData(
-        "\"zebra-finch\"",
-        "((CONTAINS(#G0, '\"zebra finch\"', 1031) OR CONTAINS(#G0, '\"zebra-finch\"', 1031)) OR (CONTAINS(#G0, '\"zebra finch\"') OR CONTAINS(#G0, '\"zebra-finch\"')))")]
-    public void Build_AsksInTheLanguageItIsGiven_AndAWordWithADigitOrAMarkOnceMoreWithoutOne(string typed, string condition)
+    [InlineData("\"annual report\"", "CONTAINS(#G0, '\"annual report\"')", 1)]
+    [InlineData("invoice", "CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")')", 2)]
+    [InlineData("3.5", "CONTAINS(#G0, '\"3.5*\"')", 3)]
+    [InlineData("2026", "CONTAINS(#G0, '\"2026*\"')", 3)]
+    [InlineData("part_number", "CONTAINS(#G0, '\"part_number*\"')", 3)]
+    [InlineData("\"zebra-finch\"", "(CONTAINS(#G0, '\"zebra finch\"') OR CONTAINS(#G0, '\"zebra-finch\"'))", 3)]
+    public void Build_AsksInAsManyLanguagesAsAWordDependsOn(string typed, string condition, int languages)
     {
         var query = BaseQuery();
         query.Words = Words(typed);
-        Assert.Contains("' AND " + condition + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+        string asked = languages switch { 1 => In(Language, condition), 2 => InTwo(condition), _ => InThree(condition) };
+        Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+
+        // English is asked once where it is the language handed over.
+        query.WordLanguage = 1033;
+        asked = languages == 1 ? In(1033, condition) : "(" + In(1033, condition) + " OR " + condition + ")";
+        Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_PeopleAreAskedInTheSameLanguage()
+    public void Build_PeopleAreAskedInTheSameLanguages_AndANameHasNoOtherForms()
     {
         var query = BaseQuery();
         query.Words = null;
@@ -214,7 +218,8 @@ public sealed class WsSqlBuilderTests
         Assert.Equal(4, CountOccurrences(sql, "'\"alice*\"', 1031)"));
         Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1031)"));
         Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"')"));
-        Assert.Equal(16, CountOccurrences(sql, "CONTAINS("));
+        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1033)"));
+        Assert.Equal(22, CountOccurrences(sql, "CONTAINS("));
     }
 
     /// <summary>Without a number Windows takes the user's regional format, and 0 is another language again: neither goes by itself.</summary>
@@ -233,11 +238,16 @@ public sealed class WsSqlBuilderTests
         }
     }
 
-    /// <summary><paramref name="condition"/>, written without a language, as a word with a mark is asked.</summary>
-    private static string InBothLanguages(string condition)
-    {
-        return "(" + condition.Replace("\"')", "\"', 1031)", StringComparison.Ordinal) + " OR " + condition + ")";
-    }
+    /// <summary>A word outside quotes: by its beginning or by another form of it.</summary>
+    private static string Forms(string word) => "CONTAINS(#G0, '\"" + word + "*\" OR FORMSOF(INFLECTIONAL,\"" + word + "\")')";
+
+    private static string In(int language, string condition) => condition.Replace("')", "', " + language + ")", StringComparison.Ordinal);
+
+    /// <summary>A condition written without a language, as a word of letters is asked.</summary>
+    private static string InTwo(string condition) => "(" + In(Language, condition) + " OR " + condition + ")";
+
+    /// <summary>A condition written without a language, as a word with a digit or a mark is asked.</summary>
+    private static string InThree(string condition) => "(" + In(Language, condition) + " OR " + condition + " OR " + In(1033, condition) + ")";
 
     // --------------------------------------------- how much one statement may ask
 
@@ -262,9 +272,9 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     [InlineData(80, false, false, 0)]
     [InlineData(80, true, false, 0)]
-    [InlineData(40, true, true, 0)] // Six conditions each, for the two languages.
+    [InlineData(40, true, true, 0)] // Nine conditions each, for the three languages.
     [InlineData(30, false, false, 40)]
-    [InlineData(20, true, false, 64)]
+    [InlineData(20, true, false, 60)]
     public void Build_AsManyWordsAsAnybodyTypes_AreAsked(int words, bool filters, bool marked, int folders)
     {
         Assert.Contains("word" + (words - 1) + "x", WsSqlBuilder.Build(Long(words, filters, marked, folders)), StringComparison.Ordinal);
@@ -286,17 +296,14 @@ public sealed class WsSqlBuilderTests
         Assert.False(Runs(link, false));
     }
 
-    /// <summary>Many short conditions side by side count as well as deep ones.</summary>
+    /// <summary>How deep conditions lie counts, not how many stand side by side: a name is looked for in six properties.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_MoreConditionsThanWereEverSeenToRun_AreRefused()
+    public void Build_ManyNamesInEveryProperty_AreAsked()
     {
         var query = BaseQuery();
-        query.Recipient = Words(string.Join(" ", Enumerable.Range(0, 47).Select(i => "name" + (char)('a' + (i % 26)) + (char)('a' + (i / 26)))));
-        Assert.True(Runs(query, false)); // Six properties each: 282, the scope, the word, and one for the order key.
-
-        query.Recipient = Words(string.Join(" ", Enumerable.Range(0, 48).Select(i => "name" + (char)('a' + (i % 26)) + (char)('a' + (i / 26)))));
-        Assert.False(Runs(query, false));
+        query.Recipient = Words(string.Join(" ", Enumerable.Range(0, 70).Select(i => "name" + (char)('a' + (i % 26)) + (char)('a' + (i / 26)))));
+        Assert.True(Runs(query, false));
     }
 
     private static bool Runs(IndexQuery query, bool withTheOrderKey)
@@ -569,7 +576,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(query);
 
         Assert.StartsWith("SELECT TOP 100 ", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(#G0, '\"factuur*\"', 1031) AND CONTAINS(#G0, '\"betaling*\"', 1031)", sql, StringComparison.Ordinal);
+        Assert.Contains(InTwo(Forms("factuur")) + " AND " + InTwo(Forms("betaling")), sql, StringComparison.Ordinal);
         foreach (string column in WsSqlBuilder.SenderColumns)
         {
             Assert.Contains("CONTAINS(" + column + ", '\"billing*\"', 1031)", sql, StringComparison.Ordinal);
@@ -627,9 +634,9 @@ public sealed class WsSqlBuilderTests
             "(" + string.Join(" OR ", columns.Select(c => "CONTAINS(System.Message." + c + ", '\"" + asked + "\"')")) + ")";
         string[] all = { "FromName", "FromAddress", "SenderName", "SenderAddress" };
         Assert.Contains(
-            " AND " + InBothLanguages("(" + Any("alice@example.com*", all) + " OR (" + Any("alice*", "FromName", "SenderName") + " AND "
+            " AND " + InThree("(" + Any("alice@example.com*", all) + " OR (" + Any("alice*", "FromName", "SenderName") + " AND "
             + Any("example*", "FromName", "SenderName") + " AND " + Any("com*", "FromName", "SenderName") + "))")
-            + " AND " + InBothLanguages("(" + Any("Alice Smith", all) + " OR " + Any("Alice.Smith", all) + ")"),
+            + " AND " + InThree("(" + Any("Alice Smith", all) + " OR " + Any("Alice.Smith", all) + ")"),
             sql,
             StringComparison.Ordinal);
     }
@@ -665,18 +672,22 @@ public sealed class WsSqlBuilderTests
     /// <summary>
     /// Whatever is typed stays inside its literal: a quote is doubled and marks reach the statement only between letters.
     /// </summary>
-    [Theory]
+    [Fact]
     [Trait("TimeZone", "Machine")]
-    [InlineData("fac;DROP TABLE x", "(((CONTAINS(#G0, '\"fac*\"', 1031) AND CONTAINS(#G0, '\"DROP*\"', 1031)) OR CONTAINS(#G0, '\"fac;DROP*\"', 1031)) OR ")]
-    [InlineData("a')--b", "(((CONTAINS(#G0, '\"a*\"', 1031) AND CONTAINS(#G0, '\"b*\"', 1031)) OR CONTAINS(#G0, '\"a'')--b*\"', 1031)) OR ")]
-    [InlineData("fac\"tuur", "CONTAINS(#G0, '\"fac*\"', 1031) AND CONTAINS(#G0, '\"tuur*\"', 1031)")]
-    [InlineData("*factuur", "CONTAINS(#G0, '\"factuur*\"', 1031)")]
-    public void Build_WhatIsTyped_NeverLeavesItsLiteral(string typed, string condition)
+    public void Build_WhatIsTyped_NeverLeavesItsLiteral()
     {
-        var query = BaseQuery();
-        query.Words = Words(typed);
-
-        Assert.Contains("' AND " + condition, WsSqlBuilder.Build(query), StringComparison.Ordinal);
+        foreach ((string typed, string condition) in new[]
+        {
+            ("fac;DROP TABLE x", InThree("((" + Forms("fac") + " AND " + Forms("DROP") + ") OR CONTAINS(#G0, '\"fac;DROP*\"'))") + " AND " + InTwo(Forms("TABLE"))),
+            ("a')--b", "(((" + In(Language, Forms("a") + " AND " + Forms("b")) + ") OR CONTAINS(#G0, '\"a'')--b*\"', 1031)) OR "),
+            ("fac\"tuur", InTwo(Forms("fac")) + " AND " + InTwo(Forms("tuur"))),
+            ("*factuur", InTwo(Forms("factuur"))),
+        })
+        {
+            var query = BaseQuery();
+            query.Words = Words(typed);
+            Assert.Contains("' AND " + condition, WsSqlBuilder.Build(query), StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -837,16 +848,13 @@ public sealed class WsSqlBuilderTests
         // MEASURED: the provider executes a 95-literal OR-set and FAILS OUTRIGHT
         // ("Catastrophic failure", 0x8000FFFF) at 100. The builder's ceiling is the
         // last-resort guard; callers widen long before it.
-        Assert.Equal(64, WsSqlBuilder.MaxFolderPaths);
+        const string scope = "mapi16://{sid}/host@example.com($ab12)/1/Someone Else";
+        static string[] Paths(int count) => Enumerable.Range(0, count).Select(i => "/host@example.com/Someone Else/f" + i).ToArray();
 
-        var query = BaseQuery();
-        query.Scope = "mapi16://{sid}/host@example.com($ab12)/1/Someone Else";
-        query.FolderPathsAnyOf = Enumerable
-            .Range(0, WsSqlBuilder.MaxFolderPaths + 1)
-            .Select(i => "/host@example.com/Someone Else/f" + i)
-            .ToArray();
-
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
+        Assert.True(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(80) }, false));
+        Assert.False(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(95) }, false));
+        Assert.Contains("f79'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(80)), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(95)));
     }
 
     [Fact]

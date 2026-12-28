@@ -385,7 +385,7 @@ namespace OutlookAI.Core.IndexSearch
             Pieces = pieces;
             IsPhrase = isPhrase;
             IsOpen = isOpen;
-            HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(c => c == '_' || char.IsDigit(c)));
+            HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(IsDigitOrUnderscore));
             _joined = joined;
             _whole = new Run(pieces, isOpen);
             _runs = isPhrase
@@ -394,9 +394,14 @@ namespace OutlookAI.Core.IndexSearch
             AllOf = isPhrase
                 ? new[] { string.Join(" ", pieces) + (isOpen ? "*" : string.Empty) }
                 : pieces.Select(piece => piece + "*").ToArray();
+            FormsOf = isPhrase
+                ? new string?[] { null }
+                : pieces.Select(piece => piece.Any(IsDigitOrUnderscore) ? null : piece).ToArray();
             OrInOnePiece = inOnePiece;
             InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (isOpen ? "*" : string.Empty);
         }
+
+        private static bool IsDigitOrUnderscore(char c) => c == '_' || char.IsDigit(c);
 
         /// <summary>The words that marks cut it into, as typed.</summary>
         public IReadOnlyList<string> Pieces { get; }
@@ -415,6 +420,13 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>What the index is asked for, all of it: each a phrase for <c>CONTAINS</c> without its double quotes.</summary>
         public IReadOnlyList<string> AllOf { get; }
+
+        /// <summary>
+        /// For each of <see cref="AllOf"/> the word whose other forms find the mail as well, as in the box: <c>invoices</c> finds
+        /// <c>invoice</c>. Null in quotes, and for a piece with a digit or an underscore, which has no other form. Only the index
+        /// knows them: a mail read through Outlook is found by the beginning of its words alone.
+        /// </summary>
+        public IReadOnlyList<string?> FormsOf { get; }
 
         /// <summary>
         /// What finds the mail as well as <see cref="AllOf"/>, or null: a word that marks cut, whole as typed.

@@ -35,10 +35,10 @@ public sealed class SearchStatementTests
     {
         Empty index = new();
         new IndexSearchService(index, null, () => 1036).Search(Query("invoice"));
-        Assert.Contains("CONTAINS(#G0, '\"invoice*\"', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
+        Assert.Contains("CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")', 1036)", Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
-    /// <summary>The system's language, and never 0 or no number: either would make Windows take another one.</summary>
+    /// <summary>The system's language, and never 0: that would make Windows take another one.</summary>
     [Fact]
     public void WithoutOne_AServiceAsksInTheLanguageOfThisPc()
     {
@@ -47,7 +47,7 @@ public sealed class SearchStatementTests
         Empty index = new();
         new IndexSearchService(index).Search(Query("invoice"));
         Assert.Contains(
-            "'\"invoice*\"', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+            "FORMSOF(INFLECTIONAL,\"invoice\")', " + SearchLanguage.OfThisPc().ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
             Assert.Single(index.Asked), StringComparison.Ordinal);
     }
 
@@ -59,6 +59,7 @@ public sealed class SearchStatementTests
         query.WordLanguage = 1043;
         new IndexSearchService(index, null, () => 1036).Search(query);
         Assert.Contains(", 1043)", Assert.Single(index.Asked), StringComparison.Ordinal);
+        Assert.DoesNotContain(", 1036)", index.Asked[0], StringComparison.Ordinal);
     }
 
     [Fact]

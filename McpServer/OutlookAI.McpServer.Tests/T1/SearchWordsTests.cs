@@ -331,6 +331,21 @@ public sealed class SearchWordsTests
         Assert.Equal(inOnePiece, word.OrInOnePiece);
     }
 
+    /// <summary>The index is asked for the other forms of a word, piece by piece, and never of one in quotes or with a digit.</summary>
+    [Theory]
+    [InlineData("invoices", "invoices")]
+    [InlineData("invoices*", "invoices")]
+    [InlineData("O'Brien", "O|Brien")]
+    [InlineData("factuur-2026", "factuur|")]
+    [InlineData("part_number", "")]
+    [InlineData("\"annual report\"", "")]
+    public void AWordOfLetters_HasOtherForms(string typed, string formsOf)
+    {
+        SearchWord word = Assert.Single(SearchWords.Parse(typed, "query")!.Words);
+        Assert.Equal(formsOf, string.Join("|", word.FormsOf));
+        Assert.Equal(word.AllOf.Count, word.FormsOf.Count);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
