@@ -89,7 +89,7 @@ namespace OutlookAI.Core.AddIn
             // Before the claim: a download can take minutes, and a switch used in OutlookAI Settings meanwhile must not wait for it.
             string? lastTry = SetUpMissingRuntime(pass, installDir, ServerDotnetRuntime.IsAvailable, helper => RuntimeSetupTool.Run(helper, RuntimeSetupTool.Wait));
             return Reconcile(pass, installDir, installDir == null ? null : RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable,
-                McpClientSettingsStore.Read, (client, owed) => McpClientSettingsStore.WriteRemovalOwed(client, owed), () => DateTime.UtcNow,
+                McpClientSettingsStore.ReadToActOn, (client, owed) => McpClientSettingsStore.WriteRemovalOwed(client, owed), () => DateTime.UtcNow,
                 McpClientRecord.Write, new RegistryMcpClientStatusStore(), wait => ProcessClaim.Take(ClaimName, wait), lastTry);
         }
 
@@ -176,7 +176,20 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    Bring(run, installDir!, tool, runtimeMissing, settings(), removalOwed);
+                    McpClientSettings chosen;
+                    try
+                    {
+                        chosen = settings();
+                    }
+                    catch (Exception ex) when (!(ex is OutOfMemoryException))
+                    {
+                        // Never as if every app were on: like a RegisterAI that does not say which apps it knows (Bring).
+                        run.Trouble(McpClientOutcome.Failed, "OutlookAI could not read which AI apps you switched off, so it changed nothing in any: "
+                            + ex.Message.TrimEnd('.') + ". The next Outlook start tries again.");
+                        return;
+                    }
+
+                    Bring(run, installDir!, tool, runtimeMissing, chosen, removalOwed);
                 }
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))

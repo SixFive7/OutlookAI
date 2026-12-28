@@ -141,7 +141,8 @@ published under the MIT License and stay under it.
   entry earlier versions wrote in Claude Code is replaced once by the server's full path.
   The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in Claude
   Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI adds
-  has one by itself. Every switch is on by default, and only what is off is kept. A switch turned off
+  has one by itself. Every switch is on by default, and only what is off is kept. Where Windows does
+  not let OutlookAI read them, it changes nothing in any app and says so. A switch turned off
   removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that app
   out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice of
   2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and again

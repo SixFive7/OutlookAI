@@ -785,6 +785,34 @@ public sealed class McpClientReconcilerTests
         Assert.Null(HealthReporting.MissingRuntime(@"C:\Users\<user>\nowhere", () => false));
     }
 
+    /// <summary>
+    /// Taken for the defaults, settings that cannot be read would register OutlookAI in an app a person switched off,
+    /// with leave to run every tool. An uninstall needs no setting.
+    /// </summary>
+    [Theory]
+    [InlineData(McpClientPass.Install)]
+    [InlineData(McpClientPass.Update)]
+    [InlineData(McpClientPass.Launch)]
+    [InlineData(McpClientPass.Settings)]
+    public void SettingsThatCannotBeReadStopThePass(McpClientPass pass)
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        McpClientReconcileResult Pass(McpClientPass which) => McpClientReconciler.Reconcile(which, install.Dir, tool, () => true,
+            () => throw new UnauthorizedAccessException("Access to the registry key is denied."), (_, _) => { }, () => Now, _ => { }, new MemoryStore(), _ => new Claim());
+
+        McpClientReconcileResult result = Pass(pass);
+
+        Assert.Empty(tool.Calls);
+        Assert.Empty(result.Reports);
+        Assert.Null(result.Reading);
+        Assert.Equal(McpClientOutcome.Failed, result.Problem!.Outcome);
+        Assert.Equal("OutlookAI could not read which AI apps you switched off, so it changed nothing in any: Access to the registry key is denied. The next Outlook start tries again.", result.Problem.Detail);
+
+        Pass(McpClientPass.Uninstall);
+        Assert.Equal("unregister", Assert.Single(tool.Calls)[0]);
+    }
+
     [Fact]
     public void NoRegisterAiNoInstallAndAClaimSomebodyHoldsAskNothing_AndSayWhy()
     {
