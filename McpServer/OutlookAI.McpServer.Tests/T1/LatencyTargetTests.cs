@@ -119,7 +119,7 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheOrPairTest_TimesItsStoreScopedShapeOnTheLargestStore_NotOnTheProbesStore()
     {
-        MethodInfo method = typeof(LiveSearchInTests).GetMethod(nameof(LiveSearchInTests.IndexTier_OrPairLatency_StaysAcceptableVersusSingleColumn))!;
+        MethodInfo method = typeof(LiveSearchInTests).GetMethod(nameof(LiveSearchInTests.IndexTier_LookingEverywhere_StaysAsFastAsOneColumn))!;
         Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
             Calls(method, typeof(SubjectOnlyProbeSettings), "get_" + nameof(SubjectOnlyProbeSettings.StoreDisplayName)),

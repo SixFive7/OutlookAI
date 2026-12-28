@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using OutlookAI.Core.Com;
 
@@ -18,15 +19,13 @@ namespace OutlookAI.Core.IndexSearch
     /// a folder named <c>O'Brien</c> must be searchable, not an exception.</item>
     /// <item>Never selects System.Message.MessageId (0x80040E55 in combined queries),
     /// System.Search.Contents (query-only) or System.Search.EntryID (not the MAPI id).</item>
-    /// <item>Rejects bare '*' terms (CONTAINS('*') = 0x80041605).</item>
-    /// <item>Term predicates always NAME their column(s): a bare CONTAINS('term') searches
-    /// System.Search.Contents alone (documented CONTAINS-predicate semantics), which
-    /// carries no subject text - the SF-6 recall bug. Default shape is the
-    /// Subject-OR-Contents pair; measured cost over the bare shape is ~0-2 ms on
-    /// agent-sized (TOP 26 + ORDER BY) queries.</item>
-    /// <item>Multi-term queries AND ACROSS the columns (one pair per term), never inside
-    /// one column - the in-column shape missed mail with one term in the subject and
-    /// another in the body (soak fix 13).</item>
+    /// <item>Every CONTAINS names where it looks: the group of the 17 properties of Outlook's own search box
+    /// (<see cref="SearchedColumns"/>), or one column. A bare CONTAINS('word') reads System.Search.Contents alone,
+    /// which carries no subject. What a word asks for is <see cref="SearchWords"/>'s; this file only writes it.</item>
+    /// <item>One CONTAINS a word, ANDed, never one CONTAINS for all of them in one column: the words may stand in
+    /// different properties.</item>
+    /// <item>No language number (CONTAINS' third argument). Outlook sends the language of the PC - 8192 on the test
+    /// guest, Windows' number there for en-NL - and without one Windows takes that same language.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
     /// search shape emits NO Kind predicate under a mapi SCOPE (the namespace is the
     /// guard) and an enumerated kind list without one, because an attachment row carries
@@ -40,9 +39,7 @@ namespace OutlookAI.Core.IndexSearch
     /// to emit it, and the reasoning.</item>
     /// <item>No aggregates, no JOINs (unsupported in WS-SQL).</item>
     /// <item>Sender/recipient filters use per-column CONTAINS - Phase-1 probes measured
-    /// equality/LIKE on FromAddress at 1-10 s (property scan) vs ~60 ms for CONTAINS. The
-    /// sender filter names BOTH sender columns (address OR display name), because the other
-    /// two search tiers always did and the address alone silently under-returned.</item>
+    /// equality/LIKE on FromAddress at 1-10 s (property scan) vs ~60 ms for CONTAINS.</item>
     /// </list>
     /// </summary>
     public static class WsSqlBuilder
@@ -98,17 +95,43 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The non-recursive folder column (see <see cref="IndexQuery.FolderPathsAnyOf"/>).</summary>
         private const string FolderPathColumn = "System.ItemFolderPathDisplay";
 
-        /// <summary>Subject column of the term predicate (query-only for CONTAINS, selectable).</summary>
+        /// <summary>Subject column.</summary>
         private const string SubjectColumn = "System.Subject";
 
         /// <summary>Body/attachment-content stream. Query-only - never appears in a SELECT list.</summary>
         private const string ContentsColumn = "System.Search.Contents";
 
-        /// <summary>Sender SMTP address column of the <c>from</c> predicate.</summary>
-        private const string FromAddressColumn = "System.Message.FromAddress";
+        /// <summary>
+        /// The properties Outlook's search box looks in, read out of the statements it sends (question 260). It
+        /// names eight more without a name of their own - a voice mail's notes, a shared folder's, the extension of an
+        /// attachment, which its name holds too - and gave the same lists without them.
+        /// </summary>
+        public static readonly IReadOnlyList<string> SearchedColumns = new[]
+        {
+            SubjectColumn,
+            "System.Message.FromName", "System.Message.FromAddress", "System.Message.SenderName", "System.Message.SenderAddress",
+            "System.Message.BccName", "System.Message.CcName", "System.Message.ToName",
+            "System.Message.AttachmentContents",
+            "System.Message.ToAddress", "System.Message.CcAddress", "System.Message.BccAddress",
+            ContentsColumn,
+            "System.Message.AttachmentNames", "System.Keywords", "System.Calendar.Location", "System.Message.ToDoTitle",
+        };
 
-        /// <summary>Sender DISPLAY NAME column of the <c>from</c> predicate (see <see cref="IndexQuery.SenderContains"/>).</summary>
-        private const string FromNameColumn = "System.Message.FromName";
+        /// <summary>The four sender properties Outlook's <c>from:</c> looks in: From, and Sender where somebody sent on another's behalf.</summary>
+        public static readonly IReadOnlyList<string> SenderColumns = new[]
+        {
+            "System.Message.FromName", "System.Message.FromAddress", "System.Message.SenderName", "System.Message.SenderAddress",
+        };
+
+        /// <summary>The recipients: Outlook's <c>to:</c> looks in the first two; this product's <c>to</c> has always meant Cc as well.</summary>
+        public static readonly IReadOnlyList<string> RecipientColumns = new[]
+        {
+            "System.Message.ToName", "System.Message.ToAddress", "System.Message.CcName", "System.Message.CcAddress",
+            "System.Message.BccName", "System.Message.BccAddress",
+        };
+
+        /// <summary>The name <see cref="SearchedColumns"/> get in a statement.</summary>
+        private const string SearchedGroup = "#G0";
 
         /// <summary>Received-date column: the default ORDER BY key and the date-range filter column.</summary>
         private const string DateReceivedColumn = "System.Message.DateReceived";
@@ -221,31 +244,19 @@ namespace OutlookAI.Core.IndexSearch
                     throw new ArgumentException("Unknown KindFilter value.", nameof(query));
             }
 
-            if (query.Terms != null && query.Terms.Count > 0)
+            if (query.Words != null)
             {
-                where.Add(BuildTermsPredicate(query.Terms, query.SearchIn));
+                where.Add(BuildWordsPredicate(query.Words, SearchedIn(query.SearchIn)));
             }
 
-            if (query.SenderContains != null)
+            if (query.Sender != null)
             {
-                // ADDRESS *or* NAME, because that is what the tool promises and what the
-                // other two tiers do. Matching the address alone made a name-fragment
-                // filter return zero index rows and then report the sweep's few minutes of
-                // mail as the whole answer (gap B1). See IndexQuery.SenderContains for the
-                // measured recall gap; the added CONTAINS is index-backed and cheap
-                // (measured on this index: FromName alone 18 ms against FromAddress alone
-                // 42 ms for the same fragment; the OR pair costs +0-12 ms on agent-sized
-                // TOP 26 statements and is faster than address-only on some).
-                string sender = QuotedContainsValue(SearchTermRules.ValidateTerm(query.SenderContains, "SenderContains"));
-                where.Add("(CONTAINS(" + FromAddressColumn + ", '" + sender
-                    + "') OR CONTAINS(" + FromNameColumn + ", '" + sender + "'))");
+                where.Add(BuildWordsPredicate(query.Sender, SenderColumns));
             }
 
-            if (query.RecipientContains != null)
+            if (query.Recipient != null)
             {
-                string recipient = QuotedContainsValue(SearchTermRules.ValidateTerm(query.RecipientContains, "RecipientContains"));
-                where.Add("(CONTAINS(System.Message.ToAddress, '" + recipient
-                    + "') OR CONTAINS(System.Message.CcAddress, '" + recipient + "'))");
+                where.Add(BuildWordsPredicate(query.Recipient, RecipientColumns));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
@@ -290,6 +301,12 @@ namespace OutlookAI.Core.IndexSearch
             sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
             sql.Append(' ').Append(string.Join(", ", SelectColumns));
             sql.Append(" FROM SystemIndex WHERE ");
+            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
+            {
+                // The group has to stand before every condition: Windows Search accepts it nowhere else.
+                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
+            }
+
             sql.Append(string.Join(" AND ", where));
             sql.Append(query.OrderBy == IndexOrder.SizeDescending
                 ? " ORDER BY " + SizeColumn + " DESC"
@@ -572,43 +589,42 @@ namespace OutlookAI.Core.IndexSearch
             return trimmed;
         }
 
-        /// <summary>
-        /// Term predicate. Multi-term queries AND across the WHOLE matched text, not
-        /// inside one column: each term gets its own Subject-OR-Contents pair and the
-        /// pairs are ANDed, so mail carrying one term in the subject and another in the
-        /// body matches (the pair-per-column shape
-        /// <c>CONTAINS(Subject,'"a" AND "b"') OR CONTAINS(Contents,'"a" AND "b"')</c>
-        /// silently missed exactly those - soak fix 13). Narrowed scopes stay
-        /// single-column, where an in-column AND is equivalent and cheaper.
-        /// Measured cost of the per-term pairs on this machine (warm best-of-3,
-        /// agent-sized TOP 26 + ORDER BY): +0-2 ms over the old shape at 1-3 terms.
-        /// </summary>
-        private static string BuildTermsPredicate(IReadOnlyList<string> terms, SearchIn searchIn)
+        private static IReadOnlyList<string> SearchedIn(SearchIn searchIn)
         {
-            List<string> quoted = new List<string>(terms.Count);
-            for (int i = 0; i < terms.Count; i++)
-            {
-                quoted.Add(QuotedContainsValue(SearchTermRules.ValidateTerm(terms[i], "Terms[" + i.ToString(CultureInfo.InvariantCulture) + "]")));
-            }
-
             switch (searchIn)
             {
-                case SearchIn.SubjectAndBody:
-                    List<string> pairs = new List<string>(quoted.Count);
-                    foreach (string term in quoted)
-                    {
-                        pairs.Add("(CONTAINS(" + SubjectColumn + ", '" + term + "') OR CONTAINS("
-                            + ContentsColumn + ", '" + term + "'))");
-                    }
-
-                    return string.Join(" AND ", pairs);
+                case SearchIn.Everywhere:
+                    return new[] { SearchedGroup };
                 case SearchIn.SubjectOnly:
-                    return "CONTAINS(" + SubjectColumn + ", '" + string.Join(" AND ", quoted) + "')";
+                    return new[] { SubjectColumn };
                 case SearchIn.BodyOnly:
-                    return "CONTAINS(" + ContentsColumn + ", '" + string.Join(" AND ", quoted) + "')";
+                    return new[] { ContentsColumn };
                 default:
                     throw new ArgumentException("Unknown SearchIn value.", nameof(searchIn));
             }
+        }
+
+        /// <summary>
+        /// The condition that a row holds every word of <paramref name="words"/>, each anywhere in
+        /// <paramref name="columns"/>: what a word asks for comes from <see cref="SearchWord"/>.
+        /// </summary>
+        private static string BuildWordsPredicate(SearchWords words, IReadOnlyList<string> columns)
+        {
+            List<string> all = new List<string>();
+            foreach (SearchWord word in words.Words)
+            {
+                string pieces = string.Join(" AND ", word.AllOf.Select(asked => Contains(columns, asked)));
+                all.Add(word.OrInOnePiece == null ? pieces : "((" + pieces + ") OR " + Contains(columns, word.OrInOnePiece) + ")");
+            }
+
+            return string.Join(" AND ", all);
+        }
+
+        private static string Contains(IReadOnlyList<string> columns, string asked)
+        {
+            string value = ", '\"" + EscapeSqlLiteral(asked) + "\"')";
+            string any = string.Join(" OR ", columns.Select(column => "CONTAINS(" + column + value));
+            return columns.Count == 1 ? any : "(" + any + ")";
         }
 
         /// <summary>
@@ -658,12 +674,6 @@ namespace OutlookAI.Core.IndexSearch
         private static string EscapeSqlLiteral(string value)
         {
             return value.IndexOf('\'') < 0 ? value : value.Replace("'", "''");
-        }
-
-        /// <summary>Wraps a validated term in CONTAINS phrase quotes, escaping embedded single quotes for SQL.</summary>
-        private static string QuotedContainsValue(string validatedTerm)
-        {
-            return "\"" + validatedTerm.Replace("'", "''") + "\"";
         }
     }
 }

@@ -41,7 +41,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// worst of the three: a <c>before</c>-bounded search is how an agent looks for OLD mail.
 /// </description></item>
 /// <item><description>
-/// <b>The sweep was refused</b> (a recipient filter, or attachment-only): reported as
+/// <b>The sweep was refused</b> (attachment-only): reported as
 /// <c>index-only</c> and degraded, but nothing said which store had no index behind it.
 /// </description></item>
 /// <item><description>

@@ -468,6 +468,37 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void ComMailBrief_CarriesWhatASearchLooksInAcrossTheWire()
+    {
+        // The CHILD reads the names, addresses and attachment names of a new mail, the PARENT matches the words in
+        // them. Lost on the hop, a new mail would be missed on all of them and nothing would say so.
+        ComMailBrief original = new ComMailBrief(
+            "0000000000000000000000000000000000000000000000AB",
+            "alice@example.com",
+            "storeid",
+            "Inbox",
+            "inbox",
+            "Filed",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            searchFields: new ComSearchFields(
+                new[] { "Office Desk", "desk@example.com" }, new[] { "Dave Smith" }, new[] { "report.pdf", "Travel" }));
+
+        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
+        ComSearchFields? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json)!.SearchFields;
+
+        Assert.NotNull(read);
+        Assert.Equal(new[] { "Office Desk", "desk@example.com" }, read!.Senders);
+        Assert.Equal(new[] { "Dave Smith" }, read.Recipients);
+        Assert.Equal(new[] { "report.pdf", "Travel" }, read.Others);
+    }
+
+    [Fact]
     public void ComMailBrief_CarriesItsFolderPathAcrossTheWire()
     {
         // The sweep and the conversation walk read the folder's path in the CHILD,

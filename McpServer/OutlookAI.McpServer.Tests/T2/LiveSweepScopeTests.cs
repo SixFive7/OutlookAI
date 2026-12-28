@@ -65,11 +65,11 @@ public sealed class LiveSweepScopeTests
             $"derived probe: subjectTerm.len={probe.SubjectTerm.Length} bodyTerm.len={probe.BodyTerm.Length} "
             + $"folder={probe.Item.FolderPath}");
 
-        string[] bothTerms = { probe.SubjectTerm, probe.BodyTerm };
+        string bothTerms = probe.SubjectTerm + " " + probe.BodyTerm;
 
         // THE regression: both terms together, default scope.
         Assert.True(
-            ContainsSubject(Rows(index, hub, bothTerms, SearchIn.SubjectAndBody), probe.Item.Subject),
+            ContainsSubject(Rows(index, hub, bothTerms, SearchIn.Everywhere), probe.Item.Subject),
             "the default scope did not find a mail with one term in the subject and the other in the body "
             + "(cross-column AND regression)");
 
@@ -77,11 +77,11 @@ public sealed class LiveSweepScopeTests
         Assert.False(ContainsSubject(Rows(index, hub, bothTerms, SearchIn.SubjectOnly), probe.Item.Subject));
         Assert.False(ContainsSubject(Rows(index, hub, bothTerms, SearchIn.BodyOnly), probe.Item.Subject));
 
-        // Prefix stems keep working in both positions of a multi-term query.
-        string[] stemmed = { Stem(probe.SubjectTerm), Stem(probe.BodyTerm) };
+        // Half a word is enough in both positions of a query.
+        string stemmed = Stem(probe.SubjectTerm) + " " + Stem(probe.BodyTerm);
         Assert.True(
-            ContainsSubject(Rows(index, hub, stemmed, SearchIn.SubjectAndBody), probe.Item.Subject),
-            "prefix stems lost the cross-column match");
+            ContainsSubject(Rows(index, hub, stemmed, SearchIn.Everywhere), probe.Item.Subject),
+            "half words lost the cross-column match");
     }
 
     // -------------------------- fix 1 (tool tier) + fix 2, on ONE controlled corpus
@@ -342,7 +342,7 @@ public sealed class LiveSweepScopeTests
 
     private static string Stem(string term)
     {
-        return term.Length >= 5 ? term.Substring(0, term.Length - 2) + "*" : term;
+        return term.Length >= 5 ? term.Substring(0, term.Length - 2) : term;
     }
 
     private static bool ContainsSubject(IReadOnlyList<IndexHit> hits, string? subject)
@@ -351,12 +351,12 @@ public sealed class LiveSweepScopeTests
     }
 
     private static IReadOnlyList<IndexHit> Rows(
-        IndexSearchService index, StoreScopeInfo scope, IReadOnlyList<string> terms, SearchIn searchIn)
+        IndexSearchService index, StoreScopeInfo scope, string words, SearchIn searchIn)
     {
         return index.Search(new IndexQuery
         {
             Scope = scope.StorePrefix,
-            Terms = terms,
+            Words = SearchWords.Parse(words, "query"),
             SearchIn = searchIn,
             Kinds = KindFilter.MailKindOnly,
             Top = 5000,
@@ -421,9 +421,9 @@ public sealed class LiveSweepScopeTests
     private static bool IsSplitConfirmedByIndex(
         IndexSearchService index, StoreScopeInfo hub, string? subject, string subjectTerm, string bodyTerm)
     {
-        return ContainsSubject(Rows(index, hub, new[] { subjectTerm }, SearchIn.SubjectOnly), subject)
-            && !ContainsSubject(Rows(index, hub, new[] { subjectTerm }, SearchIn.BodyOnly), subject)
-            && ContainsSubject(Rows(index, hub, new[] { bodyTerm }, SearchIn.BodyOnly), subject)
-            && !ContainsSubject(Rows(index, hub, new[] { bodyTerm }, SearchIn.SubjectOnly), subject);
+        return ContainsSubject(Rows(index, hub, subjectTerm, SearchIn.SubjectOnly), subject)
+            && !ContainsSubject(Rows(index, hub, subjectTerm, SearchIn.BodyOnly), subject)
+            && ContainsSubject(Rows(index, hub, bodyTerm, SearchIn.BodyOnly), subject)
+            && !ContainsSubject(Rows(index, hub, bodyTerm, SearchIn.SubjectOnly), subject);
     }
 }

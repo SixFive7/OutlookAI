@@ -415,10 +415,12 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("Address must not be blank.", nameof(smtpAddress));
             }
 
+            // The address as one phrase: its parts apart would fill the fifty rows with other people's mail.
+            SearchWords? address = SearchWords.Parse("\"" + smtpAddress.Replace("\"", " ") + "\"", nameof(smtpAddress));
             IndexQuery[] probes =
             {
-                new IndexQuery { Kinds = KindFilter.MailKindOnly, RecipientContains = smtpAddress, Top = 50 },
-                new IndexQuery { Kinds = KindFilter.MailKindOnly, SenderContains = smtpAddress, Top = 50 },
+                new IndexQuery { Kinds = KindFilter.MailKindOnly, Recipient = address, Top = 50 },
+                new IndexQuery { Kinds = KindFilter.MailKindOnly, Sender = address, Top = 50 },
             };
 
             foreach (IndexQuery probe in probes)

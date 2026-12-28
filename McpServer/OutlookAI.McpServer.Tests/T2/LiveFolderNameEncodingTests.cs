@@ -761,7 +761,7 @@ public sealed class LiveFolderNameEncodingTests
             {
                 Scope = scope,
                 FolderPathsAnyOf = folderPaths,
-                Terms = new[] { term },
+                Words = SearchWords.Parse(term, "query"),
                 Kinds = KindFilter.MessagesAndAttachments,
                 Top = 10,
             });

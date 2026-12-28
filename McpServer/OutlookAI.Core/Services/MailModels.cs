@@ -9,14 +9,12 @@ namespace OutlookAI.Core.Services
     /// <summary>Parameters for one search call (mirrors the MCP tool arguments).</summary>
     public sealed class SearchRequest
     {
-        /// <summary>Free-text query; whitespace-separated terms are ANDed. Optional.</summary>
+        /// <summary>The words searched for, read as Outlook's own search box reads them (<see cref="SearchWords"/>). Optional.</summary>
         public string? Query { get; set; }
 
         /// <summary>
-        /// Which properties <see cref="Query"/> terms must appear in: subject OR
-        /// body/attachment content (default), subject only, or body only. Honored
-        /// identically by both tiers - index and freshness sweep
-        /// (D40/SF-6). Sender matching is never a search_in scope; that is <see cref="From"/>.
+        /// Where the words of <see cref="Query"/> are looked for: every property Outlook's search box
+        /// looks in (default), the subject alone, or the text alone. Honored identically by both tiers.
         /// </summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
@@ -70,10 +68,10 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool IncludeSubfolders { get; set; } = true;
 
-        /// <summary>Sender filter (index-backed per-column CONTAINS).</summary>
+        /// <summary>Sender filter: words of a name or an address, read as <see cref="Query"/>'s are.</summary>
         public string? From { get; set; }
 
-        /// <summary>Recipient filter (To or Cc, index-backed per-column CONTAINS).</summary>
+        /// <summary>Recipient filter (To, Cc and Bcc): words of a name or an address, read as <see cref="Query"/>'s are.</summary>
         public string? To { get; set; }
 
         /// <summary>Only items received at or after this UTC instant.</summary>
@@ -618,7 +616,7 @@ namespace OutlookAI.Core.Services
         /// (<c>sweep.error</c>, <c>freshness: "index-only"</c>, <c>degraded</c>). The
         /// DEFAULT search said nothing: the index tier matches
         /// <c>System.Search.Contents</c>, which is body PLUS attachment content, the sweep
-        /// re-matches subject and body only, and the merged answer then reports
+        /// reads every other field but never opens one, and the merged answer then reports
         /// <c>freshness: "live"</c> - so a term inside an attachment of mail that arrived
         /// after the index frontier is invisible under the one word an agent reads as
         /// "nothing is missing".
@@ -642,21 +640,6 @@ namespace OutlookAI.Core.Services
         /// the two differ.
         /// </summary>
         public string? BodyTextScope { get; set; }
-
-        /// <summary>
-        /// How THIS tier matched the query's terms
-        /// (<see cref="FreshMerge.TermMatchSubstring"/>), or null when it had no terms to
-        /// match (gap B5).
-        /// <para>
-        /// The sweep OVER-matches relative to the index's whole-word reading, which is the
-        /// safe direction for a freshness tier - a fresh mail that would be returned once
-        /// indexed is returned now - but "safe" is not the same as "unremarkable": it is why
-        /// a just-arrived mail can appear in a search and then drop out of the identical
-        /// search after the index catches up, and an agent that sees the two fields differ
-        /// can explain that instead of reporting a bug.
-        /// </para>
-        /// </summary>
-        public string? TermMatch { get; set; }
 
         /// <summary>Swept items dropped as already present in the index results.</summary>
         public int Duplicates { get; set; }
@@ -894,15 +877,6 @@ namespace OutlookAI.Core.Services
         /// blocks now say what theirs is.
         /// </summary>
         public string? BodyTextScope { get; set; }
-
-        /// <summary>
-        /// How THIS tier matched the query's terms
-        /// (<see cref="FreshMerge.TermMatchWholeWord"/> - <c>CONTAINS</c> matches words, not
-        /// fragments), or null when it had no terms to match (gap B5). The freshness sweep
-        /// beside it matches substrings, so the merged answer is broader than the index alone
-        /// for anything newer than the frontier.
-        /// </summary>
-        public string? TermMatch { get; set; }
     }
 
     /// <summary>Index staleness snapshot attached to search results.</summary>

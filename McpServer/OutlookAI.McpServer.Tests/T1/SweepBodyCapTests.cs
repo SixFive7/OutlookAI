@@ -28,7 +28,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// WHY IT IS NOT AN ORDINARY TRUNCATION. These bodies are shown to nobody - they exist so
-/// <c>FreshMerge.MatchesTerms</c> can run over mail newer than the index frontier - so
+/// <c>FreshMerge.MatchesWords</c> can run over mail newer than the index frontier - so
 /// cutting one is not like <c>read</c>'s windowing, which loses nothing because it pages. A
 /// cut here can make a search MISS a real match. That is why the cut is measured per item,
 /// why the payload reports the intersection that could actually have cost a hit, and why

@@ -14,19 +14,13 @@ using static OutlookAI.McpServer.Tests.AliceMailbox;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Three things a search did and never said: WHAT text each tier matched (gap B4), HOW it
-/// matched it (gap B5), and that the freshness sweep it reports may have run seconds ago
-/// rather than now (gap E3). Plus the last silent clamp on this surface, <c>snippet_chars</c>.
+/// Two things a search did and never said: WHAT text each tier matched (gap B4), and that the
+/// freshness sweep it reports may have run seconds ago rather than now (gap E3). Plus the last silent clamp on this surface, <c>snippet_chars</c>.
 /// <para>
 /// B4 - <c>search_in: "body"</c> names two different bodies. The index matches
 /// <c>System.Search.Contents</c>, which is the body stream PLUS attachment text; the sweep
-/// reads <c>MailItem.Body</c> through Outlook, and no attachment. Only the README said so.
-/// </para>
-/// <para>
-/// B5 - the index matches whole words and the sweep matches substrings. It over-matches, which
-/// is the safe direction for a freshness tier, but it is also why a just-arrived mail can
-/// appear in a search and drop out of the identical search once the index catches up. An agent
-/// that can read both fields can explain that instead of reporting a bug.
+/// reads <c>MailItem.Body</c> through Outlook, and no attachment. Only the README said so. (Gap
+/// B5, that the two matched words differently, is closed: <see cref="SearchWords"/> is both's rule.)
 /// </para>
 /// <para>
 /// E3 - a sweep served from the ~10 s cache did its live check of Outlook up to that long ago,
@@ -56,7 +50,7 @@ public sealed class TierSemanticsReportingTests
     }
 
     [Theory]
-    [InlineData(SearchIn.SubjectAndBody)]
+    [InlineData(SearchIn.Everywhere)]
     [InlineData(SearchIn.BodyOnly)]
     public void AQueryThatMatchesAgainstABody_GetsTheTiersOwnAnswer(SearchIn searchIn)
     {
@@ -74,7 +68,7 @@ public sealed class TierSemanticsReportingTests
         Assert.Null(FreshMerge.BodyTextScope(
             FreshMerge.BodyScopeItemBody, SearchIn.SubjectOnly, hasTerms: true));
         Assert.Null(FreshMerge.BodyTextScope(
-            FreshMerge.BodyScopeItemBody, SearchIn.SubjectAndBody, hasTerms: false));
+            FreshMerge.BodyScopeItemBody, SearchIn.Everywhere, hasTerms: false));
     }
 
     [Fact]
@@ -101,35 +95,6 @@ public sealed class TierSemanticsReportingTests
 
         Assert.Null(outcome.Index!.BodyTextScope);
         Assert.Null(outcome.Sweep!.BodyTextScope);
-    }
-
-    // ======================================================= B5: how each tier matched
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheIndexMatchesWholeWords_AndTheSweepMatchesSubstrings()
-    {
-        using MailService service = Service(Index(), Sweep);
-
-        SearchOutcome outcome = service.Search(Request());
-
-        Assert.Equal(FreshMerge.TermMatchWholeWord, outcome.Index!.TermMatch);
-        Assert.Equal(FreshMerge.TermMatchSubstring, outcome.Sweep!.TermMatch);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ATermlessSearch_ClaimsNoMatchingSemanticsAtAll()
-    {
-        using MailService service = Service(Index(), Sweep);
-
-        SearchRequest request = Request();
-        request.Query = null;
-        request.From = "bob@example.com";
-        SearchOutcome outcome = service.Search(request);
-
-        Assert.Null(outcome.Index!.TermMatch);
-        Assert.Null(outcome.Sweep!.TermMatch);
     }
 
     // ================================================== E3: the sweep that already ran

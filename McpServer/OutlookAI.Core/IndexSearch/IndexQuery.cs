@@ -4,35 +4,22 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// Where free-text terms are matched (v3.MD sections 4/5, Phase-1 probes, D40/SF-6).
-    /// <para>
-    /// SF-6 (measured 2026-07-26): a bare <c>CONTAINS('term')</c> is NOT an all-properties
-    /// match - Windows Search documents the unqualified CONTAINS predicate as searching
-    /// <c>System.Search.Contents</c> alone ("the body of the document"), and the contents
-    /// stream carries no subject text. Mail whose term appears only in the subject was
-    /// therefore invisible to the term predicate (~3.4% of items store-wide). The bare
-    /// shape is gone; every scope below names its column(s) explicitly.
-    /// </para>
+    /// Where the words of a search are looked for. <see cref="SearchWords"/> says what a word asks.
     /// </summary>
     public enum SearchIn
     {
         /// <summary>
-        /// <c>(CONTAINS(System.Subject, ...) OR CONTAINS(System.Search.Contents, ...))</c>:
-        /// subject OR body/attachment content. THE DEFAULT (user order 2026-07-26) and the
-        /// completeness oracle's parity shape, where ground truth is computed from
-        /// Subject/Body via COM.
+        /// Every property Outlook's own search box looks in (<see cref="WsSqlBuilder.SearchedColumns"/>): subject,
+        /// text, sender, recipients, attachment names and text, categories, place, to-do title. THE DEFAULT.
         /// </summary>
-        SubjectAndBody = 0,
+        Everywhere = 0,
 
-        /// <summary>
-        /// <c>CONTAINS(System.Subject, ...)</c>: subject line only - useful when a term is
-        /// noisy in body text (quoted threads, footers, signatures).
-        /// </summary>
+        /// <summary><c>System.Subject</c> alone - for a word that is noisy in the text (quoted threads, footers).</summary>
         SubjectOnly = 1,
 
         /// <summary>
-        /// <c>CONTAINS(System.Search.Contents, ...)</c>: body + attachment content only -
-        /// useful when a term is noisy in subjects (alert prefixes, ticket tags).
+        /// <c>System.Search.Contents</c> alone, the text with the text of the attachments - for a word that is
+        /// noisy in subjects (alert prefixes, ticket tags).
         /// </summary>
         BodyOnly = 2,
     }
@@ -43,8 +30,8 @@ namespace OutlookAI.Core.IndexSearch
     /// </summary>
     public static class SearchInValues
     {
-        /// <summary>Wire name of <see cref="SearchIn.SubjectAndBody"/> - the default.</summary>
-        public const string SubjectAndBodyName = "subject_and_body";
+        /// <summary>Wire name of <see cref="SearchIn.Everywhere"/> - the default.</summary>
+        public const string EverywhereName = "everywhere";
 
         /// <summary>Wire name of <see cref="SearchIn.SubjectOnly"/>.</summary>
         public const string SubjectName = "subject";
@@ -53,19 +40,20 @@ namespace OutlookAI.Core.IndexSearch
         public const string BodyName = "body";
 
         /// <summary>The scope used when the argument is omitted.</summary>
-        public const SearchIn Default = SearchIn.SubjectAndBody;
+        public const SearchIn Default = SearchIn.Everywhere;
 
         /// <summary>The three accepted wire values, in schema order.</summary>
         public static readonly IReadOnlyList<string> WireNames = new[]
         {
-            SubjectAndBodyName, SubjectName, BodyName,
+            EverywhereName, SubjectName, BodyName,
         };
 
         /// <summary>
         /// Parses a <c>search_in</c> argument. Null/blank yields <see cref="Default"/>;
         /// matching is case- and whitespace-insensitive and tolerates the two obvious
-        /// near-misses (<c>subject_only</c>/<c>body_only</c>) rather than failing a whole
-        /// tool call over a naming guess. Anything else throws with the valid values.
+        /// near-misses (<c>subject_only</c>/<c>body_only</c>) and the default's name until 2026-12
+        /// (<c>subject_and_body</c>, all of which the default still searches) rather than failing a
+        /// whole tool call over a name. Anything else throws with the valid values.
         /// </summary>
         public static SearchIn Parse(string? value)
         {
@@ -76,8 +64,9 @@ namespace OutlookAI.Core.IndexSearch
 
             switch (value!.Trim().ToLowerInvariant())
             {
-                case SubjectAndBodyName:
-                    return SearchIn.SubjectAndBody;
+                case EverywhereName:
+                case "subject_and_body":
+                    return SearchIn.Everywhere;
                 case SubjectName:
                 case "subject_only":
                     return SearchIn.SubjectOnly;
@@ -87,7 +76,7 @@ namespace OutlookAI.Core.IndexSearch
                 default:
                     throw new ArgumentException(
                         "search_in must be one of: " + string.Join(", ", WireNames)
-                        + " (default " + SubjectAndBodyName + " = the term must appear in the subject or in the body/attachment content).",
+                        + " (default " + EverywhereName + " = subject, body, sender, recipients, attachments and categories).",
                         nameof(value));
             }
         }
@@ -97,8 +86,8 @@ namespace OutlookAI.Core.IndexSearch
         {
             switch (scope)
             {
-                case SearchIn.SubjectAndBody:
-                    return SubjectAndBodyName;
+                case SearchIn.Everywhere:
+                    return EverywhereName;
                 case SearchIn.SubjectOnly:
                     return SubjectName;
                 case SearchIn.BodyOnly:
@@ -214,44 +203,28 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public IReadOnlyList<string>? ExcludedStorePrefixes { get; set; }
 
-        /// <summary>Free-text terms, ANDed. Each may end in '*' for prefix matching.</summary>
-        public IReadOnlyList<string>? Terms { get; set; }
+        /// <summary>The words searched for, all required; null for a search by filters alone.</summary>
+        public SearchWords? Words { get; set; }
 
-        /// <summary>Where <see cref="Terms"/> are matched. Default: subject OR body/attachment content (D40/SF-6).</summary>
+        /// <summary>Where <see cref="Words"/> are looked for. Default: every property Outlook's box looks in.</summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
         /// <summary>Which row shapes the query covers. Default: every message row plus every attachment row.</summary>
         public KindFilter Kinds { get; set; } = KindFilter.MessagesAndAttachments;
 
         /// <summary>
-        /// Sender filter, matched with CONTAINS over the sender ADDRESS and the sender
-        /// display NAME - the same "address or name fragment" the tool description promises
-        /// and the same thing the freshness sweep has always
-        /// matched. Phase-1 probe result: equality and LIKE on either column are
-        /// multi-second property scans; per-column CONTAINS is the only index-backed shape.
-        /// <para>
-        /// It was <c>FromAddressContains</c> and matched the address alone, while
-        /// <c>System.Message.FromName</c> was SELECTed and never used in a predicate. So a
-        /// caller filtering by a person's display name got NOTHING from the index tier and
-        /// whatever the freshness sweep window happened to catch from the other two - an
-        /// answer built from minutes of mail, reported as complete. MEASURED on this
-        /// machine's index (read-only, 2026-08-18): of 420 distinct senders in a 3 000-row
-        /// sample, 220 (52%) have a display-name token that appears nowhere in their
-        /// address, so for half the correspondents in the mailbox the index tier could not
-        /// be reached by name at all.
-        /// </para>
-        /// <para>
-        /// The name changed with the behaviour on purpose: a field called
-        /// <c>FromAddressContains</c> that also matches names is the same defect one level
-        /// down, where the next reader believes the field name instead of the SQL.
-        /// </para>
+        /// Sender filter: the words of a name or an address, over the four sender properties
+        /// (<see cref="WsSqlBuilder.SenderColumns"/>) as Outlook's own <c>from:</c> asks them. Names and addresses
+        /// both, because half the senders in a mailbox have a name that is nowhere in their address (measured
+        /// 2026-08-18: 220 of 420).
         /// </summary>
-        public string? SenderContains { get; set; }
+        public SearchWords? Sender { get; set; }
 
         /// <summary>
-        /// Recipient filter, matched with CONTAINS over To and Cc address columns.
+        /// Recipient filter: the words of a name or an address, over the names and addresses of To, Cc and Bcc
+        /// (<see cref="WsSqlBuilder.RecipientColumns"/>).
         /// </summary>
-        public string? RecipientContains { get; set; }
+        public SearchWords? Recipient { get; set; }
 
         /// <summary>Lower bound (inclusive) on System.Message.DateReceived, UTC.</summary>
         public DateTime? ReceivedOnOrAfterUtc { get; set; }

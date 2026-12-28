@@ -200,12 +200,12 @@ public static partial class OutlookTools
     [McpServerTool(Name = "search")]
     [Description("Search locally indexed Outlook mail across all accounts, folders and delegate mailboxes. "
         + "Sub-second and cheap: iterate with refined terms instead of pulling large result sets.\n\n"
-        + "MATCHING: query terms are whitespace-separated and ANDed; each term matches whole words, and the terms "
-        + "may land in different parts of the mail - one in the subject, another in the body (search_in narrows "
-        + "this to one of them). Body matching also covers attachment text - see include_attachment_hits. Append "
-        + "* for prefix match (monitoring*). Allowed characters: letters, digits and @.-_'+ ; omit query to "
-        + "filter only by from/to/date/flags. Sender and recipients are NOT matched by query terms - use "
-        + "from / to.\n\n"
+        + "MATCHING: a search finds what Outlook's own search box finds. Every word of query has to be in the mail, "
+        + "in any order and in different parts of it if need be: subject, body, sender, recipients, attachment names "
+        + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
+        + "voice does not. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
+        + "phrase of whole words. There are no operators and no from: or subject: prefixes: use the parameters, and "
+        + "for OR one search per alternative. Omit query to filter only by from / to, date and flags.\n\n"
         + "FRESHNESS: results always include mail that arrived after the last index update: the server sweeps it "
         + "live through Outlook (started headless when needed) and merges it in; the sweep block reports what "
         + "that covered.\n\n"
@@ -222,10 +222,14 @@ public static partial class OutlookTools
         + "result, cap, skipped folder, widened scope and freshness gap is reported there, alongside the scope "
         + "and sweep blocks.")]
     public static async Task<CallToolResult> Search(
-        [Description("Free-text terms, whitespace-separated, ANDed. Each term may match in the subject or the body (see search_in). Letters/digits plus @.-_'+ only; trailing * for prefix. Omit to filter by sender/date only.")]
+        [Description("The words to look for, all of them required, each the beginning of a word anywhere in the mail (see "
+            + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words. A file name, an "
+            + "e-mail address or a number can be given as it is. OR, NOT, a leading minus and prefixes such as from: are "
+            + "refused. Omit it to filter by sender, date or flags only.")]
         string? query = null,
-        [Description("Which part of the mail the query terms must match: subject_and_body (default), subject, or "
-            + "body. Narrow it when a term is noisy in one of them.")]
+        [Description("Where the words of query have to be: everywhere (default: subject, body, sender, recipients, "
+            + "attachment names and text, categories), subject, or body (with attachment text). Narrow it when a word "
+            + "is noisy elsewhere.")]
         string? search_in = null,
         [Description("The store to search, by its storeId - from list_accounts (also shown by list_folders, "
             + "find_folder and every search hit). " + StoreIdRule + " Omit for all stores. The scope is honoured "
@@ -251,18 +255,19 @@ public static partial class OutlookTools
         [Description("Whether folder covers its subfolders. Default true, in every mode. Set false to search that "
             + "one folder only.")]
         bool include_subfolders = true,
-        [Description("Sender filter: address or name fragment (index-backed).")] string? from = null,
-        [Description("Recipient (To/Cc) filter: address fragment (index-backed).")] string? to = null,
+        [Description("Sender filter: words of the name or the address, read like those of query. "
+            + "Who sent a mail on another's behalf counts too.")] string? from = null,
+        [Description("Recipient filter (To, Cc and Bcc): words of a name or an address, read like those of query.")] string? to = null,
         [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
         [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,
         [Description("Filter on attachment presence.")] bool? has_attachments = null,
-        [Description("Include attachment-CONTENT matches. Body matching covers EVERY attachment type - documents, "
+        [Description("Include attachment-CONTENT matches. The index reads EVERY attachment type - documents, "
             + "images, embedded messages, calendar invites, media - and those matches come back as separate hits "
             + "with isAttachmentHit=true (read on such a hit opens the parent mail). Default true. Setting it "
-            + "false drops only those hits; ordinary subject/body matches, including the freshness sweep's, are "
-            + "unaffected. The sweep matches subject and body only - attachment text is matched by the index "
-            + "alone, so a term living only inside an attachment is findable only once that mail is indexed.")]
+            + "false drops only those hits; the mails themselves, including the freshness sweep's, are "
+            + "unaffected. The sweep never opens an attachment - its text is matched by the index "
+            + "alone, so a word living only inside an attachment is findable only once that mail is indexed.")]
         bool include_attachment_hits = true,
         [Description("Max hits (1-100, default 25). Keep small - iterate instead. truncated=true in the response "
             + "means more matches exist beyond top: narrow with store_id/folder_id/from/after rather than raising it.")]

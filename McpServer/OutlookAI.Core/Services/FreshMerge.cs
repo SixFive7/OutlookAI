@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -7,16 +8,13 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Pure logic behind fresh-mode merging (v3.MD D19): term matching for gap-swept
-    /// items (the sweep has no CONTAINS engine, so the query terms are re-applied
-    /// client-side over subject/body/sender) and boundary de-duplication between index
+    /// Pure logic behind fresh-mode merging (v3.MD D19): matching the words searched for in
+    /// gap-swept items (the sweep has no CONTAINS engine, so <see cref="SearchWords"/> does it
+    /// here, over the fields the index searches) and boundary de-duplication between index
     /// hits and swept items. Unit-tested in T1; no COM, no I/O.
     /// </summary>
     public static class FreshMerge
     {
-        /// <summary>Sweep refusal: recipient ('to') filters have no sweep-side equivalent.</summary>
-        public const string RecipientFilterNotSweepable = "RecipientFilterNotSweepable";
-
         /// <summary>Sweep refusal: attachment CONTENT is matched by the index tier alone (D47).</summary>
         public const string AttachmentContentNotSweepable = "AttachmentContentNotSweepable";
 
@@ -202,7 +200,7 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// THE TRIGGER IS THE INTERSECTION, and that is the whole design of this code. A cut
         /// body on its own costs nothing: these bodies are shown to nobody - they exist only
-        /// so <see cref="MatchesTerms"/> can run over mail newer than the index - so an item
+        /// so <see cref="MatchesWords"/> can run over mail newer than the index - so an item
         /// that was cut and MATCHED anyway lost nothing at all, and raising a hole over it
         /// would be the cry-wolf trap <see cref="SweepInfo.ScopeShape"/> and
         /// <see cref="SweepInfo.AttachmentTextCovered"/> are both built to avoid. What the
@@ -892,7 +890,7 @@ namespace OutlookAI.Core.Services
         /// Why the freshness sweep cannot answer this request at all, or null when it can
         /// (D47 - the rule stated in ONE place, and pinned in T1).
         /// <para>
-        /// The sweep reads <c>MailItem.Subject</c> and <c>MailItem.Body</c> through COM. It
+        /// The sweep reads the fields of the mail itself through COM. It
         /// never opens an attachment, so every row it can produce is a MESSAGE row. That
         /// makes the two attachment flags asymmetric on purpose, and the asymmetry is the
         /// whole rule:
@@ -908,19 +906,9 @@ namespace OutlookAI.Core.Services
         /// contributes its message rows and simply adds no attachment ones.</description></item>
         /// </list>
         /// </summary>
-        public static string? SweepRefusalReason(bool hasRecipientFilter, bool attachmentHitsOnly)
+        public static string? SweepRefusalReason(bool attachmentHitsOnly)
         {
-            if (hasRecipientFilter)
-            {
-                return RecipientFilterNotSweepable;
-            }
-
-            if (attachmentHitsOnly)
-            {
-                return AttachmentContentNotSweepable;
-            }
-
-            return null;
+            return attachmentHitsOnly ? AttachmentContentNotSweepable : null;
         }
 
         /// <summary>
@@ -928,8 +916,8 @@ namespace OutlookAI.Core.Services
         /// only the index tier can do (gap B2).
         /// <para>
         /// The index tier's body scope is <c>System.Search.Contents</c>, which is body plus
-        /// attachment content. The freshness sweep reads <c>MailItem.Subject</c> and
-        /// <c>MailItem.Body</c> through COM and never opens an attachment. So for any
+        /// attachment content. The freshness sweep reads the mail's own fields, the names of its
+        /// attachments among them, through COM and never opens an attachment. So for any
         /// query whose terms are matched against the body scope, attachment text is covered
         /// by exactly one of the two tiers - and the one that does not cover it is the one
         /// responsible for everything newer than the index frontier.
@@ -990,63 +978,67 @@ namespace OutlookAI.Core.Services
             return AttachmentTextMatchable(searchIn, hasTerms) ? tierBodyScope : null;
         }
 
-        /// <summary>Whole-word matching: a term matches a word, not a fragment of one.</summary>
-        public const string TermMatchWholeWord = "whole_word";
-
         /// <summary>
-        /// Substring matching: a term matches anywhere inside the text, so it returns
-        /// everything the whole-word reading would and more.
+        /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
+        /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not appear and
+        /// then vanish once the index has taken the mail in, nor the other way round. The one field Outlook does
+        /// not give is the text inside attachments (<see cref="AttachmentTextMatchable"/>).
         /// </summary>
-        public const string TermMatchSubstring = "substring";
-
-        /// <summary>
-        /// Applies the search terms (ANDed; a trailing '*' marks a prefix stem and is
-        /// matched as a case-insensitive substring, slightly over-matching the index's
-        /// word-prefix semantics - the acceptable direction for a freshness sweep) within
-        /// <paramref name="searchIn"/>.
-        /// <para>
-        /// Tier alignment (D40/SF-6): the scopes mean the same thing here as in the index
-        /// tier - subject, body, or either - so a hit does not appear and then vanish once
-        /// the index frontier passes the item. Sender name/address used to be matched here
-        /// as well ("approximating the index's all-properties CONTAINS" - a belief SF-6
-        /// disproved); it no longer is, because the index tier never matched senders by
-        /// term. Sender matching is the <c>from</c> filter's job in every tier.
-        /// </para>
-        /// </summary>
-        public static bool MatchesTerms(ComMailBrief item, IReadOnlyList<string>? terms, SearchIn searchIn)
+        public static bool MatchesWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
         {
             if (item == null)
             {
                 throw new ArgumentNullException(nameof(item));
             }
 
-            if (terms == null || terms.Count == 0)
+            if (words == null)
             {
                 return true;
             }
 
-            bool matchSubject = searchIn != SearchIn.BodyOnly;
-            bool matchBody = searchIn != SearchIn.SubjectOnly;
-
-            foreach (string term in terms)
+            List<string?> fields = new List<string?>();
+            if (searchIn != SearchIn.BodyOnly)
             {
-                string stem = term.EndsWith("*", StringComparison.Ordinal)
-                    ? term.Substring(0, term.Length - 1)
-                    : term;
-                if (stem.Length == 0)
-                {
-                    continue;
-                }
-
-                bool found = (matchSubject && ContainsIgnoreCase(item.Subject, stem))
-                    || (matchBody && ContainsIgnoreCase(item.Body, stem));
-                if (!found)
-                {
-                    return false;
-                }
+                fields.Add(item.Subject);
             }
 
-            return true;
+            if (searchIn != SearchIn.SubjectOnly)
+            {
+                fields.Add(item.Body);
+            }
+
+            if (searchIn == SearchIn.Everywhere)
+            {
+                fields.AddRange(SenderFields(item));
+                fields.AddRange(item.SearchFields?.Recipients ?? Array.Empty<string>());
+                fields.AddRange(item.SearchFields?.Others ?? Array.Empty<string>());
+            }
+
+            return Matches(words, fields);
+        }
+
+        /// <summary>Whether a mail read through Outlook is from <paramref name="sender"/>, as the index is asked (<see cref="IndexQuery.Sender"/>).</summary>
+        public static bool MatchesSender(ComMailBrief item, SearchWords? sender)
+        {
+            return sender == null || Matches(sender, SenderFields(item));
+        }
+
+        /// <summary>Whether a mail read through Outlook is to <paramref name="recipient"/>, as the index is asked (<see cref="IndexQuery.Recipient"/>).</summary>
+        public static bool MatchesRecipient(ComMailBrief item, SearchWords? recipient)
+        {
+            return recipient == null || Matches(recipient, item.SearchFields?.Recipients ?? Array.Empty<string>());
+        }
+
+        private static IEnumerable<string?> SenderFields(ComMailBrief item)
+        {
+            // An address without @ is Exchange's own form, which nobody searches for.
+            string? address = item.SenderAddress != null && item.SenderAddress.IndexOf('@') >= 0 ? item.SenderAddress : null;
+            return new[] { item.SenderName, address }.Concat(item.SearchFields?.Senders ?? Array.Empty<string>());
+        }
+
+        private static bool Matches(SearchWords words, IEnumerable<string?> fields)
+        {
+            return words.MatchedBy(fields.Where(field => !string.IsNullOrEmpty(field)).Select(SearchWords.Fold).ToList());
         }
 
         /// <summary>
@@ -1164,11 +1156,6 @@ namespace OutlookAI.Core.Services
             }
 
             return hit.StoreDisplayName;
-        }
-
-        private static bool ContainsIgnoreCase(string? haystack, string needle)
-        {
-            return haystack != null && haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 }

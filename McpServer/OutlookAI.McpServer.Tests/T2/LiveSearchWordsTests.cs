@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Globalization;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Services;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace OutlookAI.McpServer.Tests.T2;
+
+/// <summary>
+/// T2: the words of a search on a real mail (question 260). One mail, sent to the hub itself, holds what the maintainer
+/// missed in OutlookAI's searches and found in Outlook's own box - a file name, an e-mail address, half a word - beside
+/// marks, accents and numbers. Every query of the table is asked twice: of the mail as the freshness sweep reads it
+/// through Outlook, seconds after it arrived, and of the Windows index once that holds it. Both have to answer what the
+/// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with
+/// the index.
+/// <para>
+/// Writes: one self-mail on the hub, with the run's tag and marker, taken back by the tested helpers. Logging is this
+/// test's own words and counts only (S4).
+/// </para>
+/// </summary>
+[Collection(LiveCollections.MoveArchive)]
+[Trait("Category", "Live")]
+public sealed class LiveSearchWordsTests
+{
+    private const int IndexWaitSeconds = 300;
+    private const int IndexPollSeconds = 5;
+
+    private const string Body =
+        "The robinwood club wrote to jane.walnut@example.com about a zebra-finch, code part_number, the caf\u00E9taria of Mr O'Brien, "
+        + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40.";
+
+    private static readonly (string Query, bool Found)[] Table =
+    {
+        // Half a word, from its beginning; capitals and accents make no difference.
+        ("robinwood", true), ("robinw", true), ("ROBINWOOD", true), ("obinwood", false), ("robinwoods", false),
+        ("caf\u00E9taria", true), ("cafetaria", true), ("caf\u00E9t", true),
+
+        // The file name, whole and in part; what is inside the file only the index knows, and is asked below.
+        ("quarterplan.txt", true), ("quarterplan.tx", true), ("quarterplan", true), ("quarterp", true),
+        ("\"quarterplan.txt\"", true), ("quarterplan.pdf", false),
+
+        // An address in the text, whole, in part and as a phrase.
+        ("jane.walnut@example.com", true), ("jane.walnut@exam", true), ("walnut", true), ("\"jane.walnut@example.com\"", true),
+        ("jack.walnut@example.com", false), ("\"walnut.jane@example.com\"", false),
+
+        // Quotes: whole words, in this order.
+        ("\"robinwood club\"", true), ("\"club robinwood\"", false), ("\"robinw\"", false), ("\"robinwood cl*\"", true),
+        ("club robinwood", true),
+
+        // Marks inside a word.
+        ("zebra-finch", true), ("zebrafinch", true), ("finch", true), ("\"zebra finch\"", true), ("\"zebra-finch\"", true),
+        ("part_number", true), ("part_num", true), ("number", true), ("O'Brien", true), ("Brien", true), ("factuur-2026", true),
+
+        // Numbers and dates.
+        ("1.234,56", true), ("28-12-2026", true), ("\"28-12-2026\"", true), ("12:30", true), ("v1.2.3", true), ("10.20.30.40", true),
+        ("1.234,57", false), ("29-12-2026", false),
+    };
+
+    private readonly LiveMoveArchiveFixture _fixture;
+    private readonly ITestOutputHelper _output;
+
+    public LiveSearchWordsTests(LiveMoveArchiveFixture fixture, ITestOutputHelper output)
+    {
+        _fixture = fixture;
+        _output = output;
+    }
+
+    private string Hub => _fixture.Settings.TestHubStoreDisplayName;
+
+    private string Marker => _fixture.RunMarker;
+
+    private MailService Service => _fixture.Service;
+
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void AFileName_AnAddressAndHalfAWord_FindAMail_InOutlookAndInTheIndexAlike()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-words");
+        Directory.CreateDirectory(directory);
+        string attachment = Path.Combine(directory, "quarterplan.txt");
+        File.WriteAllText(attachment, "a kingfisher in the attachment " + Marker);
+        string subject = _fixture.TaggedSubject("searchwords nightjar");
+        string? entryId = null;
+        List<string> problems = new();
+        try
+        {
+            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, Body, attachment);
+            entryId = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc).EntryId;
+
+            // As the sweep reads it, through the product: what arrived is found by its file name at once.
+            Service.ClearSweepCache();
+            SearchOutcome atOnce = Service.Search(Request("quarterplan.txt", indexOnly: false));
+            Assert.Contains(atOnce.Hits, hit => hit.Subject == subject);
+            _output.WriteLine($"found by its file name on arrival, source {atOnce.Hits.First(hit => hit.Subject == subject).Source}");
+
+            ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
+                sentUtc.AddMinutes(-2), perFolderCap: 100, includeBodies: true, onlyStoreDisplayName: Hub);
+            ComMailBrief item = sweep.Items.First(mail => mail.Subject == subject && mail.FolderKind == "inbox");
+            WaitForTheIndex(subject);
+
+            foreach ((string query, bool expected) in Table)
+            {
+                bool inOutlook = FreshMerge.MatchesWords(item, SearchWords.Parse(Marker + " " + query, "query"), SearchIn.Everywhere);
+                (int mails, int attachments) = InTheIndex(query, subject);
+                bool agrees = inOutlook == expected && mails > 0 == expected;
+                string line = $"{(agrees ? "ok  " : "DIFF")} {query}: expected={expected} outlook={inOutlook} index={mails} mail(s) + {attachments} attachment(s)";
+                _output.WriteLine(line);
+                if (!agrees)
+                {
+                    problems.Add(line);
+                }
+            }
+
+            // Only the index opens the attachment.
+            (int byContent, int contentRows) = InTheIndex("kingfisher", subject);
+            _output.WriteLine($"a word inside the attachment: {byContent} mail(s) + {contentRows} attachment(s)");
+            Assert.True(contentRows > 0, "the index did not find the attachment by a word inside it");
+
+            foreach ((string text, bool expected) in new[] { (Hub, true), (Hub[..4], true), ("jane.walnut@example.com", false) })
+            {
+                Filter(item, subject, text, expected, problems, from: true);
+                Filter(item, subject, text, expected, problems, from: false);
+            }
+        }
+        finally
+        {
+            _fixture.CleanUpHub(new[] { entryId });
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        _fixture.AssertHubClean(_output.WriteLine);
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "GeneratedPopulation")]
+    [Trait("Writes", "Nothing")]
+    public void ManyWords_AreStillOneStatementTheIndexTakes()
+    {
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        string largest = LiveLatencyTarget.Measure(_fixture.Settings).Largest;
+        string scope = LiveIndexScopes.Require(index, largest).StorePrefix;
+        int most = 0;
+        foreach (int count in new[] { 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 })
+        {
+            string words = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture)));
+            foreach ((string label, IndexQuery query) in new[]
+            {
+                ("query", new IndexQuery { Scope = scope, Words = SearchWords.Parse(words, "query"), Top = 25 }),
+                ("from", new IndexQuery { Scope = scope, Sender = SearchWords.Parse(words, "from"), Top = 25 }),
+                ("subject", new IndexQuery { Scope = scope, Words = SearchWords.Parse(words, "query"), SearchIn = SearchIn.SubjectOnly, Top = 25 }),
+            })
+            {
+                Stopwatch clock = Stopwatch.StartNew();
+                string result;
+                try
+                {
+                    result = index.Search(query).Hits.Count + " hit(s)";
+                    most = label == "query" ? count : most;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    result = ex.GetType().Name + " " + ex.Message;
+                }
+
+                _output.WriteLine($"{count} word(s) in {label}: {result} in {clock.ElapsedMilliseconds} ms");
+            }
+        }
+
+        Assert.True(most >= 8, "the index refuses a query of " + most + " words");
+    }
+
+    private void Filter(ComMailBrief item, string subject, string text, bool expected, List<string> problems, bool from)
+    {
+        SearchWords words = SearchWords.Parse(text, from ? "from" : "to")!;
+        bool inOutlook = from ? FreshMerge.MatchesSender(item, words) : FreshMerge.MatchesRecipient(item, words);
+        SearchRequest request = Request(string.Empty, indexOnly: true);
+        request.From = from ? text : null;
+        request.To = from ? null : text;
+        bool inIndex = Service.Search(request).Hits.Any(hit => hit.Subject == subject);
+        string line = $"{(from ? "from" : "to")} filter, {(expected ? "the hub" : "somebody else")}: expected={expected} outlook={inOutlook} index={inIndex}";
+        _output.WriteLine(line);
+        if (inOutlook != expected || inIndex != expected)
+        {
+            problems.Add(line);
+        }
+    }
+
+    private (int Mails, int Attachments) InTheIndex(string query, string subject)
+    {
+        IReadOnlyList<HitSummary> hits = Service.Search(Request(query, indexOnly: true)).Hits;
+        return (hits.Count(hit => !hit.IsAttachmentHit && hit.Subject == subject), hits.Count(hit => hit.IsAttachmentHit));
+    }
+
+    /// <summary>Every query carries the run's marker, so only this mail can answer, and no other mail's text is logged.</summary>
+    private SearchRequest Request(string query, bool indexOnly) => new()
+    {
+        Query = Marker + " " + query,
+        StoreId = LiveIds.StoreId(Service, Hub),
+        IndexOnly = indexOnly,
+        Top = MailService.SearchTopCap,
+        SnippetChars = 0,
+    };
+
+    /// <summary>Until the index holds the mail and what is inside its attachment.</summary>
+    private void WaitForTheIndex(string subject)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (true)
+        {
+            (int mails, _) = InTheIndex("robinwood", subject);
+            (_, int attachments) = InTheIndex("kingfisher", subject);
+            if (mails > 0 && attachments > 0)
+            {
+                _output.WriteLine($"the index holds the mail and its attachment after {waited.Elapsed.TotalSeconds:F0} s");
+                return;
+            }
+
+            Assert.True(
+                waited.Elapsed.TotalSeconds < IndexWaitSeconds,
+                $"after {IndexWaitSeconds} s the index holds {mails} mail(s) and {attachments} attachment(s) of this test");
+            Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
+        }
+    }
+}

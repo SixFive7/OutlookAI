@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: fresh-mode merge logic (v3.MD D19) - term re-application over gap-swept items
+/// T1: fresh-mode merge logic (v3.MD D19) - the words of a search over gap-swept items
 /// and boundary de-duplication against index hits. Index hits are fabricated through
 /// the public IndexRowMapper (synthetic URLs, S6-safe).
 /// </summary>
@@ -21,7 +21,8 @@ public sealed class FreshMergeTests
         DateTime? receivedLocal = null,
         string? body = null,
         string? senderName = null,
-        string? senderAddress = null)
+        string? senderAddress = null,
+        ComSearchFields? searchFields = null)
     {
         return new ComMailBrief(
             entryId: "AA" + Guid.NewGuid().ToString("N"),
@@ -36,7 +37,8 @@ public sealed class FreshMergeTests
             isRead: false,
             hasAttachments: false,
             sizeBytes: 1000,
-            body: body);
+            body: body,
+            searchFields: searchFields);
     }
 
     private static IndexHit Hit(string subject = "Quarterly invoice", string store = "alice@example.com", string folder = "Inbox", DateTime? receivedUtc = null)
@@ -51,129 +53,136 @@ public sealed class FreshMergeTests
         return IndexRowMapper.Map(row);
     }
 
-    // ---------------------------------------------------------------- MatchesTerms
+    // ---------------------------------------------------------------- MatchesWords
+    //
+    // What a word asks for is SearchWords', and T1/SearchWordsTests holds it against the lists of Outlook's own
+    // search box. Here: which fields of a mail each search_in, from and to look in.
 
-    private const SearchIn Default = SearchInValues.Default;
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_NullOrEmpty_MatchesEverything()
+    private static bool Holds(ComMailBrief item, string? query, SearchIn searchIn = SearchInValues.Default)
     {
-        Assert.True(FreshMerge.MatchesTerms(Brief(), null, Default));
-        Assert.True(FreshMerge.MatchesTerms(Brief(), Array.Empty<string>(), Default));
+        return FreshMerge.MatchesWords(item, SearchWords.Parse(query, "query"), searchIn);
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_AndSemantics_AllTermsMustHit()
+    public void NoWords_MatchEveryMail()
     {
-        ComMailBrief item = Brief(subject: "Invoice for April", body: "total 100 euro");
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "invoice", "euro" }, Default));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "invoice", "missingterm" }, Default));
+        Assert.True(Holds(Brief(), null));
+        Assert.True(Holds(Brief(), "  "));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_CaseInsensitive_AcrossSubjectAndBody()
+    public void EveryWordHasToBeThere_ButNotInTheSameField()
     {
-        ComMailBrief item = Brief(subject: "hello", body: "WORLD");
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "HELLO" }, Default));
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "world" }, Default));
+        ComMailBrief item = Brief(subject: "Invoice for April", body: "total 100 EURO", senderName: "Carol Baker", senderAddress: "carol@example.com");
+
+        Assert.True(Holds(item, "invoice euro"));
+        Assert.True(Holds(item, "invoice euro baker"));
+        Assert.False(Holds(item, "invoice missing"));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_SenderIsNotMatchedByTerms_MatchingSenderAloneDoesNotHit()
+    public void AWordMayStandInAnyFieldOfTheMail()
     {
-        // D40/SF-6 tier alignment: the index tier never matched senders by term, so the
-        // sweep must not either - otherwise a hit would vanish once the frontier passed
-        // the item. Sender matching is the 'from' filter's job (applied by MailService).
         ComMailBrief item = Brief(
-            subject: "hello", body: "world", senderName: "Charlie", senderAddress: "c@example.com");
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "charlie" }, Default));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "c@example.com" }, Default));
+            subject: "Hello", body: "world", senderName: "Carol Baker", senderAddress: "carol@example.com",
+            searchFields: new ComSearchFields(
+                new[] { "Office Desk", "desk@example.com" },
+                new[] { "Dave Smith", "dave@example.com" },
+                new[] { "report.pdf", "Travel" }));
+
+        foreach (string query in new[] { "hello", "world", "baker", "carol@example.com", "office", "desk@example.com", "smith", "dave@example.com", "report.pdf", "travel" })
+        {
+            Assert.True(Holds(item, query), query);
+        }
+
+        // Only everywhere looks there: subject and body keep to the field they name.
+        foreach (string query in new[] { "baker", "office", "smith", "report.pdf", "travel" })
+        {
+            Assert.False(Holds(item, query, SearchIn.SubjectOnly), query);
+            Assert.False(Holds(item, query, SearchIn.BodyOnly), query);
+        }
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_PrefixStar_MatchesStem()
+    public void SubjectAndBodyScopes_LookInThatFieldAlone()
     {
-        ComMailBrief item = Brief(subject: "factuur 2026-001");
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "fact*" }, Default));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "xyz*" }, Default));
+        // The live example behind this: "alert" lives in the subject, "requeued" only in the body.
+        ComMailBrief item = Brief(subject: "alert prefix", body: "requeued backend");
+
+        Assert.True(Holds(item, "alert", SearchIn.SubjectOnly));
+        Assert.False(Holds(item, "requeued", SearchIn.SubjectOnly));
+        Assert.True(Holds(item, "requeued", SearchIn.BodyOnly));
+        Assert.False(Holds(item, "alert", SearchIn.BodyOnly));
+        Assert.True(Holds(item, "alert requeued"));
+        Assert.False(Holds(item, "alert requeued", SearchIn.SubjectOnly));
+        Assert.False(Holds(item, "alert requeued", SearchIn.BodyOnly));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_NoBody_StillMatchesOnSubject()
+    public void AMailWithoutABody_StillMatchesOnItsSubject()
     {
         ComMailBrief item = Brief(subject: "Order confirmation", body: null);
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "order" }, Default));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "invoice" }, Default));
+
+        Assert.True(Holds(item, "order"));
+        Assert.False(Holds(item, "invoice"));
     }
 
-    // ------------------------------------------------- search_in scopes (D40, user 2026-07-26)
-
-    [Fact]
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_SubjectOnlyScope_IgnoresBody()
+    [InlineData("baker", true)]
+    [InlineData("bak", true)]
+    [InlineData("carol@example.com", true)]
+    [InlineData("office desk", true)] // Who sent it, on Carol's behalf.
+    [InlineData("desk@example.com", true)]
+    [InlineData("aker", false)]
+    [InlineData("smith", false)]
+    [InlineData("hello", false)]
+    public void TheSenderFilter_LooksInTheSendersNamesAndAddressesOnly(string from, bool expected)
     {
-        ComMailBrief item = Brief(subject: "alert prefix", body: "requeued backend");
+        ComMailBrief item = Brief(
+            subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
+            searchFields: new ComSearchFields(new[] { "Office Desk", "desk@example.com" }, new[] { "Dave Smith" }, null));
 
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "alert" }, SearchIn.SubjectOnly));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "requeued" }, SearchIn.SubjectOnly));
+        Assert.Equal(expected, FreshMerge.MatchesSender(item, SearchWords.Parse(from, "from")));
     }
 
-    [Fact]
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_BodyOnlyScope_IgnoresSubject()
+    [InlineData("smith", true)]
+    [InlineData("dave@example.com", true)]
+    [InlineData("carol", false)]
+    [InlineData("hello", false)]
+    public void TheRecipientFilter_LooksInTheRecipientsOnly(string to, bool expected)
     {
-        ComMailBrief item = Brief(subject: "alert prefix", body: "requeued backend");
+        ComMailBrief item = Brief(
+            subject: "Hello", senderName: "Carol Baker", senderAddress: "carol@example.com",
+            searchFields: new ComSearchFields(null, new[] { "Dave Smith", "dave@example.com" }, null));
 
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "requeued" }, SearchIn.BodyOnly));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "alert" }, SearchIn.BodyOnly));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_DefaultScope_FindsSubjectOnlyAndBodyOnlyTerms()
-    {
-        // The SF-6 shape in miniature: a term that lives only in the subject must be
-        // found by the default scope (that is the whole point of the fix).
-        ComMailBrief item = Brief(subject: "alert prefix", body: "requeued backend");
-
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "alert" }, Default));
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "requeued" }, Default));
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "alert", "requeued" }, Default));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_AndsAcrossSubjectAndBody_NotInsideOneOfThem()
-    {
-        // Tier parity with the index builder (soak fix 13): the sweep must match mail
-        // carrying one term only in the subject and the other only in the body. This
-        // tier already ANDed per term over the whole text - the pin keeps it that way.
-        ComMailBrief item = Brief(subject: "Balans 2026", body: "verbruik energie per maand");
-
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "balans", "energie" }, Default));
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "energie", "balans" }, Default));
-
-        // Narrowing to one part must NOT find the cross-part pair.
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "balans", "energie" }, SearchIn.SubjectOnly));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "balans", "energie" }, SearchIn.BodyOnly));
+        Assert.Equal(expected, FreshMerge.MatchesRecipient(item, SearchWords.Parse(to, "to")));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void MatchesTerms_ScopesHonorPrefixStems()
+    public void NoFilter_MatchesEverySenderAndRecipient_AndAMailReadWithoutItsRecipientsMatchesNone()
     {
-        ComMailBrief item = Brief(subject: "factuur 2026-001", body: "betaling ontvangen");
+        Assert.True(FreshMerge.MatchesSender(Brief(), null));
+        Assert.True(FreshMerge.MatchesRecipient(Brief(), null));
+        Assert.False(FreshMerge.MatchesRecipient(Brief(), SearchWords.Parse("dave", "to")));
+    }
 
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "fact*" }, SearchIn.SubjectOnly));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "fact*" }, SearchIn.BodyOnly));
-        Assert.True(FreshMerge.MatchesTerms(item, new[] { "betal*" }, SearchIn.BodyOnly));
-        Assert.False(FreshMerge.MatchesTerms(item, new[] { "betal*" }, SearchIn.SubjectOnly));
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void ExchangesOwnFormOfAnAddress_IsNotSearched()
+    {
+        ComMailBrief item = Brief(senderName: "Carol Baker", senderAddress: "/o=Example/ou=Group/cn=Recipients/cn=carolb");
+
+        Assert.False(FreshMerge.MatchesSender(item, SearchWords.Parse("recipients", "from")));
+        Assert.True(FreshMerge.MatchesSender(item, SearchWords.Parse("carol", "from")));
     }
 
     // ---------------------------------------------------------------- IsDuplicate
@@ -279,12 +288,12 @@ public sealed class FreshMergeTests
     [Fact]
     public void Sweep_IsRefused_ForAnAttachmentOnlySearch_BecauseItNeverOpensAnAttachment()
     {
-        // THE DEFECT THIS PINS: the sweep reads Subject/Body through COM, so every row it
+        // THE DEFECT THIS PINS: the sweep reads the mail itself through COM, so every row it
         // can produce is a MESSAGE row. Merging those under an attachment-ONLY filter
         // returned precisely the rows the filter excludes.
         Assert.Equal(
             FreshMerge.AttachmentContentNotSweepable,
-            FreshMerge.SweepRefusalReason(hasRecipientFilter: false, attachmentHitsOnly: true));
+            FreshMerge.SweepRefusalReason(attachmentHitsOnly: true));
     }
 
     [Fact]
@@ -293,26 +302,7 @@ public sealed class FreshMergeTests
         // The mirror image is NOT symmetric, and deliberately so: excluding attachment
         // hits asks for message rows, which is all the sweep produces. It must still run,
         // or freshness coverage would be lost for no reason.
-        Assert.Null(FreshMerge.SweepRefusalReason(hasRecipientFilter: false, attachmentHitsOnly: false));
-    }
-
-    [Fact]
-    public void Sweep_RecipientFilterRefusal_StillWins_WhenBothApply()
-    {
-        // Order is contractual: the recipient refusal is the older, more specific advice.
-        Assert.Equal(
-            FreshMerge.RecipientFilterNotSweepable,
-            FreshMerge.SweepRefusalReason(hasRecipientFilter: true, attachmentHitsOnly: true));
-        Assert.Equal(
-            FreshMerge.RecipientFilterNotSweepable,
-            FreshMerge.SweepRefusalReason(hasRecipientFilter: true, attachmentHitsOnly: false));
-    }
-
-    [Fact]
-    public void SweepRefusalReasons_AreDistinctMachineReadableTokens()
-    {
-        Assert.NotEqual(FreshMerge.RecipientFilterNotSweepable, FreshMerge.AttachmentContentNotSweepable);
-        Assert.DoesNotContain(" ", FreshMerge.AttachmentContentNotSweepable, StringComparison.Ordinal);
+        Assert.Null(FreshMerge.SweepRefusalReason(attachmentHitsOnly: false));
     }
 
     // ------------------------------------------------- freshness coverage (three states)

@@ -681,7 +681,9 @@ namespace OutlookAI.Core.Services
 
             int top = Clamp(request.Top, 1, SearchTopCap);
             int snippetChars = Clamp(request.SnippetChars, 0, SnippetCharsCap);
-            IReadOnlyList<string> terms = SplitTerms(request.Query);
+            SearchWords? words = SearchWords.Parse(request.Query, "query");
+            SearchWords? sender = SearchWords.Parse(request.From, "from");
+            SearchWords? recipient = SearchWords.Parse(request.To, "to");
 
             // Q131-Q136: the scope arrives as IDs and is resolved below - never by a caller, so a reused
             // request cannot carry an earlier search's store or folder into this one.
@@ -735,7 +737,7 @@ namespace OutlookAI.Core.Services
                 Scope = folderScope?.Scope,
                 ExcludedStorePrefixes = excludedPrefixes.Count == 0 ? null : excludedPrefixes,
                 FolderPathsAnyOf = folderScope?.FolderPaths,
-                Terms = terms.Count > 0 ? terms : null,
+                Words = words,
                 SearchIn = request.SearchIn,
                 // Message rows of EVERY item class in both message-bearing shapes (gap B3):
                 // meeting requests, NDRs, receipts and posts are mail a user asks about by
@@ -743,8 +745,8 @@ namespace OutlookAI.Core.Services
                 Kinds = request.AttachmentHitsOnly
                     ? KindFilter.AttachmentsOnly
                     : request.IncludeAttachmentHits ? KindFilter.MessagesAndAttachments : KindFilter.MessagesOnly,
-                SenderContains = request.From,
-                RecipientContains = request.To,
+                Sender = sender,
+                Recipient = recipient,
                 ReceivedOnOrAfterUtc = request.AfterUtc,
                 ReceivedBeforeUtc = request.BeforeUtc,
                 IsRead = request.UnreadOnly == true ? false : (bool?)null,
@@ -810,7 +812,7 @@ namespace OutlookAI.Core.Services
             if (!request.IndexOnly)
             {
                 sweep = RunGapSweep(
-                    request, terms, staleness, indexResult.Hits, summaries, snippetChars,
+                    request, words, sender, recipient, staleness, indexResult.Hits, summaries, snippetChars,
                     out DateTime? widestFrontierUtc);
                 oldestPerStoreFrontierUtc = widestFrontierUtc;
 
@@ -834,12 +836,7 @@ namespace OutlookAI.Core.Services
                 // the degraded flag, so those three can never disagree with each other.
                 sweep.CoverageGaps = FreshMerge.DescribeCoverageGaps(sweep);
                 advice.AddRange(DescribeSweepCoverage(sweep, indexAge, request.ScopeFolderEntryId != null));
-                if (sweep.Error == FreshMerge.RecipientFilterNotSweepable)
-                {
-                    advice.Add("Freshness sweep skipped: recipient ('to') filters cannot be matched by the sweep, so results are "
-                        + "index-only and may lag the last " + indexAge + " of mail.");
-                }
-                else if (sweep.Error == FreshMerge.AttachmentContentNotSweepable)
+                if (sweep.Error == FreshMerge.AttachmentContentNotSweepable)
                 {
                     advice.Add("Freshness sweep skipped: attachment content is matched by the index only, so an attachment-only "
                         + "search is index-only by construction and does not cover the last " + indexAge
@@ -1007,12 +1004,9 @@ namespace OutlookAI.Core.Services
                     StoreCopiesLeftOut = CopySegments(copiesLeftOut),
                     StoreCopiesSearched = CopySegments(copiesSearched),
 
-                    // Gaps B4/B5: what this tier read, and how it matched. The widest body
-                    // scope of the three and the only whole-word one, stated so the other two
-                    // blocks' answers mean something to compare against.
+                    // Gap B4: what this tier read, stated beside the sweep's narrower answer.
                     BodyTextScope = FreshMerge.BodyTextScope(
-                        FreshMerge.BodyScopeBodyAndAttachments, request.SearchIn, terms.Count > 0),
-                    TermMatch = terms.Count > 0 ? FreshMerge.TermMatchWholeWord : null,
+                        FreshMerge.BodyScopeBodyAndAttachments, request.SearchIn, words != null),
                 },
                 Scope = DescribeSearchScope(folderScope, request, folderFoundVia),
                 Staleness = new StalenessInfo
@@ -1622,11 +1616,11 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            return "Attachment CONTENT is matched by the index tier alone: the freshness sweep reads subject and body "
+            return "The text INSIDE attachments is matched by the index alone: the freshness sweep reads every other field "
                 + "through Outlook and never opens an attachment. It found "
                 + sweep.ItemsSeen.ToString(CultureInfo.InvariantCulture)
-                + " item(s) newer than the index, and a query term appearing ONLY inside an attachment of one of those "
-                + "was not matched - so these results are complete for subject and body but NOT for attachment text in "
+                + " item(s) newer than the index, and a word that stands ONLY inside an attachment of one of those "
+                + "was not matched - so these results are complete but for attachment text in "
                 + "that window, even though freshness reads 'live'. The gap closes by itself once those items are "
                 + "indexed; to check now, read the candidates or re-run with attachment_hits_only once they are.";
         }
@@ -1933,7 +1927,9 @@ namespace OutlookAI.Core.Services
 
         private SweepInfo RunGapSweep(
             SearchRequest request,
-            IReadOnlyList<string> terms,
+            SearchWords? words,
+            SearchWords? sender,
+            SearchWords? recipient,
             IndexStalenessReport staleness,
             IReadOnlyList<IndexHit> indexHits,
             List<HitSummary> summaries,
@@ -1947,14 +1943,13 @@ namespace OutlookAI.Core.Services
             // that was not needed. Deciding it here rather than at each exit is what keeps
             // it from going missing on the paths that report the least.
             info.AttachmentTextCovered =
-                FreshMerge.AttachmentTextMatchable(request.SearchIn, terms.Count > 0) ? false : (bool?)null;
+                FreshMerge.AttachmentTextMatchable(request.SearchIn, words != null) ? false : (bool?)null;
 
-            // Gap B4/B5, set here for the same reason and on the same principle: both state
-            // what this TIER reads and how it matches, which is as true of a sweep that was
-            // refused as of one that ran.
+            // Gap B4, set here for the same reason and on the same principle: it states
+            // what this TIER reads, which is as true of a sweep that was refused as of one
+            // that ran.
             info.BodyTextScope = FreshMerge.BodyTextScope(
-                FreshMerge.BodyScopeItemBody, request.SearchIn, terms.Count > 0);
-            info.TermMatch = terms.Count > 0 ? FreshMerge.TermMatchSubstring : null;
+                FreshMerge.BodyScopeItemBody, request.SearchIn, words != null);
 
             SweepWindowPlan windows = ResolveSweepWindows(request, staleness);
             widestFrontierUtc = windows.PerStoreBaseUtc == null || windows.PerStoreBaseUtc.Count == 0
@@ -2039,7 +2034,7 @@ namespace OutlookAI.Core.Services
             // case: the sweep never opens an attachment, so under an attachment-ONLY
             // filter every row it could contribute is one the filter excludes - merging
             // them was incoherent.
-            string? refusal = FreshMerge.SweepRefusalReason(request.To != null, request.AttachmentHitsOnly);
+            string? refusal = FreshMerge.SweepRefusalReason(request.AttachmentHitsOnly);
             if (refusal != null)
             {
                 // Two independent holes, and the answer owes the caller both: this filter has
@@ -2208,7 +2203,7 @@ namespace OutlookAI.Core.Services
             // only ever cost a hit where the terms actually go against the body, so that
             // condition is evaluated once here rather than per item - and where it is false,
             // the cut is free and no code is raised for it.
-            bool termsReachTheBody = terms != null && terms.Count > 0 && request.SearchIn != SearchIn.SubjectOnly;
+            bool termsReachTheBody = words != null && request.SearchIn != SearchIn.SubjectOnly;
             int bodiesCapped = 0;
             int bodiesCappedUnmatched = 0;
             foreach (ComMailBrief item in sweptItems)
@@ -2232,7 +2227,7 @@ namespace OutlookAI.Core.Services
                     bodiesCapped++;
                 }
 
-                if (!FreshMerge.MatchesTerms(item, terms, request.SearchIn))
+                if (!FreshMerge.MatchesWords(item, words, request.SearchIn))
                 {
                     // The one case a body cut can have cost a result: this item was cut AND
                     // did not match. Whether the term really sat past the cut is exactly what
@@ -2246,8 +2241,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                if (request.From != null
-                    && !(Contains(item.SenderAddress, request.From) || Contains(item.SenderName, request.From)))
+                if (!FreshMerge.MatchesSender(item, sender) || !FreshMerge.MatchesRecipient(item, recipient))
                 {
                     continue;
                 }
@@ -9528,21 +9522,6 @@ namespace OutlookAI.Core.Services
             return age.HasValue
                 ? age.Value.TotalMinutes.ToString("F0", CultureInfo.InvariantCulture) + " minutes"
                 : "unknown span";
-        }
-
-        private static IReadOnlyList<string> SplitTerms(string? query)
-        {
-            if (string.IsNullOrWhiteSpace(query))
-            {
-                return Array.Empty<string>();
-            }
-
-            return query!.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-        }
-
-        private static bool Contains(string? haystack, string needle)
-        {
-            return haystack != null && haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static DateTime? ToUtc(DateTime? comLocal)

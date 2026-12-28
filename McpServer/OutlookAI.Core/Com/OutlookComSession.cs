@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -2328,7 +2329,7 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// WHAT IT COSTS, stated plainly because it is a real cost. These bodies are shown to
         /// nobody - they exist so the sweep can match query terms
-        /// (<c>FreshMerge.MatchesTerms</c>) - so this is NOT a display truncation like
+        /// (<c>FreshMerge.MatchesWords</c>) - so this is NOT a display truncation like
         /// <c>read</c>'s windowing, which loses nothing because it pages. A term that appears
         /// only past this cap, in mail that arrived since the index frontier, will not be
         /// matched. That is why the cut is reported per item and why the payload states the
@@ -9266,10 +9267,16 @@ namespace OutlookAI.Core.Com
 
             bool? hasAttachments = null;
             object? attachments = null;
+            List<string> attachmentNames = new List<string>();
             try
             {
                 attachments = item.Attachments;
-                hasAttachments = (int)((dynamic)attachments!).Count > 0;
+                int attachmentCount = (int)((dynamic)attachments!).Count;
+                hasAttachments = attachmentCount > 0;
+                if (includeBody)
+                {
+                    ReadAttachmentNames(attachments!, attachmentCount, attachmentNames);
+                }
             }
             catch (COMException)
             {
@@ -9333,8 +9340,10 @@ namespace OutlookAI.Core.Com
             // never silent: it rides on the item as BodyTruncated and is counted on the sweep.
             string? body = null;
             bool? bodyTruncated = null;
+            ComSearchFields? searchFields = null;
             if (includeBody)
             {
+                searchFields = ReadSearchFields(itemObject, attachmentNames);
                 body = TryGetString(() => (string?)item.Body);
                 if (bodyBudget != null)
                 {
@@ -9360,7 +9369,112 @@ namespace OutlookAI.Core.Com
                 messageClass,
                 bodyTruncated,
                 folderEntryId,
-                string.IsNullOrEmpty(folderPath) ? null : folderPath);
+                string.IsNullOrEmpty(folderPath) ? null : folderPath,
+                searchFields);
+        }
+
+        /// <summary>
+        /// The properties a search looks in that no other read of the sweep gives, asked in ONE call a mail: who the
+        /// mail is from and who sent it - the name, the address, and the SMTP address where an Exchange one stands in
+        /// the address - then the categories, a meeting's place and a flagged mail's to-do title.
+        /// </summary>
+        private static readonly string[] SearchFieldProperties =
+        {
+            "http://schemas.microsoft.com/mapi/proptag/0x0042001F", // PR_SENT_REPRESENTING_NAME: From
+            "http://schemas.microsoft.com/mapi/proptag/0x0065001F", // PR_SENT_REPRESENTING_EMAIL_ADDRESS
+            "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS
+            "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F", // PR_SENDER_NAME: Sender
+            "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F", // PR_SENDER_EMAIL_ADDRESS
+            "http://schemas.microsoft.com/mapi/proptag/0x5D01001F", // PR_SENDER_SMTP_ADDRESS
+            "urn:schemas-microsoft-com:office:office#Keywords",
+            "http://schemas.microsoft.com/mapi/id/{00062002-0000-0000-C000-000000000046}/8208001F", // PidLidLocation
+            "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85A4001F", // PidLidToDoTitle
+        };
+
+        /// <summary>How many of <see cref="SearchFieldProperties"/> are the sender's: names and addresses by turns of three.</summary>
+        private const int SearchFieldSenderProperties = 6;
+
+        private static ComSearchFields ReadSearchFields(object item, List<string> attachmentNames)
+        {
+            List<string> senders = new List<string>();
+            List<string> others = new List<string>(attachmentNames);
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)item).PropertyAccessor;
+                object?[] values = (object?[])((dynamic)accessor!).GetProperties(SearchFieldProperties);
+                for (int i = 0; i < values.Length; i++)
+                {
+                    // A property the mail does not have comes back as an error number, which is no text.
+                    foreach (string text in Texts(values[i]))
+                    {
+                        if (i >= SearchFieldSenderProperties)
+                        {
+                            others.Add(text);
+                        }
+                        else if (i % 3 == 0 || IsSmtpAddress(text))
+                        {
+                            senders.Add(text);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+            }
+            finally
+            {
+                Release(accessor);
+            }
+
+            List<string> recipients = new List<string>();
+            foreach (ComRecipientInfo recipient in MailRecipients.Read(item))
+            {
+                recipients.AddRange(Texts(recipient.Name));
+                recipients.AddRange(Texts(recipient.Address).Where(IsSmtpAddress));
+            }
+
+            return new ComSearchFields(senders, recipients, others);
+        }
+
+        /// <summary>The texts in a property's value: one string, or the strings of a property with several.</summary>
+        private static IEnumerable<string> Texts(object? value)
+        {
+            IEnumerable<object?> values = value as object?[] ?? new[] { value };
+            return values.OfType<string>().Where(text => text.Length > 0);
+        }
+
+        /// <summary>Whether an address is one a person knows; Exchange's own form (<c>/o=...</c>) is not, and nobody searches for it.</summary>
+        private static bool IsSmtpAddress(string address)
+        {
+            return address.IndexOf('@') >= 0;
+        }
+
+        private static void ReadAttachmentNames(object attachments, int count, List<string> names)
+        {
+            for (int i = 1; i <= count; i++)
+            {
+                object? attachment = null;
+                try
+                {
+                    attachment = ((dynamic)attachments)[i];
+                    dynamic a = (dynamic)attachment!;
+
+                    // An attached mail has no file name, only the name it is shown by.
+                    string? name = TryGetNonEmptyString(() => (string?)a.FileName) ?? TryGetNonEmptyString(() => (string?)a.DisplayName);
+                    if (name != null)
+                    {
+                        names.Add(name);
+                    }
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
+                finally
+                {
+                    Release(attachment);
+                }
+            }
         }
 
         private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)

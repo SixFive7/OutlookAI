@@ -592,8 +592,10 @@ namespace OutlookAI.Core.Com
             string? messageClass = null,
             bool? bodyTruncated = null,
             string? folderEntryId = null,
-            string? folderPath = null)
+            string? folderPath = null,
+            ComSearchFields? searchFields = null)
         {
+            SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
             FolderEntryId = folderEntryId;
             FolderPath = folderPath;
@@ -665,6 +667,9 @@ namespace OutlookAI.Core.Com
         /// <summary>Plain-text body - populated only when the sweep needs term matching.</summary>
         public string? Body { get; }
 
+        /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>
+        public ComSearchFields? SearchFields { get; }
+
         /// <summary>
         /// True when <see cref="Body"/> is a PREFIX of the item's real body because the
         /// sweep's body bounds cut it (<see cref="OutlookComSession.SweepBodyCharsCap"/> or
@@ -674,7 +679,7 @@ namespace OutlookAI.Core.Com
         /// It rides on the ITEM rather than only on the sweep because the loss it describes
         /// is per item and the thing that decides whether the loss cost anything - did this
         /// item match the query terms - is decided per item too, one layer up
-        /// (<see cref="OutlookAI.Core.Services.FreshMerge.MatchesTerms"/>). A whole-sweep
+        /// (<see cref="OutlookAI.Core.Services.FreshMerge.MatchesWords"/>). A whole-sweep
         /// counter could say "some body was cut" and could never say "and THAT is why you got
         /// fewer hits".
         /// </para>
@@ -700,6 +705,31 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public string? MessageClass { get; }
+    }
+
+    /// <summary>
+    /// The texts of a mail that a search looks in besides its subject and body, one string per value, as far as
+    /// Outlook gives them: the properties of <see cref="OutlookAI.Core.IndexSearch.WsSqlBuilder.SearchedColumns"/> without
+    /// the text inside attachments, which only the index has (COM-free data).
+    /// </summary>
+    public sealed class ComSearchFields
+    {
+        /// <summary>Creates the snapshot.</summary>
+        public ComSearchFields(IReadOnlyList<string>? senders, IReadOnlyList<string>? recipients, IReadOnlyList<string>? others)
+        {
+            Senders = senders ?? Array.Empty<string>();
+            Recipients = recipients ?? Array.Empty<string>();
+            Others = others ?? Array.Empty<string>();
+        }
+
+        /// <summary>Names and addresses of From and, where somebody sent on another's behalf, Sender.</summary>
+        public IReadOnlyList<string> Senders { get; }
+
+        /// <summary>Names and addresses of To, Cc and Bcc.</summary>
+        public IReadOnlyList<string> Recipients { get; }
+
+        /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
+        public IReadOnlyList<string> Others { get; }
     }
 
     /// <summary>State snapshot of the active Outlook Explorer window (COM-free data).</summary>

@@ -84,14 +84,14 @@ public sealed class SearchSchemaCiTests
 
         // The parameter description must name all three values and explain the default.
         string paramDescription = searchIn.GetProperty("description").GetString()!;
-        foreach (string wireName in new[] { "subject_and_body", "subject", "body" })
+        foreach (string wireName in new[] { "everywhere", "subject", "body" })
         {
             Assert.Contains(wireName, paramDescription, StringComparison.Ordinal);
         }
 
         Assert.Contains("default", paramDescription, StringComparison.OrdinalIgnoreCase);
 
-        // search_in must be optional - omitting it is the default subject+body search.
+        // search_in must be optional - omitting it looks everywhere, as Outlook's own search box does.
         if (searchTool.Value.GetProperty("inputSchema").TryGetProperty("required", out JsonElement required))
         {
             foreach (JsonElement name in required.EnumerateArray())
@@ -154,18 +154,27 @@ public sealed class SearchSchemaCiTests
         string description = searchTool!.Value.GetProperty("description").GetString()!;
         JsonElement parameters = searchTool.Value.GetProperty("inputSchema").GetProperty("properties");
 
-        // Matching contract: whole words, terms may land in DIFFERENT parts (soak fix
-        // 13 - the builder ANDs across the columns, one pair per term), sender/recipient
-        // via from/to, prefix star, allowed charset. This is what a caller needs BEFORE
-        // the call, so it stays on the tool description.
-        Assert.Contains("whole words", description, StringComparison.OrdinalIgnoreCase);
+        // Matching contract (question 260): the words of Outlook's own search box - every word required, each
+        // the beginning of one, in DIFFERENT parts if need be, cut at its marks; quotes for whole words; no
+        // operators. This is what a caller needs BEFORE the call, so it stays on the tool description.
+        Assert.Contains("Outlook's own search box", description, StringComparison.Ordinal);
         Assert.Contains("different parts", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("include_attachment_hits", description, StringComparison.Ordinal);
-        Assert.Contains("from / to", description, StringComparison.Ordinal);
-        Assert.Contains("@.-_'+", description, StringComparison.Ordinal);
+        Assert.Contains("beginning of a word", description, StringComparison.Ordinal);
+        Assert.Contains("report.pdf", description, StringComparison.Ordinal);
+        Assert.Contains("phrase of whole words", description, StringComparison.Ordinal);
+        Assert.Contains("no operators", description, StringComparison.Ordinal);
+        foreach (string part in new[] { "subject", "body", "sender", "recipients", "attachment names", "categories" })
+        {
+            Assert.Contains(part, description, StringComparison.Ordinal);
+        }
 
-        // The retired claim must not come back: terms no longer have to share one part.
+        Assert.Contains("from / to", description, StringComparison.Ordinal);
+
+        // The retired claims must not come back: words no longer have to share one part, sender and recipients
+        // are searched, a star says nothing any more, and no character is refused.
         Assert.DoesNotContain("same part", description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("NOT matched by query", description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Allowed characters", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
         // Freshness contract (D34 + soak fix 13): the always-on sweep, its headless
@@ -213,13 +222,13 @@ public sealed class SearchSchemaCiTests
             + $"({DescriptionBudgetCiTests.ClientTruncationBudget}); it ends at {degradedEnd}");
 
         // D47: the freshness tier's REACH belongs to the flag that governs attachment
-        // hits. The sweep reads Subject/Body through COM and never opens an attachment,
+        // hits. The sweep reads the mail through COM and never opens an attachment,
         // so attachment-content matching is index-only - the fact that makes an
         // attachment-only search index-only by construction.
         string attachmentFlagDescription =
             parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!;
         Assert.Contains(
-            "The sweep matches subject and body only - attachment text is matched by the index alone",
+            "The sweep never opens an attachment - its text is matched by the index alone",
             attachmentFlagDescription,
             StringComparison.Ordinal);
         Assert.Contains("only once that mail is indexed", attachmentFlagDescription, StringComparison.Ordinal);
