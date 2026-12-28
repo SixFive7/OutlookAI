@@ -130,6 +130,18 @@ public sealed class LiveDeliveryGuardTests
         Assert.Contains("LiveMailSink.NudgeDelivery();", body, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AMailThatStaysAway_IsLookedForInTheWholeStore_BeforeAnyCleanUpTakesItAway()
+    {
+        // A seed stayed away on the Exchange VM on 2026-12-28, and the clean-up after the timeout left nothing to tell
+        // a mail Outlook never sent from one the mail server kept. So the wait itself says where the mail is: at the
+        // time Outlook is asked to deliver again, and in the message of the timeout.
+        Assert.True(LiveInboxArrival.RealServerDeadlineSeconds > LiveInboxArrival.DeadlineSeconds);
+        string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival.cs")), "internal static ComMailBrief WaitFor(", "    ", "LiveInboxArrival.cs");
+        Assert.Equal(3, body.Split("WhereItIs(hubStore, subject)").Length);
+        Assert.Contains("LiveOutlookTestMailer.RequestDelivery();", body, StringComparison.Ordinal);
+    }
+
     private static IEnumerable<string> LiveSourceFiles(string folder)
     {
         return Directory.EnumerateFiles(Path.Combine(RepoPaths.TestProjectDir(), folder), "*.cs", SearchOption.TopDirectoryOnly);

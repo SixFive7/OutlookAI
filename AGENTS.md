@@ -293,8 +293,9 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
 - **The exit code is the verdict:** 0 pass; 1 a test or self-test failed - in the suite or the zone
   pass - the suite hung, or the filter selected nothing; 2 the revision does not build; 3 not
   tested (the VM, the lock, a time limit); 4 refused. Results land in `.work\build-vm-runs\<run>\`
-  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx`,
-  `vm\trx\zone.trx` and every log.
+  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx` - and
+  `vm\trx\t3\suite-t3.trx`, the other half of the whole suite, which runs beside it since
+  2026-12-28 - `vm\trx\zone.trx` and every log.
 - **One run per VM, and the build VM is a pool** (2026-11-17): `OutlookAI-Build`, `OutlookAI-Build2`
   and `OutlookAI-Build3` - copies of one machine, `Testbed/host/TestbedPool.ps1` - and a run takes
   whichever is free; callers queue only while all are busy - first come first served, in a queue of
