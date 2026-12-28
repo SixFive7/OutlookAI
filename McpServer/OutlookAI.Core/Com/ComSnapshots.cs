@@ -239,12 +239,11 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Store display name - <c>Store.DisplayName</c>, the name the PROFILE gives the store. NOT
-        /// necessarily the name in the store's index URL: that one is the store's own
+        /// necessarily the name in a data file's index URL: that one is the store's own
         /// <c>PR_DISPLAY_NAME</c> (its root folder's name), and the two differ for a store named in
         /// the profile only, and for an ANSI PST, whose <c>Store.DisplayName</c> Outlook reports one
-        /// character short (both measured, Q92/Q99). The index is matched by hash
-        /// (<see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/>); this name is used only
-        /// where the hash does not decide, by the name rule that preceded it.
+        /// character short (both measured, Q92/Q99). An Exchange mailbox stands in the index under this
+        /// name (measured, Q113 (b); <see cref="OutlookAI.Core.IndexSearch.StoreIndexIdentity.NamesInIndex"/>).
         /// </summary>
         public string DisplayName { get; }
 
@@ -267,15 +266,14 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// <c>Store.FilePath</c> - the .pst, or the .ost of a cached Exchange, IMAP or Outlook.com
-        /// store; null when the store has no file or the path would not read. A <c>.pst</c> is what
-        /// makes a store's index hash authoritative (the measured case), and a cached Exchange
+        /// store; null when the store has no file or the path would not read. A cached Exchange
         /// store's entry-ID hash variant hashes its .ost path in.
         /// </summary>
         public string? FilePath { get; }
 
         /// <summary>
         /// The Exchange store's own <c>PR_MAPPING_SIGNATURE</c> as hex - one route to the input
-        /// Microsoft documents for a cached Exchange store's index hash. Null for every
+        /// of a cached Exchange store's index hash. Null for every
         /// non-Exchange store (whose hash input is <see cref="StoreId"/>) and when it would not read.
         /// </summary>
         public string? MappingSignatureHex { get; }
@@ -289,10 +287,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The store's OWN name - its root folder's (<c>Store.GetRootFolder().Name</c>), which is the
-        /// name the search index files the store under and which need not be <see cref="DisplayName"/>
-        /// (measured, Q92/Q99). Read for every store Outlook reports as not Exchange, the stores the
-        /// index is matched by name AND hash for (Q113 (a)); null for an Exchange store, which keeps
-        /// its pre-Q113 match until Q113 (b) is measured, and when it would not read.
+        /// name the search index files a data file under and which need not be <see cref="DisplayName"/>
+        /// (measured, Q92/Q99). Null when it would not read.
         /// </summary>
         public string? OwnName { get; }
 

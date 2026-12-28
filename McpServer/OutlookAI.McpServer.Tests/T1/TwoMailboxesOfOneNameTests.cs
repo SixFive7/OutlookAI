@@ -119,6 +119,26 @@ public sealed class TwoMailboxesOfOneNameTests
     }
 
     [Fact]
+    public void TheListOfMailboxes_SaysOfEachWhetherTheIndexHoldsIt()
+    {
+        // Asked for by name, the one the index does not hold was said to be in it.
+        SearchWorld world = new();
+        Mailbox one = world.DataFile(Name, at: @"C:\Data\2024\Archive.pst");
+        Mailbox two = world.DataFile(Name, indexed: false, at: @"C:\Data\2025\Archive.pst");
+        one.Holding(world, "Inbox", 3);
+        two.Holding(world, "Inbox", 3);
+        using MailService service = world.Service();
+
+        Assert.Equal(
+            new[] { ((string?)one.Id, (bool?)true), (two.Id, false) },
+            service.ListAccounts().Stores.Select(s => (s.StoreId, s.InLocalIndex)));
+
+        // The list is of now, and so is what the index holds.
+        TakeIn(two);
+        Assert.Equal(new bool?[] { true, true }, service.ListAccounts().Stores.Select(s => s.InLocalIndex));
+    }
+
+    [Fact]
     public void AMailboxListedTwiceUnderOneId_StaysOne()
     {
         SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out Mailbox view);

@@ -532,7 +532,7 @@ public sealed class SearchAnswerOrRefusalTests
         account.Holding(world, "Inbox", 3);
         view = world.Add(new Mailbox(new ComStoreDetail("Info", "AA80", 1, false, rootFolderEntryId: top), account.IndexPrefix, account.IndexName, account));
         own = world.Add(new Mailbox(
-            new ComStoreDetail("info@example.com", "AA80", 4, true, rootFolderEntryId: top),
+            new ComStoreDetail("info@example.com", "AA80", 4, true, mappingSignatureHex: SignatureOf("3c4d"), rootFolderEntryId: top),
             OutlookAI.Core.IndexSearch.IndexSearchService.CurrentUserMapiRoot() + "info@example.com($3c4d)", "info@example.com", null));
         return world;
     }
@@ -580,20 +580,46 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(new[] { "invoice that is there" }, Subjects(service.Search(Request())));
         Assert.Equal(0, world.Times("mails"));
 
-        // Of an account nothing says which of two places of its name is the one Windows Search keeps up to date.
+        // An account's is tied to it by a number too, that of its mapping signature.
         SearchWorld other = new();
         Mailbox account = other.Account("alice@example.com", "AA10", "1a2b");
-        account.Holding(other, "Inbox", 5);
-        other.OldCopy(account, "3c4d").Holding(other, "Inbox", 5);
-        using MailService guessing = other.Service();
+        other.PutIndexed(account.Holding(other, "Inbox", 5), "invoice of the account", Noon.AddDays(-3));
+        other.PutIndexed(other.OldCopy(account, "3c4d").Holding(other, "Inbox", 5), "invoice from before", Noon.AddDays(-2));
+        using MailService tied = other.Service();
         foreach (SearchRequest request in new[] { Request(), Request(account.Id), Request(folderId: account["Inbox"].Id) })
         {
-            SearchRefusal refusal = Refused(guessing, request).Refusal;
-            Assert.Equal(("sharesItsIndexStore", "alice@example.com"), (refusal.Reason, refusal.Store));
-            Assert.NotNull(refusal.LeaveOut);
+            Assert.Equal(new[] { "invoice of the account" }, Subjects(tied.Search(request)));
         }
+    }
 
-        Assert.Equal(0, other.Times("search"));
+    [Theory]
+    [InlineData("0E0F1011", "indexedAtAnotherPlace")]
+    [InlineData("", "sharesItsIndexStore")]
+    public void AnAccountThatNoPlaceOfItsNameIsTiedTo_IsRefused_AndNoneIsGuessed(string signature, string reason)
+    {
+        // The hash of its signature fits neither place, or the signature does not read and nothing says whose they are. It used
+        // to be searched at a place of its name when there was one alone.
+        foreach (bool two in new[] { false, true })
+        {
+            SearchWorld world = new();
+            world.DataFile("Archive").Holding(world, "Inbox", 3);
+            Mailbox account = world.Account("alice@example.com", "AA10", "1a2b", signature);
+            world.PutIndexed(account.Holding(world, "Inbox", 5), "invoice of somebody", Noon.AddDays(-3));
+            if (two)
+            {
+                world.OldCopy(account, "3c4d").Holding(world, "Inbox", 5);
+            }
+
+            using MailService service = world.Service();
+            foreach (SearchRequest request in new[] { Request(), Request(account.Id), Request(folderId: account["Inbox"].Id) })
+            {
+                SearchRefusal refusal = Refused(service, request).Refusal;
+                Assert.Equal((reason, "alice@example.com", account.Id), (refusal.Reason, refusal.Store, refusal.StoreId));
+                Assert.NotNull(refusal.LeaveOut);
+            }
+
+            Assert.Equal(0, world.Times("search"));
+        }
     }
 
     // ================================================================ what was opened or made since the last search

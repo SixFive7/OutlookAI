@@ -11,12 +11,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How far back a search over everything reads new mail from Outlook. Each store goes by its own newest indexed mail, less a
-/// margin. A store the index has never heard of gets the widest window, read off the wall clock: by the newest mail of the
+/// How far back a search over everything reads new mail from Outlook. Each store goes by the newest mail at its own place in
+/// the index, less a margin. A store without one gets the widest window, read off the wall clock: by the newest mail of the
 /// profile, the one store whose window cannot be measured would get the narrowest one of all.
 /// <para>
-/// Driven through the real <see cref="MailService"/> against a stand-in session and a
-/// stand-in index client. No mailbox and no Windows Search index are touched.
+/// Driven through the real <see cref="MailService"/> against stand-ins. No mailbox and no Windows Search index are touched.
 /// </para>
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -62,17 +61,20 @@ public sealed class SweepWindowTests
     }
 
     [Fact]
-    public void AStoreTheIndexCanName_GetsItsOwnFrontierWindow()
+    public void AStoreTiedToAPlaceInTheIndex_GetsItsOwnFrontierWindow_AndOneThatIsNot_NoneOfItsNamesake()
     {
-        // The other side of the same statement: the catalogued store is swept back minutes, not days.
-        SweepRecorder session = new SweepRecorder();
-        using MailService service = Service(session, Index());
+        // The other side of the same statement: the store the index holds is read back from its newest mail there. A place
+        // that only bears the other store's name is another store's, and its newest mail says nothing about this one.
+        SearchWorld world = new();
+        SearchWorld.Mailbox alice = world.DataFile(IndexedStore), archive = world.DataFile(PstStore, indexed: false);
+        world.PutIndexed(alice.Holding(world, "Inbox", 3), "the newest here", SearchWorld.Noon.AddHours(-1));
+        world.PutIndexed(world.OldCopy(archive, "abc1").Holding(world, "Inbox", 3), "the newest there", SearchWorld.Noon);
+        using MailService service = world.Service();
 
-        service.Search(Unscoped());
+        service.Search(SearchWorld.Request());
 
-        IReadOnlyDictionary<string, DateTime> perStore = Assert.Single(session.PerStoreArguments)!;
-        Assert.Equal(Frontier - SafetyMargin, perStore[IndexedStore]);
-        Assert.False(perStore.ContainsKey(PstStore));
+        KeyValuePair<string, DateTime> only = Assert.Single(Assert.Single(world.Swept).PerStore!);
+        Assert.Equal((alice.StoreEntryId, SearchWorld.Noon.AddHours(-1) - SafetyMargin), (only.Key, only.Value));
     }
 
     // ======================================================================== fixtures

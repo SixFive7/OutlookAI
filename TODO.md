@@ -581,20 +581,6 @@
   on no monitor. Return null for "unknown", and judge every frame then as one already shown, as
   `SelectMoves` does when it is given null.
 
-- [ ] **Measure which store-hash input - and which name - a cached Exchange store is filed under
-  (Q113 (b)), then remove the one open exception.** Every store that is not Exchange is now matched to
-  the search index by its own name AND hash, never by a guess (Q113 (a), `McpServer/README.md`
-  load-bearing fact 16). An Exchange store still keeps the pre-Q113 match - its hash alone when one
-  documented input fits (`storeHash`), else the old name rule (`displayName`) - because Microsoft
-  documents its input (the profile's `PR_MAPPING_SIGNATURE`; the product also tries the store's own
-  signature and the entry-ID-plus-`.ost` variant) but nothing has measured it, nor the name the index
-  files it under. MEASURED 2026-10-03 on the Exchange test VM (`OutlookAI-Exchange`, one cached Exchange account): `matchedBy` `storeHash`, `matchedInput` `profileMappingSignature` - the profile's `PR_MAPPING_SIGNATURE`, as Microsoft documents. Still open: the name the index files it under, and a shared mailbox's row (Q109). Read both from each Exchange row's `matchedBy`,
-  `matchedInput` and `indexStore` in `outlook_health` (or the maintainer's own, read-only, on a build
-  he asks for). Then make `StoreIndexIdentity.InExchangeException` false for the measured store
-  types - the one switch - read the own name for them in `GetStoreDetails`, and delete
-  `StoreIndexMatchKind.StoreHash` and `NameRule` with the tests that pin them
-  (`T1/StoreIndexMatcherTests`, the "open exception" cases). Delegate rows stay `delegateFolder`.
-
 - [ ] **Measure `/ \ * ?` in an ATTACHMENT's file name in an `/at=` URL (Q99 follow-up, 2026-10-03).**
   Measured: the index does not encode `%` there (`OutlookAI 50% off.txt`, `OutlookAI %2A look-alike.txt`
   appear as they are - `Docs/live-tier-on-the-vm.md` section 8 item 29), so the product decodes nothing.

@@ -167,9 +167,9 @@ mail folder with populated children, which only the bystander population has - s
 second and the corpus last. `Testbed/host/New-LiveTestSettings.ps1` refuses any other order.
 
 **Every indexed store except the corpus is named as an `.invalid` address.** Not tidiness: the product
-finds a small store in the index only through mail addressed to it (`TryDiscoverStoreScopeByAddress`),
-and its own search and `outlook_health` try that only for a name shaped like an address
-(`MailService.ResolveFolderScope`, `ProbeStoreInIndex`). A 300-item bystander named `OutlookAI
+finds a small store in the index only through mail addressed to it (`TryDiscoverStoreScopeByAddress`)
+where it has no list of the index's stores, and tries that only for a name shaped like an address
+(`MailService.EnsureCatalogCoverageFromCom`). A 300-item bystander named `OutlookAI
 Bystander` beside a 160,000-item corpus is missed by the 2000-row discovery sample, and health then
 reports it missing from the index. The corpus dominates that sample and may keep a plain name. Every
 population item is addressed to or sent from its store's owner for the same reason.
@@ -3865,7 +3865,12 @@ every run.
 matchedInput=profileMappingSignature inLocalIndex=True`, index root `bystander@exchange-vm.invalid($65e0d53e)`,
 `storesNotInProfile` 0. Outlook hashes the profile's `PR_MAPPING_SIGNATURE`, as Microsoft documents,
 so for a cached Exchange store the name fallback did not decide anything. One store, one profile, one
-measurement: a delegate store's row and a second profile are untested here.
+measurement: a delegate store's row and a second profile are untested here. **The name, measured 2026-12-16 and
+2026-12-28** with a second account beside it: both mailboxes, types 0 and 4, stand in the index under the name Outlook
+shows for them. So since 2026-12-28 an Exchange mailbox is tied by its name and its hash together like any other store,
+the name fallback and `storeHash` are gone, and `T2/LiveExchangeStoreHashTests` holds the hub's row to
+`matchedBy=nameAndHash`. Still not measured: whether the mailbox's top folder always has that name too (either will do),
+and a shared mailbox's row; the test prints both, without a name.
 
 **The leftover in Sent Items.** One item whose subject carries `OutlookAI-McpTest`, found by the
 read-only count; nothing this VM ran created it - the census identifies the same items before and
@@ -7769,6 +7774,9 @@ unrecorded or unverified.
     an IMAP or Outlook.com `.ost`, a store whose id would not read - is tied by its hash when one fits,
     and otherwise resolved by the name rule exactly as before, as are delegates (under the owner's
     `/1/<name>`) and every store when no map can be built. `outlook_health` says which, per store.
+    (No longer: since Q113 (a) a store that is not Exchange, and since 2026-12-28 an Exchange mailbox too, is tied by its
+    name and its hash together or not at all, and there is no name rule any more - `McpServer/README.md`, load-bearing
+    fact 16. That goes for `StoreHasIndexRows` in item 22 as well.)
 
     **Q98(f), measured the same day** with the corpus tool's undated-item probe
     (`--undated-index-wait`), in a scratch Unicode PST and in the ANSI one: an appointment, a contact
