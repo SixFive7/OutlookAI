@@ -82,7 +82,8 @@ internal sealed class RunningCalls
     /// </summary>
     internal static readonly FrozenSet<string> Reads = FrozenSet.Create(
         StringComparer.Ordinal,
-        "search", "thread", "read", "list_accounts", "list_folders", "find_folder", "list_signatures", "outlook_health", "audit_log");
+        "search", "thread", "read", "list_accounts", "list_folders", "find_folder", "list_signatures", "outlook_health", "audit_log",
+        "list_contacts", "read_contacts");
 
     /// <summary>The one of this server process.</summary>
     internal static RunningCalls Shared { get; } = new(ConfiguredAnswerWithin(), KeptFor, TimeProvider.System);

@@ -33,7 +33,7 @@ public sealed record McpToolClassification(McpToolEffect Effect, string Why);
 /// <para>
 /// <b>Why a list and not the tools' own metadata.</b> The decision asked for the write-capable set
 /// to be derived from the tools' read-only hints if they carried any. They do not, with one
-/// two exceptions: only <c>audit_log</c> (Q93) and <c>find_folder</c> (Q136 (ii)), both added read-only, set
+/// two exceptions: only <c>audit_log</c> (Q93), <c>find_folder</c> (Q136 (ii)) and the two that read contacts, all added read-only, set
 /// <c>ReadOnly</c>/<c>Destructive</c> in <c>Tools/</c>, so the wire carries no <c>readOnlyHint</c> for the rest. Adding them is a change
 /// to what every MCP client of the product sees, which is not this change's to make (raised as a
 /// question in the Q74 report). So: one explicit list, here, and
@@ -80,6 +80,10 @@ public static class McpToolWriteClassification
                 "reads the server's own audit log, changes nothing; never touches Outlook (Q93)"),
             ["wait_for_result"] = new(McpToolEffect.ReadOnly,
                 "waits for a call that was let through itself, and gives its result; it starts nothing (265)"),
+            ["list_contacts"] = new(McpToolEffect.ReadOnly,
+                "reads the tables of the contacts folders; it opens no contact"),
+            ["read_contacts"] = new(McpToolEffect.ReadOnly,
+                "reads the fields of contacts"),
 
             ["save_attachment"] = new(McpToolEffect.Writes,
                 "writes the attachment to a file on disk"),
@@ -104,6 +108,8 @@ public static class McpToolWriteClassification
             ["update_draft"] = new(McpToolEffect.Writes, "rewrites an existing draft"),
             ["discard_draft"] = new(McpToolEffect.Writes, "moves a draft to Deleted Items"),
             ["send"] = new(McpToolEffect.Writes, "sends mail"),
+            ["change_contacts"] = new(McpToolEffect.Writes, "creates, changes, moves and deletes contacts"),
+            ["undo_contact_changes"] = new(McpToolEffect.Writes, "puts back what a run of change_contacts did"),
         };
 
     /// <summary>The phrase every refusal carries, so a run log and the T1 pins can find it.</summary>

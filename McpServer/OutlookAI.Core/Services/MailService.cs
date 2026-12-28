@@ -2706,6 +2706,10 @@ namespace OutlookAI.Core.Services
 
         // ------------------------------------------------------------------ read
 
+        /// <summary>olContact and olDistributionList, of Outlook's OlObjectClass.</summary>
+        private const int OlContactItemClass = 40;
+        private const int OlDistributionListClass = 69;
+
         /// <summary>
         /// Reads one item by hit id (from search/thread) or by a REAL EntryID hex
         /// string. Index hits are located lazily (HitLocator) and the located EntryID is
@@ -2849,6 +2853,9 @@ namespace OutlookAI.Core.Services
                 Attachments = attachments,
                 AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
                 AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
+                Advice = detail.ItemClass == OlContactItemClass || detail.ItemClass == OlDistributionListClass
+                    ? "This is a contact, not a mail: read_contacts gives its fields."
+                    : null,
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,
             };

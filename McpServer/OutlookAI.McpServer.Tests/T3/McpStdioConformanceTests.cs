@@ -85,6 +85,7 @@ public sealed class McpStdioConformanceTests
                          "new_draft", "reply_draft", "replyall_draft", "forward_draft",
                          "update_draft", "discard_draft",
                          "send", "outlook_health", "audit_log",
+                         "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
                      })
             {
                 Assert.Contains(expected, names);

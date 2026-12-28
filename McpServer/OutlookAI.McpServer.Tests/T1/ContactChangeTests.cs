@@ -1,0 +1,711 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using OutlookAI.Core.Audit;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Contacts;
+using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// <c>change_contacts</c> and <c>undo_contact_changes</c>, over contacts in memory that can fail at any step. The copies' journals are
+/// real files, in the throwaway folder this test process has for its audit log.
+/// </summary>
+[Collection(ContactRunsCollection.Name)]
+public sealed class ContactChangeTests : IDisposable
+{
+    private const string Copying = nameof(IOutlookSession.TryCopyContact);
+    private const string Changing = nameof(IOutlookSession.TryChangeContact);
+    private const string Moving = nameof(IOutlookSession.TryMoveContact);
+    private const string Creating = nameof(IOutlookSession.TryCreateContact);
+
+    private readonly FakeContacts _contacts = new();
+    private readonly ComContactFolder _folder;
+    private readonly ComContactFolder _suppliers;
+    private MailService _service;
+
+    public ContactChangeTests()
+    {
+        Assert.True(AuditLog.IsRedirected, "not redirected - these tests would write in the real folder");
+        _folder = _contacts.AddFolder();
+        _suppliers = _contacts.AddFolder(path: "Contacts/Suppliers");
+        _service = NewService();
+    }
+
+    public void Dispose() => _service.Dispose();
+
+    // ------------------------------------------------------------------ what a call does
+
+    [Fact]
+    public void EachAction_IsDoneInOrder_AndGivesTheIdAndMarkToGoOnWith()
+    {
+        ComContactFolder home = _contacts.AddFolder("Home");
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        FakeContacts.Contact cem = Add("Cem Example");
+        string[] listed = _service.ListContacts().Folders[0].Contacts.Select(c => c.Id).ToArray();
+        int auditLines = AuditLines.Count(AuditLog.EffectiveLogPath);
+
+        ContactChangesOutcome done = Change(
+            new ContactChangeRequest { Action = "create", FolderId = FolderId("Contacts/Suppliers"), Fields = Fields(("FullName", "Dee Example")) },
+            Entry("Change", ana, ("fullname", "Ana Other"), ("Categories", new[] { "Friends", "Work" })),
+            new ContactChangeRequest { Action = "move", Id = listed[1], Mark = MarkOf(bo), FolderId = TestFolders.FolderId("Home", "Contacts") },
+            Entry("delete", cem));
+
+        Assert.Equal(4, done.Done);
+        Assert.Equal(new[] { "create", "change", "move", "delete" }, done.Entries.Select(e => e.Action));
+        Assert.All(done.Entries, e => Assert.True(e.Done && e.Error == null && e.Outcome == null, e.Error));
+        Assert.Equal("Ana Other", _contacts.NamesIn());
+        Assert.Equal("Dee Example", _contacts.NamesIn(path: "Contacts/Suppliers"));
+        Assert.Equal("Bo Example", _contacts.NamesIn("Home"));
+        Assert.Equal("Cem Example", _contacts.NamesIn(path: null));
+        Assert.Equal("Friends\nWork", ana.Values["Categories"]);
+        Assert.Equal(_contacts.All.Single(c => c.Folder == home), bo);
+
+        // The ids a list gave go on working after a move, and the new mark is the one to give next.
+        Assert.Equal(listed[1], done.Entries[2].Id);
+        Assert.Equal(TestFolders.FolderId("Home", "Contacts"), done.Entries[2].FolderId);
+        Assert.Null(done.Entries[3].Mark);
+        ContactView moved = Assert.Single(_service.ReadContacts(new[] { listed[1] }).Contacts);
+        Assert.Equal(done.Entries[2].Mark, moved.Mark);
+        Assert.Equal("Bo Example", moved.Fields!["FullName"]);
+
+        // A copy before every write to a contact that was there.
+        Assert.Equal(
+            new[] { Creating, Copying, Changing, Copying, Moving, Copying, Moving },
+            _contacts.Calls.SkipWhile(c => c != Creating).Where(c => c is Creating or Copying or Changing or Moving).Take(7));
+
+        Assert.Equal(DateTime.UtcNow.AddDays(90).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), done.UndoUntil);
+        IReadOnlyList<string> audited = AuditLines.After(AuditLog.EffectiveLogPath, auditLines).Where(line => line.Contains(done.Run!, StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, audited.Count);
+        Assert.All(audited, line => Assert.DoesNotContain("Example", line, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("FullName,Categories", audited[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TwoEntriesForOneContact_TheSecondGoesOnWithWhatTheFirstLeft()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ContactChangesOutcome done = Change(
+            Entry("change", ana, ("FullName", "Ana Other")),
+            Move(ana, "Contacts/Suppliers"),
+            Entry("change", ana, ("JobTitle", "Planner")));
+
+        Assert.Equal(3, done.Done);
+        Assert.Equal("Ana Other", _contacts.NamesIn(path: "Contacts/Suppliers"));
+        Assert.Equal("Planner", ana.Values["JobTitle"]);
+        Assert.Single(done.Entries.Select(e => e.Id).Distinct());
+
+        Undo(done.Run!, 3);
+        Assert.Equal("Ana Example", _contacts.NamesIn());
+        Assert.False(ana.Values.ContainsKey("JobTitle"));
+    }
+
+    [Fact]
+    public void WhatOutlookMadeOfAValue_IsTold()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ana.Values["FirstName"] = "Ana";
+        _contacts.OnSave = values =>
+        {
+            values["MobileTelephoneNumber"] = "+44 20 7946 0018";
+            values["FirstName"] = "Anna";
+            values["Email1DisplayName"] = "Anna (anna@example.com)";
+            values["Body"] = "a note\r\n";
+        };
+
+        ContactChangeView entry = Change(Entry("change", ana, ("FullName", "Anna Example"), ("MobileTelephoneNumber", "02079460018"), ("Body", "a note"))).Entries[0];
+
+        Assert.True(entry.Done);
+        Assert.Equal(new[] { "FirstName", "MobileTelephoneNumber" }, entry.StoredOtherwise!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("02079460018", entry.StoredOtherwise["MobileTelephoneNumber"].Asked);
+        Assert.Equal("+44 20 7946 0018", entry.StoredOtherwise["MobileTelephoneNumber"].Stored);
+        Assert.Null(entry.StoredOtherwise["FirstName"].Asked);
+        Assert.Equal("Ana", entry.StoredOtherwise["FirstName"].Was);
+        Assert.Equal("Anna", entry.StoredOtherwise["FirstName"].Stored);
+        Assert.Equal("Email1DisplayName", Assert.Single(entry.FilledIn!).Key);
+    }
+
+    [Fact]
+    public void WhatAMoveLoses_IsTold()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ana.OwnFields["Shoe size"] = "38";
+        ComContactFolder home = _contacts.AddFolder("Home");
+        _contacts.Fails = (member, _) =>
+        {
+            if (member == Moving)
+            {
+                ana.OwnFields.Clear();
+            }
+
+            return null;
+        };
+
+        ContactChangeView entry = Change(new ContactChangeRequest
+        {
+            Action = "move", Id = ana.EntryId, Mark = MarkOf(ana), FolderId = TestFolders.FolderId("Home", "Contacts"),
+        }).Entries[0];
+
+        Assert.True(entry.Done);
+        Assert.Equal(home, ana.Folder);
+        ContactStoredView lost = entry.StoredOtherwise!["ownFields.Shoe size"];
+        Assert.Equal("38", lost.Was);
+        Assert.Equal(string.Empty, lost.Stored);
+    }
+
+    // ------------------------------------------------------------------ the check before anything is written
+
+    [Fact]
+    public void EveryFaultIsNamedByItsEntry_AndNothingIsWritten()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact team = _contacts.Add(_folder, "DLName", "The team");
+        string before = Everything();
+
+        string refused = Refused(
+            Entry("change", ana, ("FullName", "Ana Other")),
+            new ContactChangeRequest { Action = "merge" },
+            Entry("change", ana, ("MobilePhone", "020 7946 0018"), ("Birthday", "soon"), ("ReminderTime", "2026-01-01"), ("Photo", @"C:\not\there.jpg"), ("Spouse", null)),
+            new ContactChangeRequest { Action = "change", Id = ana.EntryId, Mark = "2020-01-01T00:00:00Z", Fields = Fields(("FullName", "Ana")) },
+            new ContactChangeRequest { Action = "delete", Id = ana.EntryId },
+            new ContactChangeRequest { Action = "move", Id = "h999", Mark = "m", FolderId = "Contacts" },
+            Entry("delete", ana, ("FullName", "Ana")),
+            new ContactChangeRequest { Action = "create", FolderId = FolderId("Contacts"), Fields = Fields(("FullName", "")) },
+            Entry("change", team, ("FullName", "Team"), ("Photo", "")),
+            Entry("change", ana, ("Members", new[] { "bo@example.com" }), ("NotesFile", @"C:\x.rtf")),
+            Entry("change", ana));
+
+        Assert.StartsWith("Nothing was written.", refused, StringComparison.Ordinal);
+        Assert.DoesNotContain("Entry 1:", refused, StringComparison.Ordinal);
+        foreach (string fault in new[]
+        {
+            "Entry 2: action is one of: create, change, move, delete.",
+            "Entry 3: There is no field 'MobilePhone'.",
+            "Entry 3: Birthday is a date: give yyyy-MM-dd.",
+            "Entry 3: ReminderTime can only be read.",
+            "Entry 3: Photo 'C:\\not\\there.jpg'",
+            "Entry 3: Spouse is null",
+            "Entry 4: The contact was changed after this mark.",
+            "Entry 5: delete needs mark.",
+            "Entry 6: There is no contact with the id 'h999'",
+            "Entry 6: folder_id",
+            "Entry 7: delete takes no fields.",
+            "Entry 8: The new contact would be empty.",
+            "Entry 9: FullName is not a field of a contact group.",
+            "Entry 9: Photo is not a field of a contact group.",
+            "Entry 10: Members is not a field of a contact.",
+            "Entry 10: There is no field 'NotesFile'.",
+            "Entry 11: change needs fields.",
+            "MobileTelephoneNumber, ",
+        })
+        {
+            Assert.Contains(fault, refused, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, Everything());
+        Assert.DoesNotContain(_contacts.Calls, c => c is Copying or Changing or Moving or Creating);
+        Assert.Throws<ArgumentException>(() => _service.ChangeContacts(Array.Empty<ContactChangeRequest>()));
+    }
+
+    [Fact]
+    public void AContactInASharedMailbox_IsWrittenOnlyWhenTheCallNamesIt()
+    {
+        ComContactFolder shared = _contacts.AddFolder("Team", shared: true);
+        FakeContacts.Contact ana = _contacts.Add(shared, "FullName", "Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        ContactChangeRequest[] changes =
+        {
+            Entry("change", ana, ("FullName", "Ana Other")),
+            new() { Action = "move", Id = bo.EntryId, Mark = MarkOf(bo), FolderId = TestFolders.FolderId("Team", "Contacts") },
+        };
+
+        string refused = Refused(changes);
+        Assert.Contains("Entry 1: The contact is in 'Team'", refused, StringComparison.Ordinal);
+        Assert.Contains("Entry 2: The folder is in 'Team'", refused, StringComparison.Ordinal);
+        Assert.Contains("[\"" + TestFolders.StoreId("Team") + "\"]", refused, StringComparison.Ordinal);
+        Assert.Contains(
+            "shared_store_ids: ",
+            Assert.Throws<OperationOutcomeException>(() => _service.ChangeContacts(changes, new[] { "Team" })).Message,
+            StringComparison.Ordinal);
+
+        Assert.Equal(2, _service.ChangeContacts(changes, new[] { TestFolders.StoreId("Team") }).Done);
+        Assert.Equal("Ana Other, Bo Example", _contacts.NamesIn("Team"));
+    }
+
+    [Fact]
+    public void AFolderOutlookKeepsForItself_IsNotWritten()
+    {
+        ComContactFolder hidden = _contacts.AddFolder(path: "Remembered", hidden: true);
+        FakeContacts.Contact ana = _contacts.Add(hidden, "FullName", "Ana Example");
+        Assert.Contains("keeps for itself", Refused(Entry("delete", ana)), StringComparison.Ordinal);
+        Assert.Contains("keeps for itself", Refused(Move(Add("Bo Example"), "Remembered")), StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------ what goes wrong
+
+    /// <summary>A merge: the first contact takes over the values of the second, which is deleted after it.</summary>
+    [Theory]
+    [InlineData(Copying, "CopyFailed:notes", null, false, "unchanged")]
+    [InlineData(Copying, null, "COM", false, "unchanged")]
+    [InlineData(Copying, null, "timeout", false, "unchanged")]
+    [InlineData(Changing, "FieldRefused:FullName (0x80020009)", null, false, "unchanged")]
+    [InlineData(Changing, "OpenWithUnsavedEdits", null, false, "unchanged")]
+    [InlineData(Changing, "ChangedSince", null, false, "unchanged")]
+    [InlineData(Changing, "NotWritten:0x80004005", null, false, "unchanged")]
+    [InlineData(Changing, "COMException 0x80004005", null, true, "unknown")]
+    [InlineData(Changing, "WrittenUnreadable:unknown", null, true, "applied")]
+    [InlineData(Changing, null, "timeout", true, "unknown")]
+    [InlineData(Changing, null, "busy", false, "unchanged")]
+    [InlineData(Changing, null, "COM", false, "unknown")]
+    public void TheDeleteOfAMerge_NeverRunsAfterAChangeThatFailed(string member, string? error, string? exception, bool after, string outcome)
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact twin = Add("Ana Twin");
+        _contacts.Fails = (called, nth) => called == member && nth == 1 ? new(error, Exception(exception), after) : null;
+
+        ContactChangesOutcome done = Change(Entry("change", ana, ("FullName", "Ana Merged")), Entry("delete", twin));
+
+        Assert.Equal(outcome, done.Entries[0].Outcome);
+        Assert.NotNull(done.Entries[0].Error);
+        Assert.Equal(outcome == "applied", done.Entries[0].Done);
+        Assert.False(done.Entries[1].Done);
+        Assert.Equal("unchanged", done.Entries[1].Outcome);
+        Assert.StartsWith("Not attempted", done.Entries[1].Error, StringComparison.Ordinal);
+        Assert.Contains("Ana Twin", _contacts.NamesIn(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Moving, _contacts.Calls);
+
+        // A run to undo is given when something was written, or may have been.
+        Assert.Equal(outcome == "unchanged", done.Run == null);
+        if (member == Copying)
+        {
+            Assert.DoesNotContain(Changing, _contacts.Calls);
+            Assert.Contains("copied first", done.Entries[0].Error, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void AContactThatChangesWhileTheCallRuns_IsNotWrittenOver()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        _contacts.Fails = (member, _) =>
+        {
+            if (member == Changing)
+            {
+                _contacts.Touch(ana, "JobTitle", "Planner");
+            }
+
+            return null;
+        };
+
+        ContactChangeView entry = Change(Entry("change", ana, ("JobTitle", ""))).Entries[0];
+        Assert.False(entry.Done);
+        Assert.Contains("changed after it was read", entry.Error, StringComparison.Ordinal);
+        Assert.Equal("Planner", ana.Values["JobTitle"]);
+    }
+
+    [Fact]
+    public void APictureThatIsNotInTheCopy_IsNotReplaced()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ana.HasPhoto = true;
+        ContactChangeRequest change = Entry("change", ana, ("Photo", ""));
+        Assert.Equal(1, Change(change).Done);
+        Assert.False(ana.HasPhoto);
+
+        ana.HasPhoto = true;
+        IOutlookSession session = _contacts.Session;
+        using MailService service = new(new DirectGateway(ForwardingSession.Create((member, args) =>
+        {
+            object? answer = member.Invoke(session, args);
+            return answer is ComContactCopy copy ? new ComContactCopy(copy.MessageFile, copy.NotesFile, null) : answer;
+        })));
+        ContactChangeView entry = service.ChangeContacts(new[] { Entry("change", ana, ("Photo", "")) }).Entries[0];
+        Assert.False(entry.Done);
+        Assert.Contains("picture", entry.Error, StringComparison.Ordinal);
+        Assert.True(ana.HasPhoto);
+    }
+
+    [Fact]
+    public void ACallThatIsCancelledBeforeItWrote_EndsAsACancelledCall_AndAfterThatTellsWhatItDid()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        ContactChangeRequest[] changes = { Entry("delete", ana), Entry("delete", bo) };
+        _contacts.Fails = (member, nth) => member == Copying && nth == 1 ? new(Exception: new OperationCanceledException()) : null;
+        Assert.Throws<OperationCanceledException>(() => Change(changes));
+        Assert.Equal("Ana Example, Bo Example", _contacts.NamesIn());
+
+        _contacts.Fails = (member, nth) => member == Copying && nth == 3 ? new(Exception: new OperationCanceledException()) : null;
+        ContactChangesOutcome done = Change(changes);
+        Assert.Equal(1, done.Done);
+        Assert.Equal("unchanged", done.Entries[1].Outcome);
+        Assert.Equal("Bo Example", _contacts.NamesIn());
+        Assert.NotNull(done.Run);
+    }
+
+    /// <summary>The journal is held by another program: before the write nothing is written, and after it that is told and the run stops.</summary>
+    [Theory]
+    [InlineData(Copying, false)]
+    [InlineData(Moving, true)]
+    public void AJournalThatCannotBeWritten_StopsTheRun(string heldDuring, bool written)
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        HashSet<string> before = Directory.Exists(ContactCopyFolder.Root) ? Directory.GetDirectories(ContactCopyFolder.Root).ToHashSet() : new();
+        FileStream? held = null;
+        _contacts.Fails = (member, _) =>
+        {
+            if (member == heldDuring && held == null)
+            {
+                string run = Directory.GetDirectories(ContactCopyFolder.Root).Single(d => !before.Contains(d));
+                held = new FileStream(Path.Combine(run, "journal.jsonl"), FileMode.Open, FileAccess.Read, FileShare.None);
+            }
+
+            return null;
+        };
+
+        try
+        {
+            ContactChangesOutcome done = Change(Entry("delete", ana), Entry("delete", bo));
+            Assert.Equal(written, done.Entries[0].Done);
+            Assert.Equal(written ? "applied" : "unchanged", done.Entries[0].Outcome);
+            Assert.Contains(written ? "could not be noted" : "copied first", done.Entries[0].Error, StringComparison.Ordinal);
+            Assert.StartsWith("Not attempted", done.Entries[1].Error, StringComparison.Ordinal);
+            Assert.Equal(written ? "Bo Example" : "Ana Example, Bo Example", _contacts.NamesIn());
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+    }
+
+    // ------------------------------------------------------------------ undo
+
+    [Fact]
+    public void EveryActionIsUndone_AndTheUndoIsUndoneAgain()
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "Body", "old notes", "Categories", "Friends", "MobileTelephoneNumber", "020 7946 0018");
+        ana.HasPhoto = true;
+        FakeContacts.Contact bo = Add("Bo Example");
+        FakeContacts.Contact cem = Add("Cem Example");
+        string before = Everything();
+
+        ContactChangesOutcome done = Change(
+            new ContactChangeRequest { Action = "create", FolderId = FolderId("Contacts"), Fields = Fields(("FullName", "Dee Example")) },
+            Entry("change", ana, ("FullName", "Ana Other"), ("Body", "new notes"), ("Categories", ""), ("JobTitle", "Planner"), ("Photo", "")),
+            Move(bo, "Contacts/Suppliers"),
+            Entry("delete", cem));
+        string after = Everything();
+        Assert.Equal(4, done.Done);
+        Assert.NotEqual(before, after);
+
+        ContactUndoOutcome undone = Undo(done.Run!, 4);
+        Assert.Equal(new[] { 4, 3, 2, 1 }, undone.Entries.Select(e => e.Entry));
+        Assert.Equal(new[] { "delete", "move", "change", "create" }, undone.Entries.Select(e => e.Action));
+        Assert.Equal(new[] { "Cem Example", "Bo Example", "Ana Example", "Dee Example" }, undone.Entries.Select(e => e.Contact));
+        Assert.Equal("Dee Example", _contacts.NamesIn(path: null));
+        Assert.Equal(before + "\nDeleted Items: FullName=Dee Example", Everything());
+        Assert.Equal("old notes", ana.Values["Body"]);
+
+        // Once, and by its own run again.
+        OperationOutcomeException twice = Assert.Throws<OperationOutcomeException>(() => _service.UndoContactChanges(done.Run!));
+        Assert.Equal("unchanged", twice.Outcome);
+        Assert.Contains(undone.Run!, twice.Message, StringComparison.Ordinal);
+        Undo(undone.Run!, 4);
+        Assert.Equal(after, Everything());
+    }
+
+    [Fact]
+    public void AContactThatWasChangedAfterTheRun_IsLeftAndNamed_AndTheOthersGoBack()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        ContactChangesOutcome done = Change(
+            Entry("change", bo, ("JobTitle", "Planner")), Entry("change", ana, ("JobTitle", "Planner")), Move(ana, "Contacts/Suppliers"));
+        _contacts.Touch(ana, "HomeTelephoneNumber", "020 7946 0018");
+
+        ContactUndoOutcome undone = _service.UndoContactChanges(done.Run!);
+
+        Assert.Equal(1, undone.Done);
+        Assert.Contains("changed after this run", undone.Entries[0].Error, StringComparison.Ordinal);
+        Assert.Equal("Ana Example", undone.Entries[0].Contact);
+        Assert.Contains("A later change of this contact", undone.Entries[1].Error, StringComparison.Ordinal);
+        Assert.True(undone.Entries[2].Done);
+        Assert.False(bo.Values.ContainsKey("JobTitle"));
+        Assert.Equal("Planner", ana.Values["JobTitle"]);
+        Assert.Equal("Ana Example", _contacts.NamesIn(path: "Contacts/Suppliers"));
+
+        // What is left can still be undone, once it is again as the run left it; what was undone is not done again.
+        ana.Values.Remove("HomeTelephoneNumber");
+        ContactUndoOutcome rest = _service.UndoContactChanges(done.Run!);
+        Assert.Equal(2, rest.Done);
+        Assert.Contains("undone already", rest.Entries[2].Error, StringComparison.Ordinal);
+        Assert.Equal("Ana Example, Bo Example", _contacts.NamesIn());
+    }
+
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("move")]
+    public void AContactThatIsGone_IsMadeAgainFromItsCopy(string action)
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "Body", "notes");
+        string text = ana.Text;
+        ContactChangesOutcome done = Change(
+            Entry("change", ana, ("JobTitle", "Planner")), action == "move" ? Move(ana, "Contacts/Suppliers") : Entry(action, ana));
+        _contacts.All.Remove(ana);
+
+        ContactUndoOutcome undone = Undo(done.Run!, 2);
+        Assert.True(undone.Entries[0].MadeAgain);
+        Assert.Null(undone.Entries[1].MadeAgain);
+        FakeContacts.Contact again = Assert.Single(_contacts.All);
+        Assert.Equal(text, again.Text);
+        Assert.Equal(_folder, again.Folder);
+
+        // The undo undone: the one that was made goes to Deleted Items.
+        Undo(undone.Run!, 2);
+        Assert.Equal(string.Empty, _contacts.NamesIn());
+        Assert.Equal("Ana Example", _contacts.NamesIn(path: null));
+    }
+
+    /// <summary>The server ended in the middle of an entry: its first line is there, and what became of it is not.</summary>
+    [Theory]
+    [InlineData("create", true)]
+    [InlineData("change", true)]
+    [InlineData("change", false)]
+    [InlineData("move", true)]
+    [InlineData("move", false)]
+    [InlineData("delete", true)]
+    [InlineData("delete", false)]
+    public void ARunThatWasCutOff_IsUndoneAsFarAsItWent(string action, bool written)
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "Body", "notes");
+        FakeContacts.Contact bo = Add("Bo Example");
+        string before = Everything();
+        if (!written)
+        {
+            // It ends before the write, so the contact stays as it was.
+            _contacts.Fails = (member, nth) => (member is Changing or Moving) && nth == 2 ? new("NotWritten:0x80004005") : null;
+        }
+
+        ContactChangeRequest second = action switch
+        {
+            "create" => new ContactChangeRequest { Action = action, FolderId = FolderId("Contacts/Suppliers"), Fields = Fields(("FullName", "Dee Example")) },
+            "change" => Entry(action, bo, ("JobTitle", "Planner"), ("Body", "new notes")),
+            "move" => Move(bo, "Contacts/Suppliers"),
+            _ => Entry(action, bo),
+        };
+        if (action == "change")
+        {
+            Assert.Equal(written ? 2 : 1, Change(Entry("change", ana, ("JobTitle", "Planner")), second).Done);
+        }
+        else
+        {
+            Assert.Equal(written ? 2 : 1, Change(Entry("delete", ana), second).Done);
+        }
+
+        _contacts.Fails = null;
+        string run = CutOffTheLastLine();
+        _service.Dispose();
+        _service = NewService();
+        Assert.Equal(1, Assert.Single(_service.ListContactRuns().Runs, r => r.Run == run).NotKnown);
+
+        ContactUndoOutcome undone = _service.UndoContactChanges(run);
+
+        Assert.True(undone.Entries[1].Done);
+        if (action == "create")
+        {
+            // Nobody knows its id, so it is left to the user, with the place to look.
+            Assert.False(undone.Entries[0].Done);
+            Assert.Contains("Contacts/Suppliers", undone.Entries[0].Error, StringComparison.Ordinal);
+            Assert.Equal("Dee Example", _contacts.NamesIn(path: "Contacts/Suppliers"));
+            return;
+        }
+
+        Assert.Equal(written, undone.Entries[0].Done);
+        Assert.Equal("Ana Example, Bo Example", _contacts.NamesIn());
+        if (action == "change" || !written)
+        {
+            Assert.Equal(before, Everything());
+        }
+        else
+        {
+            // It has another id since, so it is made again, and the answer says where the first one may be.
+            Assert.True(undone.Entries[0].MadeAgain);
+            Assert.Contains(action == "move" ? "Contacts/Suppliers" : "Deleted Items", undone.Entries[0].Error, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Whichever call fails while a run is undone, a next undo brings the rest back, and no contact is lost on the way.</summary>
+    [Theory]
+    [InlineData(Copying, 1)]
+    [InlineData(Copying, 2)]
+    [InlineData(Moving, 1)]
+    [InlineData(Changing, 1)]
+    public void AnUndoThatFailsHalfWay_IsFinishedByTheNext(string member, int nth)
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        Add("Bo Example");
+        string before = Everything();
+        ContactChangesOutcome done = Change(Entry("change", ana, ("JobTitle", "Planner")), Entry("delete", ana));
+        int already = _contacts.Calls.Count(c => c == member);
+        _contacts.Fails = (called, n) => called == member && n == already + nth ? new("NotWritten:0x80004005") : null;
+
+        ContactUndoOutcome first = _service.UndoContactChanges(done.Run!);
+        Assert.InRange(first.Done, 0, 1);
+        Assert.Equal(2, _contacts.All.Count);
+
+        ContactUndoOutcome second = _service.UndoContactChanges(done.Run!);
+        Assert.Equal(2, first.Done + second.Done);
+        Assert.Equal(before, Everything());
+    }
+
+    [Fact]
+    public void AnUndoStops_WhenItIsNotKnownWhatAWriteDid()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        ContactChangesOutcome done = Change(Entry("delete", ana), Entry("delete", bo));
+        _contacts.Fails = (member, nth) => member == Moving && nth == 3 ? new(Exception: new TimeoutException("no answer")) : null;
+
+        ContactUndoOutcome undone = _service.UndoContactChanges(done.Run!);
+
+        Assert.Equal("unknown", undone.Entries[0].Outcome);
+        Assert.StartsWith("Not attempted", undone.Entries[1].Error, StringComparison.Ordinal);
+        Assert.NotNull(undone.Run);
+        Assert.Equal(string.Empty, _contacts.NamesIn());
+        Assert.Equal(2, _service.UndoContactChanges(done.Run!).Done);
+        Assert.Equal("Ana Example, Bo Example", _contacts.NamesIn());
+    }
+
+    [Fact]
+    public void WithoutARun_TheRunsAreListedNewestFirst_WithoutANameOfAnybody()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        string first = Change(
+            new ContactChangeRequest { Action = "create", FolderId = FolderId("Contacts"), Fields = Fields(("FullName", "Dee Example")) },
+            Entry("change", ana, ("JobTitle", "Planner")), Entry("delete", bo)).Run!;
+        _contacts.Touch(ana, "JobTitle", "Other");
+        string undo = _service.UndoContactChanges(first).Run!;
+        string before = Everything();
+
+        ContactRunsOutcome runs = _service.ListContactRuns();
+
+        ContactRunView run = Assert.Single(runs.Runs, r => r.Run == first);
+        Assert.Equal((1, 1, 0, 1), (run.Created, run.Changed, run.Moved, run.Deleted));
+        Assert.Equal("part", run.Undone);
+        Assert.Null(run.NotKnown);
+        Assert.Equal(DateTimeKind.Utc, run.WhenUtc.Kind);
+        ContactRunView back = Assert.Single(runs.Runs, r => r.Run == undo);
+        Assert.Equal(first, back.Undoes);
+        Assert.Null(back.Undone);
+        Assert.Equal(runs.Runs.Select(r => r.Run).OrderDescending(StringComparer.Ordinal), runs.Runs.Select(r => r.Run));
+        Assert.DoesNotContain("Example", JsonSerializer.Serialize(runs, OutlookTools.Json), StringComparison.Ordinal);
+        Assert.Equal(before, Everything());
+
+        Assert.Contains("no run", Assert.Throws<ArgumentException>(() => _service.UndoContactChanges("20200101T000000Z-abcd")).Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => _service.UndoContactChanges(@"..\..\x"));
+    }
+
+    // ------------------------------------------------------------------ the arguments as they come in
+
+    [Fact]
+    public void AnEntryAsAnAssistantWritesIt_IsUnderstood()
+    {
+        const string json = """
+            {"action":"change","id":"h1","mark":"m","folder_id":"f","fields":{"FullName":"Ana","Categories":["Friends"],"Journal":true,"Spouse":null,"Mileage":12}}
+            """;
+        ContactChangeRequest entry = OutlookTools.ToContactChange(JsonSerializer.Deserialize<OutlookTools.ContactChangeArg>(json, OutlookTools.Json));
+
+        Assert.Equal(("change", "h1", "m", "f"), (entry.Action, entry.Id, entry.Mark, entry.FolderId));
+        Assert.Equal("Ana", entry.Fields!["FullName"]);
+        Assert.Equal(new[] { "Friends" }, Assert.IsAssignableFrom<IEnumerable<string?>>(entry.Fields["Categories"]));
+        Assert.Equal(true, entry.Fields["Journal"]);
+        Assert.Null(entry.Fields["Spouse"]);
+        Assert.False(ContactValues.TryRead(ContactFields.Find("Mileage")!, entry.Fields["Mileage"], out _, out string problem));
+        Assert.Contains("quotes", problem, StringComparison.Ordinal);
+        Assert.Null(OutlookTools.ToContactChange(null).Action);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private MailService NewService() => new(new DirectGateway(_contacts.Session));
+
+    private FakeContacts.Contact Add(string name, params string[] fields) => _contacts.Add(_folder, new[] { "FullName", name }.Concat(fields).ToArray());
+
+    private static string FolderId(string path) => TestFolders.FolderId("Work", path);
+
+    private string MarkOf(FakeContacts.Contact contact) => _service.ReadContacts(new[] { contact.EntryId }).Contacts[0].Mark!;
+
+    private static Dictionary<string, object?> Fields(params (string Name, object? Value)[] fields) => fields.ToDictionary(f => f.Name, f => f.Value);
+
+    private ContactChangeRequest Entry(string action, FakeContacts.Contact contact, params (string Name, object? Value)[] fields)
+    {
+        return new ContactChangeRequest { Action = action, Id = contact.EntryId, Mark = MarkOf(contact), Fields = fields.Length == 0 ? null : Fields(fields) };
+    }
+
+    private ContactChangeRequest Move(FakeContacts.Contact contact, string path)
+    {
+        return new ContactChangeRequest { Action = "move", Id = contact.EntryId, Mark = MarkOf(contact), FolderId = FolderId(path) };
+    }
+
+    private ContactChangesOutcome Change(params ContactChangeRequest[] changes) => _service.ChangeContacts(changes);
+
+    private string Refused(params ContactChangeRequest[] changes)
+    {
+        OperationOutcomeException refused = Assert.Throws<OperationOutcomeException>(() => _service.ChangeContacts(changes));
+        Assert.Equal("unchanged", refused.Outcome);
+        return refused.Message;
+    }
+
+    private ContactUndoOutcome Undo(string run, int entries)
+    {
+        ContactUndoOutcome undone = _service.UndoContactChanges(run);
+        Assert.All(undone.Entries, e => Assert.True(e.Done && e.Error == null, e.Error));
+        Assert.Equal(entries, undone.Done);
+        Assert.Equal(run, undone.Undid);
+        return undone;
+    }
+
+    private static Exception? Exception(string? kind)
+    {
+        return kind switch
+        {
+            "COM" => new COMException("a text of Outlook's", unchecked((int)0x80004005)),
+            "timeout" => new TimeoutException("no answer"),
+            "busy" => new OutlookBusyException("Outlook has another request", null, 0),
+            _ => null,
+        };
+    }
+
+    /// <summary>Takes the last line off the newest journal, and gives its run.</summary>
+    private static string CutOffTheLastLine()
+    {
+        string folder = Directory.GetDirectories(ContactCopyFolder.Root).MaxBy(d => File.GetLastWriteTimeUtc(Path.Combine(d, "journal.jsonl")))!;
+        string journal = Path.Combine(folder, "journal.jsonl");
+        string[] lines = File.ReadAllLines(journal);
+        Assert.Contains("\"outcome\"", lines[^1], StringComparison.Ordinal);
+
+        // Half of it, as a PC that loses its power leaves it.
+        File.WriteAllText(journal, string.Join("\n", lines[..^1]) + "\n" + lines[^1][..(lines[^1].Length / 2)]);
+        return Path.GetFileName(folder);
+    }
+
+    /// <summary>Every contact with its folder and values.</summary>
+    private string Everything()
+    {
+        return string.Join("\n", _contacts.All
+            .OrderBy(c => c.Folder.Path, StringComparer.Ordinal).ThenBy(c => c.Text, StringComparer.Ordinal)
+            .Select(c => c.Folder.Path + ": " + c.Text));
+    }
+}
+
+/// <summary>The tests that write runs into this process's one folder for them: one class at a time, since a clean-up by a later clock removes the runs of all.</summary>
+[CollectionDefinition(Name)]
+public sealed class ContactRunsCollection
+{
+    public const string Name = "Contact runs";
+}
