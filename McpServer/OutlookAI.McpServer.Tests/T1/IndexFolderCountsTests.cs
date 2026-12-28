@@ -1,0 +1,196 @@
+using OutlookAI.Core.IndexSearch;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// The index's side of the search check (question 260): one statement counts every folder, and each count goes to the
+/// index store it belongs to - a folder path names the store and does not carry its hash.
+/// </summary>
+public sealed class IndexFolderCountsTests
+{
+    private const string User = "mapi16://{S-1-5-21-1-2-3-1000}/";
+
+    private static StoreScopeInfo Store(string name, string hash) => StoreScopeInfo.FromStorePrefix(User + name + "($" + hash + ")")!;
+
+    private static IndexFolderCount Count(string? path, long items) => new(path, items);
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<IndexFolderCount>> NoneApart =
+        new Dictionary<string, IReadOnlyList<IndexFolderCount>>();
+
+    /// <summary>Answers a count statement by the scope it carries.</summary>
+    private sealed class CountingClient : IIndexClient
+    {
+        private readonly Dictionary<string, (string? Path, long Items)[]> _byScope;
+
+        internal CountingClient(Dictionary<string, (string?, long)[]> byScope) => _byScope = byScope;
+
+        internal List<string> Statements { get; } = new();
+
+        public IndexProviderKind Provider => IndexProviderKind.OleDb;
+
+        public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
+        {
+            Statements.Add(sql);
+            string scope = IndexRows.ScopeOf(sql)!;
+            return _byScope[scope].Take(maxRows)
+                .Select(row => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    // The provider spells the grouping column in capitals and hands the count over as a 32-bit number.
+                    ["SYSTEM.ITEMFOLDERPATHDISPLAY"] = row.Path,
+                    ["Total"] = (int)row.Items,
+                })
+                .ToList();
+        }
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TheStatement_CountsMessagesPerFolder_WithTheGroupingColumnInTheSelect()
+    {
+        Assert.Equal(
+            "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (SELECT System.ItemFolderPathDisplay, System.ItemUrl "
+            + "FROM SystemIndex WHERE SCOPE='" + User + "' AND System.Message.MessageClass IS NOT NULL)",
+            WsSqlBuilder.BuildFolderCounts(User));
+    }
+
+    [Fact]
+    public void TheFolderStatement_AsksForOneFolderByItsWholePath_AndDoublesAQuote()
+    {
+        string sql = WsSqlBuilder.BuildFolderRows(User + "a($1)", "/a/O'Brien");
+        Assert.Contains("System.ItemFolderPathDisplay='/a/O''Brien'", sql, StringComparison.Ordinal);
+        Assert.Contains("System.Message.MessageClass IS NOT NULL", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("TOP", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void OneStatementServesEveryStore_WhenEachHasItsOwnName()
+    {
+        StoreScopeInfo alice = Store("alice@example.com", "1a"), archive = Store("Archive", "2b");
+        CountingClient client = new(new()
+        {
+            [User] = new (string?, long)[]
+            {
+                ("/alice@example.com/Inbox", 7), ("/alice@example.com/Inbox/Sub", 2), ("/Archive/Inbox", 5), ("/alice@example.com", 1),
+            },
+        });
+
+        IndexFolderCounts counts = IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { alice, archive }, maxFolders: 10);
+
+        Assert.Single(client.Statements);
+        Assert.Equal(7, counts.Of(alice)["Inbox"]);
+        Assert.Equal(2, counts.Of(alice)["inbox/sub"]);
+        Assert.Equal(1, counts.Of(alice)[string.Empty]);
+        Assert.Equal(5, counts.Of(archive)["Inbox"]);
+        Assert.Equal((15L, 0L, false), (counts.Total, counts.Unplaced, counts.Cut));
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TwoIndexStoresOfOneName_AreCountedApart_ByTheScopeThatCarriesTheirHash()
+    {
+        // A rebuilt data file's old copy beside the live one: the same folder paths under both.
+        StoreScopeInfo live = Store("alice@example.com", "1a"), copy = Store("alice@example.com", "9b"), other = Store("Archive", "2b");
+        CountingClient client = new(new()
+        {
+            [User] = new (string?, long)[] { ("/alice@example.com/Inbox", 12), ("/Archive/Inbox", 5) },
+            [live.StorePrefix] = new (string?, long)[] { ("/alice@example.com/Inbox", 7) },
+            [copy.StorePrefix] = new (string?, long)[] { ("/alice@example.com/Inbox", 5) },
+        });
+
+        IndexFolderCounts counts = IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { live, copy, other }, maxFolders: 10);
+
+        Assert.Equal(3, client.Statements.Count);
+        Assert.Equal(7, counts.Of(live)["Inbox"]);
+        Assert.Equal(5, counts.Of(copy)["Inbox"]);
+        Assert.Equal(5, counts.Of(other)["Inbox"]);
+        Assert.Equal(17, counts.Total);
+    }
+
+    [Fact]
+    public void AStoreNameIsMatchedWhole_AndTheLongerOneFirst()
+    {
+        StoreScopeInfo a = Store("a", "1"), ab = Store("a%2Fb", "2");
+        IndexFolderCounts counts = IndexFolderCounts.Place(
+            new[] { Count("/a/b/Inbox", 3), Count("/a/Inbox", 4), Count("/ab/Inbox", 5), Count(null, 6) }, new[] { a, ab }, NoneApart);
+
+        Assert.Equal(3, counts.Of(ab)["Inbox"]);
+        Assert.Equal(new[] { "Inbox" }, counts.Of(a).Keys);
+        Assert.Equal(4, counts.Of(a)["Inbox"]);
+
+        // Another store's folder and a row without a path belong to no store asked for: said, never guessed.
+        Assert.Equal(11, counts.Unplaced);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void MoreFoldersThanWereRead_IsSaid()
+    {
+        StoreScopeInfo a = Store("a", "1");
+        CountingClient client = new(new() { [User] = new (string?, long)[] { ("/a/1", 1), ("/a/2", 1), ("/a/3", 1) } });
+        Assert.True(IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { a }, maxFolders: 2).Cut);
+        Assert.False(IndexFolderCounts.Read(new IndexSearchService(client), User, new[] { a }, maxFolders: 3).Cut);
+    }
+
+    [Fact]
+    public void ASharedMailbox_IsFoundUnderTheAccountThatHoldsItsFolders()
+    {
+        StoreScopeInfo alice = Store("alice@example.com", "1a"), bob = Store("bob@example.com", "2b");
+        IndexFolderCounts counts = IndexFolderCounts.Place(
+            new[] { Count("/alice@example.com/Inbox", 1), Count("/bob@example.com/Sales/Inbox", 4), Count("/alice@example.com/Sales team/Inbox", 2) },
+            new[] { alice, bob }, NoneApart);
+
+        Assert.Equal(new[] { bob.StorePrefix }, counts.StoresHolding("Sales"));
+        Assert.Empty(counts.StoresHolding("Support"));
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void OnlyTheCountPerFolder_GoesThroughTheCountingClient()
+    {
+        // System.Data.OleDb cannot read a GROUP ON answer, so production counts through ADODB and asks the rest as before.
+        CountingClient counting = new(new() { [User] = new (string?, long)[] { ("/a/Inbox", 3) } });
+        CountingClient others = new(new() { [User + "a($1)"] = Array.Empty<(string?, long)>() });
+        IndexSearchService index = new(others, counting);
+
+        Assert.Equal(3, Assert.Single(index.CountItemsPerFolder(User, 10, out _)).Items);
+        Assert.Empty(index.ReadFolderRows(User + "a($1)", "/a/Inbox"));
+
+        Assert.StartsWith("GROUP ON", Assert.Single(counting.Statements), StringComparison.Ordinal);
+        Assert.StartsWith("SELECT", Assert.Single(others.Statements), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AnAnswerWithoutACount_IsRefused()
+    {
+        StubIndexClient client = new(Array.Empty<string>(), new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc))
+        {
+            SearchRows = IndexRows.One("System.ItemFolderPathDisplay", "/a/Inbox"),
+        };
+        Assert.Throws<InvalidOperationException>(() => new IndexSearchService(client).CountItemsPerFolder(User, 10, out _));
+    }
+
+    [Fact]
+    public void AFoldersRows_ComeOverInUtc_WhateverZoneThePcIsIn()
+    {
+        DateTime received = new(2026, 7, 1, 12, 30, 15, DateTimeKind.Unspecified);
+        StubIndexClient client = new(Array.Empty<string>(), received)
+        {
+            SearchRows = new[]
+            {
+                (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["SYSTEM.SUBJECT"] = "Offer", ["SYSTEM.SIZE"] = 2048m, ["SYSTEM.MESSAGE.DATERECEIVED"] = received, ["SYSTEM.DATEMODIFIED"] = null,
+                },
+            },
+        };
+
+        IndexFolderRow row = Assert.Single(new IndexSearchService(client).ReadFolderRows(User + "a($1)", "/a/Inbox"));
+        Assert.Equal(("Offer", 2048L), (row.Subject, row.Size));
+        Assert.Equal(DateTime.SpecifyKind(received, DateTimeKind.Utc), row.ReceivedUtc);
+        Assert.Equal(DateTimeKind.Utc, row.ReceivedUtc!.Value.Kind);
+        Assert.Null(row.ModifiedUtc);
+    }
+}

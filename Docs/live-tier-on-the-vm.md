@@ -4333,6 +4333,47 @@ So on this cached Exchange store, `Delete()` on the object `Move` hands back lea
 put it, under the same id, and the item opened afresh from the folder goes at once. Why Outlook does that is
 not established.
 
+**Disconnected, and no sign-in had lapsed: the VM had no network (2026-12-28).** In the night both accounts read
+`ExchangeConnectionMode` 400, twelve days after the VM's last run, and nothing on its screen asked for a
+sign-in. Taken in this order at 10:50:
+
+1. The guest held the address of 2026-12-16, its lease run out on 2026-12-17, and its gateway did not answer.
+   Hyper-V's Default Switch had another range of addresses since the host's restart of 2026-12-26. Neither
+   Microsoft 365 name resolved.
+2. `ipconfig /renew`, and `/release` with `/renew` after it: no answer from the DHCP server, event 1001 with
+   0x79, 122 s.
+3. `Restart-NetAdapter -Name Ethernet` on the guest, over PowerShell Direct, which does not use its network: an
+   address in the new range after 6 s, and both names resolved.
+4. `host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, 11:02: both accounts `SIGNED-IN` at mode 700, nothing typed.
+
+**So the network is the first thing to look at**, and since that day the script does it itself, in every mode and
+so before every live run: it asks the guest whether it reaches `login.microsoftonline.com` and
+`outlook.office365.com`, restarts the adapter once when it does not, and ends with `NO NETWORK` when that does
+not help. After a restart of the adapter the preflight waits five minutes for an account to connect, not one.
+
+**The live runs of 2026-12-28**, for the release (both `ec21c45`, carried forward, the VM saved after each):
+
+| Run | Filter | Total | Passed | Failed | Suite |
+| --- | --- | --- | --- | --- | --- |
+| `20261228-111358-exchange-ec21c45a321a` | the whole write filter | 161 | 160 | 1 | 37 min 2 s |
+| `20261228-123420-exchange-ec21c45a321a` | narrowed to `LiveMoveArchiveTests` | 2 | 2 | 0 | 1 min 46 s |
+
+Of the 160, 104 did their work, 54 wrote NOT RUN - 52 measurements that run only when a run selects them alone,
+the crash hunt, and `LiveDraftsLeaveAsNormalMailTests`, which needs a server that keeps a mail as it left - and 2
+proved nothing for want of a case. The one red, `LiveMoveArchiveTests.MoveChain_...`, never got to its moves: the
+mail it sends itself first was not in the Inbox after 180 s. Alone it passed. Where that mail was is not known,
+because the clean-up took it away before anything looked; the waits that run printed were 12.7 s and 14.2 s. The
+wait now says after 180 s in which folder the mail is, asks Outlook to deliver again, and goes on to ten minutes
+where mail really leaves the machine (`T2/LiveInboxArrival.cs`).
+
+**The call that ends Outlook: never ask Outlook's own store object for all its properties (2026-12-28).** From
+another process, `IMAPIProp::GetProps` with no list of properties, on the MAPI store that `Store.MAPIOBJECT` hands
+over, ended `OUTLOOK.EXE` (16.0.17932) both times it was made, once for each cached mailbox: 0xC0000005, a read
+through a null pointer inside `OUTLOOK.EXE`, called from `OLMAPI32.DLL`; the caller got 0x800706BE after 19 and
+12 s (`20261228-131127-exchange-2dc7002b7a5c`, a measurement on no branch). No mail was lost. The same question
+to a store that the process opened in a MAPI session of its own, on the server, was answered in about 0.1 s.
+Nothing in OutlookAI, its tools or its testbed uses `MAPIOBJECT`.
+
 ### 4.5 The frozen guest clocks - both Outlook guests, 2026-10-03 (Q130 (a) and (b))
 
 **Why this section exists.** The maintainer's answer of 2026-10-03 to Q130
