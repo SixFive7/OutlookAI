@@ -97,7 +97,7 @@ public sealed class KeepAllMailTests
 
         Assert.Equal("needs_yes", shown.Status);
         Assert.StartsWith("Nothing was changed yet. The account of 'alice@example.com' would be set to keep all its mail on this PC", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, searches in this mailbox still refuse.", shown.Message, StringComparison.Ordinal);
+        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", shown.Message, StringComparison.Ordinal);
         Assert.Contains(KeepAllMail.NotMeasured, shown.Message, StringComparison.Ordinal);
         Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", shown.Message, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
@@ -116,6 +116,7 @@ public sealed class KeepAllMailTests
 
         Assert.Equal("done", done.Status);
         Assert.StartsWith("The account of 'alice@example.com' is set to keep all its mail on this PC (it was 1 year). The user has to restart Outlook now. ", done.Message, StringComparison.Ordinal);
+        Assert.Contains(SearchRefusalTexts.CanRunUnseen, done.Message, StringComparison.Ordinal);
         Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", done.Message, StringComparison.Ordinal);
         Assert.StartsWith("Do not restart Outlook yourself", Assert.Single(done.Advice!), StringComparison.Ordinal);
         Assert.Equal((0, 0), scene.World.Profile.PeriodOf(scene.Section));
@@ -123,7 +124,7 @@ public sealed class KeepAllMailTests
 
         SearchRefusedException waits = Refused(scene.Service);
         Assert.Equal(("outlookNotRestarted", null, null), (waits.Refusal.Reason, waits.Refusal.Repair, waits.Refusal.LeaveOut));
-        Assert.Contains("The user has to restart Outlook.", waits.Message, StringComparison.Ordinal);
+        Assert.Contains("The user has to restart Outlook. " + SearchRefusalTexts.CanRunUnseen, waits.Message, StringComparison.Ordinal);
 
         // Once more changes nothing.
         SearchFixRefusedException again = scene.NotSet();
@@ -189,14 +190,103 @@ public sealed class KeepAllMailTests
         Assert.Equal("outlookNotRestarted", Refused(scene.Service).Refusal.Reason);
     }
 
+    /// <summary>
+    /// The Outlook that runs can be a new one and still older than the change: it waits for a restart nobody can see. So the days
+    /// do not run from its start, which would end them before they began.
+    /// </summary>
     [Fact]
-    public void AnAccountThatHasAlwaysKeptEverything_IsNotSpokenOf_AndNothingIsNotedOfIt()
+    public void AChangeByHandUnderAnOutlookThatHasRunForDays_IsSpokenOfAsWell()
+    {
+        using Scene scene = new();
+        Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        scene.World.RestartOutlook();
+        scene.World.Now += TimeSpan.FromDays(4);
+        scene.SetByHand(0);
+
+        Assert.Equal(StillFetching, scene.StillComing());
+        scene.World.Now += TimeSpan.FromDays(3) - TimeSpan.FromTicks(1);
+        Assert.Equal(StillFetching, scene.StillComing());
+        scene.World.Now += TimeSpan.FromTicks(1);
+        Assert.Null(scene.StillComing());
+    }
+
+    /// <summary>
+    /// A new PC: the account keeps everything from its first day, so no check ever saw it shorter, and whenever the first download
+    /// pauses both sides hold the same mails. The age of the data file says it, for the shared mailboxes in that file too.
+    /// </summary>
+    [Fact]
+    public void AnAccountThatHasAlwaysKeptEverything_IsSpokenOfWhileItsDataFileIsNew_AndNothingIsNotedOfIt()
     {
         using Scene scene = new(months: 0);
+        Mailbox sales = scene.World.Shared("Sales", "AA20", scene.Account);
+        sales.Holding(scene.World, "Inbox", 2);
         Assert.Equal(new[] { "invoice one" }, Subjects(scene.Service.Search(Request())));
+        Assert.Null(scene.StillComing());
+
+        List<string> asked = new();
+        scene.World.DataFileMade = file =>
+        {
+            asked.Add(file);
+            return Noon;
+        };
+        Assert.Equal(StillFetching, scene.StillComing());
+        Assert.Equal(StillFetching.Replace(Alice, "Sales", StringComparison.Ordinal), scene.StillComing(sales));
+        Assert.Equal(@"C:\Data\alice@example.com.ost", Assert.Single(asked.Distinct()));
+        scene.World.Now += TimeSpan.FromDays(3) - TimeSpan.FromTicks(1);
+        Assert.Equal(StillFetching, scene.StillComing());
+
+        scene.World.Now += TimeSpan.FromTicks(1);
         Assert.Null(scene.StillComing());
         Assert.Empty(scene.World.PeriodNotes.Notes);
     }
+
+    /// <summary>The age of the file adds a sentence and never takes an answer away: where it does not read there is none.</summary>
+    [Fact]
+    public void ADataFileWhoseAgeIsNotKnown_IsNotCalledNew()
+    {
+        using Scene scene = new(months: 0);
+        scene.World.DataFileMade = _ => throw new UnauthorizedAccessException("Access is denied.");
+        Assert.Null(scene.StillComing());
+
+        OfflinePeriodHistory history = new(new OfflinePeriodNotesInMemory(), Array.Empty<ProcessStamp>, Noon, _ => Noon);
+        Assert.Equal((false, false, true), (history.IsNew(null), history.IsNew(" "), history.IsNew(@"C:\Data\new.ost")));
+    }
+
+    /// <summary>
+    /// The user leaves a mailbox out whose first mail is still to come. At the first pause of the download it looks complete, and
+    /// between two pauses it would make every search over everything refuse, with no way to leave it out again.
+    /// </summary>
+    [Fact]
+    public void AMailboxLeftOutDuringItsFirstDownload_StaysOutUntilItsOlderMailIsHere_OrTheUserTakesItBack()
+    {
+        using Scene scene = new(months: 0);
+        PutArchive(scene.World);
+        LeftOutInMemory leftOut = new(scene.Account);
+        scene.Service.LeftOut = leftOut;
+        scene.World.DataFileMade = _ => Noon.AddHours(-1);
+
+        SearchOutcome answer = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice of the archive" }, Subjects(answer));
+        Assert.Equal(Alice, Assert.Single(answer.NotSearched!).Store);
+        SearchRefusedException alone = Refused(scene.Service, Request(scene.Account.Id));
+        Assert.Equal("leftOut", alone.Refusal.Reason);
+        Assert.Contains("Not all its mail can be searched yet. It takes part again by itself as soon as all its mail can be searched.", alone.Message, StringComparison.Ordinal);
+
+        // The user can have it sooner, and is told what may be missing.
+        LeftOutMailbox mark = Assert.Single(leftOut.Marks);
+        Assert.Equal("done", scene.Service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = scene.Account.Id, Undo = true }).Status);
+        Assert.Equal(StillFetching, scene.StillComing());
+
+        leftOut.LeaveOut(mark);
+        scene.World.Now += TimeSpan.FromDays(3);
+        answer = scene.Service.Search(Request());
+        Assert.Equal(new[] { "invoice of the archive", "invoice one" }, Subjects(answer).Order(StringComparer.Ordinal));
+        Assert.Null(answer.NotSearched);
+        Assert.Empty(leftOut.Marks);
+    }
+
+    private static void PutArchive(SearchWorld world) =>
+        world.PutIndexed(world.DataFile("Archive").Holding(world, "Inbox", 2), "invoice of the archive", Noon.AddDays(-3));
 
     /// <summary>A shared mailbox can become whole by its own setting, while the account that opened it keeps a year.</summary>
     [Fact]
@@ -251,7 +341,7 @@ public sealed class KeepAllMailTests
     }
 
     [Fact]
-    public void AnOutlookThatIsStillClosing_HoldsTheMailboxBack_AndTheYoungestOneCountsAsTheRestart()
+    public void AnOutlookThatIsStillClosing_HoldsTheMailboxBack_AndTheDaysRunFromTheLookThatFindsItGone()
     {
         OfflinePeriodNotesInMemory notes = new();
         List<ProcessStamp> outlooks = new() { new ProcessStamp(10, Noon.Ticks) };
@@ -269,8 +359,8 @@ public sealed class KeepAllMailTests
         outlooks.RemoveAt(0);
         outlooks.Add(new ProcessStamp(12, Noon.AddHours(4).Ticks));
         Assert.Equal(OfflinePeriodPhase.StillComing, Look(true, Noon.AddHours(5)));
-        Assert.Equal(OfflinePeriodPhase.StillComing, Look(true, Noon.AddHours(4).AddDays(3).AddTicks(-1)));
-        Assert.Equal(OfflinePeriodPhase.Settled, Look(true, Noon.AddHours(4).AddDays(3)));
+        Assert.Equal(OfflinePeriodPhase.StillComing, Look(true, Noon.AddHours(5).AddDays(3).AddTicks(-1)));
+        Assert.Equal(OfflinePeriodPhase.Settled, Look(true, Noon.AddHours(5).AddDays(3)));
         Assert.Empty(notes.Notes);
     }
 

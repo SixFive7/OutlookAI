@@ -18,7 +18,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             "Whether Outlook really downloads the older mail after this change was never measured.";
 
         private const string AfterTheRestart =
-            "Until Outlook has been restarted, searches in this mailbox still refuse. After that Outlook downloads the older mail from the server, which can take hours "
+            "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook downloads the older mail from the server, which can take hours "
             + "and a lot of disk space. " + NotMeasured + " Outlook does not say when it is done, so for three days after the restart every answer says that older mail can "
             + "still be missing from it.";
 
@@ -84,7 +84,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 case AccountOfflinePeriodOutcome.Written:
                 case AccountOfflinePeriodOutcome.AlreadySet:
-                    return Outcome("done", "The account of " + name + " is set to keep all its mail on this PC" + Before(written) + ". The user has to restart Outlook now. " + AfterTheRestart);
+                    return Outcome("done", "The account of " + name + " is set to keep all its mail on this PC" + Before(written) + ". The user has to restart Outlook now. " + SearchRefusalTexts.CanRunUnseen + " " + AfterTheRestart);
                 case AccountOfflinePeriodOutcome.HalfWritten:
                 case AccountOfflinePeriodOutcome.ReadBackMismatch:
                     return Outcome("partly_done", written.Message + " The user should set it in Outlook instead. " + ByHand);

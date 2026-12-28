@@ -9,6 +9,9 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class LeftOutTexts
     {
+        /// <summary>When it ends. Not as soon as it can be searched in part: while Outlook may still be fetching its older mail it stays out.</summary>
+        public const string BackByItself = "It takes part again by itself as soon as all its mail can be searched";
+
         /// <summary>
         /// Why a mailbox cannot be searched, as a clause, for a refusal's reason word (<c>SearchRemedies</c>): every reason a
         /// mailbox can be left out for has one. Another word stays as it is.

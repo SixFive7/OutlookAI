@@ -57,7 +57,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 throw new SearchFixRefusedException(
                     AlreadyLeftOutReason,
                     name + " is left out of searches already, since " + mark.SinceUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ", because "
-                    + LeftOutTexts.Why(mark.Reason) + ". It takes part again by itself as soon as it can be searched.");
+                    + LeftOutTexts.Why(mark.Reason) + ". " + LeftOutTexts.BackByItself + ".");
             }
 
             MailboxStanding standing = OneToLeaveOut(store, name, request.OtherFixRefused);
@@ -72,7 +72,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 State = reason + "|" + missing,
                 WhatHappens = name + " would be left out of searches, because " + LeftOutTexts.Why(reason) + ". "
                     + (mails == null ? "How many mails it holds could not be read" : "Outlook counts " + SearchRefusalTexts.Count(mails.Value, "mail") + " in it")
-                    + ". Every answer would then name " + name + " as not searched. It takes part again by itself as soon as it can be searched, and the "
+                    + ". Every answer would then name " + name + " as not searched. " + LeftOutTexts.BackByItself + ", and the "
                     + "user can take it back sooner in OutlookAI Settings. Nothing in the mailbox changes.",
             };
         }
@@ -107,8 +107,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 Fix = Name,
                 Status = "done",
-                Message = name + " is left out of searches from now on, because " + LeftOutTexts.Why(reason)
-                    + ". It takes part again by itself as soon as it can be searched.",
+                Message = name + " is left out of searches from now on, because " + LeftOutTexts.Why(reason) + ". " + LeftOutTexts.BackByItself + ".",
                 Advice = new[]
                 {
                     "Do the search again. It names " + name + " in notSearched: say so with the result.",

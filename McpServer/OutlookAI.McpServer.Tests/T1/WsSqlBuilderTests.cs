@@ -45,7 +45,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(BaseQuery());
 
         Assert.StartsWith("SELECT TOP 25 ", sql, StringComparison.Ordinal);
-        Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND " + InTwo(Forms("factuur")) + " ORDER BY", WhereClause(sql), StringComparison.Ordinal);
+        Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND " + InThree(Forms("factuur")) + " ORDER BY", WhereClause(sql), StringComparison.Ordinal);
 
         // Soak fix 16: under a mapi SCOPE the default (attachment-bearing) shape emits NO
         // Kind predicate at all. An attachment-content row carries the ATTACHMENT's kind,
@@ -122,8 +122,8 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(query);
 
         Assert.EndsWith(
-            " AND " + InTwo(condition.Replace("{0}", "\"balans*\" OR FORMSOF(INFLECTIONAL,\"balans\")", StringComparison.Ordinal)) + " AND "
-            + InTwo(condition.Replace("{0}", "\"energie*\" OR FORMSOF(INFLECTIONAL,\"energie\")", StringComparison.Ordinal)) + " ORDER BY System.Message.DateReceived DESC",
+            " AND " + InThree(condition.Replace("{0}", "\"balans*\" OR FORMSOF(INFLECTIONAL,\"balans\")", StringComparison.Ordinal)) + " AND "
+            + InThree(condition.Replace("{0}", "\"energie*\" OR FORMSOF(INFLECTIONAL,\"energie\")", StringComparison.Ordinal)) + " ORDER BY System.Message.DateReceived DESC",
             sql,
             StringComparison.Ordinal);
         Assert.DoesNotContain("WITH (", sql, StringComparison.Ordinal);
@@ -142,7 +142,7 @@ public sealed class WsSqlBuilderTests
         query.Words = Words("factuur betaling \"laatste herinnering\"");
 
         Assert.Contains(
-            " AND " + InTwo(Forms("factuur")) + " AND " + InTwo(Forms("betaling")) + " AND CONTAINS(#G0, '\"laatste herinnering\"', 1031) ORDER BY",
+            " AND " + InThree(Forms("factuur")) + " AND " + InThree(Forms("betaling")) + " AND CONTAINS(#G0, '\"laatste herinnering\"', 1031) ORDER BY",
             WsSqlBuilder.Build(query),
             StringComparison.Ordinal);
     }
@@ -157,7 +157,7 @@ public sealed class WsSqlBuilderTests
 
         Assert.Contains(
             " AND " + InThree("((" + Forms("o") + " AND " + Forms("brien") + " AND " + Forms("txt") + ") OR CONTAINS(#G0, '\"o''brien.txt*\"'))")
-            + " AND " + InTwo(Forms("walnut")) + " ORDER BY",
+            + " AND " + InThree(Forms("walnut")) + " ORDER BY",
             WsSqlBuilder.Build(query),
             StringComparison.Ordinal);
     }
@@ -182,12 +182,12 @@ public sealed class WsSqlBuilderTests
     /// <summary>
     /// The language decides which forms a word has, and where Windows cuts one with a digit, an underscore or a mark
     /// (question 260, guest-q8-language-numbers.txt). Words in quotes have neither and are asked once; the others in the
-    /// language handed over and without one, and what can be cut in English as well.
+    /// language handed over, without one and in English: on a Dutch Windows, invoices finds a mail with invoice too.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData("\"annual report\"", "CONTAINS(#G0, '\"annual report\"')", 1)]
-    [InlineData("invoice", "CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")')", 2)]
+    [InlineData("invoice", "CONTAINS(#G0, '\"invoice*\" OR FORMSOF(INFLECTIONAL,\"invoice\")')", 3)]
     [InlineData("3.5", "CONTAINS(#G0, '\"3.5*\"')", 3)]
     [InlineData("2026", "CONTAINS(#G0, '\"2026*\"')", 3)]
     [InlineData("part_number", "CONTAINS(#G0, '\"part_number*\"')", 3)]
@@ -196,7 +196,7 @@ public sealed class WsSqlBuilderTests
     {
         var query = BaseQuery();
         query.Words = Words(typed);
-        string asked = languages switch { 1 => In(Language, condition), 2 => InTwo(condition), _ => InThree(condition) };
+        string asked = languages == 1 ? In(Language, condition) : InThree(condition);
         Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
 
         // English is asked once where it is the language handed over.
@@ -262,10 +262,7 @@ public sealed class WsSqlBuilderTests
 
     private static string In(int language, string condition) => condition.Replace("')", "', " + language + ")", StringComparison.Ordinal);
 
-    /// <summary>A condition written without a language, as a word of letters is asked.</summary>
-    private static string InTwo(string condition) => "(" + In(Language, condition) + " OR " + condition + ")";
-
-    /// <summary>A condition written without a language, as a word with a digit or a mark is asked.</summary>
+    /// <summary>A condition written without a language, as a word is asked that depends on it.</summary>
     private static string InThree(string condition) => "(" + In(Language, condition) + " OR " + condition + " OR " + In(1033, condition) + ")";
 
     // --------------------------------------------- how much one statement may ask
@@ -595,7 +592,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(query);
 
         Assert.StartsWith("SELECT TOP 100 ", sql, StringComparison.Ordinal);
-        Assert.Contains(InTwo(Forms("factuur")) + " AND " + InTwo(Forms("betaling")), sql, StringComparison.Ordinal);
+        Assert.Contains(InThree(Forms("factuur")) + " AND " + InThree(Forms("betaling")), sql, StringComparison.Ordinal);
         foreach (string column in WsSqlBuilder.SenderColumns)
         {
             Assert.Contains("CONTAINS(" + column + ", '\"billing*\"', 1031)", sql, StringComparison.Ordinal);
@@ -697,10 +694,10 @@ public sealed class WsSqlBuilderTests
     {
         foreach ((string typed, string condition) in new[]
         {
-            ("fac;DROP TABLE x", InThree("((" + Forms("fac") + " AND " + Forms("DROP") + ") OR CONTAINS(#G0, '\"fac;DROP*\"'))") + " AND " + InTwo(Forms("TABLE"))),
+            ("fac;DROP TABLE x", InThree("((" + Forms("fac") + " AND " + Forms("DROP") + ") OR CONTAINS(#G0, '\"fac;DROP*\"'))") + " AND " + InThree(Forms("TABLE"))),
             ("a')--b", "(((" + In(Language, Forms("a") + " AND " + Forms("b")) + ") OR CONTAINS(#G0, '\"a'')--b*\"', 1031)) OR "),
-            ("fac\"tuur", InTwo(Forms("fac")) + " AND " + InTwo(Forms("tuur"))),
-            ("*factuur", InTwo(Forms("factuur"))),
+            ("fac\"tuur", InThree(Forms("fac")) + " AND " + InThree(Forms("tuur"))),
+            ("*factuur", InThree(Forms("factuur"))),
         })
         {
             var query = BaseQuery();

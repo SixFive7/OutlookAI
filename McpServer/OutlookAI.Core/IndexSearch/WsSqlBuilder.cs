@@ -679,21 +679,23 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's. Without a number, which
-        /// is the user's regional format, a word whose other forms are asked too - Dutch ones, on an English Windows - and one
-        /// with a digit or a mark, which each language cuts in its own way. The latter in English as well: that is what found every
-        /// mail on the one PC measured, and its system's language, so it is not known which of the two it was. That goes once
-        /// the measurement QL (<c>Docs/research/q260-search-truth/</c>) says what decides how a mail is cut.
+        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's. A word whose other forms
+        /// are asked too, and one with a digit or a mark, which each language cuts in its own way, also without a number, which is the
+        /// user's regional format, and in English. The box asks one language, the keyboard's, and nothing here says which that was: so
+        /// the forms of these three are found, whichever of them it is - Dutch ones on an English Windows, and English ones on a
+        /// Dutch Windows. For a digit or a mark, English is what found every mail on the one PC measured, and its system's
+        /// language, so it is not known which of the two it was: the measurement QL (<c>Docs/research/q260-search-truth/</c>) says it.
         /// </summary>
         private static IEnumerable<int?> LanguagesOf(SearchWord word, int language, bool withForms)
         {
             yield return language;
-            if (word.HoldsDigitOrMark || (withForms && word.Pieces.Any(piece => OtherForms(word, piece) != null)))
+            if (!word.HoldsDigitOrMark && !(withForms && word.Pieces.Any(piece => OtherForms(word, piece) != null)))
             {
-                yield return null;
+                yield break;
             }
 
-            if (word.HoldsDigitOrMark && language != SearchLanguage.English)
+            yield return null;
+            if (language != SearchLanguage.English)
             {
                 yield return SearchLanguage.English;
             }

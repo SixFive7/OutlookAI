@@ -100,6 +100,14 @@ namespace OutlookAI.Core.Services.SearchFixes
             try
             {
                 dependants = RunningDependants();
+            }
+            catch (Win32Exception ex)
+            {
+                return new ServiceRestartResult(ServiceRestart.NotStarted, "the services that depend on it could not be listed: " + ex.Message);
+            }
+
+            try
+            {
                 using (Process? process = Process.Start(StartInfo(dependants)))
                 {
                     if (process == null)

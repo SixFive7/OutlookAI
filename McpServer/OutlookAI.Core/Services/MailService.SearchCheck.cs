@@ -743,7 +743,7 @@ namespace OutlookAI.Core.Services
                     // Which account opened a shared mailbox is not known, so it follows them all: those that use Exchange,
                     // because no other has such a period or opens such a mailbox.
                     ReadPeriods(
-                        mailbox, facts, account == null,
+                        mailbox, facts, store.FilePath, account == null,
                         account != null ? new[] { account.SmtpAddress } : connection.Accounts.Where(a => a.UsesExchange).Select(a => a.SmtpAddress).ToArray(),
                         periods, history!);
                 }
@@ -752,10 +752,11 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether Outlook keeps all of a mailbox on this PC, by the periods of the accounts it follows, and what is still to come of
-        /// it when one of those was shorter not long ago. A history that does not read makes it unknown.
+        /// it when one of those was shorter not long ago or its data file is new. A history that does not read makes it unknown.
         /// </summary>
         private static void ReadPeriods(
-            MailboxToJudge mailbox, MailboxFacts facts, bool shared, IReadOnlyList<string?> follows, MailboxOfflinePeriods periods, OfflinePeriodHistory history)
+            MailboxToJudge mailbox, MailboxFacts facts, string? dataFile, bool shared, IReadOnlyList<string?> follows, MailboxOfflinePeriods periods,
+            OfflinePeriodHistory history)
         {
             mailbox.PeriodByPolicy = periods.SetByPolicy;
             bool? keepsAll = shared ? periods.SharedMailboxKeepsAllMail(follows) : periods.KeepsAllMail(follows[0]);
@@ -786,7 +787,9 @@ namespace OutlookAI.Core.Services
 
             facts.WaitsForRestart = keepsAll == true && phase == OfflinePeriodPhase.WaitsForRestart;
             facts.KeepsAllMail = facts.WaitsForRestart ? false : keepsAll;
-            mailbox.StillComing = keepsAll == true && phase == OfflinePeriodPhase.StillComing ? SearchRefusalTexts.OlderMailStillComing(mailbox.Name) : null;
+            mailbox.StillComing = facts.KeepsAllMail == true && (phase == OfflinePeriodPhase.StillComing || history.IsNew(dataFile))
+                ? SearchRefusalTexts.OlderMailStillComing(mailbox.Name)
+                : null;
         }
 
         /// <summary>Why a mailbox was not counted, or not to its end, in outlook_health; a search takes the time it needs.</summary>

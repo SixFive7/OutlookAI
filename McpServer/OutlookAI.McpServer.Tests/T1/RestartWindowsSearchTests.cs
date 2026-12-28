@@ -296,7 +296,7 @@ public sealed class RestartWindowsSearchTests
     }
 
     [Theory]
-    [InlineData((int)ServiceRestart.DidNotStop, "was asked to stop and did not. Restarting the PC ends it.")]
+    [InlineData((int)ServiceRestart.DidNotStop, "did not stop. Restarting the PC ends it.")]
     [InlineData((int)ServiceRestart.DidNotStart, "was stopped and does not run again. The person at this PC can do it")]
     public void WhenItWentHalfWay_TheAnswerSaysWhichHalf(int comes, string says)
     {

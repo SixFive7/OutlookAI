@@ -668,8 +668,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The mailboxes left out that this search would cover, and which of them can be searched again: the cheap look first,
-        /// whether anything is known to stand against it, and the comparison of its folders only when nothing is. It names the
-        /// mailbox of <paramref name="scope"/> where only its folder is known.
+        /// whether anything is known to stand against it, and the comparison of its folders only when nothing is. One whose older mail
+        /// may still be coming stays out: each pause of the download looks complete, and between two of them it would make every search
+        /// over everything refuse. It names the mailbox of <paramref name="scope"/> where only its folder is known.
         /// </summary>
         private LeftOutHere LookAtLeftOut(SearchCheckScope scope)
         {
@@ -704,7 +705,8 @@ namespace OutlookAI.Core.Services
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)
             {
                 here.Add(mark, store!, standing.Mailboxes.Any(m =>
-                    m.CanAnswer && string.Equals(m.Compared.Mailbox.StoreEntryId, mark.StoreEntryId, StringComparison.OrdinalIgnoreCase)));
+                    m.CanAnswer && m.Compared.Mailbox.StillComing == null
+                    && string.Equals(m.Compared.Mailbox.StoreEntryId, mark.StoreEntryId, StringComparison.OrdinalIgnoreCase)));
             }
 
             return here;

@@ -43,19 +43,20 @@ namespace OutlookAI.Core.Services.SearchFixes
                     "Nothing was changed: " + where + " is the folder these mails are moved to, or stands in it, and searches leave it out already.");
             }
 
-            IReadOnlyList<MissingMailView> mails = UnreadableIn(folder, where, request.FolderId!);
+            IReadOnlyList<MissingMailView> mails = UnreadableIn(folder, where, request.FolderId!, out int behindTheRefusal);
+            string? warning = SearchRefusalTexts.WarningOf(behindTheRefusal);
             return new SearchFixPlan
             {
                 Target = OutlookIds.FolderIdFromEntryId(folder.EntryId) ?? folder.EntryId,
                 State = string.Join(",", mails.Select(m => m.EntryId.ToUpperInvariant()).OrderBy(id => id, StringComparer.Ordinal)),
                 Mails = mails,
-                AlwaysAsks = SearchRefusalTexts.WarningOf(mails.Count) != null,
+                AlwaysAsks = warning != null,
                 WhatHappens = SearchRefusalTexts.Join(
                     SearchRefusalTexts.Count(mails.Count, "mail") + " in " + where + " that Windows Search cannot read would be moved to the folder " + Aside
                         + " at the top of the same mailbox, which is made when it is not there: " + SearchRefusalTexts.Named(mails) + ".",
                     "Searches leave that folder out and say how many mails stand in it, so that they can answer for the rest. Nothing is deleted, and move_mail puts "
                         + (mails.Count == 1 ? "it" : "each of them") + " back." + NotAMail,
-                    SearchRefusalTexts.WarningOf(mails.Count)),
+                    warning),
             };
         }
 
@@ -109,9 +110,10 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>
         /// The mails the index lacks, of this one folder. Twice, from both sides: the look says that Windows Search has had its
         /// time for them, and the list made now says that they still stand there and are still missing. A mail that came in
-        /// between the two is in only one of them.
+        /// between the two is in only one of them. <paramref name="behindTheRefusal"/> counts them over every folder the index files
+        /// as this one, as the refusal did: what so many mean does not change with the folder they stand in.
         /// </summary>
-        private IReadOnlyList<MissingMailView> UnreadableIn(ComFolderDetail folder, string where, string folderId)
+        private IReadOnlyList<MissingMailView> UnreadableIn(ComFolderDetail folder, string where, string folderId, out int behindTheRefusal)
         {
             SearchStanding standing = _mail.LookAt(new SearchCheckScope
             {
@@ -137,6 +139,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             }
 
             var known = new HashSet<string>(mailbox.Missing!.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+            behindTheRefusal = known.Count;
             ILookup<bool, MissingMailView> missing = _mail.FindMissingMails(folderId).Missing.Where(m => known.Contains(m.EntryId)).ToLookup(StandsElsewhere);
             if (missing[false].Any())
             {
