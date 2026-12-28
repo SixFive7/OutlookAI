@@ -8,40 +8,41 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// outlook_health's registration.registerAi block (Q246, Q250, Q252): what OutlookAI Settings keep each app
-/// at, the reading every process shares, at most ten minutes old, and each app's last check - built from
-/// inputs handed in, so no test reads this machine's registry or starts RegisterAI. outlook_health itself
+/// outlook_health's registration.registerAi block (Q246, Q250, Q252): the reading every process shares, at
+/// most ten minutes old, with a row for every app RegisterAI knows; the apps a person switched off; and each
+/// app's last check - built from inputs handed in, so no test reads this machine's registry or starts RegisterAI. outlook_health itself
 /// never runs RegisterAI; that rule is <see cref="McpClientStatusCacheTests"/>'s.
 /// </summary>
 public sealed class RegisterAiHealthTests
 {
     private static readonly DateTime ReadAt = new DateTime(2026, 12, 15, 9, 30, 0, DateTimeKind.Utc);
 
-    private static readonly McpClientSettings Defaults = McpClientSettingsStore.From(null, null, null, null);
+    private static readonly McpClientSettings Defaults = new McpClientSettings();
 
-    private static readonly IReadOnlyDictionary<string, McpClientPassReport?> NoPasses = new Dictionary<string, McpClientPassReport?>();
+    private static readonly IReadOnlyList<McpClientPassReport> NoPasses = Array.Empty<McpClientPassReport>();
 
-    private static McpClientStatusReading Reading() => new McpClientStatusReading(
-        Docs.Tool,
-        true,
-        null,
-        new[]
-        {
-            new McpClientReading("claude-code", "ours", "${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe", Docs.Server, Docs.ClaudePath, Docs.ClaudeConfig, null, Array.Empty<string>()),
-            new McpClientReading("codex", "ours", Docs.Server, Docs.Server, Docs.CodexPath, Docs.CodexConfig, null, Array.Empty<string>(), "prompt"),
-        });
+    /// <summary>What RegisterAI reads on a PC with Codex's entry asking, Claude Code's switched off by a rule, and no DeepSeek Harness.</summary>
+    private static McpClientStatusReading Reading()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = Docs.Server;
+        tool.Claude.Standing = "A rule of the project wins over the approval.";
+        tool.Codex.Command = Docs.Server;
+        tool.Codex.Line = "prompt";
+        tool.DeepSeek.Found = false;
+        return McpClientRegistrar.ReadStatus(Docs.InstallDir, tool);
+    }
 
     [Fact]
-    public void AFreshReadingIsShownWithItsTime_EachAppsSetting_AndEachAppsLastCheck()
+    public void AFreshReadingIsShownWithItsTime_WithEveryAppsName_TheSwitchesAndEachAppsLastCheck()
     {
-        var last = new McpClientPassReport(McpClientPass.Update, McpClientOutcome.AlreadyRegistered, "none", "Left as it is.", Docs.Server, Docs.CodexPath,
+        var last = new McpClientPassReport("codex", "Codex", McpClientPass.Update, McpClientOutcome.AlreadyRegistered, "none", "Left as it is.", Docs.Server,
             new DateTime(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc));
-        var launch = new McpClientPassReport(McpClientPass.Launch, McpClientOutcome.AlreadyRegistered, null, "Nothing was written.", Docs.Server, null,
+        var problem = new McpClientPassReport("", "", McpClientPass.Launch, McpClientOutcome.NotAttempted, null, "Nothing was run.", null,
             new DateTime(2026, 12, 15, 9, 5, 0, DateTimeKind.Utc));
-        var passes = new Dictionary<string, McpClientPassReport?> { [McpClients.Codex] = last, [McpClients.ClaudeCode] = launch };
-        var settings = new McpClientSettings(false, true, true, null, null);
 
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(Reading(), ReadAt, true, false), settings, passes);
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(Reading(), ReadAt, true, false),
+            new McpClientSettings(new[] { "claude-code" }, true), new[] { last }, problem);
 
         Assert.True(view.Answered);
         Assert.Null(view.Problem);
@@ -49,49 +50,44 @@ public sealed class RegisterAiHealthTests
         Assert.Equal("2026-12-15T09:30:00.0000000Z", view.ReadUtc);
         Assert.Equal(Docs.Tool, view.Path);
         Assert.Equal(Docs.InstallDir, view.InstallDir);
-        Assert.Equal(new[] { "claude-code", "codex" }, view.Clients!.Select(c => c.Client));
-        RegisterAiClientHealthView codex = view.Clients!.Single(c => c.Client == "codex");
-        Assert.Equal("ours", codex.State);
-        Assert.Equal(Docs.Server, codex.Command);
-        Assert.Equal(Docs.CodexPath, codex.ClientPath);
+        Assert.Equal(new[] { ("claude-code", "Claude Code", "ours"), ("codex", "Codex", "ours"), ("deepseek-harness", "DeepSeek Harness", "absent") }, view.Clients!.Select(c => (c.Client, c.Name, c.State)));
+        Assert.Equal("A rule of the project wins over the approval.", Assert.Single(view.Clients![0].Advice!));
+        RegisterAiClientHealthView codex = view.Clients![1];
+        Assert.Equal((Docs.Server, "prompt"), (codex.Command, codex.ToolApproval));
+        Assert.NotNull(codex.ClientPath);
         Assert.Null(codex.Advice);
-        Assert.Equal("prompt", codex.ToolApproval);
-        Assert.Null(view.Clients!.Single(c => c.Client == "claude-code").ToolApproval);
+        Assert.Null(codex.Error);
+        Assert.Null(view.Clients![2].ClientPath);
 
-        Assert.Equal(new[] { "claude-code", "codex" }, view.Settings!.Select(s => s.Client));
-        Assert.False(view.Settings!.Single(s => s.Client == "claude-code").Registered);
-        Assert.True(view.Settings!.Single(s => s.Client == "codex").Registered);
-        // One switch for every app: each row shows it.
-        Assert.All(view.Settings!, s => Assert.Equal("approve", s.ToolApproval));
+        Assert.Equal("claude-code", Assert.Single(view.SwitchedOff!));
+        Assert.Equal("approve", view.ToolApproval);
 
-        Assert.Equal(new[] { "claude-code", "codex" }, view.LastPasses!.Select(p => p.Client));
-        RegisterAiPassHealthView codexPass = view.LastPasses!.Single(p => p.Client == "codex");
-        Assert.Equal("update", codexPass.Pass);
-        Assert.Equal("already_registered", codexPass.Outcome);
-        Assert.Equal("none", codexPass.Action);
-        Assert.Equal("2026-12-15T09:00:00.0000000Z", codexPass.Utc);
-        Assert.Equal("launch", view.LastPasses!.Single(p => p.Client == "claude-code").Pass);
+        RegisterAiPassHealthView pass = Assert.Single(view.LastPasses!);
+        Assert.Equal(("codex", "Codex", "update", "already_registered", "none", "2026-12-15T09:00:00.0000000Z"), (pass.Client, pass.Name, pass.Pass, pass.Outcome, pass.Action, pass.Utc));
+        Assert.Equal((null, null, "launch", "not_attempted", "Nothing was run."), (view.LastProblem!.Client, view.LastProblem.Name, view.LastProblem.Pass, view.LastProblem.Outcome, view.LastProblem.Detail));
     }
 
     /// <summary>The settings and the records come from the registry, not from RegisterAI, so they are there whatever the reading is.</summary>
     [Fact]
-    public void TheSettingsAreThereWithoutAReading_AndNoRecordIsNoList()
+    public void TheSettingsAreThereWithoutAReading_AndNothingToSayIsNoList()
     {
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, null, false, true), Defaults, NoPasses);
+        var none = new McpClientStatusSnapshot(null, null, false, true);
+
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, none, Defaults, NoPasses, null);
 
         Assert.Null(view.Clients);
         Assert.Null(view.LastPasses);
-        Assert.All(view.Settings!, s => Assert.True(s.Registered));
-        Assert.All(view.Settings!, s => Assert.Equal(McpClientSettings.NobodyChose, s.ToolApproval));
-        Assert.All(HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, null, false, true), McpClientSettingsStore.From(null, null, null, 0), NoPasses).Settings!,
-            s => Assert.Equal("unset", s.ToolApproval));
+        Assert.Null(view.LastProblem);
+        Assert.Null(view.SwitchedOff);
+        Assert.Equal(McpClientSettings.NobodyChose, view.ToolApproval);
+        Assert.Equal("unset", HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, none, new McpClientSettings(null, false), NoPasses, null).ToolApproval);
     }
 
     /// <summary>The coordinator's rule of 2026-12-15: nothing older than ten minutes is shown as what an app holds.</summary>
     [Fact]
     public void AnOlderReadingIsNotShown_AndTheBlockSaysANewOneIsBeingTaken()
     {
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, ReadAt, false, true), Defaults, NoPasses);
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, ReadAt, false, true), Defaults, NoPasses, null);
 
         Assert.False(view.Answered);
         Assert.Null(view.Clients);
@@ -104,7 +100,7 @@ public sealed class RegisterAiHealthTests
     [Fact]
     public void NoReadingYetSaysSo()
     {
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, null, false, true), Defaults, NoPasses);
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(null, null, false, true), Defaults, NoPasses, null);
 
         Assert.Null(view.ReadUtc);
         Assert.Null(view.Clients);
@@ -114,22 +110,21 @@ public sealed class RegisterAiHealthTests
     [Fact]
     public void NoInstallFolderAsksNothing_AndSaysSo()
     {
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(null, null, null, Defaults, NoPasses);
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(null, null, null, Defaults, NoPasses, null);
 
         Assert.False(view.Answered);
         Assert.Null(view.Clients);
         Assert.Null(view.Path);
         Assert.Null(view.LastPasses);
-        Assert.Equal(2, view.Settings!.Count);
         Assert.Contains("no installed OutlookAI was found", view.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
     public void AReadingWhoseRegisterAiGaveNoAnswerListsNoApp_SoNothingReadsAsNotRegistered()
     {
-        var unanswered = new McpClientStatusReading(Docs.Tool, false, "RegisterAI at 'x' gave no answer: it could not be started", Array.Empty<McpClientReading>());
+        var unanswered = new McpClientStatusReading(Docs.Tool, null, new RegisterAiProblem("RegisterAI at 'x' gave no answer: it could not be started"));
 
-        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(unanswered, ReadAt, true, false), Defaults, NoPasses);
+        RegisterAiHealthView view = HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, new McpClientStatusSnapshot(unanswered, ReadAt, true, false), Defaults, NoPasses, null);
 
         Assert.False(view.Answered);
         Assert.Null(view.Clients);

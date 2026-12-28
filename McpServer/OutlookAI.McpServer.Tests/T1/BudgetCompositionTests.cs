@@ -425,7 +425,8 @@ public sealed class BudgetCompositionTests
         return (System.TimeSpan)field.GetValue(null)!;
     }
 
-    private static string ToolDescription(string methodName)
+    /// <summary>A tool method's [Description] on <see cref="OutlookTools"/>; shared like <see cref="ParameterDescription"/>.</summary>
+    internal static string ToolDescription(string methodName)
     {
         MethodInfo method = typeof(OutlookTools).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)
             ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} not found");

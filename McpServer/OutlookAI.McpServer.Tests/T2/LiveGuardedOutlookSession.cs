@@ -505,7 +505,7 @@ public sealed class LiveGuardedGateway : IComGateway
     public bool? QuitSinkActive => _inner.QuitSinkActive;
 
     /// <inheritdoc/>
-    public bool ProbeConnected() => _inner.ProbeConnected();
+    public bool? ProbeConnected() => _inner.ProbeConnected();
 
     /// <inheritdoc/>
     public T Run<T>(Func<IOutlookSession, T> operation)
@@ -543,11 +543,11 @@ public sealed class LiveGuardedGateway : IComGateway
 public static class LiveMailServices
 {
     /// <summary>The default service, guarded where this machine arms the check.</summary>
-    public static MailService CreateDefault()
+    /// <param name="index">An index client of the test's own, or null for the product's.</param>
+    public static MailService CreateDefault(IIndexClient? index = null)
     {
         LiveRunItemCheck? check = LiveRunItemCheck.Current;
-        return check == null
-            ? MailService.CreateDefault()
-            : new MailService(new LiveGuardedGateway(new ComGateway(allowStartingOutlook: true), check));
+        ComGateway outlook = new ComGateway(allowStartingOutlook: true);
+        return new MailService(check == null ? outlook : new LiveGuardedGateway(outlook, check), null, index);
     }
 }
