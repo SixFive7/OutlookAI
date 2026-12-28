@@ -440,6 +440,8 @@ $Guests = [ordered]@{
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
+# THE COMMIT'S PACKAGES, staged once for every run, of both runners, that needs the same ones (2026-12-28).
+. (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 # Hyper-V's Time Synchronization integration service, by component id (Set-GuestClockFrozen.ps1).
 $TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 # The profile the suite runs on, which a frozen start opens NOT elevated before the suite, as step 9a
@@ -1607,6 +1609,12 @@ function Invoke-SelfTest {
     $suiteLine = $runner.Substring($runner.LastIndexOf('& dotnet test McpServer'), 200)
     Assert-SelfTestEqual 'the suite runs what the check built, and builds nothing again' $true $suiteLine.Contains(' -c Release --no-build --filter ')
 
+    Write-Host '== the commit''s packages come from the store the two runners share (PackageFeedStore.ps1, 2026-12-28) =='
+    $feedAt = $runner.LastIndexOf('[void](Get-PackageFeed -RepoRoot $tree -Sha $sha')
+    $sourceAt = $runner.LastIndexOf("-OutDir (Join-Path `$runDir 'livetier') -Ref HEAD -SkipPackages")
+    Assert-SelfTestEqual 'they are ready before the source is archived, which leaves them alone' $true ($feedAt -gt 0 -and $sourceAt -gt $feedAt)
+    Assert-SelfTestEqual 'and the guest gets the copy the store proved' $true $runner.Contains("(Join-Path `$runDir 'livetier\NuGet.zip')")
+
     Write-Host '== a released server beside the tested commit''s (-ReleasedServer, 2026-12-21) =='
     Assert-SelfTestEqual 'no released server asked for, nothing refused and nothing told the suite' '|' "$(Get-ReleasedServerRefusal '' $true $true)|$(Get-ReleasedServerLines '' 'C:\G')"
     Assert-SelfTestEqual 'a tag is taken on an Outlook guest' '' (Get-ReleasedServerRefusal 'v3.1.0.325' $false $false)
@@ -2668,8 +2676,11 @@ try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Publish-GuestPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'payload') *> (Join-Path $runDir 'publish-guest.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed ($LASTEXITCODE) - publish-guest.log" }
+        # The packages from the store, or staged and proven here and then stored; the source and the SDK's identity
+        # are this run's own, every time.
+        [void](Get-PackageFeed -RepoRoot $tree -Sha $sha -StoreRoot (Join-Path $CredentialRepoRoot $PackageFeedFolder) -OutDir (Join-Path $runDir 'livetier') -MadeBy $runId)
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
+        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SkipPackages -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-LiveTierPayload.ps1 failed ($LASTEXITCODE) - publish-livetier.log" }
         if ($WithAddIn) {
             # The tested commit's add-in, built as a release is, with the Q81 guards: nothing of it reaches this host's Outlook.

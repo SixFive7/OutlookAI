@@ -1196,6 +1196,7 @@ step with reading them, so two runs never take one guest. `-VMName` names one gu
 
 It waits at the gate first - the pause switch and the load limit, section 5b - and again on every
 turn of its wait for a guest; builds the commit's payloads and the guest's settings on this host
+- the NuGet packages from the store it shares with the build-VM runner, `host/PackageFeedStore.ps1` -
 before it touches the guest (uncommitted changes are not in the run, and it says how many it left
 out); waits for the guest's lease and never takes over one somebody else holds - in the testbed's
 queue, asking Hyper-V nothing while it waits (`host/TestbedPool.ps1`); restores the guest's

@@ -1929,7 +1929,8 @@ published under the MIT License and stay under it.
   machine still restores offline and still names a package it misses, after which the run stages its own
   as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
   New is that a package the feed has only in another version than the commit asks for counts as missing:
-  NuGet takes the other version and only warns (NU1603).
+  NuGet takes the other version and only warns (NU1603). A live run takes its packages from the same
+  store: staging them was 43 to 63 seconds of its build on a quiet PC and 185 that night.
 
 - ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
