@@ -308,7 +308,11 @@ $settings = [ordered]@{
     profile = 'OutlookAI-Tier'; withServer = (-not $NoAgent)
 }
 $files = @($Candidate, $releasedPath, $runtimePath, (Join-Path $stage 'latest.json'), (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $tree 'Testbed\guest\McpStdioClient.ps1'))
-$files += @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs') | ForEach-Object { Join-Path $repo $_ }
+# Copied now, so that every case of a run has the same ones, whatever is edited meanwhile.
+foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs')) {
+    Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $stage
+    $files += Join-Path $stage (Split-Path -Leaf $f)
+}
 
 # =================================================================================================
 # 3. WAIT, 4. RUN, 5. REST.

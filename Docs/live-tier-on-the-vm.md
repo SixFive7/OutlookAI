@@ -6934,8 +6934,8 @@ it is the same code under another signature.
 | Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's |
 | SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
-| QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason; the start's pass over the AI apps and the request leave their settings whole |
-| Scaled | the pane at 125, 150 and 200 %, and on a small screen where it scrolls | the same as at 100 % |
+| QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
+| Scaled | the pane at 125, 150 and 200 %, asked with the real Claude Code, not logged in; then the mail's window made so low that the pane scrolls | the same as at 100 %; the error stands there to its last words, also scrolled down |
 | Uninstall | the uninstaller | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left; OutlookAI's entries in the AI apps go, the others stay |
 | InstallAgain | the candidate's own setup, double-clicked | the prompt and the choices from before the uninstall are in use |
 

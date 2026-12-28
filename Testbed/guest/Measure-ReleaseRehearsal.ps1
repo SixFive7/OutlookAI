@@ -38,7 +38,8 @@
       Pane         a new mail, one instruction, the answer of a stand-in for Claude Code in the draft; how the
                    pane's parts stand in it, also dragged wider and narrower.
       QuickPane    a request at once after Outlook's start, with the real Claude Code, not logged in.
-      Scaled       the pane at 125, 150 and 200 %, where the guest's screen offers that, and on a small screen.
+      Scaled       the pane at 125, 150 and 200 %, where the guest's screen offers that, with an error in
+                   it that has to be on screen to its last words, and in a window so low that the pane scrolls.
       Uninstall    the uninstaller: every setting and the person's own files stay, everything else goes.
       InstallAgain the candidate again: the choices from before the uninstall are in use.
       BrokenUninstall  an uninstall ended half-way; the next setup puts everything back.
@@ -154,6 +155,12 @@ function Compare-Lines {
 }
 
 # Whether a line of the pane or of Settings is the version line of -Version: 'v3.2.0.1866 - checked 1m ago'.
+# Whether what is read on screen goes on to the last three words of a text. Only letters and digits are compared.
+function Test-ErrorIsWhole([string] $Text, [string] $Read) {
+    $words = @($Text -split '\W+' | Where-Object { $_ })
+    $end = (@($words | Select-Object -Last 3) -join '').ToLowerInvariant()
+    return ($words.Count -ge 3 -and (($Read -replace '\W', '').ToLowerInvariant()).Contains($end))
+}
 function Test-VersionLine {
     param([string] $Text, [string] $Version)
     return [bool]($Text -match ('^v' + [regex]::Escape($Version) + '(\s|$)'))
@@ -217,6 +224,9 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
     Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
     Assert-SelfTestTrue 'and another version''s is not' (-not (Test-VersionLine 'v3.2.0.71 - checked' '3.2.0.7') -and -not (Test-VersionLine 'v3.1.0.325' '3.2.0.7'))
+    $error5 = "Claude Code is not authenticated.`n`nThen sign in with your Claude subscription in the browser and try again."
+    Assert-SelfTestTrue 'an error read to its last words is whole' (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in the browser and try again')
+    Assert-SelfTestTrue 'and one that ends in dots is not' (-not (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in th...'))
     $j = '{"mcpServers":{"outlookai":{"command":"C:\\x\\s.exe"},"other":{"command":"C:\\Tools\\other-server.exe"}}}'
     $e = Get-ClaudeEntry $j '{"permissions":{"allow":["Bash(git status)","mcp__outlookai__*"]}}'
     Assert-SelfTestTrue 'Claude Code''s entry, its rule and what is somebody else''s are read' ($e.command -eq 'C:\x\s.exe' -and $e.rule -and $e.otherServer -and $e.otherRule)
@@ -594,6 +604,10 @@ public static class OaiRehearsalDesk {
         }
         return found.ToArray();
     }
+    // A window as a person makes it smaller, no longer maximized, at the screen's left top; and where a control stands.
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int width, int height, bool paint);
+    public static bool MakeSmall(IntPtr h, int width, int height) { OutlookAI.Core.AddIn.NativeWindows.ShowWindow(h, 9); return MoveWindow(h, 0, 0, width, height, true); }
+    public static int[] Box(IntPtr h) { OutlookAI.Core.AddIn.NativeWindows.RECT r; OutlookAI.Core.AddIn.NativeWindows.GetWindowRect(h, out r); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
     public static void Drag(int x, int y, int toX) {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(400); mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         for (int i = 1; i <= 20; i++) { System.Threading.Thread.Sleep(30); SetCursorPos(x + (toX - x) * i / 20, y); }
@@ -628,6 +642,31 @@ function Save-Picture([string] $Name) {
     catch { Note "no picture '$Name': $($_.Exception.Message)" }
     finally { $g.Dispose(); $bmp.Dispose() }
     Note "picture $(Split-Path -Leaf $file)"
+}
+
+# What a person reads in a part of the screen, by the text recognition Windows has: a control's own text does not say that
+# its last line is cut off. Three times as large, for Windows reads small letters badly.
+function Read-Screen([int[]] $Box) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+    [void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+    $asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $get = { param($Operation, [Type] $Type) $t = $asTask.MakeGenericMethod($Type).Invoke($null, @($Operation)); [void]$t.Wait(30000); $t.Result }
+    $w = $Box[2] - $Box[0]; $h = $Box[3] - $Box[1]
+    if ($w -lt 1 -or $h -lt 1) { return '' }
+    $small = New-Object System.Drawing.Bitmap($w, $h)
+    $large = New-Object System.Drawing.Bitmap(($w * 3), ($h * 3))
+    $file = New-Object System.IO.MemoryStream
+    try {
+        $g = [System.Drawing.Graphics]::FromImage($small); $g.CopyFromScreen($Box[0], $Box[1], 0, 0, $small.Size); $g.Dispose()
+        $g = [System.Drawing.Graphics]::FromImage($large); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($small, 0, 0, $w * 3, $h * 3); $g.Dispose()
+        $large.Save($file, [System.Drawing.Imaging.ImageFormat]::Bmp); $file.Position = 0
+        $decoder = & $get ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync([System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($file))) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $picture = & $get ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $read = & $get ([Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages().RecognizeAsync($picture)) ([Windows.Media.Ocr.OcrResult])
+        return (@($read.Lines | ForEach-Object { $_.Text }) -join ' ')
+    }
+    finally { $small.Dispose(); $large.Dispose(); $file.Dispose() }
 }
 
 # THE WINDOWS a person can see, and the controls in them, by Windows' own list: UI Automation asks a window's
@@ -707,6 +746,32 @@ function Add-PaneCheck($Mail, [string] $When) {
     if (-not $e) { Add-Check "the pane is there $When" $false 'no pane'; return $null }
     Add-Check "the pane's frames and buttons stand inside it, with as much room right as left, $When" $e.Ok $e.Text
     return $e
+}
+
+# The pane asked without a Claude Code that can answer: what it says then has to stand there whole, to its last words, as far as
+# a person can read it. -Scroll turns the wheel first, in a pane that is too low for all of it.
+function Get-PaneError($Mail) { return @([OaiRehearsalDesk]::Controls($Mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match '^Claude Code' }) | Select-Object -First 1 }
+function Invoke-PaneError($Mail) {
+    [void](Set-CursorInBox (Find-Control $Mail '' 'WindowsForms10.EDIT*'))
+    [System.Windows.Forms.SendKeys]::SendWait($Instruction)
+    [OaiRehearsalDesk]::ClickOn((Find-Control $Mail 'Draft new email'))
+    Move-PointerAway
+    return [bool](Wait-Until 120 { -not (Find-Control $Mail 'Stop') -and (Get-PaneError $Mail) })
+}
+function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
+    $label = Get-PaneError $Mail
+    if (-not $label) { Add-Check "the pane says what is wrong $When" $false (@(Get-Texts $Mail) -join ' | '); return }
+    $e = Get-PaneEdges $Mail
+    if ($Scroll) {
+        [OaiRehearsalDesk]::WheelDown([int](($e.Pane.Left + $e.Pane.Right) / 2), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
+        Move-PointerAway
+        Start-Sleep -Seconds 1
+    }
+    $box = [OaiRehearsalDesk]::Box($label)
+    $seen = @([math]::Max($box[0], $e.Pane.Left), [math]::Max($box[1], $e.Pane.Top), [math]::Min($box[2], $e.Pane.Right), [math]::Min($box[3], $e.Pane.Bottom))
+    $read = Read-Screen $seen
+    $text = [OaiRehearsalDesk]::TextOf($label)
+    Add-Check "the pane's error stands there to its last words, $When" (Test-ErrorIsWhole $text $read) "on screen: '$read'; its text ends: '$(($text -split "\n")[-1])'; the line is $($box[2] - $box[0]) x $($box[3] - $box[1])"
 }
 
 # OutlookAI Settings' switches for the AI apps, and whether its AI apps tab is done asking RegisterAI: its line then says
@@ -1316,6 +1381,8 @@ try {
             Save-Picture 'and-its-answer'
             [System.IO.File]::WriteAllLines((Join-Path $results 'quick-pane-texts.txt'), @(Get-Texts $mail))
             Add-Check 'a request right after the start ends, with an answer or with a reason' ([bool]$settled) "$(@(Get-Texts $mail | Where-Object { $_ -match 'Claude|log|error|fail' -and $_ -notmatch 'AI Assistant' }) -join ' | ')"
+            Move-PointerAway
+            Add-ErrorCheck $mail 'at 100 %'
             $e = Get-AppEntries 'after-quick'
             Add-Check 'and the AI apps'' settings hold what they held' ([bool]$passes -and $e.Text -eq $before.Text -and $e.Others) "the start's pass ran: $([bool]$passes); $($e.Text)"
             Close-WithoutSaving $mail
@@ -1340,22 +1407,25 @@ try {
             Start-Sleep -Seconds 1
             Save-Picture "pane-at-$scale"
             $e = Add-PaneCheck $mail "at $scale %"
-            if ($scale -eq 150) {
-                Note "a click in its box: $((Set-CursorInBox (Find-Control $mail '' 'WindowsForms10.EDIT*')).Text)"
-                # A small screen, where the pane has to scroll. Windows keeps a scale for each size, so it is set again.
-                $small = "$([OaiRehearsalDesk]::SetScreen(1280, 720)), $([OaiRehearsalDesk]::SetScale(150)) %"
-                Start-Sleep -Seconds 5
-                Move-PointerAway
-                Save-Picture 'pane-on-a-small-screen'
-                $e = Add-PaneCheck $mail "on a screen of 1280x720 ($small), scroll bar $((Get-PaneEdges $mail).Bar)"
-                if ($e -and $e.Bar) {
-                    [OaiRehearsalDesk]::WheelDown([int](($e.Pane.Left + $e.Pane.Right) / 2), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
-                    Start-Sleep -Seconds 1
-                    Move-PointerAway
-                    Save-Picture 'pane-scrolled-down'
-                    $e = Get-PaneEdges $mail
-                    Add-Check 'scrolled down, its last button is free of the version line' ($e.Under -eq '') $e.Under
-                }
+            if (Invoke-PaneError $mail) {
+                Start-Sleep -Seconds 1
+                Save-Picture "error-at-$scale"
+                Add-ErrorCheck $mail "at $scale %"
+                [void](Add-PaneCheck $mail "at $scale % with an error in it")
+            }
+            else { Save-Picture "no-error-at-$scale"; Add-Check "the pane says what is wrong at $scale %" $false (@(Get-Texts $mail) -join ' | ') }
+            # A mail's window made so low that the pane has to scroll, with the error in it.
+            [void][OaiRehearsalDesk]::MakeSmall($mail.Handle, 1500, 620)
+            Start-Sleep -Seconds 3
+            Move-PointerAway
+            Save-Picture "small-window-at-$scale"
+            $e = Add-PaneCheck $mail "in a low window at $scale %"
+            Add-Check "the pane has a scroll bar in a low window at $scale %" ([bool]$e.Bar) $e.Text
+            if ($e.Bar) {
+                Add-ErrorCheck $mail "scrolled down in a low window at $scale %" -Scroll
+                Save-Picture "small-window-scrolled-at-$scale"
+                $e = Get-PaneEdges $mail
+                Add-Check "scrolled down, its last button is free of the version line at $scale %" ($e.Under -eq '') $e.Under
             }
             Close-WithoutSaving $mail
             $c = Close-OutlookAsAPerson
@@ -1448,6 +1518,7 @@ try {
             Save-Picture 'no-claude-code-pane'
             $said = @(Get-Texts $mail | Where-Object { $_ -match 'Claude' })
             Add-Check 'the pane says that Claude Code is not here' ($said.Count -gt 0) ($said -join ' | ')
+            Add-ErrorCheck $mail 'with no Claude Code'
             Close-WithoutSaving $mail
         }
         $c = Close-OutlookAsAPerson
