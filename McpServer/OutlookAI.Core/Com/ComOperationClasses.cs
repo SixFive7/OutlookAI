@@ -25,18 +25,10 @@ namespace OutlookAI.Core.Com
         HealthProbe = 2,
 
         /// <summary>
-        /// An exhaustive folder scan: the one operation a caller picks BECAUSE
-        /// completeness matters more than speed, and the one whose budget expiry is a
-        /// documented answer rather than an incident. It has its own deadline so that
-        /// giving it ten minutes does not give every other tool ten minutes.
-        /// </summary>
-        ExhaustiveScan = 3,
-
-        /// <summary>
         /// A freshness check layered over an answer the index has already produced - the
         /// search path's folder sweep and <c>thread</c>'s conversation walk.
         /// <para>
-        /// Same argument as <see cref="ExhaustiveScan"/>, different work. The sweep runs on
+        /// The sweep runs on
         /// every search over a profile that may hold tens of gigabytes, its expiry is a
         /// documented partial answer rather than an incident, and the maintainer's standing
         /// rule is that completeness outranks speed. Giving it ten minutes must not give
@@ -45,7 +37,7 @@ namespace OutlookAI.Core.Com
         /// <see cref="Operation"/> and its budget was pushed past that class's deadline.
         /// </para>
         /// </summary>
-        FreshnessSweep = 4,
+        FreshnessSweep = 3,
     }
 
     /// <summary>
@@ -84,16 +76,6 @@ namespace OutlookAI.Core.Com
         };
 
         /// <summary>
-        /// <see cref="IOutlookSession.ExhaustiveScan"/> and nothing else. Its own inner
-        /// budget stops it gracefully well before the class deadline, so reaching the outer
-        /// one really is a wedge.
-        /// </summary>
-        private static readonly HashSet<string> ExhaustiveScanNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            nameof(IOutlookSession.ExhaustiveScan),
-        };
-
-        /// <summary>
         /// The two live freshness checks, and the reason they are one class:
         /// <list type="bullet">
         /// <item><description><see cref="IOutlookSession.SweepFoldersNewerThan"/> - the
@@ -116,9 +98,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The health-probe class's operations, for the T1 guard.</summary>
         public static IReadOnlyCollection<string> HealthProbeOperations => HealthProbeNames;
 
-        /// <summary>The exhaustive-scan class's operations, for the T1 guard.</summary>
-        public static IReadOnlyCollection<string> ExhaustiveScanOperations => ExhaustiveScanNames;
-
         /// <summary>The freshness class's operations, for the T1 guard.</summary>
         public static IReadOnlyCollection<string> FreshnessSweepOperations => FreshnessSweepNames;
 
@@ -138,11 +117,6 @@ namespace OutlookAI.Core.Com
             if (HealthProbeNames.Contains(operationName))
             {
                 return ComHostOperationClass.HealthProbe;
-            }
-
-            if (ExhaustiveScanNames.Contains(operationName))
-            {
-                return ComHostOperationClass.ExhaustiveScan;
             }
 
             return FreshnessSweepNames.Contains(operationName)

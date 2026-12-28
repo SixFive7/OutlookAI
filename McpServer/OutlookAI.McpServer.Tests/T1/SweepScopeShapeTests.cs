@@ -15,17 +15,7 @@ using static OutlookAI.McpServer.Tests.AliceMailbox;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Two bounds of the search surface that had nothing to say for themselves.
-/// <para>
-/// GAP F4 - the exhaustive scan's folder walk had no depth bound at all, alone among the
-/// three walks over Outlook's folder graph. A cyclic or pathologically deep tree is therefore
-/// a <c>StackOverflowException</c>, which .NET lets nobody catch: it ends the COM host
-/// process, the parent reports Outlook as having gone away, and two of those open the breaker
-/// for 30 s. The guard is the comparison the sweep walk already makes against the same
-/// constant - but stopping quietly would replace a crash with a silent truncation, in the one
-/// mode a caller picks BECAUSE completeness matters, so the stop latches and reaches the
-/// payload as a flag plus the <c>depth_limit</c> code the sweep already uses.
-/// </para>
+/// What the freshness sweep's default folder set says about itself.
 /// <para>
 /// GAP E2 - the sweep's default folder set is four arrival-path folders per store and it does
 /// not descend, so mail a server-side rule files into a subfolder before the indexer reaches
@@ -35,97 +25,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// deliberately NOT a coverage code, because this shape holds for nearly every search and a
 /// flag that fires always devalues the ones that fire rarely (the B2 rule).
 /// </para>
-/// <para>
-/// What T1 CANNOT reach and needs a live profile: that the recursion really is bounded, which
-/// takes a folder tree deeper than 64 levels. This tier pins that once the walk says it
-/// stopped, every rendering of the answer says so too.
-/// </para>
 /// </summary>
-public sealed class ScanDepthAndSweepScopeTests
+public sealed class SweepScopeShapeTests
 {
-    // ==================================================================== F4: the classifiers
-
-    [Fact]
-    public void AScanStoppedByTheDepthGuard_IsPartial_AndRaisesTheSharedCode()
-    {
-        ExhaustiveInfo scan = new ExhaustiveInfo { FoldersScanned = 9, DepthLimitReached = true };
-
-        scan.CoverageGaps = FreshMerge.DescribeExhaustiveCoverageGaps(scan);
-
-        Assert.Contains(FreshMerge.ScanGapDepthLimit, scan.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, FreshMerge.ClassifyExhaustiveFreshness(scan));
-    }
-
-    [Fact]
-    public void TheScanCodeIsTheSweepsOwnToken_NotASecondNameForOneBound()
-    {
-        // One guard, one number, one word for it. The sweep's walk and the listing walk both
-        // stop at FolderWalkDepthGuard and both say depth_limit; a third spelling would make
-        // an agent learn a vocabulary per tier for a fact that is identical in all three.
-        Assert.Equal(FreshMerge.GapDepthLimit, FreshMerge.ScanGapDepthLimit);
-    }
-
-    [Fact]
-    public void AScanThatCoveredItsScope_RaisesNothing()
-    {
-        ExhaustiveInfo scan = new ExhaustiveInfo { FoldersScanned = 9 };
-
-        Assert.Null(FreshMerge.DescribeExhaustiveCoverageGaps(scan));
-        Assert.Equal(FreshMerge.FreshnessLive, FreshMerge.ClassifyExhaustiveFreshness(scan));
-    }
-
-    [Fact]
-    public void TheDepthSentence_QuotesTheGuard_AndSaysWhereToLook()
-    {
-        ExhaustiveInfo scan = new ExhaustiveInfo { FoldersScanned = 9, DepthLimitReached = true };
-        scan.CoverageGaps = new[] { FreshMerge.ScanGapDepthLimit };
-
-        string line = Assert.Single(MailService.DescribeExhaustiveCoverage(scan, top: 25));
-
-        // Quoted from the constant, never restated: a bound named in prose beside a number
-        // nothing compares it with is exactly how the pair drifts (gap G3's lesson).
-        Assert.Contains(
-            OutlookComSession.FolderWalkDepthGuard.ToString(CultureInfo.InvariantCulture),
-            line,
-            StringComparison.Ordinal);
-        Assert.Contains("NOT covered", line, StringComparison.Ordinal);
-        Assert.Contains("list_folders", line, StringComparison.Ordinal);
-    }
-
-    // ================================================================ F4: through the tool
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveSearchWhoseWalkHitTheGuard_ReportsItOnEveryField()
-    {
-        using MailService service = Service(scan: DeepScan);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest());
-
-        Assert.True(outcome.Exhaustive!.DepthLimitReached);
-        Assert.Contains(FreshMerge.ScanGapDepthLimit, outcome.Exhaustive.CoverageGaps!);
-        Assert.Equal(FreshMerge.FreshnessPartial, outcome.Freshness);
-        Assert.True(outcome.Degraded);
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("deeper than", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnOrdinaryExhaustiveSearch_SaysNothingAboutDepth()
-    {
-        using MailService service = Service(scan: PlainScan);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest());
-
-        Assert.False(outcome.Exhaustive!.DepthLimitReached);
-        Assert.DoesNotContain(
-            FreshMerge.ScanGapDepthLimit,
-            outcome.Exhaustive.CoverageGaps ?? Array.Empty<string>());
-        Assert.Equal(FreshMerge.FreshnessLive, outcome.Freshness);
-    }
-
     // ==================================================================== E2: the classifier
 
     [Theory]
@@ -259,25 +161,5 @@ public sealed class ScanDepthAndSweepScopeTests
                 && f.Name.StartsWith("SweepScope", StringComparison.Ordinal))
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
-    }
-
-    /// <summary>A scan whose walk refused a subtree for being too deep.</summary>
-    private static ComExhaustiveResult DeepScan(string? store) => Scan(store, depthLimitReached: true);
-
-    private static ComExhaustiveResult PlainScan(string? store) => Scan(store, depthLimitReached: false);
-
-    private static ComExhaustiveResult Scan(string? store, bool depthLimitReached)
-    {
-        return new ComExhaustiveResult(
-            new[] { Mail("EX1") },
-            foldersScanned: 9,
-            foldersSkipped: 0,
-            engine: "ci_phrasematch",
-            instantSearchEnabled: true,
-            truncated: false,
-            timedOut: false,
-            rowsDropped: 0,
-            rowsUnreadable: 0,
-            depthLimitReached: depthLimitReached);
     }
 }

@@ -88,7 +88,7 @@ namespace OutlookAI.Core.Com
         /// it, a sweep that ran long produced a timeout, the supervisor concluded the host
         /// was wedged, the child was killed, and every folder already swept was discarded -
         /// so a large mailbox lost its freshness tier entirely instead of getting a partial
-        /// one. Same discipline as <see cref="ExhaustiveScan"/>'s.
+        /// one.
         /// </para>
         /// </param>
         ComSweepResult SweepFoldersNewerThan(
@@ -100,37 +100,6 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null);
-
-        /// <summary>
-        /// COM scan through Outlook, in place of the index query, bounded by item count and time budget. On a store with
-        /// Instant Search its whole-word terms still go through Windows Search's index (ci_phrasematch), so mail not yet
-        /// indexed is not matched (Docs/completeness-gaps.md F6).
-        /// </summary>
-        /// <param name="resumeFrom">
-        /// Where a previous page of this same scan stopped, or null to start at the top of
-        /// the scope. It carries the finished-folder set and the within-folder cursor, and
-        /// the child treats it as authoritative rather than re-deriving it.
-        /// <para>
-        /// The state travels DOWN on every page and is held in the server PARENT between
-        /// them, deliberately. The failure this mode is bounded against - a scan that runs
-        /// past its deadline - ends with the supervisor killing the COM host child, so state
-        /// kept in the child would be destroyed by exactly the event that makes resumption
-        /// necessary. Re-running one page still changes nothing, so the operation stays
-        /// classified read-only and retryable.
-        /// </para>
-        /// </param>
-        ComExhaustiveResult ExhaustiveScan(
-            string storeDisplayName,
-            IReadOnlyList<string>? folderPath,
-            IReadOnlyList<string>? terms,
-            DateTime? sinceUtc,
-            DateTime? beforeUtc,
-            int maxItems,
-            int timeBudgetMs,
-            SearchIn searchIn = SearchInValues.Default,
-            bool includeSubfolders = false,
-            ComScanCursor? resumeFrom = null,
             string? folderEntryId = null);
 
         /// <summary>Opens one item and snapshots it. Null with <paramref name="error"/> set when it cannot be opened.</summary>

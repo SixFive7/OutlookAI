@@ -34,30 +34,6 @@ namespace OutlookAI.Core.Services
         private const int DedupeToleranceSeconds = 15;
 
         /// <summary>
-        /// Soft budget handed to <c>ExhaustiveScan</c>, and the number the "results are
-        /// partial" advice quotes.
-        /// <para>
-        /// DERIVED, never a literal: it used to be its own <c>120_000</c> and so equalled
-        /// the COM host's hard operation deadline exactly. An inner budget equal to its
-        /// outer one can never degrade gracefully - the scan stops only once elapsed has
-        /// PASSED the budget and then still has to serialize its result set back over the
-        /// pipe, while the watchdog fires at <c>&gt;=</c>. So the documented partial-results
-        /// outcome was unreachable whenever the scan actually ran long: the caller got a
-        /// Timeout, the COM host was killed, and two of those open the breaker for 30 s.
-        /// </para>
-        /// <para>
-        /// Since 2026-08-19 it derives from the scan's OWN deadline class
-        /// (<c>ComHostOperationClass.ExhaustiveScan</c>, 615 s) rather than from the shared
-        /// operation deadline, so ten minutes of scanning does not become ten minutes of
-        /// hang detection for <c>read</c> and <c>move_mail</c>. The measurement behind the
-        /// number: on the maintainer's real profile a 60-day whole-store scan reached 3
-        /// folders of 32 before the old 105 s stopped it, so the budget - not the result cap
-        /// - was what bounded completeness.
-        /// </para>
-        /// </summary>
-        public const int ExhaustiveTimeBudgetMs = ComOperationBudgets.ExhaustiveScanWorkBudgetMs;
-
-        /// <summary>
         /// What a non-folder-scoped sweep covers, echoed in the sweep block so an agent
         /// can see its freshness coverage (soak fix 13). Kept in sync with
         /// <see cref="OutlookComSession.DefaultSweepFolderKinds"/>.
@@ -208,7 +184,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Age of the newest indexed mail above which the answer says so and points at
-        /// exhaustive:true (12 h). Public so T1 pins the threshold together with the two
+        /// outlook_health (12 h). Public so T1 pins the threshold together with the two
         /// wordings it selects between (<see cref="DescribeStaleIndex"/>).
         /// </summary>
         public const double VeryStaleAdviceMinutes = 720;
@@ -403,12 +379,6 @@ namespace OutlookAI.Core.Services
         private readonly ServerDraftRegistry _draftRegistry = new ServerDraftRegistry();
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
-        /// <summary>
-        /// Walk state for paged exhaustive scans (F2). Per process and unpersisted, on the
-        /// rule the other three of its kind already state: a restarted server never ran the
-        /// earlier pages and must not claim it can continue one.
-        /// </summary>
-        private readonly ExhaustiveScanCursors _scanCursors = new ExhaustiveScanCursors();
         private readonly SweepCache _sweepCache = new SweepCache();
         private readonly BodyCache _bodies = new BodyCache();
         private readonly ConcurrentDictionary<string, CachedHit> _hits =
@@ -550,8 +520,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The sweep's INNER budget - the one the COM child measures against its own clock
-        /// and stops on gracefully. Derived from <see cref="SweepBudgetMs"/> exactly as the
-        /// exhaustive scan's is derived from its class deadline, and for the same reason:
+        /// and stops on gracefully. Derived from <see cref="SweepBudgetMs"/>, because
         /// an inner budget equal to its outer one can never degrade, because the outer
         /// watchdog fires while the inner walk is still serializing its answer.
         /// <para>
@@ -562,8 +531,7 @@ namespace OutlookAI.Core.Services
         /// sweep HAD covered was thrown away. Observed on the maintainer's real profile.
         /// Now the walk checks this budget at each store and each folder boundary, stops,
         /// and returns the folders it did cover with <c>sweep_time_budget</c> in
-        /// <c>coverageGaps</c> - the same discipline the exhaustive scan has had since
-        /// 2026-08-18.
+        /// <c>coverageGaps</c>.
         /// </para>
         /// <para>
         /// The clock starts inside the COM child, after the session is connected, so a cold
@@ -702,7 +670,7 @@ namespace OutlookAI.Core.Services
         /// Runs one search (v3.MD section 8 L1, D34): index query + freshness gap-sweep
         /// merged and deduped - the sweep is always on, served from a ~10 s cache for
         /// rapid-fire iteration, and degrades to index-only results (with advice) when
-        /// it cannot run. exhaustive:true switches to the bounded index-bypassing COM scan.
+        /// it cannot run.
         /// </summary>
         public SearchOutcome Search(SearchRequest request)
         {
@@ -721,23 +689,6 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderPath = null;
             request.ScopeFolderEntryId = null;
             request.ScopeFolderPathShared = false;
-
-            if (request.Exhaustive)
-            {
-                return RunExhaustive(request, terms, top);
-            }
-
-            // A continuation handle only means anything to the scan that issued it. Ignoring
-            // one here would be the silent half of the failure the refusals exist to prevent:
-            // the caller believes they are continuing a walk, and gets a fresh indexed search
-            // that answers a different question and says nothing about it.
-            if (!string.IsNullOrWhiteSpace(request.ResumeToken))
-            {
-                throw new ArgumentException(
-                    "resume_token continues an EXHAUSTIVE scan and has no meaning without it. Pass exhaustive:true "
-                    + "with the same arguments the scan started with, or drop resume_token.",
-                    nameof(request));
-            }
 
             FolderScopeResolution? folderScope = ResolveSearchScope(request, out string? folderFoundVia);
 
@@ -882,6 +833,7 @@ namespace OutlookAI.Core.Services
                 // payload: it decides the advice below, the top-level freshness value and
                 // the degraded flag, so those three can never disagree with each other.
                 sweep.CoverageGaps = FreshMerge.DescribeCoverageGaps(sweep);
+                advice.AddRange(DescribeSweepCoverage(sweep, indexAge, request.ScopeFolderEntryId != null));
                 if (sweep.Error == FreshMerge.RecipientFilterNotSweepable)
                 {
                     advice.Add("Freshness sweep skipped: recipient ('to') filters cannot be matched by the sweep, so results are "
@@ -900,8 +852,7 @@ namespace OutlookAI.Core.Services
                         + "run (" + sweep.Error + "). Everything already indexed is here and correct; only very recent "
                         + "mail may be absent. " + (ComGateway.IsInstallerMutexHeld()
                             ? "An add-in update is in progress - retry shortly (D17)."
-                            : "Retry shortly, check outlook_health, or search again with exhaustive:true plus store + "
-                              + "folder/after bounds for an index-free COM search."));
+                            : "Retry shortly, or check outlook_health."));
                 }
                 else if (sweep.Performed && sweep.FoldersSwept == 0 && request.ScopeFolderEntryId != null)
                 {
@@ -914,7 +865,6 @@ namespace OutlookAI.Core.Services
                         + indexAge + " of mail. Check the folder with find_folder.");
                 }
 
-                advice.AddRange(DescribeSweepCoverage(sweep, indexAge, request.ScopeFolderEntryId != null));
                 string? attachmentTextAdvice = DescribeAttachmentTextGap(sweep);
                 if (attachmentTextAdvice != null)
                 {
@@ -1152,7 +1102,7 @@ namespace OutlookAI.Core.Services
         /// The list is TRUNCATED rather than dropped, which is where it differs from
         /// <see cref="SweepInfo.Folders"/>: a swept-folder list is a legibility aid and is
         /// worth nothing in part, whereas each unindexed store NAME is separately actionable
-        /// (search it with <c>exhaustive:true</c>), so the first few keep their whole value.
+        /// (have it indexed), so the first few keep their whole value.
         /// The order is the order the stores were found, which is the sweep's store order -
         /// stable, and not a ranking, so the flags below are the only honest way to say
         /// there are more.
@@ -1261,9 +1211,8 @@ namespace OutlookAI.Core.Services
                     ? "The newest indexed mail in this store is " + hours
                         + " h old - either the store is quiet or its index is behind. "
                     : "The index is very stale (" + hours + " h behind). ")
-                + "For correctness-critical queries search again with exhaustive:true (bounded COM scan, store + "
-                + "folder/after required). On a store with Instant Search that scan still matches whole-word terms "
-                + "through this same index; a term ending in * is matched by the store itself, as a substring.";
+                + "Newer mail is found only in the folders the sweep block names; outlook_health shows whether the index "
+                + "is catching up.";
         }
 
         /// <summary>
@@ -1459,19 +1408,26 @@ namespace OutlookAI.Core.Services
                 switch (gap)
                 {
                     case FreshMerge.GapNoIndexFrontier:
-                        advice.Add("Freshness sweep is the ONLY tier covering "
+                        // What was read instead of the index depends on whether the sweep ran at all,
+                        // and the sentence says which: a sweep that was not needed or could not run read
+                        // nothing of that mail, and "the last 7 days at most" would hide that.
+                        string sweepDays = "the last "
+                            + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture) + " days";
+                        advice.Add("NOT IN THE SEARCH INDEX - TELL THE USER: Windows Search holds no mail for "
                             + (DescribeUnindexedStoreList(
                                 sweep.StoresWithoutIndex,
                                 sweep.StoresWithoutIndexTruncated == true,
                                 sweep.StoresWithoutIndexTotal,
                                 "sweep.storesWithoutIndexTotal") ?? "this profile")
-                            + ": the local index holds no mail there, so there was no frontier to sweep up to and the "
-                            + "window fell back to the last "
-                            + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture)
-                            + " days of the arrival-path folders. Mail older than that, or filed anywhere else there, "
-                            + "is in NEITHER tier - it is not findable by search at all. Confirm with outlook_health "
-                            + "(index.perStore) or list_accounts (locallySearchable), and use exhaustive:true with "
-                            + "store plus folder/after to read that store without the index.");
+                            + ", so of that mail this search read "
+                            + (sweep.Performed
+                                ? sweepDays + " at most, in "
+                                  + (folderScoped ? "the folder you named" : "Inbox, Sent Items, Deleted Items and Junk Email")
+                                : sweep.NotNeeded == true
+                                    ? "NOTHING: without the index it reaches " + sweepDays + " only, and you asked for older mail"
+                                    : "NOTHING: its live check of " + sweepDays + " in Outlook did not run")
+                            + ". Finding nothing, or little, does NOT mean the mail does not exist: older mail there "
+                            + "cannot be found by search. " + IndexTheStoreRemedy);
                         break;
 
                     case FreshMerge.GapCachedSweep:
@@ -1501,7 +1457,7 @@ namespace OutlookAI.Core.Services
                     case FreshMerge.GapFoldersFailed:
                         advice.Add("Freshness sweep FAILED on " + sweep.FoldersFailed.ToString(CultureInfo.InvariantCulture)
                             + " folder(s) - Outlook would not enumerate them, so mail that arrived there in the last "
-                            + indexAge + " is missing from these results. Retry, or use exhaustive:true for that folder.");
+                            + indexAge + " is missing from these results. Retry, and check outlook_health if it fails again.");
                         break;
 
                     case FreshMerge.GapFolderCap:
@@ -1562,7 +1518,7 @@ namespace OutlookAI.Core.Services
                             + SweepPerFolderCap.ToString(CultureInfo.InvariantCulture)
                             + " of the window rather than the newest. WHICH not-yet-indexed mail is missing there is "
                             + "unknown: do not assume it is the oldest. Narrow the window with 'after' until the folder "
-                            + "fits under the cap, or read the folder with exhaustive:true.");
+                            + "fits under the cap.");
                         break;
 
                     case FreshMerge.GapRowsUnreadable:
@@ -1570,7 +1526,7 @@ namespace OutlookAI.Core.Services
                             + sweep.RowsUnreadable.ToString(CultureInfo.InvariantCulture)
                             + " item(s) it found in the swept folders, so mail that arrived there in the last " + indexAge
                             + " may be missing even though the folder itself was read. Usually a transient Outlook "
-                            + "state - retry the search, or use exhaustive:true for that folder.");
+                            + "state - retry the search.");
                         break;
 
                     case FreshMerge.GapFilterUnreadable:
@@ -1600,7 +1556,7 @@ namespace OutlookAI.Core.Services
                             + "cut would have been missed and those items MAY be hits this answer does not have. "
                             + (sweep.BodyBudgetExhausted == true
                                 ? "The sweep as a whole carried more body text than one answer holds, so later items "
-                                  + "kept little or none of theirs: narrow the search with store, folder or 'after' so "
+                                  + "kept little or none of theirs: narrow the search with store_id, folder_id or 'after' so "
                                   + "fewer items are swept."
                                 : "These are individually enormous mails; read one with 'read' (its body pages via "
                                   + "body_offset) to search it in full.")
@@ -1673,301 +1629,6 @@ namespace OutlookAI.Core.Services
                 + "was not matched - so these results are complete for subject and body but NOT for attachment text in "
                 + "that window, even though freshness reads 'live'. The gap closes by itself once those items are "
                 + "indexed; to check now, read the candidates or re-run with attachment_hits_only once they are.";
-        }
-
-        /// <summary>
-        /// The one sentence for <see cref="ExhaustiveInfo.BodyTextScope"/>, or null when this
-        /// query matched nothing against a body and the question does not arise (gap B4).
-        /// <para>
-        /// Generated FROM the fields, the same pairing <see cref="DescribeAttachmentTextGap"/>
-        /// has with its own, so the prose cannot claim a hole the payload does not carry.
-        /// </para>
-        /// <para>
-        /// WHY THIS TIER GETS A SENTENCE AND THE OTHERS DO NOT. It is the mode a caller
-        /// reaches for BECAUSE it is the complete one - the search description says so - and
-        /// it is the tier with the NARROWEST body scope of the three. An agent that switches
-        /// to <c>exhaustive:true</c> to find the term the sweep could not see inside an
-        /// attachment is switching to the tier least able to find it, and nothing said so.
-        /// It raises no coverage code and does not degrade the scan, for the arithmetic reason
-        /// <see cref="SweepInfo.AttachmentTextCovered"/> gives: it holds for every body search
-        /// this mode runs, and a flag that fires always devalues the ones that fire rarely.
-        /// </para>
-        /// <para>
-        /// Public and pure so T1 can pin both states without a mailbox.
-        /// </para>
-        /// </summary>
-        public static string? DescribeExhaustiveBodyTextGap(ExhaustiveInfo exhaustive)
-        {
-            if (exhaustive == null)
-            {
-                throw new ArgumentNullException(nameof(exhaustive));
-            }
-
-            if (exhaustive.BodyTextScope != FreshMerge.BodyScopePlainTextBody)
-            {
-                return null;
-            }
-
-            return "This scan matched the PLAIN-TEXT body property only, so it reads neither "
-                + "attachment content nor an HTML body Outlook would have rendered for you. Two consequences: a term "
-                + "sitting only inside an attachment is not matched here at all (the index tier is the only one that "
-                + "reads attachment text, and this mode does not use it), and a mail carrying an HTML body with no "
-                + "plain-text part beside it may not be matched on its body either. Subject matching is unaffected, "
-                + "and so is everything the index tier returns on an ordinary search - so for attachment text, search "
-                + "again WITHOUT exhaustive:true.";
-        }
-
-        /// <summary>
-        /// One advice sentence per EXHAUSTIVE coverage code, from the code list alone - the
-        /// third tier's <see cref="DescribeSweepCoverage"/>, pure and public for the same
-        /// reason (T1 pins that every code declared has prose, over a payload block that
-        /// only a real multi-GB store can produce).
-        /// <para>
-        /// The three sentences that were emitted inline moved here unchanged in wording. The
-        /// change is where they come from: they used to be written from the scan counters by
-        /// three separate <c>if</c>s, next to <c>freshness</c> computed from a fourth copy of
-        /// the same conditions. Now the codes are the single decision and both renderings
-        /// read them, so a hole cannot appear in the prose and not in the fields, or the
-        /// other way round.
-        /// </para>
-        /// </summary>
-        public static IReadOnlyList<string> DescribeExhaustiveCoverage(
-            ExhaustiveInfo exhaustive, int top, int summaryCount = 0)
-        {
-            if (exhaustive == null)
-            {
-                throw new ArgumentNullException(nameof(exhaustive));
-            }
-
-            List<string> advice = new List<string>();
-            foreach (string gap in exhaustive.CoverageGaps ?? Array.Empty<string>())
-            {
-                switch (gap)
-                {
-                    case FreshMerge.ScanGapTimeBudget:
-                        advice.Add("The " + (ExhaustiveTimeBudgetMs / 1000).ToString(CultureInfo.InvariantCulture)
-                            + " s time budget stopped the scan after "
-                            + exhaustive.FoldersScanned.ToString(CultureInfo.InvariantCulture)
-                            + " folder(s) - results are partial. "
-                            + ResumeRemedy(exhaustive, "Nothing is cheaper than continuing here: the budget stopped "
-                                + "this page mid-walk, so re-running the same search would re-walk the same folders "
-                                + "and stop in the same place.")
-                            + " Narrowing the folder/date bounds, or include_subfolders:false to scan just the named "
-                            + "folder, makes each page cover more of what you actually want.");
-                        break;
-
-                    case FreshMerge.ScanGapResultCap:
-                        advice.Add("Result cap (" + top.ToString(CultureInfo.InvariantCulture)
-                            + ") stopped the scan - results may be incomplete. "
-                            + ResumeRemedy(exhaustive, "Raising top will not help beyond "
-                                + SearchTopCap.ToString(CultureInfo.InvariantCulture) + ".")
-                            + " Narrowing the folder/date bounds is the CHEAPER remedy when you know what you are "
-                            + "looking for: it stops the walk having to reach these matches at all.");
-                        break;
-
-                    case FreshMerge.ScanGapFoldersSkipped:
-                        advice.Add("The scan SKIPPED " + exhaustive.FoldersSkipped.ToString(CultureInfo.InvariantCulture)
-                            + " folder(s) Outlook would not filter or enumerate (of "
-                            + (exhaustive.FoldersScanned + exhaustive.FoldersSkipped).ToString(CultureInfo.InvariantCulture)
-                            + " reached) - mail in them is NOT covered by these results.");
-                        break;
-
-                    case FreshMerge.ScanGapDepthLimit:
-                        advice.Add("The scan refused folders deeper than "
-                            + Com.OutlookComSession.FolderWalkDepthGuard.ToString(CultureInfo.InvariantCulture)
-                            + " levels and never opened them, so mail in them is NOT covered by these results. A real "
-                            + "mailbox is nowhere near that deep, so this points at a damaged or looping folder tree "
-                            + "rather than at the bound being too low - list_folders on this store shows where. Scan "
-                            + "the subtree directly with folder_id set to a folder inside it.");
-                        break;
-
-                    case FreshMerge.ScanGapRowsUnreadable:
-                        advice.Add("The scan matched " + exhaustive.RowsUnreadable.ToString(CultureInfo.InvariantCulture)
-                            + " item(s) it could not then open or identify, so they are missing from these results even "
-                            + "though the folders holding them were scanned. Usually a transient Outlook state - retry, "
-                            + "or narrow the scan to the folder in question.");
-                        break;
-
-                    case FreshMerge.ScanGapFilterUnreadable:
-                        advice.Add("The scan dropped "
-                            + exhaustive.ItemsFilterUnreadable.ToString(CultureInfo.InvariantCulture)
-                            + " matching item(s) because Outlook reported no usable value for "
-                            + (exhaustive.FiltersUnevaluated != null && exhaustive.FiltersUnevaluated.Count > 0
-                                ? string.Join(" / ", exhaustive.FiltersUnevaluated)
-                                : "one of the filters you passed")
-                            + " on them, so they could neither be matched nor ruled out. Re-run without that filter to "
-                            + "see them and judge them yourself.");
-                        break;
-
-                    case FreshMerge.ScanGapPostCapFilter:
-                        advice.Add("The result cap counted CANDIDATES, not results: the scan stopped after "
-                            + top.ToString(CultureInfo.InvariantCulture) + " item(s) matched its subject/body filter, "
-                            + "and your "
-                            + string.Join(" / ", exhaustive.PostCapFilters ?? Array.Empty<string>())
-                            + " filter was applied only afterwards, discarding "
-                            + exhaustive.ItemsFilteredOut.ToString(CultureInfo.InvariantCulture)
-                            + " of them. So the "
-                            + summaryCount.ToString(CultureInfo.InvariantCulture)
-                            + " result(s) here are NOT the first "
-                            + top.ToString(CultureInfo.InvariantCulture)
-                            + " matches of your whole query, and far more may exist further into the scan. Put the "
-                            + "narrowing into the scan itself - a tighter folder or 'after' bound - rather than into a "
-                            + "filter that runs after the cap.");
-                        break;
-
-                    case FreshMerge.ScanGapResumed:
-                        advice.Add("These results CONTINUE an earlier exhaustive scan (page "
-                            + (exhaustive.Position?.Page ?? 0).ToString(CultureInfo.InvariantCulture)
-                            + "; " + (exhaustive.ItemsReturnedTotal ?? 0).ToString(CultureInfo.InvariantCulture)
-                            + " item(s) returned across the chain so far, "
-                            + (exhaustive.Position == null
-                                ? "folder progress unknown"
-                                : exhaustive.Position.FoldersDone.ToString(CultureInfo.InvariantCulture) + " of "
-                                    + exhaustive.Position.FoldersTotal.ToString(CultureInfo.InvariantCulture)
-                                    + " folder(s) finished")
-                            + "). This page is NOT the whole answer, and top counts per page - every page you pull "
-                            + "adds to the total above, so decide deliberately when to stop rather than paging until "
-                            + "the token runs out.");
-                        break;
-
-                    case FreshMerge.ScanGapTreeChanged:
-                        advice.Add("Folders were added, moved, renamed or removed inside the scope between pages of "
-                            + "this scan ("
-                            + (exhaustive.TreeChangedFolders ?? 0).ToString(CultureInfo.InvariantCulture)
-                            + "). Ones that appeared were SCANNED rather than skipped and ones that left had already "
-                            + "been covered, so ordinarily nothing is missing"
-                            + (exhaustive.CursorFolderMissing == true
-                                ? " - EXCEPT that the folder this scan had stopped inside is gone, so whatever it "
-                                    + "still held is NOT covered by these results. Check find_folder for where it "
-                                    + "went and scan that folder directly by its folder_id."
-                                : ". Mail that arrived in an already-finished folder after that folder was scanned is "
-                                    + "not covered either; a fresh search with a tighter 'after' bound picks it up."));
-                        break;
-
-                    case FreshMerge.ScanGapResumedUnsorted:
-                        advice.Add("A folder had to be re-read from its beginning to resume, because Outlook would "
-                            + "not sort its table. Nothing is duplicated and nothing is lost - items already returned "
-                            + "are suppressed by id - but each further page of that folder re-reads everything before "
-                            + "it, so the cost grows page by page. A narrower 'after'/'before' window, or a folder "
-                            + "scope aimed at that folder alone, is the cheap remedy.");
-                        break;
-
-                    case FreshMerge.ScanGapResumePositionLost:
-                        advice.Add("A resumed folder's recorded position no longer identified the same item, so the "
-                            + "table's row order had not held between pages - which MAPI allows, since an unsorted "
-                            + "table has no guaranteed order and its rows follow the folder live. The folder was "
-                            + "restarted with duplicate suppression rather than resumed into an unknown position, so "
-                            + "these results are still correct and this page cost more than it should have.");
-                        break;
-
-                    case FreshMerge.ScanGapDedupCapacity:
-                        advice.Add("Duplicate suppression for the folder being re-read has reached its capacity, so "
-                            + "items already returned by an earlier page of this scan MAY appear again from here on. "
-                            + "De-duplicate by id if you are accumulating results. Reaching this means one folder has "
-                            + "been paged through many times - narrow the scan (folder, after/before) instead of "
-                            + "continuing.");
-                        break;
-
-                    default:
-                        // Same rule as the sweep's: a code with no sentence is a partial
-                        // result an agent can see and cannot explain. T1 pins that every
-                        // declared code is handled, so this is only reachable by a code
-                        // added without prose - say so rather than dropping it.
-                        advice.Add("The exhaustive scan reported partial coverage (" + gap
-                            + ") with no further detail available; treat these results as incomplete.");
-                        break;
-                }
-            }
-
-            return advice;
-        }
-
-        /// <summary>
-        /// The one clause both stop-reason sentences share: what to do about a walk that
-        /// stopped, given whether a continuation handle could be issued for it.
-        /// <para>
-        /// Both branches matter. WITH a token, the remedy is concrete and the sentence names
-        /// the field, because "narrow it yourself" was the only answer this mode had for a
-        /// large store and it is no longer the best one. WITHOUT a token the answer that
-        /// looks the same - a missing <c>nextToken</c> - would otherwise read as completeness,
-        /// so the absence is stated rather than left to be inferred.
-        /// </para>
-        /// </summary>
-        private static string ResumeRemedy(ExhaustiveInfo exhaustive, string context)
-        {
-            if (!string.IsNullOrEmpty(exhaustive.NextToken))
-            {
-                return "Continue where it stopped: pass exhaustive.nextToken back as resume_token with every other "
-                    + "argument unchanged"
-                    + (exhaustive.Position?.ResumeFolder == null
-                        ? string.Empty
-                        : " (next up: '" + exhaustive.Position.ResumeFolder + "')")
-                    + ". " + context;
-            }
-
-            return "This scan could NOT be made resumable, so exhaustive.nextToken is absent - do not read that "
-                + "absence as completeness. " + context;
-        }
-
-        /// <summary>
-        /// Why a <c>resume_token</c> was refused, and what to do instead. FIVE distinct
-        /// messages for five distinct causes, because the remedies genuinely differ: a
-        /// malformed handle is a caller bug, an unknown one usually means the server
-        /// restarted, an expired one means the chain aged out, a superseded one means a later
-        /// page already exists, and a changed request means the caller asked something else.
-        /// <para>
-        /// Every refusal that can name the chain's POSITION does, because the alternative is
-        /// throwing away work that cost minutes: the position is expressed in <c>folder</c>
-        /// and <c>before</c>, which are parameters <c>search</c> already has, so recovery
-        /// needs no token at all. That is also what makes a superseded replay safe to refuse
-        /// outright - keeping older tokens live would need a snapshot of the suppression set
-        /// per position, which is a lot of memory for a rare case, and honouring one without
-        /// that snapshot would suppress exactly the rows the replay exists to return.
-        /// </para>
-        /// </summary>
-        public static string DescribeResumeRefusal(
-            ScanTokenDecision decision,
-            ExhaustiveScanSession? session,
-            IReadOnlyList<string>? changedArguments)
-        {
-            string recovery = session == null ? string.Empty : " " + session.DescribeRecovery();
-            switch (decision)
-            {
-                case ScanTokenDecision.Malformed:
-                    return "resume_token is not a continuation handle this server issues (they look like "
-                        + "'scan-' followed by 32 hex characters). Pass back exactly the value from a previous "
-                        + "result's exhaustive.nextToken, or omit it to start a fresh scan.";
-
-                case ScanTokenDecision.Unknown:
-                    return "resume_token is not known to this server: continuation state lives in the running "
-                        + "process and is lost when it restarts, and it is also dropped once its scan finishes. "
-                        + "Continue by re-running this search with folder_id and before set from the previous "
-                        + "result's exhaustive.position (resumeFolderId, resumeCursorUtc), or omit resume_token to "
-                        + "start a fresh scan.";
-
-                case ScanTokenDecision.Expired:
-                    return "resume_token has expired - a paged scan stays resumable for a limited time after its "
-                        + "last page, and this one aged out." + recovery
-                        + " Or omit resume_token to start a fresh scan.";
-
-                case ScanTokenDecision.Superseded:
-                    return "resume_token has been superseded: a later page of the same scan was already served, so "
-                        + "this handle names a position the scan has moved past. Use the newest result's "
-                        + "exhaustive.nextToken." + recovery;
-
-                case ScanTokenDecision.RequestChanged:
-                    return "resume_token belongs to a scan of a DIFFERENT query, so continuing it would answer a "
-                        + "different question than the one it started: "
-                        + (changedArguments == null || changedArguments.Count == 0
-                            ? "one or more arguments changed"
-                            : string.Join(", ", changedArguments) + " changed")
-                        + ". Re-issue the call with the original arguments (only top and snippet_chars may differ "
-                        + "between pages), or drop resume_token to start a fresh scan for the new question."
-                        + recovery;
-
-                default:
-                    return "resume_token could not be used.";
-            }
         }
 
         /// <summary>
@@ -2377,8 +2038,7 @@ namespace OutlookAI.Core.Services
             // (FreshMerge.SweepRefusalReason, T1-pinned). D47 added the attachment-only
             // case: the sweep never opens an attachment, so under an attachment-ONLY
             // filter every row it could contribute is one the filter excludes - merging
-            // them was incoherent, and refusing matches the exhaustive tier, which has
-            // always refused such a search outright for the same reason.
+            // them was incoherent.
             string? refusal = FreshMerge.SweepRefusalReason(request.To != null, request.AttachmentHitsOnly);
             if (refusal != null)
             {
@@ -2467,7 +2127,7 @@ namespace OutlookAI.Core.Services
                 }
                 // Each of the three failures below still names the stores with no index
                 // behind them: "the sweep could not run" and "the index has nothing here" are
-                // independent facts with different remedies - retry versus exhaustive:true -
+                // independent facts with different remedies - retry versus having it indexed -
                 // and an answer missing BOTH tiers over a store has to say so.
                 catch (OutlookUnavailableException ex)
                 {
@@ -2738,7 +2398,7 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// The index tier asks the provider for an ORDER BY, but that only decides which
         /// rows come back - the list the caller receives is index hits plus freshness-sweep
-        /// hits (or, on the exhaustive tier, a COM walk), re-sorted after the merge. That
+        /// hits, re-sorted after the merge. That
         /// re-sort was unconditionally by date, so a size-ordered search was silently
         /// reordered one layer above the query that honoured it and the caller's ordering
         /// survived only as far as the SQL.
@@ -3036,363 +2696,6 @@ namespace OutlookAI.Core.Services
             }
 
             return present;
-        }
-
-        // ------------------------------------------------------------------ exhaustive (Phase 3, D19)
-
-        /// <summary>
-        /// The advice sentence for an exhaustive scan that matched its terms with LIKE, saying why, or null when it
-        /// matched none that way - no terms, or every term through ci_phrasematch. Three reasons, because each is read
-        /// differently: the store has no Instant Search; every term is a prefix term (<c>stem*</c>), which is matched as
-        /// a substring under either engine (<see cref="Com.ExhaustiveDaslFilter.MatchesThroughContentIndex"/>); or
-        /// Outlook rejected ci_phrasematch in a folder. Until 2026-12-15 the second was reported as ci_phrasematch with
-        /// whole-word matching and no sentence at all, and a scan without terms on a store without Instant Search was
-        /// told about term matching that never ran. Public so T1 pins every case.
-        /// </summary>
-        public static string? DescribeLikeTermMatching(string? engine, bool instantSearchEnabled, IReadOnlyList<string>? terms)
-        {
-            if (terms == null || terms.Count == 0)
-            {
-                return null;
-            }
-
-            string? why = !instantSearchEnabled
-                ? "Instant Search is disabled for this store"
-                : !Com.ExhaustiveDaslFilter.MatchesThroughContentIndex(terms)
-                    ? "every term ends in *, and a * term is matched as a substring"
-                    : engine != null && engine.IndexOf("like", StringComparison.Ordinal) >= 0
-                        ? "ci_phrasematch was rejected here"
-                        : null;
-            return why == null
-                ? null
-                : "Term matching used LIKE (substring semantics; " + why + ") - slower and broader than index word matching.";
-        }
-
-        /// <summary>
-        /// exhaustive:true - folder/date-bounded COM scan through Outlook, in place of the
-        /// index query. It does NOT bypass Windows Search's index everywhere: on a store with
-        /// Instant Search its whole-word terms are matched with ci_phrasematch, which Outlook
-        /// answers from that index, so mail the indexer has not taken yet is not found
-        /// (Docs/completeness-gaps.md F6). Prefix terms, a scan without terms and a store
-        /// without Instant Search use LIKE, which the store evaluates against the folder's own
-        /// contents. Bounding rules: store is required, plus a folder or an 'after'
-        /// date - an unbounded scan of a multi-GB store would be the multi-minute
-        /// anti-pattern this project exists to avoid (v3.MD section 0.6 Phase 3).
-        /// </summary>
-        private SearchOutcome RunExhaustive(SearchRequest request, IReadOnlyList<string> terms, int top)
-        {
-            if (request.StoreId == null && request.FolderId == null)
-            {
-                throw new ArgumentException(
-                    "An exhaustive search requires store_id (from list_accounts) or folder_id (from find_folder or list_folders) - it scans Outlook folders instead of querying the index, though on a store with Instant Search Outlook still matches its terms through that index.",
-                    nameof(request));
-            }
-
-            if (request.FolderId == null && !request.AfterUtc.HasValue)
-            {
-                throw new ArgumentException(
-                    "An exhaustive search requires a bound: pass 'folder_id' (scan one folder) and/or 'after' (date-bounded store scan). Unbounded store scans take minutes - use a normal (indexed) search for those.",
-                    nameof(request));
-            }
-
-            if (request.To != null)
-            {
-                throw new ArgumentException(
-                    "'to' filtering is not supported in an exhaustive search (scanned items carry no recipient list). Use a normal (indexed) search or filter after read.",
-                    nameof(request));
-            }
-
-            if (request.AttachmentHitsOnly)
-            {
-                throw new ArgumentException(
-                    "Attachment-content matching requires the index; an exhaustive search scans mail subject/body only.",
-                    nameof(request));
-            }
-
-            ResolveExhaustiveScope(request);
-
-            // The continuation contract (F2). The fingerprint is taken from the request the
-            // caller just made, and a resume is honoured only where it matches the request
-            // the chain was opened for - answering a different question under a claim of
-            // continuity is the failure this whole mechanism is built against, and both ways
-            // of not refusing (honour it silently, ignore it silently) are that failure.
-            string fingerprint = ExhaustiveScanCursors.FingerprintOf(request, terms);
-            ExhaustiveScanSession? session = null;
-            ComScanCursor? resumeFrom = null;
-            if (!string.IsNullOrWhiteSpace(request.ResumeToken))
-            {
-                ScanTokenDecision decision = _scanCursors.Resolve(request.ResumeToken, fingerprint, out session);
-                if (decision != ScanTokenDecision.Valid)
-                {
-                    IReadOnlyList<string> changed = decision == ScanTokenDecision.RequestChanged && session != null
-                        ? ExhaustiveScanCursors.DifferingArguments(session.Fingerprint, fingerprint)
-                        : Array.Empty<string>();
-                    throw new ArgumentException(
-                        DescribeResumeRefusal(decision, session, changed), nameof(request));
-                }
-
-                resumeFrom = session!.Cursor;
-            }
-
-            Stopwatch stopwatch = Stopwatch.StartNew();
-
-            // The scan runs on its OWN deadline, not the shared one. Two numbers, one
-            // relationship: the outer budget below is the exhaustive class's hard deadline
-            // and the inner timeBudgetMs is that same deadline less the return trip, so the
-            // walk always stops and hands back partial results before the watchdog can
-            // decide the host is wedged. Stated explicitly here as well as in
-            // ComHostOperationClass because the enclosing gateway operation would otherwise
-            // bound the lambda at the ORDINARY deadline and clip the scan back to it - an
-            // aggregate is measured across the lambda, and this lambda's one call is
-            // allowed to be longer than an ordinary one.
-            ComExhaustiveResult scan = _gateway.Run(
-                s => s.ExhaustiveScan(
-                    request.ScopeStoreName ?? string.Empty,
-                    null,
-                    terms,
-                    request.AfterUtc,
-                    request.BeforeUtc,
-                    maxItems: top,
-                    timeBudgetMs: ExhaustiveTimeBudgetMs,
-                    searchIn: request.SearchIn,
-                    includeSubfolders: request.IncludeSubfolders,
-                    resumeFrom: resumeFrom,
-                    folderEntryId: request.ScopeFolderEntryId),
-                ComOperationBudgets.ExhaustiveScanDeadlineMs,
-                allowConnectFloor: true);
-            stopwatch.Stop();
-
-            List<HitSummary> summaries = new List<HitSummary>();
-            HashSet<string> scanFiltersUnevaluated = new HashSet<string>(StringComparer.Ordinal);
-            int scanItemsFilterUnreadable = 0;
-
-            // Gap F3. Everything below this line runs over scan.Items, which the COM scan
-            // already capped at `top` - so these three filters thin a list the cap has
-            // closed, and the number they remove is the difference between "top MATCHES
-            // exist" and "top CANDIDATES were reached". Counted so the payload can say so.
-            int scanItemsFilteredOut = 0;
-            foreach (ComMailBrief item in scan.Items)
-            {
-                if (request.From != null
-                    && !(Contains(item.SenderAddress, request.From) || Contains(item.SenderName, request.From)))
-                {
-                    scanItemsFilteredOut++;
-                    continue;
-                }
-
-                // Gap I1's other tier. Same snapshots, same unreadable properties, same
-                // deliberate drop - so the same counter and the same code, rather than a
-                // second answer to one question. There is no before/after here: this mode's
-                // date bounds go into the DASL filter and are never read back off the item.
-                if (request.UnreadOnly == true && item.IsRead == null)
-                {
-                    NoteUnevaluatedFilter(scanFiltersUnevaluated, "unread_only");
-                    scanItemsFilterUnreadable++;
-                    continue;
-                }
-
-                if (request.UnreadOnly == true && item.IsRead != false)
-                {
-                    scanItemsFilteredOut++;
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments == null)
-                {
-                    NoteUnevaluatedFilter(scanFiltersUnevaluated, "has_attachments");
-                    scanItemsFilterUnreadable++;
-                    continue;
-                }
-
-                if (request.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments.Value)
-                {
-                    scanItemsFilteredOut++;
-                    continue;
-                }
-
-                summaries.Add(RegisterLiveHit(item, snippetChars: 0, source: "exhaustive"));
-            }
-
-            SortForOrder(summaries, request.OrderBySizeDescending);
-            if (summaries.Count > top)
-            {
-                summaries.RemoveRange(top, summaries.Count - top);
-            }
-
-            List<string> advice = new List<string>();
-            string? likeMatching = DescribeLikeTermMatching(scan.Engine, scan.InstantSearchEnabled, terms);
-            if (likeMatching != null)
-            {
-                advice.Add(likeMatching);
-            }
-
-            ExhaustiveInfo exhaustive = new ExhaustiveInfo
-            {
-                Engine = scan.Engine,
-                InstantSearchEnabled = scan.InstantSearchEnabled,
-                FoldersScanned = scan.FoldersScanned,
-                FoldersSkipped = scan.FoldersSkipped,
-                Truncated = scan.Truncated,
-                TimedOut = scan.TimedOut,
-                DepthLimitReached = scan.DepthLimitReached,
-                RowsDropped = scan.RowsDropped,
-                RowsUnreadable = scan.RowsUnreadable,
-                ItemsFilterUnreadable = scanItemsFilterUnreadable,
-                FiltersUnevaluated = OrderUnevaluatedFilters(scanFiltersUnevaluated),
-                PostCapFilters = FreshMerge.PostCapFilters(
-                    request.From != null, request.UnreadOnly == true, request.HasAttachments.HasValue),
-                ItemsFilteredOut = scanItemsFilteredOut,
-                ElapsedMs = stopwatch.ElapsedMilliseconds,
-                StopReason = scan.StopReason,
-                Resumed = resumeFrom != null ? true : (bool?)null,
-                TreeChangedFolders = scan.TreeChangedFoldersAdded + scan.TreeChangedFoldersMissing > 0
-                    ? scan.TreeChangedFoldersAdded + scan.TreeChangedFoldersMissing
-                    : (int?)null,
-                CursorFolderMissing = scan.CursorFolderMissing ? true : (bool?)null,
-                ResumedUnsorted = scan.ResumedUnsorted ? true : (bool?)null,
-                ResumePositionLost = scan.ResumePositionLost ? true : (bool?)null,
-                DedupCapacityReached = scan.DedupCapacityReached ? true : (bool?)null,
-
-                // Gaps B2/B4/B5. The narrowest body scope of the three tiers, in the mode a
-                // caller picks BECAUSE it is the complete one - so the three facts an agent
-                // needs to read this answer correctly are stated rather than implied.
-                BodyTextScope = FreshMerge.BodyTextScope(
-                    FreshMerge.BodyScopePlainTextBody, request.SearchIn, terms.Count > 0),
-                TermMatch = FreshMerge.ExhaustiveTermMatch(scan.Engine, terms.Count > 0),
-                AttachmentTextCovered =
-                    FreshMerge.AttachmentTextMatchable(request.SearchIn, terms.Count > 0) ? false : (bool?)null,
-            };
-
-            string? bodyTextGap = DescribeExhaustiveBodyTextGap(exhaustive);
-            if (bodyTextGap != null)
-            {
-                advice.Add(bodyTextGap);
-            }
-
-            // The token, and the three states it has. A walk that COVERED its scope closes
-            // its chain (the state exists to make a next page possible, and there is no next
-            // page). A walk that stopped WITH a position gets the handle for that position. A
-            // walk that stopped WITHOUT one gets no handle at all, and the advice says so -
-            // rather than leaving a caller to read a missing field as completeness, which is
-            // exactly what the field's own absence means in the other case.
-            if (string.Equals(scan.StopReason, ComScanStopReasons.Complete, StringComparison.Ordinal))
-            {
-                _scanCursors.Complete(session);
-                exhaustive.ItemsReturnedTotal = (session?.ItemsReturnedTotal ?? 0) + summaries.Count;
-            }
-            else if (scan.Position != null)
-            {
-                exhaustive.NextToken = _scanCursors.Issue(
-                    session, fingerprint, scan.Position, summaries.Count, out ExhaustiveScanSession issued);
-                session = issued;
-                exhaustive.ItemsReturnedTotal = issued.ItemsReturnedTotal;
-            }
-            else
-            {
-                _scanCursors.NoteUnresumablePage(session, summaries.Count);
-                exhaustive.ItemsReturnedTotal = (session?.ItemsReturnedTotal ?? summaries.Count);
-            }
-
-            if (scan.Position != null)
-            {
-                exhaustive.Position = new ScanPositionInfo
-                {
-                    FoldersDone = scan.Position.FoldersDone,
-                    FoldersTotal = scan.Position.FoldersTotal,
-                    ResumeFolder = scan.Position.ResumeFolderPath,
-                    ResumeFolderId = OutlookIds.FolderIdFromEntryId(scan.Position.ResumeFolderEntryId),
-                    ResumeWithinFolder = scan.Position.ResumeWithinFolder,
-                    // The bound a hand resume passes as 'before', which is exclusive: the second AFTER the scan's
-                    // cursor, so the cursor's own second - which may still hold mail no page returned - is read
-                    // again (Q229 (a)). The token's refusal sentences name the same value.
-                    ResumeCursorUtc = scan.Position.ResumeCursorUtc.HasValue
-                        ? Com.ScanDateCursor.BoundBefore(scan.Position.ResumeCursorUtc.Value)
-                        : (DateTime?)null,
-                    ResumeTier = scan.Position.ResumeTier,
-                    Page = session?.PagesServed ?? 1,
-                };
-            }
-
-            // The codes first, then the prose from the codes, then the verdict recomputed
-            // from the same codes - the order the sweep and the thread walk already use, so
-            // this tier cannot report a hole in one rendering and full coverage in another.
-            exhaustive.CoverageGaps = FreshMerge.DescribeExhaustiveCoverageGaps(exhaustive);
-            advice.AddRange(DescribeExhaustiveCoverage(exhaustive, top, summaries.Count));
-
-            // The same sentence the merged path emits, from the same helper: this tier
-            // gained the most from the widening (it was the only one that could not find a
-            // bounce report at all), so it is the last place that should stay quiet about it.
-            string? scanNonMailAdvice = DescribeNonMailHits(summaries);
-            if (scanNonMailAdvice != null)
-            {
-                advice.Add(scanNonMailAdvice);
-            }
-
-            AddTopClampAdvice(advice, request.Top, top);
-
-            // Found by the C5 asymmetry scan, and it is the same species: this mode registers
-            // every hit with snippetChars 0, so a snippet_chars the caller passed is not
-            // clamped here - it is dropped whole, and the ordinary search beside it honours
-            // and reports the same argument. An agent that asked for context and got hits
-            // with no snippet has no way to tell that from mail whose body is empty.
-            if (request.SnippetChars > 0)
-            {
-                advice.Add("snippet_chars=" + request.SnippetChars.ToString(CultureInfo.InvariantCulture)
-                    + " was ignored: an exhaustive scan returns hits without snippets, because it reads folders "
-                    + "directly and does not carry a body back for every item it matched. The hits are complete in "
-                    + "every other respect - use 'read' on the ones worth looking at.");
-            }
-
-            // Staleness is best-effort context here: exhaustive works even when the
-            // SystemIndex is unreachable (that is one of its jobs).
-            DateTime? newestIndexed = null;
-            double? ageMinutes = null;
-            try
-            {
-                IndexStalenessReport staleness = _index.Value.GetStaleness(commandTimeoutSeconds: SearchIndexTimeoutSeconds);
-                newestIndexed = staleness.NewestIndexedReceivedUtc;
-                ageMinutes = staleness.Age?.TotalMinutes;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                advice.Add("SystemIndex is unreachable (" + ex.GetType().Name + ") - exhaustive results are unaffected (COM-only path).");
-            }
-
-            // The SAME two top-level flags the merged path sets, from this mode's own
-            // counters (FreshMerge.ClassifyExhaustiveFreshness). They used to be absent
-            // here, so the one search mode a caller reaches for BECAUSE completeness
-            // matters was the one that never said it had fallen short - the partial-scan
-            // facts lived in exhaustive.* while degraded and freshness, the two fields the
-            // tool description tells agents to branch on, stayed empty.
-            string freshness = FreshMerge.ClassifyExhaustiveFreshness(exhaustive);
-
-            return new SearchOutcome
-            {
-                Hits = summaries,
-                Truncated = scan.Truncated,
-                Degraded = freshness == FreshMerge.FreshnessLive ? (bool?)null : true,
-                Freshness = freshness,
-                IndexElapsedMs = 0,
-                Sweep = null,
-                Exhaustive = exhaustive,
-                Scope = request.FolderId == null ? null : new SearchScopeInfo
-                {
-                    Store = request.ScopeStoreName,
-                    StoreId = OutlookIds.StoreIdOfEntryId(request.ScopeFolderEntryId),
-                    Folder = request.ScopeFolderPath,
-                    FolderId = OutlookIds.Canonical(request.FolderId),
-                    FolderFoundVia = FolderFoundViaOutlook,
-                    IncludeSubfolders = request.IncludeSubfolders,
-                    Shape = request.IncludeSubfolders ? "folder" : "folder_only",
-                },
-                Staleness = new StalenessInfo
-                {
-                    NewestIndexedUtc = newestIndexed,
-                    AgeMinutes = ageMinutes,
-                    OutlookRunning = ComGateway.IsOutlookRunning(),
-                },
-                Advice = advice.Count > 0 ? advice : null,
-            };
         }
 
         // ------------------------------------------------------------------ read
@@ -4314,7 +3617,7 @@ namespace OutlookAI.Core.Services
                             + "'), so a member sitting there is covered by NEITHER tier. Whether this conversation "
                             + "reaches into it cannot be established from here - it is not that the members were "
                             + "checked and found absent. Call thread again with an id from that account to walk it "
-                            + "live, or search it with exhaustive:true.");
+                            + "live.");
                         break;
 
                     case FreshMerge.ThreadGapUnqueriedStore:
@@ -7769,7 +7072,7 @@ namespace OutlookAI.Core.Services
                     + "sweep of the last " + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture)
                     + " days in Inbox, Sent Items, Deleted Items and Junk Email. Older mail is not findable through "
                     + "search - check that Windows Search indexes Outlook (WSearch running, the Outlook data files "
-                    + "ticked in Indexing Options) and use exhaustive:true meanwhile.");
+                    + "ticked in Indexing Options), and leave Outlook running until the index has caught up.");
             }
 
             if (!outlookRunning)
@@ -8086,8 +7389,8 @@ namespace OutlookAI.Core.Services
 
             throw new ArgumentException(
                 "resume_token is not a token audit_log issued"
-                + (decision == PageTokenDecision.OtherKind || ExhaustiveScanCursors.LooksLikeToken(token)
-                    ? " - it belongs to another tool's paging (search's exhaustive.nextToken does not work here)"
+                + (decision == PageTokenDecision.OtherKind
+                    ? " - it belongs to another tool's paging"
                     : string.Empty)
                 + ". Pass the nextToken of a previous audit_log result exactly as it was returned, or leave resume_token "
                 + "out to start from the newest entry.");
@@ -8580,8 +7883,7 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// The remedy is the shape of the defect: the delegate index namespace is flat, so
         /// the scope is an OR of folder NAMES, and a name the walk never reached is a folder
-        /// no tier looks in. Naming one folder at a time re-walks a smaller tree; exhaustive
-        /// walks the folders themselves and uses none of the index's name matching.
+        /// no tier looks in. Naming one folder at a time re-walks a smaller tree.
         /// </para>
         /// </summary>
         public static string? DescribeTruncatedFolderNames(FolderScopeResolution? folderScope)
@@ -8597,7 +7899,7 @@ namespace OutlookAI.Core.Services
                 + OutlookComSession.FolderWalkDepthGuard.ToString(CultureInfo.InvariantCulture)
                 + "-level depth guard), and a delegate folder scope can only be matched by folder "
                 + "NAME - so folders the walk never reached were searched by no tier. Narrow to a single folder with "
-                + "include_subfolders:false, or use exhaustive:true with store plus folder/after bounds.";
+                + "include_subfolders:false.";
         }
 
         /// <summary>
@@ -8782,7 +8084,7 @@ namespace OutlookAI.Core.Services
                 Live = item,
                 LocatedEntryId = item.EntryId,
                 LocatedStoreId = item.StoreId,
-                LocatedVia = source == "live" ? "sweep" : source == "exhaustive" ? "exhaustive" : "conversation",
+                LocatedVia = source == "live" ? "sweep" : "conversation",
             };
 
             string? snippet = null;
@@ -9111,6 +8413,15 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>
+        /// What to do about a store the index holds nothing for, said the same by <c>search</c>
+        /// (<see cref="DescribeSweepCoverage"/>) and by <c>outlook_health</c>.
+        /// </summary>
+        internal const string IndexTheStoreRemedy =
+            "To have it indexed, tick Microsoft Outlook in Windows' Indexing Options and leave Outlook running until "
+            + "outlook_health (index.perStore) shows the mailbox as inLocalIndex; until then, look for older mail in "
+            + "Outlook itself.";
+
         /// <summary>The health problem for stores the index holds nothing for - one wording, two callers.</summary>
         private static string DescribeStoresMissingFromIndex(IReadOnlyList<string> missing)
         {
@@ -9118,8 +8429,8 @@ namespace OutlookAI.Core.Services
                 + " store(s) the local index holds nothing for (" + string.Join(", ", missing)
                 + "). Searches covering them fall back to a live sweep of the last "
                 + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture)
-                + " days in their arrival-path folders; older mail there is not findable through search. Add the "
-                + "data file(s) to Windows Indexing Options, or use exhaustive:true with store plus folder/after.";
+                + " days in their arrival-path folders; older mail there is not findable through search. "
+                + IndexTheStoreRemedy;
         }
 
         /// <summary>
@@ -9140,7 +8451,7 @@ namespace OutlookAI.Core.Services
                 + "index store's mail out rather than mix it in - only the live sweep of the last "
                 + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture)
                 + " days covers them. Rename one store of each pair in Outlook (File > Account Settings > Data Files > "
-                + "Settings) so the index files it apart, or use exhaustive:true with store.";
+                + "Settings) so the index files it apart.";
         }
 
         /// <summary>
@@ -9998,8 +9309,8 @@ namespace OutlookAI.Core.Services
                 + (match.Note ?? "the index cannot tell its mail apart from another store's")
                 + ". A store is matched to the index by its own name AND hash together, never by a guess, so this "
                 + "search is refused rather than answered with mail that may be another store's. Rename one of the "
-                + "stores in Outlook (File > Account Settings > Data Files > Settings) so the index files it apart, "
-                + "or read the store with exhaustive:true; outlook_health shows the match for every store.";
+                + "stores in Outlook (File > Account Settings > Data Files > Settings) so the index files it apart; "
+                + "outlook_health shows the match for every store.";
         }
 
         /// <summary>The refusal for a store name several stores of the profile share, one of them matched by name and hash.</summary>
@@ -10023,7 +9334,7 @@ namespace OutlookAI.Core.Services
             return "The search index's list of stores could not be read just now, so store '" + displayName
                 + "' cannot be located in it: a store that is not Exchange is matched to the index by its own name "
                 + "and hash together, never by its name alone. Retry in a minute; outlook_health shows the index's "
-                + "state, and exhaustive:true reads the store without the index.";
+                + "state.";
         }
 
         /// <summary>

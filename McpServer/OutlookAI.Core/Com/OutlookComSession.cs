@@ -2295,16 +2295,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Wall-clock budget for a folder-scoped sweep's subtree walk, evaluated PER
-        /// FOLDER exactly as the exhaustive scan evaluates its own deadline (see
-        /// <c>ExhaustiveScanState.CheckDeadline</c>): a folder that yields no rows never
+        /// FOLDER: a folder that yields no rows never
         /// reaches an inner loop, so folder-level checking is the only thing that bounds
         /// a wide low-yield subtree.
         /// <para>
-        /// 2 s is deliberately far above any healthy sweep and orders of magnitude below
-        /// <c>MailService.ExhaustiveTimeBudgetMs</c> - named rather than quoted, because
-        /// the number it used to quote ("120 s") had already stopped being that constant's
-        /// value twice over - because this walk runs INLINE on every folder-scoped search
-        /// while exhaustive is opt-in. Measured: a folder walk costs
+        /// 2 s is deliberately far above any healthy sweep and small, because this walk runs
+        /// INLINE on every folder-scoped search. Measured: a folder walk costs
         /// ~10 ms per folder, so the 40-folder cap implies ~400 ms of intended work, and
         /// whole sweeps through the service measured 33-614 ms. The budget therefore
         /// leaves roughly 5x headroom over the worst legitimate walk - it should never
@@ -2551,8 +2547,7 @@ namespace OutlookAI.Core.Com
         public static SweepWalkVerdict DecideSweepWalk(int foldersVisited, int depth, TimeSpan elapsed)
         {
             // Most global bound first, so the reason reported is stable when several
-            // apply at the same folder. The deadline's boundary semantics match
-            // ExhaustiveScanState.CheckDeadline: the budget is spent only once elapsed
+            // apply at the same folder. The budget is spent only once elapsed
             // has PASSED it, never exactly at it.
             if (elapsed > TimeSpan.FromMilliseconds(ScopedSweepTimeBudgetMs))
             {
@@ -2584,8 +2579,7 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// A non-positive budget means unbounded - that is what an in-process caller with a
         /// bound of its own asks for, and "no budget" must never become "no folders". The
-        /// comparison matches <c>ExhaustiveScanState.CheckDeadline</c> and
-        /// <see cref="DecideSweepWalk"/> exactly: the budget is spent only once elapsed has
+        /// comparison matches <see cref="DecideSweepWalk"/> exactly: the budget is spent only once elapsed has
         /// PASSED it, never exactly at it, so "budget" means one thing in this file.
         /// </para>
         /// </summary>
@@ -3202,10 +3196,10 @@ namespace OutlookAI.Core.Com
             /// <summary>
             /// Latches <see cref="SweepBudgetExpired"/> once the budget is spent, and
             /// answers whether the walk must stop. Called at every STORE and FOLDER
-            /// boundary, exactly as <c>ExhaustiveScanState.CheckDeadline</c> is - a folder
+            /// boundary - a folder
             /// whose restriction matches nothing never reaches an inner loop, so
             /// boundary-level checking is the only thing that bounds a wide low-yield
-            /// profile. Boundary semantics match it too: the budget is spent only once
+            /// profile. The budget is spent only once
             /// elapsed has PASSED it, never exactly at it.
             /// </summary>
             internal bool CheckSweepDeadline()
@@ -3316,8 +3310,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Bounds state for ONE folder-scoped subtree walk: the visit counter and the
         /// wall clock <see cref="DecideSweepWalk"/> is asked about. Every bound that
-        /// fires is LATCHED on the tally - the same discipline as
-        /// <c>ExhaustiveScanState.TimedOut</c> - so the search response reports why the
+        /// fires is LATCHED on the tally, so the search response reports why the
         /// walk stopped instead of implying full freshness coverage (section-12
         /// no-silent-caps).
         /// </summary>
@@ -3404,7 +3397,7 @@ namespace OutlookAI.Core.Com
         /// plus its subfolders when <paramref name="includeSubfolders"/> is set (bounded
         /// by <see cref="MaxScopedSweepFolders"/> visits, <see cref="FolderWalkDepthGuard"/>
         /// levels and <see cref="ScopedSweepTimeBudgetMs"/> of wall clock - see
-        /// <see cref="DecideSweepWalk"/>). Mirrors the exhaustive scan's tree rule - only
+        /// <see cref="DecideSweepWalk"/>). Only
         /// mail folders (DefaultItemType 0) are swept, but non-mail folders still get
         /// their subtrees visited, which is precisely why the walk is bounded by folders
         /// VISITED rather than by folders swept.
@@ -8733,276 +8726,7 @@ namespace OutlookAI.Core.Com
             return idMatch || nameMatch;
         }
 
-        // ------------------------------------------------------------------ exhaustive scan (Phase 3, v3.MD D19)
-
-        /// <summary>
-        /// Exhaustive folder/date-bounded COM scan (search exhaustive:true): filters each
-        /// mail folder in scope with a DASL restriction via Folder.GetTable -
-        /// ci_phrasematch for whole-word terms when Store.IsInstantSearchEnabled
-        /// (feature-detected, per-folder LIKE downgrade on failure; v3.MD section 12: ci_* is
-        /// valid in Restrict/GetTable only), plain LIKE otherwise. ci_phrasematch is answered
-        /// from Windows Search's index, so on such a store mail the indexer has not taken yet
-        /// is not matched (Docs/completeness-gaps.md F6). Matches are opened for authoritative
-        /// snapshots carrying REAL EntryIDs. Scope = one folder (path given) or every folder of the
-        /// store. Bounded by <paramref name="maxItems"/> and <paramref name="timeBudgetMs"/>.
-        /// <paramref name="searchIn"/> selects which properties the terms must appear in
-        /// (subject and/or body) - the same three scopes the index tier offers (D40).
-        /// <paramref name="includeSubfolders"/> decides whether a folder-scoped scan walks
-        /// the subtree; without a folder path the whole store tree is always walked.
-        /// </summary>
-        public ComExhaustiveResult ExhaustiveScan(
-            string storeDisplayName,
-            IReadOnlyList<string>? folderPath,
-            IReadOnlyList<string>? terms,
-            DateTime? sinceUtc,
-            DateTime? beforeUtc,
-            int maxItems,
-            int timeBudgetMs,
-            SearchIn searchIn = SearchInValues.Default,
-            bool includeSubfolders = false,
-            ComScanCursor? resumeFrom = null,
-            string? folderEntryId = null)
-        {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(storeDisplayName) && string.IsNullOrWhiteSpace(folderEntryId))
-            {
-                throw new ArgumentException("Store display name must not be blank.", nameof(storeDisplayName));
-            }
-
-            if (maxItems < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxItems));
-            }
-
-            if (timeBudgetMs < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(timeBudgetMs));
-            }
-
-            return _runner.Run(() =>
-            {
-                string storeId;
-                bool instantSearch = false;
-                object? scanRoot = null;
-                string scanRootPath;
-                bool folderScoped;
-                if (!string.IsNullOrEmpty(folderEntryId))
-                {
-                    // The folder by its ID (Q131-Q136): opened by entry id, its store - name, id and
-                    // instant-search state - read off the folder itself.
-                    scanRoot = OpenFolderByEntryId(_namespace!, folderEntryId!, null);
-                    if (scanRoot == null)
-                    {
-                        throw new InvalidOperationException(
-                            "The folder was not found in Outlook: no store of this profile opens its ID any more. "
-                            + "Get a current ID from find_folder or list_folders.");
-                    }
-
-                    object? folderStore = null;
-                    try
-                    {
-                        object opened = scanRoot;
-                        folderStore = ((dynamic)opened).Store;
-                        object storeObject = folderStore!;
-                        storeId = (string)((dynamic)storeObject).StoreID;
-                        storeDisplayName = TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? storeDisplayName;
-                        try
-                        {
-                            instantSearch = (bool)((dynamic)storeObject).IsInstantSearchEnabled;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
-
-                        TryReadRootFolder(storeObject, out _, out string? rootEntryId);
-                        scanRootPath = string.Join(
-                            "/", ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId!, rootEntryId).Segments);
-                    }
-                    catch
-                    {
-                        Release(scanRoot);
-                        throw;
-                    }
-                    finally
-                    {
-                        Release(folderStore);
-                    }
-
-                    folderScoped = true;
-                }
-                else
-                {
-                    dynamic? store = FindStoreByDisplayName(storeDisplayName);
-                    if (store == null)
-                    {
-                        throw new InvalidOperationException(
-                            "Store '" + storeDisplayName + "' was not found in Outlook. Use list_accounts for store ids.");
-                    }
-
-                    try
-                    {
-                        storeId = (string)store.StoreID;
-                        try
-                        {
-                            instantSearch = (bool)store.IsInstantSearchEnabled;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            // Property unavailable - treat as no instant search (LIKE engine).
-                        }
-
-                        if (folderPath == null || folderPath.Count == 0)
-                        {
-                            scanRoot = store.GetRootFolder();
-                        }
-                    }
-                    finally
-                    {
-                        Release(store);
-                    }
-
-                    if (scanRoot == null)
-                    {
-                        scanRoot = WalkToFolder(storeDisplayName, folderPath!, out string? walkError);
-                        if (scanRoot == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Folder '" + string.Join("/", folderPath!) + "' was not found in store '" + storeDisplayName
-                                + "' (" + (walkError ?? "unknown") + "). Use find_folder for folder ids.");
-                        }
-                    }
-
-                    scanRootPath = folderPath == null || folderPath.Count == 0 ? string.Empty : string.Join("/", folderPath);
-                    folderScoped = folderPath != null && folderPath.Count > 0;
-                }
-
-                ExhaustiveScanState state = new ExhaustiveScanState(
-                    maxItems, TimeSpan.FromMilliseconds(timeBudgetMs), resumeFrom)
-                {
-                    Terms = terms,
-                    SinceUtc = sinceUtc,
-                    BeforeUtc = beforeUtc,
-                    SearchIn = searchIn,
-                    InstantSearch = instantSearch,
-
-                    // Only a whole-word term puts a ci_phrasematch clause in the filter; prefix terms alone, or none,
-                    // build the same filter under both engines. Without a ci clause there is no ci filter, so the scan
-                    // runs, and reports, LIKE - it reported ci_phrasematch, and whole-word matching, for a substring
-                    // match (2026-12-15, Docs/completeness-gaps.md F6).
-                    CiFilter = instantSearch && ExhaustiveDaslFilter.MatchesThroughContentIndex(terms)
-                        ? ExhaustiveDaslFilter.Build(terms, sinceUtc, beforeUtc, ExhaustiveEngine.CiPhraseMatch, searchIn)
-                        : null,
-                    LikeFilter = ExhaustiveDaslFilter.Build(terms, sinceUtc, beforeUtc, ExhaustiveEngine.Like, searchIn),
-                };
-
-                List<ScanFolderRef> folders = new List<ScanFolderRef>();
-                try
-                {
-                    // A whole-store scan always recurses; a folder-scoped one follows the
-                    // caller's include_subfolders flag (soak fix 15 - before it, a
-                    // folder-scoped exhaustive scan was unconditionally shallow while the
-                    // index tier's folder scope was recursive).
-                    bool recurse = !folderScoped || includeSubfolders;
-
-                    // PASS 1 - enumerate the mail folders in scope, in the stable order, and
-                    // nothing else. It buys three things one combined pass cannot: a real
-                    // foldersTotal even when the walk stops after four folders, an ordered
-                    // list that turns resumption into index arithmetic instead of recursion
-                    // state, and the ONLY vantage point from which "a folder appeared before
-                    // the cursor" is visible at all. Its cost is structure reads that pass 2
-                    // would have paid anyway, and it is bounded by the same depth guard and
-                    // the same deadline.
-                    EnumerateScanFolders(
-                        scanRoot,
-                        scanRootPath,
-                        recurse,
-                        state,
-                        folders,
-                        depth: 0);
-
-                    // PASS 2 - open and filter them, skipping what the chain has finished.
-                    ScanEnumeratedFolders(_namespace!, folders, storeDisplayName, storeId, state);
-                }
-                finally
-                {
-                    Release(scanRoot);
-                }
-
-                string engine = state.UsedCi && state.UsedLike
-                    ? "ci_phrasematch+like"
-                    : state.UsedCi ? "ci_phrasematch" : "like";
-                return new ComExhaustiveResult(
-                    state.Items,
-                    state.FoldersScanned,
-                    state.FoldersSkipped,
-                    engine,
-                    instantSearch,
-                    state.Truncated,
-                    state.TimedOut,
-                    state.RowsDropped,
-                    state.RowsUnreadable,
-                    state.DepthLimitReached,
-                    state.StopReason,
-                    state.BuildPosition(folders.Count),
-                    state.TreeChangedFoldersAdded,
-                    state.TreeChangedFoldersMissing,
-                    state.CursorFolderMissing,
-                    state.ResumedUnsorted,
-                    state.ResumePositionLost,
-                    state.DedupCapacityReached);
-            });
-        }
-
-        /// <summary>
-        /// One mail folder in scope, as the ordered enumeration found it. Holds no COM
-        /// reference: the folder is re-opened by EntryID when its turn comes, which is what
-        /// lets a page that starts ten minutes later resume into the same folder without
-        /// having kept anything alive across the gap.
-        /// </summary>
-        private sealed class ScanFolderRef
-        {
-            internal ScanFolderRef(string entryId, string name, string path)
-            {
-                EntryId = entryId;
-                Name = name;
-                Path = path;
-            }
-
-            /// <summary>Long-term EntryID: survives a rename and a move within the store.</summary>
-            internal string EntryId { get; }
-
-            /// <summary>Leaf name, carried so the item snapshots do not re-read it.</summary>
-            internal string Name { get; }
-
-            /// <summary>Store-relative path, for the resume position a caller can act on.</summary>
-            internal string Path { get; }
-        }
-
-        /// <summary>The three rungs of the per-folder resumption ladder, spelled once.</summary>
-        internal static class ScanResumeTiers
-        {
-            /// <summary>
-            /// The folder's table sorted, so the position is a DATE and resumption is a
-            /// narrower query rather than a row offset. Immune to insertions, deletions and
-            /// row shuffling, and the skip costs nothing because the provider folds it into
-            /// the restriction it was going to evaluate anyway.
-            /// </summary>
-            internal const string Date = "date";
-
-            /// <summary>
-            /// The sort was refused, so the position is a row COUNT plus the EntryID that was
-            /// at the row before it. MAPI documents no order for an unsorted table, so the
-            /// skip is a guess - the watermark is what turns it into a verified precondition,
-            /// and a mismatch drops to <see cref="Restart"/> rather than resuming wrongly.
-            /// </summary>
-            internal const string Ordinal = "ordinal";
-
-            /// <summary>
-            /// No position at all: read the folder from the beginning and suppress what was
-            /// already returned. Always correct, always the most expensive, and reported.
-            /// </summary>
-            internal const string Restart = "restart";
-        }
+        // ------------------------------------------------------------------ folder tables: sort, dates, one folder's sweep
 
         /// <summary>
         /// Newest-first sort keys for an ARRIVAL folder's table, in the order they are tried:
@@ -9128,583 +8852,6 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The UTC instant one scanned row contributes to its folder's resume cursor: the date
-        /// the CONTENTS TABLE gave, or - when that column was unreadable for this row - the one
-        /// read off the opened item, converted as an ITEM value.
-        /// <para>
-        /// <b>Both halves are UTC and that is the whole point.</b> A table value and an item value
-        /// both arrive from COM with <see cref="DateTimeKind.Unspecified"/>, so the kind cannot
-        /// tell them apart; a table value is already UTC and an item value is local wall time.
-        /// Handing <c>brief.ReceivedTime</c> straight to a cursor named Utc therefore put a LOCAL
-        /// instant into the next page's date bound whenever one row's date column failed while the
-        /// folder's sort still held - a silent off-by-the-timezone in a resumable scan, which
-        /// shows up as pages that overlap or skip rather than as an error.
-        /// </para>
-        /// <para>
-        /// PURE, and public, for the reason <see cref="SweepSortWasRefused"/> is: it was written
-        /// inline inside a <c>dynamic</c>, COM-driven row loop no mailbox-free test can enter, and
-        /// a mutation dropping the conversion - exactly the defect the line was added to fix - left
-        /// the whole suite green. The VALUE was pinned (<c>ComDateValueTests</c>); the CHOICE to
-        /// make it was not, because nothing could reach the line that makes it.
-        /// </para>
-        /// </summary>
-        /// <param name="fromTable">The row's date column, already UTC, or null if unreadable.</param>
-        /// <param name="fromOpenedItem">The opened item's own received time - local wall time.</param>
-        public static DateTime? ScanCursorDate(DateTime? fromTable, DateTime? fromOpenedItem)
-        {
-            return ScanCursorDate(fromTable, fromOpenedItem, TimeZoneInfo.Local);
-        }
-
-        /// <summary>
-        /// <see cref="ScanCursorDate(DateTime?, DateTime?)"/> with the zone the opened item's
-        /// wall time is in passed in. The scan passes <see cref="TimeZoneInfo.Local"/> and
-        /// nothing else; the parameter exists so a test can hold the zone still (Q95) - on a
-        /// machine whose zone is UTC the conversion is the identity, and a test reading the
-        /// machine's zone could not see whether it happened.
-        /// </summary>
-        /// <param name="fromTable">The row's date column, already UTC, or null if unreadable.</param>
-        /// <param name="fromOpenedItem">The opened item's own received time - wall time in <paramref name="localZone"/>.</param>
-        /// <param name="localZone">The zone the opened item's wall time is in.</param>
-        public static DateTime? ScanCursorDate(DateTime? fromTable, DateTime? fromOpenedItem, TimeZoneInfo localZone)
-        {
-            return fromTable ?? ComDateValue.FromItemValue(fromOpenedItem, localZone);
-        }
-
-        /// <summary>
-        /// Most items whose EntryIDs one folder's cursor may carry for duplicate suppression.
-        /// <para>
-        /// It bounds the ONE structure in this design that would otherwise grow without
-        /// limit: the restart rung has to remember everything it has already returned from
-        /// the folder it keeps re-reading. An EntryID is around 140 characters, so 10 000 of
-        /// them is roughly 3 MB held in the parent and crossing the pipe once per page -
-        /// and 10 000 is 100 full pages spent inside a single folder, which is far past the
-        /// point where narrowing the scan is the better answer. Beyond it the suppression
-        /// STOPS and says so (<c>dedup_capacity</c>) rather than silently dropping rows or
-        /// silently returning duplicates.
-        /// </para>
-        /// </summary>
-        public const int ScanCursorEmittedIdCap = 10_000;
-
-        /// <summary>
-        /// Enumerates the mail folders in scope, in the walk's stable order, WITHOUT opening
-        /// a single table. <paramref name="path"/> is this folder's own store-relative path
-        /// (empty at a whole-store root, so its children read "Inbox" exactly as
-        /// <c>list_folders</c> reports them), and <paramref name="depth"/> is 0 at the
-        /// scanned root.
-        /// <para>
-        /// GAP F4 lives here now, unchanged in meaning: the recursion is bounded at
-        /// <see cref="FolderWalkDepthGuard"/> and hitting it LATCHES, because a walk that
-        /// abandoned a subtree without saying so would make the one mode chosen BECAUSE
-        /// completeness matters go quiet about folders it never opened. The deadline is
-        /// checked here too - a wide tree can spend a budget on structure alone.
-        /// </para>
-        /// <para>
-        /// A mail folder whose EntryID will not read is counted SKIPPED rather than scanned.
-        /// It could be scanned, but it could never be recorded as finished, so a chain that
-        /// scanned it would re-scan it on every page and could never terminate; and the same
-        /// unreadable id is what a resumed page would need to recognise it by.
-        /// </para>
-        /// </summary>
-        private void EnumerateScanFolders(
-            object folderObject,
-            string path,
-            bool recurse,
-            ExhaustiveScanState state,
-            List<ScanFolderRef> into,
-            int depth)
-        {
-            if (state.CheckDeadline())
-            {
-                return;
-            }
-
-            // Same guard and same comparison as the other two walks, so "too deep" means one
-            // thing in this server. Checked before the folder is recorded rather than before
-            // it is descended into: the folder AT the offending depth is not scanned either,
-            // and saying so is what the latch is for.
-            if (depth > FolderWalkDepthGuard)
-            {
-                state.DepthLimitReached = true;
-                return;
-            }
-
-            dynamic folder = folderObject;
-            string name = TryGetString(() => (string?)folder.Name) ?? string.Empty;
-
-            // Only mail folders are filtered (DefaultItemType 0 = olMailItem); other folder
-            // types still get their subtrees visited, because a calendar folder can hold mail
-            // subfolders.
-            int defaultItemType = -1;
-            try
-            {
-                defaultItemType = (int)folder.DefaultItemType;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-
-            if (defaultItemType == 0)
-            {
-                string? entryId = TryGetString(() => (string?)folder.EntryID);
-                if (string.IsNullOrEmpty(entryId))
-                {
-                    state.FoldersSkipped++;
-                }
-                else
-                {
-                    into.Add(new ScanFolderRef(entryId!, name, path));
-                }
-            }
-
-            if (!recurse)
-            {
-                return;
-            }
-
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-
-                // The shared comparator, not a second copy of it: a continuation token is
-                // only as correct as the order it resumes into, and list_folders already
-                // promises this exact order to the caller who will read the resume path.
-                List<(string Name, int Index)> order = OrderSiblingsByName(folderCollection, count);
-                for (int i = 0; i < order.Count; i++)
-                {
-                    if (state.CheckDeadline())
-                    {
-                        return;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[order[i].Index];
-                        string childPath = path.Length == 0 ? order[i].Name : path + "/" + order[i].Name;
-                        EnumerateScanFolders(child!, childPath, true, state, into, depth + 1);
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // A subtree that cannot be enumerated is a coverage hole: count it, so
-                // foldersSkipped stops silently under-reporting (soak fix 15).
-                state.FoldersSkipped++;
-            }
-            finally
-            {
-                Release(subFolders);
-            }
-        }
-
-        /// <summary>
-        /// Opens and filters the enumerated folders in order, skipping the ones the chain has
-        /// already finished and resuming INSIDE the one it stopped in.
-        /// <para>
-        /// The whole tree is re-walked on every page rather than jumped into, and that is
-        /// what makes "no folder was skipped" provable rather than assumed. A folder that is
-        /// neither finished nor the cursor and sits BEFORE the cursor in the stable order
-        /// appeared, moved or was renamed since the token was issued - it is scanned, and the
-        /// caller is told the tree moved. A finished folder that is no longer in scope was
-        /// deleted or moved out; nothing is lost, and the caller is told that too.
-        /// </para>
-        /// </summary>
-        private void ScanEnumeratedFolders(
-            dynamic ns,
-            List<ScanFolderRef> folders,
-            string storeName,
-            string storeId,
-            ExhaustiveScanState state)
-        {
-            // Pure in-memory reconciliation first, so the tree-changed counts are complete
-            // even when the scanning loop below stops after one folder.
-            int cursorIndex = -1;
-            int completedSeen = 0;
-            for (int i = 0; i < folders.Count; i++)
-            {
-                if (state.CompletedFolders.Contains(folders[i].EntryId))
-                {
-                    completedSeen++;
-                }
-
-                if (state.CursorFolderEntryId != null
-                    && string.Equals(state.CursorFolderEntryId, folders[i].EntryId, StringComparison.OrdinalIgnoreCase))
-                {
-                    cursorIndex = i;
-                }
-            }
-
-            state.TreeChangedFoldersMissing = state.CompletedFolders.Count - completedSeen;
-            if (state.CursorFolderEntryId != null && cursorIndex < 0)
-            {
-                // The folder this chain stopped inside is gone. Resume at the next unfinished
-                // folder in the stable order rather than throwing: the rest of the scope is
-                // still worth covering, and the hole is named rather than hidden.
-                state.CursorFolderMissing = true;
-                state.DropCursor();
-            }
-            else if (cursorIndex > 0)
-            {
-                for (int i = 0; i < cursorIndex; i++)
-                {
-                    if (!state.CompletedFolders.Contains(folders[i].EntryId))
-                    {
-                        state.TreeChangedFoldersAdded++;
-                    }
-                }
-            }
-
-            for (int i = 0; i < folders.Count; i++)
-            {
-                ScanFolderRef reference = folders[i];
-                if (state.CompletedFolders.Contains(reference.EntryId))
-                {
-                    state.FoldersDone++;
-                    continue;
-                }
-
-                if (state.ShouldStop || state.CheckDeadline())
-                {
-                    // Stopped between folders: the next page starts at the top of this one.
-                    state.SetResumeAtFolderStart(reference.EntryId, reference.Path);
-                    return;
-                }
-
-                bool isCursorFolder = state.CursorFolderEntryId != null
-                    && string.Equals(state.CursorFolderEntryId, reference.EntryId, StringComparison.OrdinalIgnoreCase);
-                ScanOneFolder(ns, reference, storeName, storeId, state, isCursorFolder);
-                if (state.ShouldStop)
-                {
-                    return;
-                }
-
-                // A folder counts as FINISHED even when it was skipped - its table would
-                // not open under either engine, so it is already reported as a coverage hole
-                // (foldersSkipped, folders_skipped) and a chain that retried it on every page
-                // could never terminate. Progress is slightly generous; termination is not
-                // optional.
-                state.FoldersDone++;
-                state.NoteFolderFinished(reference.EntryId);
-            }
-        }
-
-        /// <summary>Re-opens one enumerated folder by EntryID and scans it.</summary>
-        private void ScanOneFolder(
-            dynamic ns,
-            ScanFolderRef reference,
-            string storeName,
-            string storeId,
-            ExhaustiveScanState state,
-            bool isCursorFolder)
-        {
-            object? folderObject = null;
-            try
-            {
-                try
-                {
-                    folderObject = ns.GetFolderFromID(reference.EntryId, storeId);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                    state.FoldersSkipped++;
-                    return;
-                }
-
-                if (folderObject == null)
-                {
-                    state.FoldersSkipped++;
-                    return;
-                }
-
-                ScanSingleFolder(ns, folderObject, reference, storeName, storeId, state, isCursorFolder);
-            }
-            finally
-            {
-                Release(folderObject);
-            }
-        }
-
-        private void ScanSingleFolder(
-            dynamic ns,
-            object folderObject,
-            ScanFolderRef reference,
-            string storeName,
-            string storeId,
-            ExhaustiveScanState state,
-            bool isCursorFolder)
-        {
-            dynamic folder = folderObject;
-            string? folderName = reference.Name.Length == 0 ? null : reference.Name;
-
-            FolderResumePlan plan = state.PlanFor(isCursorFolder);
-            string filter = plan.DateBoundUtc.HasValue
-                ? state.BuildFilter(plan.DateBoundUtc.Value, useCi: state.CiFilter != null && !state.CiBroken)
-                : (state.CiFilter != null && !state.CiBroken ? state.CiFilter : state.LikeFilter);
-            bool triedCi = state.CiFilter != null && !state.CiBroken;
-
-            object? table = null;
-            try
-            {
-                try
-                {
-                    table = folder.GetTable(filter);
-                }
-                catch (Exception ex) when (triedCi && IsComCallFailure(ex))
-                {
-                    // ci_phrasematch rejected here - downgrade this and all later folders
-                    // to LIKE (feature-detect rule, v3.MD section 12).
-                    state.CiBroken = true;
-                    triedCi = false;
-                    filter = plan.DateBoundUtc.HasValue
-                        ? state.BuildFilter(plan.DateBoundUtc.Value, useCi: false)
-                        : state.LikeFilter;
-                    table = folder.GetTable(filter);
-                }
-
-                if (triedCi)
-                {
-                    state.UsedCi = true;
-                }
-                else
-                {
-                    state.UsedLike = true;
-                }
-
-                dynamic t = (dynamic)table!;
-
-                // The date column comes first because Sort needs the property present and
-                // because the cursor is READ out of it. Both are attempted only where the
-                // ladder can use the answer: the ordinal and restart rungs deliberately leave
-                // the table in the same unsorted state their position was recorded against.
-                // The COLUMN is added on every rung, and only the SORT is gated. Building the
-                // table differently between pages is what would make the ordinal rung
-                // useless: its recorded position refers to rows of a table that had the date
-                // column, so a resumed page without it is not obviously the same table, and
-                // the watermark would fail on every resume for a reason that is this code's
-                // own doing rather than the provider's.
-                int dateIndex = TryAddDateColumn(t, out string? dateProperty);
-                bool sorted = plan.MaySort && dateIndex >= 0 && TrySortNewestFirst(t);
-
-                int entryIdIndex = FindTableColumn(t, "EntryID");
-                if (entryIdIndex < 0)
-                {
-                    state.FoldersSkipped++;
-                    return;
-                }
-
-                // What the resume state is keyed on: the long-term EntryID, where the table can give it
-                // (ScanRowKey) - so that an id this page records still means the same item on the next
-                // page, in this Outlook session or the next.
-                int longTermIndex = TryAddLongTermIdColumn(t);
-                int keyIndex = longTermIndex >= 0 ? longTermIndex : entryIdIndex;
-
-                if (dateIndex < 0)
-                {
-                    dateIndex = FindDateColumn(t, out dateProperty);
-                }
-
-                bool ordinalPositionHeld = false;
-                string tier = sorted ? ScanResumeTiers.Date : ScanResumeTiers.Ordinal;
-                if (plan.Tier == ScanResumeTiers.Restart || (plan.Tier == ScanResumeTiers.Date && !sorted))
-                {
-                    // A folder whose sort has stopped applying keeps its DATE BOUND (which is
-                    // still a correct upper bound) and drops to the restart rung, because an
-                    // unsorted page of that window cannot produce a new date cursor without
-                    // skipping everything it did not happen to admit.
-                    tier = ScanResumeTiers.Restart;
-                    state.ResumedUnsorted = true;
-                }
-
-                if (plan.Tier == ScanResumeTiers.Ordinal && plan.RowOrdinal > 0)
-                {
-                    if (TrySkipRows(t, plan.RowOrdinal, keyIndex, out string? landedOn)
-                        && landedOn != null
-                        && string.Equals(landedOn, plan.WatermarkEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        ordinalPositionHeld = true;
-                        state.RowsConsumedInFolder = plan.RowOrdinal;
-                    }
-                    else
-                    {
-                        // The row order did not hold, so the skip landed somewhere this code
-                        // cannot vouch for. Rewind and pay for correctness instead.
-                        state.ResumePositionLost = true;
-                        state.ResumedUnsorted = true;
-                        tier = ScanResumeTiers.Restart;
-                        try
-                        {
-                            t.MoveToStart();
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            state.FoldersSkipped++;
-                            return;
-                        }
-                    }
-                }
-
-                state.BeginFolder(reference.EntryId, reference.Path, tier, plan, ordinalPositionHeld);
-                state.FoldersScanned++;
-                while (!(bool)t.EndOfTable && !state.ShouldStop)
-                {
-                    if (state.CheckDeadline())
-                    {
-                        return;
-                    }
-
-                    object? row = null;
-                    object? member = null;
-                    try
-                    {
-                        row = t.GetNextRow();
-                        object[] values = (object[])((dynamic)row!).GetValues();
-                        if (entryIdIndex >= values.Length || values[entryIdIndex] is not string entryId || entryId.Length == 0)
-                        {
-                            // Gap F5: every drop below is counted. A row the DASL filter
-                            // already matched is a candidate answer, and losing it without a
-                            // number leaves a partial scan looking like a complete one - in
-                            // the one mode a caller picks BECAUSE completeness matters.
-                            state.RowsDropped++;
-                            state.RowsUnreadable++;
-                            continue;
-                        }
-
-                        // The row's resume key is its long-term id; the table's own id still opens the item in
-                        // this session.
-                        string rowKey = ScanRowKey(longTermIndex >= 0 && longTermIndex < values.Length ? values[longTermIndex] : null, entryId);
-                        state.RowsConsumedInFolder++;
-                        state.LastRowEntryId = rowKey;
-
-                        // Already returned by an earlier page of this chain. Not a drop and
-                        // not a failure: the row is exactly where it was meant to be, and
-                        // re-reading it is the price the restart rung was chosen to pay.
-                        if (state.AlreadyEmitted(rowKey))
-                        {
-                            continue;
-                        }
-
-                        DateTime? received = ReadRowDate(values, dateIndex, dateProperty);
-
-                        try
-                        {
-                            member = ns.GetItemFromID(entryId, storeId);
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            state.RowsDropped++;
-                            state.RowsUnreadable++;
-                            continue;
-                        }
-
-                        // THE ITEM-CLASS GATE IS GONE (gap B3, maintainer decision
-                        // 2026-08-18). It read Class and dropped everything that was not
-                        // olMailItem, which is how the mode that exists FOR completeness
-                        // came to be the only tier that could not find a bounce report.
-                        // Class no longer excludes anything in any tier
-                        // (Mapi.MailItemAdmission); the folder type still does, and that is
-                        // where mail lives rather than a filter on what mail is.
-                        //
-                        // Snapshotting is guarded because this loop now meets item types it
-                        // never used to: a snapshot that throws would otherwise escape to
-                        // the folder-level catch and lose the REST of the folder as one
-                        // "skipped" - trading a widened answer for a narrower one.
-                        ComMailBrief brief;
-                        try
-                        {
-                            // The folder's store-relative path from the walk, as its hits print it.
-                            brief = SnapshotBrief(
-                                ns, member!, null, folderName, false, storeName, storeId, null, reference.EntryId,
-                                reference.Path.Length == 0 ? null : reference.Path);
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            state.RowsDropped++;
-                            state.RowsUnreadable++;
-                            continue;
-                        }
-
-                        // The table's date when the row carried one, and the OPENED item's own
-                        // received time converted as an item value when it did not. Both halves
-                        // are UTC, and the conversion is the point - see ScanCursorDate, which
-                        // holds the decision so CI can reach it.
-                        state.Admit(brief, rowKey, ScanCursorDate(received, brief.ReceivedTime));
-                    }
-                    finally
-                    {
-                        Release(member);
-                        Release(row);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                state.FoldersSkipped++;
-            }
-            finally
-            {
-                Release(table);
-            }
-        }
-
-        /// <summary>PR_LONGTERM_ENTRYID_FROM_TABLE, by its MAPI tag, as a table column.</summary>
-        private const string LongTermEntryIdSchema = "http://schemas.microsoft.com/mapi/proptag/0x66700102";
-
-        /// <summary>
-        /// Adds PR_LONGTERM_ENTRYID_FROM_TABLE to a table and returns its position, or -1 when the table will not
-        /// carry it. On a cached Exchange store the table's EntryID column holds a SHORT-TERM id, good only in the
-        /// Outlook session that handed it out, while the item answers with its long-term one (stream E2's finding,
-        /// 2026-11-18); this column carries the long-term id beside it. Measured on the Exchange guest the same day,
-        /// read-only, 25 rows of a cached folder: the column was accepted, every cell was 70 bytes as an object[] and
-        /// equal to the item's own EntryID, the table's ids were 24 bytes (flag byte 0xEF), and two tables of one
-        /// session gave the same short-term ids. A data file's table has no such column, and its EntryID is the
-        /// long-term id already.
-        /// </summary>
-        private int TryAddLongTermIdColumn(dynamic table)
-        {
-            object? columns = null;
-            object? column = null;
-            try
-            {
-                columns = table.Columns;
-                column = ((dynamic)columns!).Add(LongTermEntryIdSchema);
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return -1;
-            }
-            finally
-            {
-                Release(column);
-                Release(columns);
-            }
-
-            return FindTableColumn(table, LongTermEntryIdSchema);
-        }
-
-        /// <summary>
-        /// A table cell that holds an id, as hex: a binary cell's bytes - which Outlook's table hands over as an
-        /// array of single bytes, an object[] (measured on the Exchange guest, 2026-11-18) - or a string cell as
-        /// it is; null for an empty or missing cell, or one that is not bytes. Pure.
-        /// </summary>
-        internal static string? TableIdText(object? value)
-        {
-            if (value is string text)
-            {
-                return text.Length > 0 ? text : null;
-            }
-
-            byte[]? bytes = BinaryValue(value);
-            return bytes == null || bytes.Length == 0 ? null : Hex.Upper(bytes);
-        }
-
-        /// <summary>
         /// A binary value's bytes: a byte array, or the array of single bytes Outlook's table and its
         /// property accessor can hand back instead, an object[] (measured on the Exchange guest,
         /// 2026-11-18). Null for anything else, an array holding anything but bytes included. Pure.
@@ -9736,23 +8883,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The id the exhaustive scan keys a row's resume state on - its already-returned set, its date ties and
-        /// its row position: the row's long-term EntryID when the table carries one, else the table's own
-        /// EntryID, which is a data file's long-term id. Keyed on a short-term id, a page after an Outlook
-        /// restart could not tell the items an earlier page returned, and returned them again - against the
-        /// promise that a resumed scan duplicates nothing. Pure.
-        /// </summary>
-        internal static string ScanRowKey(object? longTermValue, string tableEntryId)
-        {
-            return TableIdText(longTermValue) ?? tableEntryId;
-        }
-
-        /// <summary>
         /// Adds the received-date column to a table, trying each accepted spelling in turn,
-        /// and returns its position or -1. Separate from the sort BECAUSE the sweep's version
-        /// of this pair shares one <c>catch</c> and therefore cannot say which of the two
-        /// failed - which is precisely the fact needed to explain why its sort has never
-        /// applied.
+        /// and returns its position or -1.
         /// </summary>
         private int TryAddDateColumn(dynamic table, out string? property)
         {
@@ -9797,11 +8929,7 @@ namespace OutlookAI.Core.Com
         /// <c>Table.Sort</c> under the SAME spelling and reporting the two outcomes
         /// separately.
         /// <para>
-        /// Paired, where the scan's <see cref="TryAddDateColumn"/> and
-        /// <see cref="TrySortNewestFirst"/> are deliberately not, because the two callers want
-        /// different things. The scan adds the column on EVERY rung and gates only the sort,
-        /// so that a resumed page reads a table built the same way the page that recorded its
-        /// position did. The sweep has no resumption and no cursor to protect: it wants the
+        /// Paired, because the sweep wants the
         /// first spelling that both goes on the table and orders it, and nothing else.
         /// </para>
         /// <para>
@@ -9875,101 +9003,19 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Sorts a table newest-first, trying each accepted spelling of the property.
-        /// <c>Table.Sort</c> resets the cursor to before the first row, so it is called
-        /// before any skip and never after one.
-        /// </summary>
-        private bool TrySortNewestFirst(dynamic table)
-        {
-            for (int i = 0; i < DateSortProperties.Length; i++)
-            {
-                try
-                {
-                    table.Sort(DateSortProperties[i], true);
-                    return true;
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Skips <paramref name="rows"/> rows in ONE round trip and reports the EntryID it
-        /// landed on, so the caller can check it against the watermark.
-        /// <para>
-        /// <c>Table.GetArray(n)</c> is documented to behave as if <c>GetNextRow</c> were
-        /// called n times, which is the only bulk skip the Table object offers - there is no
-        /// seek-to-row-N, and <c>FindRow</c> always restarts from the first row. Everything
-        /// about the returned array is checked rather than assumed (rank, bounds, row count),
-        /// because the alternative to a false answer here is a page that quietly starts in the
-        /// wrong place.
-        /// </para>
-        /// </summary>
-        private bool TrySkipRows(dynamic table, int rows, int entryIdIndex, out string? landedOn)
-        {
-            landedOn = null;
-            if (rows <= 0)
-            {
-                return true;
-            }
-
-            object? skipped;
-            try
-            {
-                skipped = table.GetArray(rows);
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return false;
-            }
-
-            if (skipped is not Array raw || raw.Rank != 2)
-            {
-                return false;
-            }
-
-            int rowBase = raw.GetLowerBound(0);
-            int columnBase = raw.GetLowerBound(1);
-            if (raw.GetLength(0) < rows || entryIdIndex >= raw.GetLength(1))
-            {
-                return false;
-            }
-
-            object? value;
-            try
-            {
-                value = raw.GetValue(rowBase + rows - 1, columnBase + entryIdIndex);
-            }
-            catch (Exception ex) when (ex is IndexOutOfRangeException || ex is ArgumentException)
-            {
-                return false;
-            }
-
-            landedOn = TableIdText(value);
-            return !string.IsNullOrEmpty(landedOn);
-        }
-
-        /// <summary>
         /// Reads a row's received date as UTC, or null when the column is absent or
         /// unusable. The BOUNDS check is the only decision left here.
         /// <para>
         /// The time-zone reading lives in <see cref="ComDateValue.FromTableValue(object?, string)"/>
         /// because this method and the live tripwire census used to derive the same table value
         /// in OPPOSITE directions - one treating an unspecified kind as local, the other as UTC
-        /// - and neither could see the other. This value becomes a resumed exhaustive scan's
-        /// inclusive "at or before" bound, so a reading one offset too early skips the mail
-        /// in that window and reports the scan complete, in the one mode a caller picks
-        /// because completeness matters.
+        /// - and neither could see the other.
         /// </para>
         /// <para>
         /// <b>The column's spelling is part of the reading</b> (Q11, measured 2026-10-03 on the
-        /// first guest live run): under the explicit name <c>ReceivedTime</c> - the spelling the
-        /// scan adds first - a table reports LOCAL wall time, and under the namespace reference
-        /// UTC. Read as UTC regardless, the scan's cursor sat one offset late at UTC+2 and the
-        /// next page re-admitted a row: a duplicate the acceptance test caught.
+        /// first guest live run): under the explicit name <c>ReceivedTime</c>
+        /// a table reports LOCAL wall time, and under the namespace reference
+        /// UTC.
         /// </para>
         /// </summary>
         private static DateTime? ReadRowDate(object[] values, int dateIndex, string? dateProperty)
@@ -9982,460 +9028,6 @@ namespace OutlookAI.Core.Com
             return dateProperty == null
                 ? ComDateValue.FromTableValue(values[dateIndex])
                 : ComDateValue.FromTableValue(values[dateIndex], dateProperty);
-        }
-
-        /// <summary>What a folder's resume state says to do when its turn comes. Internal so T1 can drive the scan state.</summary>
-        internal sealed class FolderResumePlan
-        {
-            internal FolderResumePlan(
-                string tier,
-                DateTime? dateBoundUtc,
-                int rowOrdinal,
-                string? watermarkEntryId,
-                HashSet<string> suppress,
-                bool maySort,
-                IReadOnlyList<string>? ties = null)
-            {
-                Tier = tier;
-                DateBoundUtc = dateBoundUtc;
-                RowOrdinal = rowOrdinal;
-                WatermarkEntryId = watermarkEntryId;
-                Suppress = suppress;
-                MaySort = maySort;
-                Ties = ties;
-            }
-
-            /// <summary>
-            /// The mail the date cursor carries for its second (<see cref="ComScanCursor.TieEntryIds"/>), apart from
-            /// <see cref="Suppress"/>, which also holds the emitted list: a page resumed on the date rung takes these up
-            /// into its own cursor, so that the second's mail returned on every page is carried together (Q229 (a)).
-            /// </summary>
-            internal IReadOnlyList<string>? Ties { get; }
-
-            internal string Tier { get; }
-
-            internal DateTime? DateBoundUtc { get; }
-
-            internal int RowOrdinal { get; }
-
-            internal string? WatermarkEntryId { get; }
-
-            internal HashSet<string> Suppress { get; }
-
-            /// <summary>
-            /// False on the ordinal and restart rungs. Sorting a table whose recorded position
-            /// was taken unsorted would reorder the very rows the position refers to, so the
-            /// rung that cannot use a sort deliberately does not ask for one.
-            /// </summary>
-            internal bool MaySort { get; }
-        }
-
-        /// <summary>
-        /// One exhaustive scan's walk state: the folders it finished, the folder it is in and that folder's resume
-        /// position. Internal so T1 can page it the way the row loop does (Q229 (a): <c>ScanDateCursorTests</c>).
-        /// </summary>
-        internal sealed class ExhaustiveScanState
-        {
-            private readonly HashSet<string> _completedFolders =
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            private readonly ComScanCursor? _cursor;
-
-            private HashSet<string> _suppress = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            private HashSet<string> _emittedInFolder = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            private List<string> _emittedOrder = new List<string>();
-            private string? _folderEntryId;
-            private string? _folderPath;
-            private string _folderTier = ScanResumeTiers.Date;
-            private DateTime? _folderDateBoundUtc;
-            private ScanDateCursor _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
-            private bool _folderOpen;
-
-            internal ExhaustiveScanState(int maxItems, TimeSpan budget, ComScanCursor? resumeFrom)
-            {
-                MaxItems = maxItems;
-                Budget = budget;
-                Clock = Stopwatch.StartNew();
-                _cursor = resumeFrom;
-                if (resumeFrom?.CompletedFolderEntryIds != null)
-                {
-                    foreach (string id in resumeFrom.CompletedFolderEntryIds)
-                    {
-                        if (!string.IsNullOrEmpty(id))
-                        {
-                            _ = _completedFolders.Add(id);
-                        }
-                    }
-                }
-
-                CursorFolderEntryId = string.IsNullOrEmpty(resumeFrom?.FolderEntryId) ? null : resumeFrom!.FolderEntryId;
-                DedupCapacityReached = resumeFrom != null && resumeFrom.DedupCapacityReached;
-            }
-
-            internal List<ComMailBrief> Items { get; } = new List<ComMailBrief>();
-
-            internal int MaxItems { get; }
-
-            internal TimeSpan Budget { get; }
-
-            internal Stopwatch Clock { get; }
-
-            internal string? CiFilter { get; set; }
-
-            internal string LikeFilter { get; set; } = string.Empty;
-
-            internal IReadOnlyList<string>? Terms { get; set; }
-
-            internal DateTime? SinceUtc { get; set; }
-
-            internal DateTime? BeforeUtc { get; set; }
-
-            internal SearchIn SearchIn { get; set; } = SearchInValues.Default;
-
-            internal bool InstantSearch { get; set; }
-
-            internal int FoldersScanned { get; set; }
-
-            internal int FoldersSkipped { get; set; }
-
-            /// <summary>Rows examined and not admitted, for any reason (gap F5).</summary>
-            internal int RowsDropped { get; set; }
-
-            /// <summary>The failure subset of <see cref="RowsDropped"/> - never the class filter.</summary>
-            internal int RowsUnreadable { get; set; }
-
-            internal bool UsedCi { get; set; }
-
-            internal bool UsedLike { get; set; }
-
-            internal bool CiBroken { get; set; }
-
-            internal bool Truncated { get; set; }
-
-            internal bool TimedOut { get; set; }
-
-            /// <summary>
-            /// Latched when the walk refused a subtree past
-            /// <see cref="FolderWalkDepthGuard"/> (gap F4). Deliberately NOT part of
-            /// <see cref="ShouldStop"/>: the bound is per subtree, and every sibling branch
-            /// is still worth walking - which is also why it can never be a
-            /// <see cref="StopReason"/>.
-            /// </summary>
-            internal bool DepthLimitReached { get; set; }
-
-            /// <summary>
-            /// Which bound ENDED the walk, recorded by the code that ends it. First writer
-            /// wins, so when the cap and the budget both fire the reason is the one that
-            /// fired first - which is exactly the fact a derivation from the two booleans
-            /// afterwards cannot recover.
-            /// </summary>
-            internal string StopReason { get; private set; } = ComScanStopReasons.Complete;
-
-            internal int FoldersDone { get; set; }
-
-            internal int TreeChangedFoldersAdded { get; set; }
-
-            internal int TreeChangedFoldersMissing { get; set; }
-
-            internal bool CursorFolderMissing { get; set; }
-
-            internal bool ResumedUnsorted { get; set; }
-
-            internal bool ResumePositionLost { get; set; }
-
-            internal bool DedupCapacityReached { get; set; }
-
-            /// <summary>Rows consumed from the folder currently open, for the ordinal rung.</summary>
-            internal int RowsConsumedInFolder { get; set; }
-
-            /// <summary>EntryID of the last row consumed from the open folder, admitted or not.</summary>
-            internal string? LastRowEntryId { get; set; }
-
-            internal HashSet<string> CompletedFolders => _completedFolders;
-
-            internal string? CursorFolderEntryId { get; private set; }
-
-            internal bool ShouldStop => Truncated || TimedOut;
-
-            /// <summary>
-            /// Latches <see cref="TimedOut"/> once the budget is spent. Called at every
-            /// FOLDER boundary as well as per row - a zero-match folder never reaches the
-            /// row loop, so folder-level checking is what actually bounds a wide subtree.
-            /// </summary>
-            internal bool CheckDeadline()
-            {
-                if (TimedOut)
-                {
-                    return true;
-                }
-
-                if (Clock.Elapsed <= Budget)
-                {
-                    return false;
-                }
-
-                TimedOut = true;
-                NoteStop(ComScanStopReasons.TimeBudget);
-                return true;
-            }
-
-            /// <summary>Forgets a cursor whose folder is no longer in scope.</summary>
-            internal void DropCursor()
-            {
-                CursorFolderEntryId = null;
-            }
-
-            /// <summary>The filter with a resumed scan's date bound folded in: the cursor's whole second admitted.</summary>
-            internal string BuildFilter(DateTime resumeCursorUtc, bool useCi)
-            {
-                return ExhaustiveDaslFilter.Build(
-                    Terms,
-                    SinceUtc,
-                    BeforeUtc,
-                    useCi ? ExhaustiveEngine.CiPhraseMatch : ExhaustiveEngine.Like,
-                    SearchIn,
-                    resumeCursorUtc);
-            }
-
-            /// <summary>What to do with the folder about to be opened.</summary>
-            internal FolderResumePlan PlanFor(bool isCursorFolder)
-            {
-                if (!isCursorFolder || _cursor == null)
-                {
-                    return new FolderResumePlan(
-                        ScanResumeTiers.Date,
-                        null,
-                        0,
-                        null,
-                        new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                        maySort: true);
-                }
-
-                string tier = string.IsNullOrEmpty(_cursor.Tier) ? ScanResumeTiers.Restart : _cursor.Tier!;
-                HashSet<string> suppress = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                Add(suppress, _cursor.TieEntryIds);
-                Add(suppress, _cursor.EmittedEntryIds);
-
-                return new FolderResumePlan(
-                    tier,
-                    _cursor.DateCursorUtc,
-                    _cursor.RowOrdinal,
-                    _cursor.WatermarkEntryId,
-                    suppress,
-                    maySort: tier == ScanResumeTiers.Date,
-                    ties: _cursor.TieEntryIds);
-            }
-
-            /// <summary>Starts recording a folder's own cursor state.</summary>
-            internal void BeginFolder(
-                string entryId, string path, string tier, FolderResumePlan plan, bool ordinalPositionHeld)
-            {
-                _folderOpen = true;
-                _folderEntryId = entryId;
-                _folderPath = path;
-                _folderTier = tier;
-                _folderDateBoundUtc = plan.DateBoundUtc;
-                _suppress = plan.Suppress;
-                _emittedInFolder = new HashSet<string>(plan.Suppress, StringComparer.OrdinalIgnoreCase);
-                _emittedOrder = new List<string>(plan.Suppress);
-
-                // Q229 (a): a folder resumed on the date rung, and still sorted, takes its cursor up where the last page
-                // left it - the second it stood in and every mail already returned within it - so that mail this page
-                // returns in the same second is carried together with the earlier pages' share. A page that carried only
-                // its own share admitted the earlier ones again, and a second shared by more mail than a page holds sent
-                // the chain round for good.
-                _dateCursor = tier == ScanResumeTiers.Date && plan.Tier == ScanResumeTiers.Date
-                    ? ScanDateCursor.Resume(plan.DateBoundUtc, plan.Ties, ScanCursorEmittedIdCap)
-                    : new ScanDateCursor(ScanCursorEmittedIdCap);
-
-                // The row count carries over ONLY where the ordinal skip was performed AND
-                // verified. A watermark that did not match means the table was rewound, so
-                // keeping the old count would record a position measured from somewhere the
-                // cursor no longer is - which is the precise failure the watermark exists to
-                // catch, re-introduced one line below the catch.
-                if (ordinalPositionHeld)
-                {
-                    LastRowEntryId = plan.WatermarkEntryId;
-                }
-                else
-                {
-                    RowsConsumedInFolder = 0;
-                    LastRowEntryId = null;
-                }
-            }
-
-            /// <summary>Whether this row was already returned by an earlier page of the chain.</summary>
-            internal bool AlreadyEmitted(string entryId)
-            {
-                return _suppress.Contains(entryId);
-            }
-
-            /// <summary>Records one admitted item and the cursor facts it establishes.</summary>
-            internal void Admit(ComMailBrief brief, string entryId, DateTime? receivedUtc)
-            {
-                Items.Add(brief);
-
-                if (_emittedInFolder.Count < ScanCursorEmittedIdCap)
-                {
-                    if (_emittedInFolder.Add(entryId))
-                    {
-                        _emittedOrder.Add(entryId);
-                    }
-                }
-                else
-                {
-                    DedupCapacityReached = true;
-                }
-
-                if (receivedUtc.HasValue)
-                {
-                    // Kept at whole seconds (Q229 (a)): see ScanDateCursor.
-                    _dateCursor.Admit(entryId, receivedUtc.Value);
-                    if (_dateCursor.CapReached)
-                    {
-                        DedupCapacityReached = true;
-                    }
-                }
-                else
-                {
-                    // An admitted item with no readable date cannot extend a date cursor, and
-                    // pretending otherwise would move the bound past mail nobody returned. The
-                    // folder falls back to the ordinal rung, which needs no date at all.
-                    _dateCursor.Clear();
-                    _folderTier = _folderTier == ScanResumeTiers.Date ? ScanResumeTiers.Ordinal : _folderTier;
-                }
-
-                if (Items.Count >= MaxItems)
-                {
-                    Truncated = true;
-                    NoteStop(ComScanStopReasons.ResultCap);
-                }
-            }
-
-            /// <summary>Marks a folder finished, so no later page opens it again.</summary>
-            internal void NoteFolderFinished(string entryId)
-            {
-                _ = _completedFolders.Add(entryId);
-                _folderOpen = false;
-                _folderEntryId = null;
-                _folderPath = null;
-            }
-
-            /// <summary>Records that the next page starts at the top of a folder it never opened.</summary>
-            internal void SetResumeAtFolderStart(string entryId, string path)
-            {
-                _folderOpen = true;
-                _folderEntryId = entryId;
-                _folderPath = path;
-                _folderTier = ScanResumeTiers.Date;
-                _folderDateBoundUtc = null;
-                _dateCursor = new ScanDateCursor(ScanCursorEmittedIdCap);
-                _emittedInFolder = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                _emittedOrder = new List<string>();
-                RowsConsumedInFolder = 0;
-                LastRowEntryId = null;
-            }
-
-            /// <summary>
-            /// Where the next page carries on, or null when the walk covered its whole scope.
-            /// <para>
-            /// Null is what a looping caller terminates on, so it is produced from the STOP
-            /// REASON and not from a count: a scan that stopped is resumable even when it
-            /// returned nothing, and a scan that finished is not resumable even when it
-            /// returned <c>top</c> items exactly.
-            /// </para>
-            /// </summary>
-            internal ComScanPosition? BuildPosition(int foldersTotal)
-            {
-                if (StopReason == ComScanStopReasons.Complete)
-                {
-                    return null;
-                }
-
-                string tier = _folderTier;
-                DateTime? dateCursor = null;
-                List<string>? ties = null;
-                int rowOrdinal = 0;
-                string? watermark = null;
-                List<string>? emitted = null;
-
-                if (_folderOpen && tier == ScanResumeTiers.Date && _dateCursor.SecondUtc.HasValue)
-                {
-                    // Q229 (a): the whole second of the last mail returned, and every mail returned within it on this
-                    // page or an earlier one.
-                    dateCursor = _dateCursor.SecondUtc;
-                    ties = new List<string>(_dateCursor.ReturnedInSecond);
-                }
-                else if (_folderOpen && tier == ScanResumeTiers.Ordinal)
-                {
-                    rowOrdinal = RowsConsumedInFolder;
-                    watermark = LastRowEntryId;
-                    if (rowOrdinal <= 0 || string.IsNullOrEmpty(watermark))
-                    {
-                        // Nothing was consumed, so there is no position to verify. Starting
-                        // the folder over costs one re-read and can never resume wrongly.
-                        tier = ScanResumeTiers.Restart;
-                        rowOrdinal = 0;
-                        watermark = null;
-                    }
-                }
-                else if (_folderOpen && tier == ScanResumeTiers.Date)
-                {
-                    // The folder sorted but holds no date cursor: it admitted nothing with a
-                    // date this page and took none up. Its own date bound (if it had one) still holds.
-                    tier = _folderDateBoundUtc.HasValue ? ScanResumeTiers.Restart : ScanResumeTiers.Date;
-                }
-
-                if (tier == ScanResumeTiers.Restart && _folderOpen)
-                {
-                    dateCursor = _folderDateBoundUtc;
-                    emitted = _emittedOrder;
-                }
-
-                ComScanCursor cursor = new ComScanCursor(
-                    new List<string>(_completedFolders),
-                    _folderOpen ? _folderEntryId : null,
-                    _folderOpen ? tier : null,
-                    dateCursor,
-                    ties,
-                    rowOrdinal,
-                    watermark,
-                    emitted,
-                    DedupCapacityReached);
-
-                return new ComScanPosition(
-                    cursor,
-                    FoldersDone,
-                    foldersTotal,
-                    _folderOpen ? _folderPath : null,
-                    _folderOpen && (dateCursor.HasValue || rowOrdinal > 0 || (emitted != null && emitted.Count > 0)),
-                    dateCursor,
-                    _folderOpen ? tier : null,
-                    _folderOpen ? _folderEntryId : null);
-            }
-
-            private void NoteStop(string reason)
-            {
-                if (StopReason == ComScanStopReasons.Complete)
-                {
-                    StopReason = reason;
-                }
-            }
-
-            private static void Add(HashSet<string> into, IReadOnlyList<string>? values)
-            {
-                if (values == null)
-                {
-                    return;
-                }
-
-                for (int i = 0; i < values.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(values[i]))
-                    {
-                        _ = into.Add(values[i]);
-                    }
-                }
-            }
         }
 
         /// <summary>
@@ -10569,9 +9161,8 @@ namespace OutlookAI.Core.Com
                         }
 
                         // The sweep has never filtered by item class and still does not - it
-                        // is the tier the other two were unified UP to (gap B3). The guard
-                        // is the same one the exhaustive scan gained: a snapshot that throws
-                        // used to escape to the folder-level catch and turn the whole folder
+                        // is the tier the index tier was unified UP to (gap B3). The guard:
+                        // a snapshot that throws used to escape to the folder-level catch and turn the whole folder
                         // into SweepOutcome.Failed, losing the rows already read with it.
                         ComMailBrief brief;
                         try
@@ -10643,9 +9234,7 @@ namespace OutlookAI.Core.Com
             // 380 capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that
             // budget either way, because the eight reads already here blow it first: the
             // 200 x 4 x N worst case is ~60 s at eight reads before this one is counted. So
-            // it is plainly fine and needs no measurement of its own. On the EXHAUSTIVE tier
-            // it is not an addition at all - that loop used to read item.Class on every item
-            // to drop non-mail, so an admitted item paid nine reads then and pays nine now.
+            // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
             string? subject = TryGetString(() => (string?)item.Subject);
             DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
@@ -11219,15 +9808,11 @@ namespace OutlookAI.Core.Com
         /// ONE helper, called by every walk that needs a reproducible traversal, and that
         /// sharing is the point rather than tidiness. Microsoft documents no ordering at all
         /// for <c>Folder.Folders</c>, so the order is reproducible only because this code
-        /// makes it so - and a second copy of the comparator would let the folder listing and
-        /// the resumable scan drift into two different "stable" orders, at which point a
-        /// continuation token would resume into a tree the caller was never shown.
+        /// makes it so - and a second copy of the comparator could drift into another order.
         /// </para>
         /// <para>
-        /// The price of ordering by NAME is that renaming a folder moves it in the walk. That
-        /// is handled where it belongs - the resumable scan validates its position against the
-        /// set of folders it has already finished, by EntryID - rather than by sorting on an
-        /// EntryID nobody can read, which would also make <c>list_folders</c>' promised order
+        /// The price of ordering by NAME is that renaming a folder moves it in the walk.
+        /// Sorting on an EntryID nobody can read would make <c>list_folders</c>' promised order
         /// meaningless to a human.
         /// </para>
         /// </summary>
@@ -11263,9 +9848,8 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// The tiebreak is not decoration. Two sibling folders may legitimately share a name
         /// (Outlook allows it in some stores, and a repaired PST can produce it), and without
-        /// a second key the sort would be unstable exactly where a resumable scan needs it
-        /// most - the same two folders could swap places between pages, so one would be
-        /// scanned twice and the other never.
+        /// a second key the same two folders could swap places between two pages of
+        /// <c>list_folders</c>, so one would be listed twice and the other never.
         /// </para>
         /// </summary>
         public static int CompareSiblings((string Name, int Index) a, (string Name, int Index) b)
@@ -11607,6 +10191,13 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// A restriction that keeps every item of a folder, for the two read-only table probes below:
+        /// PR_MESSAGE_CLASS is mandatory on every MAPI message, so <c>like '%'</c> over it is true for
+        /// every row.
+        /// </summary>
+        private const string EveryItemFilter = "@SQL=(\"http://schemas.microsoft.com/mapi/proptag/0x001A001E\" like '%')";
+
+        /// <summary>
         /// READ-ONLY diagnostic: asks one folder's table to sort newest-first under each
         /// spelling of the received-date property in turn, and reports what Outlook did.
         /// Opens no item, writes nothing, and touches no mailbox state.
@@ -11664,14 +10255,12 @@ namespace OutlookAI.Core.Com
                 {
                     folderObject = ResolveProbeFolder(storeDisplayName, folderPath);
                     string folderLabel = TryGetString(() => (string?)((dynamic)folderObject!).Name) ?? "?";
-                    string filter = ExhaustiveDaslFilter.Build(
-                        null, null, null, ExhaustiveEngine.Like, SearchInValues.Default);
 
-                    ProbeOneTable(folderObject!, filter, null, out int rowCount, out ComTableSortAttempt baseline);
+                    ProbeOneTable(folderObject!, EveryItemFilter, null, out int rowCount, out ComTableSortAttempt baseline);
                     List<ComTableSortAttempt> attempts = new List<ComTableSortAttempt>();
                     for (int i = 0; i < properties.Count; i++)
                     {
-                        ProbeOneTable(folderObject!, filter, properties[i], out int _, out ComTableSortAttempt attempt);
+                        ProbeOneTable(folderObject!, EveryItemFilter, properties[i], out int _, out ComTableSortAttempt attempt);
                         attempts.Add(attempt);
                     }
 
@@ -11845,10 +10434,8 @@ namespace OutlookAI.Core.Com
         /// <see cref="DateTimeKind.Unspecified"/>, so nothing in the value says which zone it
         /// is in, and this solution has held both answers at once: the live tripwire census
         /// took an unspecified kind as already-UTC while <c>ReadRowDate</c> called
-        /// <c>ToUniversalTime</c> on it. In the census being wrong is cosmetic. In
-        /// <c>ReadRowDate</c> it is not: the value becomes a resumed exhaustive scan's
-        /// inclusive "at or before" bound, and a bound one offset too early SKIPS the mail in
-        /// that window while reporting the scan complete.
+        /// <c>ToUniversalTime</c> on it. Anything that compares a table's date with a mail's own
+        /// needs the answer.
         /// </para>
         /// <para>
         /// <b>What settles it.</b> The table's raw value, the same value through the shared
@@ -11894,9 +10481,7 @@ namespace OutlookAI.Core.Com
                     string folderLabel = TryGetString(() => (string?)folder.Name) ?? "?";
                     string? storeId = TryGetString(() => (string?)folder.StoreID);
 
-                    string filter = ExhaustiveDaslFilter.Build(
-                        null, null, null, ExhaustiveEngine.Like, SearchInValues.Default);
-                    table = folder.GetTable(filter);
+                    table = folder.GetTable(EveryItemFilter);
                     dynamic t = (dynamic)table!;
 
                     int dateIndex = TryAddDateColumn(t, out string? dateProperty);

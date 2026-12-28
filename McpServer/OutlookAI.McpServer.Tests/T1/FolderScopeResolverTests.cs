@@ -294,7 +294,7 @@ public sealed class FolderScopeResolverTests
         Assert.Contains("'Sync'", advice, StringComparison.Ordinal);
         Assert.Contains("'Conflicts'", advice, StringComparison.Ordinal);
         Assert.Contains("over-return", advice, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("exhaustive:true", advice, StringComparison.Ordinal);
+        Assert.Contains("read gives a hit's own folder and folderId", advice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -429,22 +429,19 @@ public sealed class FolderScopeResolverTests
         // What keeps the index behind (a folder created, renamed or moved a moment ago is re-filed within
         // seconds), and the two ways to tell the causes apart.
         Assert.Contains("a moment ago", advice, StringComparison.Ordinal);
-        Assert.Contains("exhaustive:true", advice, StringComparison.Ordinal);
+        Assert.Contains("item count in list_folders", advice, StringComparison.Ordinal);
         Assert.Contains("retry shortly", advice, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void UnresolvedFolderAdvice_ClaimsNoEmptyAnswer_AndSendsTheScanWithoutTerms()
+    public void UnresolvedFolderAdvice_ClaimsNoEmptyAnswer()
     {
         // The guard is judged on the index tier's own rows, so it also speaks when the freshness sweep
         // found mail in the folder (gap G5, SearchCoverageClaimTests): the sentence may not open with
-        // "No results", as it did until 2026-12-16. And the scan it asks for goes without query terms: one
-        // with them that finds nothing says only that no mail matched - and on a store with Instant Search
-        // it matches them through the same index (completeness gap F6) - so it leaves both causes open.
+        // "No results", as it did until 2026-12-16.
         string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
 
         Assert.DoesNotContain("No results", advice, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("other than what this answer lists", advice, StringComparison.Ordinal);
-        Assert.Contains("exhaustive:true and no query terms", advice, StringComparison.Ordinal);
     }
 }

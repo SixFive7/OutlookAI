@@ -9,13 +9,13 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// D34 wire-schema pin (user decision 2026-07-24: "drop the fast mode. Keep everything
 /// inside of 1 tool."): the search tool advertises NO mode enum - fresh (index +
-/// freshness sweep) is THE behavior - and exhaustive survives as a boolean flag on the
-/// same tool. CI-safe: tools/list needs no Outlook and no index.
+/// freshness sweep) is THE behavior - and, since question 260, no full scan either.
+/// CI-safe: tools/list needs no Outlook and no index.
 /// </summary>
 public sealed class SearchSchemaCiTests
 {
     [Fact]
-    public async Task SearchInputSchema_HasNoModeParameter_AndHasExhaustiveBoolean()
+    public async Task SearchInputSchema_HasNoModeParameter_AndNoFullScan()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
@@ -35,9 +35,12 @@ public sealed class SearchSchemaCiTests
 
         Assert.False(properties.TryGetProperty("mode", out _),
             "the search schema must not expose a 'mode' parameter (removed by D34)");
-        Assert.True(properties.TryGetProperty("exhaustive", out JsonElement exhaustive),
-            "the search schema must expose the 'exhaustive' boolean (D34)");
-        Assert.Equal("boolean", exhaustive.GetProperty("type").GetString());
+        foreach (string retired in new[] { "exhaustive", "resume_token" })
+        {
+            Assert.False(properties.TryGetProperty(retired, out _), "the search schema must not expose '" + retired + "' (question 260)");
+        }
+
+        Assert.DoesNotContain("exhaustive", searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
         // The description must document the always-fresh contract + graceful degradation.
         string description = searchTool.Value.GetProperty("description").GetString()!;
@@ -272,27 +275,6 @@ public sealed class SearchSchemaCiTests
 
         // The default four are swept NON-recursively (SweepFolder, not SweepFolderTree).
         Assert.Contains("those four folders only, not their subfolders", folderDescription, StringComparison.Ordinal);
-
-        // Exhaustive contract on the exhaustive argument: bounds + the attachment-text
-        // limitation. Soak fix 15 REMOVED the asymmetry the previous wording documented -
-        // exhaustive now follows include_subfolders like every other mode - so the old
-        // clauses must be gone and the cost warning must be present instead.
-        string exhaustiveDescription = parameters.GetProperty("exhaustive").GetProperty("description").GetString()!;
-        Assert.Contains("exhaustive=true", exhaustiveDescription, StringComparison.Ordinal);
-        Assert.Contains("no attachment text", exhaustiveDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("follows include_subfolders", exhaustiveDescription, StringComparison.Ordinal);
-
-        // DERIVED from the constant, not a copy of the prose. This assertion used to read
-        // Assert.Contains("120 s", ...) and pinned only the sentence: change the budget and
-        // the test stayed green while the description lied to the agent about it. The
-        // constant is public for exactly this reason.
-        string budgetPhrase = (MailService.ExhaustiveTimeBudgetMs / 1000).ToString(CultureInfo.InvariantCulture) + " s";
-        Assert.Contains(budgetPhrase, exhaustiveDescription, StringComparison.Ordinal);
-        Assert.Contains("foldersScanned/foldersSkipped", exhaustiveDescription, StringComparison.Ordinal);
-
-        // The retired asymmetry claims (soak fix 14's wording) must not survive.
-        Assert.DoesNotContain("ONLY the named folder - no subfolders", exhaustiveDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("once per subfolder", exhaustiveDescription, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -324,9 +306,6 @@ public sealed class SearchSchemaCiTests
         string folderDescription = properties.GetProperty("folder_id").GetProperty("description").GetString()!;
         Assert.Contains("subfolders", folderDescription, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("include_subfolders=false", folderDescription, StringComparison.Ordinal);
-
-        // The soak-fix-14 exception clause is retired: exhaustive is no longer special.
-        Assert.DoesNotContain("except with exhaustive", folderDescription, StringComparison.OrdinalIgnoreCase);
 
         Assert.True(
             properties.TryGetProperty("include_subfolders", out JsonElement includeSubfolders),

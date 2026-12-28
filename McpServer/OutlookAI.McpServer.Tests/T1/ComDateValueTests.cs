@@ -19,11 +19,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// machine's UTC offset - the least visible size an error of this kind can have.
 /// </para>
 /// <para>
-/// It matters in one place and not in the other. In the census, both ends of every
-/// comparison come through one method, so items still match. In <c>ReadRowDate</c> the value
-/// becomes a resumed exhaustive scan's inclusive "at or before" bound: a bound one offset too
-/// EARLY skips the mail received in that window and reports the scan complete, in the one
-/// mode a caller chooses because completeness matters.
+/// In the census both ends of every comparison come through one method, so items still match. In
+/// <c>ReadRowDate</c>, which the table probes read through, a wrong zone is the whole error.
 /// </para>
 /// <para>
 /// <b>The item reading is pinned in a zone of the test's own, and on the machine's (Q95,

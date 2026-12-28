@@ -9,21 +9,18 @@ namespace OutlookAI.Core.Mapi
     /// there.
     /// <para>
     /// WHY THIS EXISTS (audit gap B3, maintainer decision 2026-08-18 - "unify all three,
-    /// and prefer returning EVERYTHING where possible"). The three tiers that can answer one
-    /// search used to admit three different item sets, and nothing in the payload said so:
-    /// the index tier required <c>System.Kind</c> to contain <c>email</c>, the freshness
-    /// sweep filtered nothing at all, and the exhaustive COM scan filtered
-    /// <c>PR_MESSAGE_CLASS like 'IPM.Note%'</c>. So a meeting request the sweep returned
-    /// today vanished once it was indexed, and the one mode that exists BECAUSE
-    /// completeness matters was the only one blind to NDRs and read receipts - "did my mail
-    /// bounce?" was unanswerable exactly where a user looks hardest.
+    /// and prefer returning EVERYTHING where possible"). The tiers that answer one
+    /// search used to admit different item sets, and nothing in the payload said so:
+    /// the index tier required <c>System.Kind</c> to contain <c>email</c>, and the freshness
+    /// sweep filtered nothing at all. So a meeting request the sweep returned
+    /// today vanished once it was indexed.
     /// </para>
     /// <para>
-    /// THE RULE IS "NO RULE", DELIBERATELY. The widest of the three was the sweep, which
-    /// filtered nothing, so unifying upwards means the other two stop filtering too. An
+    /// THE RULE IS "NO RULE", DELIBERATELY. The widest was the sweep, which
+    /// filtered nothing, so unifying upwards means the index tier stops filtering too. An
     /// allowlist of admitted classes was considered and rejected for a reason that decides
     /// it: the SystemIndex carries no message-class column at all, so an allowlist could
-    /// only ever be enforced in the COM tiers - which would replace one asymmetry with
+    /// only ever be enforced in the sweep - which would replace one asymmetry with
     /// another, in the same payload, for the same query. See
     /// <see cref="Admits(string?)"/>, which is that decision written as code so it has one
     /// location and one test.
@@ -32,10 +29,10 @@ namespace OutlookAI.Core.Mapi
     /// WHAT EACH TIER CAN STILL NOT REACH, since the rule cannot make a tier see what its
     /// engine does not carry:
     /// <list type="bullet">
-    /// <item>The COM tiers (freshness sweep, exhaustive scan) only enter folders whose
+    /// <item>The freshness sweep only enters folders whose
     /// <c>DefaultItemType</c> is <c>olMailItem</c>. That is unchanged and is not a class
     /// filter - it is where mail lives. An appointment sitting in the Calendar is therefore
-    /// out of their reach, while a meeting REQUEST sitting in the Inbox is in it.</item>
+    /// out of its reach, while a meeting REQUEST sitting in the Inbox is in it.</item>
     /// <item>The index tier has no folder-type column and no message-class column, so it
     /// cannot draw that same line: a message-level row is admitted whatever its kind, which
     /// takes in the meeting requests this decision is about AND the calendar/contact items
@@ -143,7 +140,7 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The <c>itemClass</c> a COM-tier hit (freshness sweep, exhaustive scan, thread
+        /// The <c>itemClass</c> a COM-tier hit (freshness sweep, thread
         /// walk) reports, or null when there is nothing worth saying.
         /// <para>
         /// Null for ordinary mail and null when the class could not be read, so the field is

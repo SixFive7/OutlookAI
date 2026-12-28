@@ -22,8 +22,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// It now stops at the next store or folder boundary, returns what it covered, and reports
-/// the shortfall as a coverage gap - the same discipline the exhaustive scan has had since
-/// 2026-08-18. Two halves are pinned here: the BOUNDARY the COM walk stops on (pure, because
+/// the shortfall as a coverage gap. Two halves are pinned here: the BOUNDARY the COM walk stops on (pure, because
 /// the walk itself only exists over live folders), and the REPORTING chain from the COM
 /// result through the payload to the sentence an agent reads.
 /// </para>
@@ -32,7 +31,7 @@ public sealed class SweepBudgetExpiryTests
 {
     [Theory]
     // Inside the budget, and exactly AT it: not spent. The comparison matches
-    // ExhaustiveScanState.CheckDeadline and DecideSweepWalk, so "budget" means one thing.
+    // DecideSweepWalk, so "budget" means one thing.
     [InlineData(165_000, 0L, false)]
     [InlineData(165_000, 165_000L, false)]
     [InlineData(165_000, 165_001L, true)]
@@ -48,7 +47,7 @@ public sealed class SweepBudgetExpiryTests
     [Fact]
     public void TheInnerSweepBudget_IsDerivedFromTheOuterOne_WithTheReturnTripReserved()
     {
-        // Equality is the defect the exhaustive scan already paid for: an inner budget equal
+        // Equality is a defect this product once paid for: an inner budget equal
         // to its outer one can never degrade, because the watchdog fires while the walk is
         // still serializing its answer.
         Assert.Equal(MailService.SweepBudgetMs - ComOperationBudgets.ResultReturnHeadroomMs, MailService.SweepWorkBudgetMs);

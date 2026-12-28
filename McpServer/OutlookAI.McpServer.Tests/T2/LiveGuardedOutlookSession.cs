@@ -244,21 +244,6 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStoreDisplayName, folderPath, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
 
     /// <inheritdoc/>
-    public ComExhaustiveResult ExhaustiveScan(
-        string storeDisplayName,
-        IReadOnlyList<string>? folderPath,
-        IReadOnlyList<string>? terms,
-        DateTime? sinceUtc,
-        DateTime? beforeUtc,
-        int maxItems,
-        int timeBudgetMs,
-        SearchIn searchIn = SearchInValues.Default,
-        bool includeSubfolders = false,
-        ComScanCursor? resumeFrom = null,
-        string? folderEntryId = null)
-        => _inner.ExhaustiveScan(storeDisplayName, folderPath, terms, sinceUtc, beforeUtc, maxItems, timeBudgetMs, searchIn, includeSubfolders, resumeFrom, folderEntryId);
-
-    /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
         => _inner.TryReadItem(entryIdHex, storeId, includeHeaders, includeBody, out error, includeHtml);
 

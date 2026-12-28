@@ -242,9 +242,8 @@ public sealed class PayloadDisciplineTests
 
         Assert.Equal(MailService.SearchTopDefault, request.Top);
         Assert.Equal(MailService.SnippetCharsDefault, request.SnippetChars);
-        // D34: fresh is THE behavior - no mode field exists; exhaustive is an opt-in
-        // boolean and IndexOnly is a Core-only test escape hatch, both off by default.
-        Assert.False(request.Exhaustive);
+        // D34: fresh is THE behavior - no mode field exists; IndexOnly is a Core-only test
+        // escape hatch, off by default.
         Assert.False(request.IndexOnly);
         Assert.True(request.IncludeAttachmentHits);
     }

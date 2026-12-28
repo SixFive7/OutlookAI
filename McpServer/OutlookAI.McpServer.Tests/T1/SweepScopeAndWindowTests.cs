@@ -476,8 +476,8 @@ public sealed class SweepScopeAndWindowTests
         Assert.Contains("The index is very stale (13 h behind)", profile, StringComparison.Ordinal);
 
         // Same remedy either way - it does not depend on which cause it is.
-        Assert.Contains("exhaustive:true", scoped, StringComparison.Ordinal);
-        Assert.Contains("exhaustive:true", profile, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", scoped, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", profile, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -140,7 +140,6 @@ rather than taking them. `-Template` prints the skeleton. The mapping:
 | Run-file key | Read from |
 | --- | --- |
 | `sweep.*` | the `search` payload's `sweep` object: `elapsedMs`, `itemsSeen`, `foldersSwept`, `sortRefusedFolders`, `itemCappedFolders`, `itemsBodyCapped`; the per-store breakdown for `perStore.*` |
-| `scan.*` | the `search` payload's `exhaustive` object with `exhaustive: true`: `elapsedMs`, `foldersScanned` |
 | `census.*` | the live tier's tripwire census line (`[tripwire] post-run census in N ms (...)`) and the `CensusIdentityPlan` counters |
 | `index.*`, `search.indexQueryMs.median` | `outlook_health`'s `index.perStore[]` frontier ages, sampled repeatedly; the index query wall clock |
 | `comHost.largestFrameBytes` | `outlook_health`'s `comHost.largestFrameBytes`, read **after** the sweep |
@@ -230,7 +229,7 @@ Each exists because the others get something wrong.
 | `coverage` | **any** decrease fails; an increase passes and is reported | test counts, folders scanned, samples taken. Less coverage is never acceptable; more is never the alarm |
 | `noIncrease` | **any** increase fails | counters of things going wrong (`census.foldersDegradedToCount`, `suite.testsSkipped`) |
 | `mustBeZero` | any non-zero fails, baseline or not | claims the codebase makes about itself that a run can check (`sweep.sortRefusedFolders`, `suite.testsFailed`) |
-| `pinned` | **any change at all** fails | the 36 constants read out of the sources. A constant is not a noisy measurement — it either moved or it did not, and a budget constant moving between releases is exactly the course correction this gate is for |
+| `pinned` | **any change at all** fails | the 35 constants read out of the sources. A constant is not a noisy measurement — it either moved or it did not, and a budget constant moving between releases is exactly the course correction this gate is for |
 
 ### Tolerances
 
@@ -428,16 +427,6 @@ adding a metric means editing this section.
 | `connect.attachAndHealthMs` | ms | both | default | attach to a running Outlook plus one health probe. Measured 1.0 s; ConnectDeadlineMs is 180 s against it. |
 | `connect.coldSearchMs` | ms | both | default | first search after a cold COM host start. Measured 6.2 s. Not comparable to any warm figure and must never be recorded as one. |
 
-#### exhaustive scan (5)
-
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `scan.inboxOnly.elapsedMs` | ms | both | default | exhaustive.elapsedMs, Inbox only, no subfolders. |
-| `scan.inboxWithSubfolders.elapsedMs` | ms | both | default | exhaustive.elapsedMs, Inbox with subfolders. 66.5 s here is the other half of the OperationDeadlineMs derivation. |
-| `scan.wholeStore60Day.elapsedMs` | ms | both | default | exhaustive.elapsedMs for a 60-day whole-store scan. Use a term that matches nothing, so the scan runs to the end of its budget instead of stopping at SearchTopCap. |
-| `scan.wholeStore60Day.foldersScanned` | folders | coverage | n/a | exhaustive.foldersScanned for that scan. 3 of 32 in 105 s is why ExhaustiveScanDeadlineMs is 615 s; this is the number that says whether it is enough now. |
-| `scan.wholeStore60Day.itemsPerSecond` | items/s | both | default | throughput for that scan. Step 5 of corpus-measurement-plan.md, which has never been run on either machine - so ExhaustiveTimeBudgetMs has no throughput measurement behind it at all. Expect NO BASELINE until somebody runs it. |
-
 #### freshness sweep (8)
 
 | Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
@@ -480,7 +469,6 @@ adding a metric means editing this section.
 | `source.CensusRepeatGrowthHeadroom` | x | pinned | n/a | growth a folder may show between the two censuses and still be walked. |
 | `source.CleanExitGraceMs` | ms | pinned | n/a | grace given to a COM host asked to exit. |
 | `source.ConnectDeadlineMs` | ms | pinned | n/a | COM session establishment, cold Outlook start included. |
-| `source.ExhaustiveScanDeadlineMs` | ms | pinned | n/a | exhaustive scan hard deadline, its own class. |
 | `source.FreshnessSweepDeadlineMs` | ms | pinned | n/a | freshness class hard deadline - the threshold the sweep budget is judged against. Derived as SearchBudgetMs + ResultReturnHeadroomMs; narrowing the sweep budget must move it too. |
 | `source.ExplorerFolderSettleDelayMs` | ms | pinned | n/a | wait for an Explorer to settle on a folder change. |
 | `source.HandshakeBudgetMs` | ms | pinned | n/a | COM host pipe handshake, both ends. |
@@ -552,7 +540,6 @@ where it stops.
 | **Corpus build throughput** (50.9 items/s, 40 000 items in 12m27s) | needs a full corpus rebuild on the VM to observe — it is a number about *making* the fixture, not about the product | a `corpus-build` run that emits machine-readable timings, plus a decision that rebuilding is part of a release |
 | **Per-call COM cost** (~0.3 ms local vs 12–15 ms delegate Exchange) | derived by hand from two *different* operations. `Docs/vm-coverage-analysis.md` §3.1 says explicitly that the "1,200 vs 12" pair is not a measured pair, and warns against quoting it as one | an instrument that times one COM call on each store class. Nothing emits this today |
 | **Sweep cost-model coefficients** (~15 ms/item opened, ~19 ms/folder fixed) | fitted offline over 215 sweeps. Re-fitting needs `Docs/v3-probes/soakfix13-probe-sweep-cost.ps1`, which is **gitignored** and exists only on the dev machine | commit a synthetic-safe probe, or emit per-folder timings from the sweep itself. Today the server reports one clock (the `sweep` payload's `elapsedMs`) and no per-folder breakdown at all |
-| **Exhaustive-scan items/second on the corpus** (step 5 of `corpus-measurement-plan.md`) | *the id exists* (`scan.wholeStore60Day.itemsPerSecond`) but it has **never been run on either machine**, so `ExhaustiveTimeBudgetMs` at 600 s has no throughput measurement behind it. It will read `NEW`/`-` until somebody runs it | the step-5 procedure: a search term that matches nothing, so the scan runs to the end of its budget |
 | **Build wall clock** (Core net48 + net10) | dominated by NuGet restore and OS disk cache, not by the code. Gating it at a tight tolerance produces constant false failures; gating it loosely gates nothing | a warm-cache, no-restore measurement taken the same way every time |
 | **Live-tier method inventory** (Portable / ProfileBound counts) | **already pinned** by `T1/LiveTierInventoryTests` by reflection over the assembly. Re-counting it here would create a second copy of a list, which is the exact failure `check-pinned-constants.ps1` exists to prevent | nothing — this is deliberate, not a gap |
 | **`SweepPerFolderCap` "never fires in steady state"** | that is a claim about *many* sweeps (0 of 215 hit the cap), not about one. `sweep.itemCappedFolders` gates the single-run half; the distribution is not expressible in a per-run gate | an aggregate the server keeps across sweeps, or a soak harness |
@@ -564,12 +551,7 @@ where it stops.
 
 ## Follow-ups
 
-**1. `scan.wholeStore60Day.itemsPerSecond` has never been measured.** It is catalogued so its
-absence is visible rather than silent. `Docs/corpus-measurement-plan.md` step 5 says exactly how,
-it is cheap, and it is read-only on the VM. It is the one measurement that would settle whether
-`ExhaustiveTimeBudgetMs` at 600 s is sized correctly.
-
-**2. The sweep emits one clock and no per-store breakdown.** `sweep.perStore.elapsedMs.max` and
+**1. The sweep emits one clock and no per-store breakdown.** `sweep.perStore.elapsedMs.max` and
 `.total` are catalogued because they are the numbers that say whether one slow store can spend
 the whole budget — but the server does not report them, so today they have to be taken by running
 the sweep once per store. Emitting a per-store breakdown in the `sweep` payload would make three

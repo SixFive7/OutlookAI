@@ -16,13 +16,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Since 2026-08-20 the walk is a BULK TABLE READ rather than an item-by-item one, so what
 /// this budget bounds has changed: it used to bound round trips (five per item, which is
 /// what exceeded the STA timeout on an Exchange store), and now it bounds bytes on the wire
-/// and rows held in memory. The numbers were left where they were on purpose - moving them
-/// changes what the guard proves, and that is the maintainer's call, not a side effect of
-/// making the census affordable.
+/// and rows held in memory. The numbers were left at 500 and 3,000 then, on purpose - moving
+/// them changes what the guard proves, so it was a decision rather than a side effect of
+/// making the census affordable. QUESTIONS.md's Q9 asked it, and on 2026-12-21 the root chat
+/// decided it on the maintainer's behalf: option (b), 5,000 per folder and 25,000 per store,
+/// once the live runs of 2026-12-16 had measured each store's census at 0.2 to 0.8 s
+/// (QUESTIONS.md decision log).
 /// </para>
 /// <para>
 /// <b>Two budgets, because the item counts were always a proxy for the thing that actually
-/// matters.</b> 500/3,000 bound the SIZE of the reading and therefore what the guard proves;
+/// matters.</b> The item counts bound the SIZE of the reading and therefore what the guard proves;
 /// <see cref="DefaultIdentityTimeBudgetMs"/> bounds how long taking it may go on, which is
 /// what 2026-08-20 actually ran out of. Before it existed the identity walk had no clock of
 /// its own at all and simply shared the 3-minute STA join with the folder-tree walk, so the
@@ -50,23 +53,31 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class CensusIdentityPlan
 {
     /// <summary>
-    /// Largest folder the baseline will walk. Chosen so the folders a person actually works
-    /// in are covered - the 2026-08-18 false alarm was an Inbox under 200, a Postvak IN near 50
-    /// and a junk folder of 1 - while archives and Sent Items stay counted. Raising it buys
-    /// precision in bigger folders and costs census time on every run.
+    /// Largest folder the baseline will walk. 5,000 since 2026-12-21 (QUESTIONS.md Q9 (b),
+    /// decided on the maintainer's behalf by the root chat), 500 before: large enough for a
+    /// Sent Items of the size a real profile holds (4,900 items when Q9 was asked) and for most
+    /// working folders, while a 100,000-item Archive stays counted. The folders a person works
+    /// in were covered at 500 already - the 2026-08-18 false alarm was an Inbox under 200, a
+    /// Postvak IN near 50 and a junk folder of 1 - and above the limit a folder is still
+    /// guarded by its count, which cannot say which items left, cannot tell a filing from a
+    /// deletion and does not see a deletion that an arrival hides. Raising it buys precision
+    /// in bigger folders and costs census time on every run.
     /// </summary>
-    public const int DefaultPerFolderLimit = 500;
+    public const int DefaultPerFolderLimit = 5_000;
 
     /// <summary>
     /// Items one store may spend on identity per census. Bounds the whole profile at
-    /// stores x this, which is the number that decides what the guard costs.
+    /// stores x this, which is the number that decides what the guard costs. 25,000 since
+    /// 2026-12-21 (Q9 (b)), 3,000 before: about 125 table reads of
+    /// <c>LiveOutlookTestMailer.CensusTableRowBatch</c> rows per store and census pass.
     /// </summary>
-    public const int DefaultPerStoreItemBudget = 3_000;
+    public const int DefaultPerStoreItemBudget = 25_000;
 
     /// <summary>
     /// How much a folder may grow between the two censuses and still be walked the second
-    /// time. Four times is far past ordinary arrival rates; past it the folder is counted,
-    /// which is a weaker reading but never a wrong one.
+    /// time: four times the per-folder limit, 20,000 items. Four times is far past ordinary
+    /// arrival rates; past it the folder is counted, which is a weaker reading but never a
+    /// wrong one.
     /// </summary>
     public const int RepeatGrowthHeadroom = 4;
 
@@ -90,6 +101,8 @@ public sealed class CensusIdentityPlan
     /// asymmetric - a budget set too low kills an operation that was working, while one set
     /// too high costs nothing at all when the work finishes early. So this is deliberately
     /// generous and is to be NARROWED later from VM measurements rather than defended now.
+    /// The test machines' runs so far do not narrow it: on 2026-12-16 each store's census took
+    /// 0.2 to 0.8 s, but none of them identified more than 300 items in a store.
     /// </para>
     /// <para>
     /// <b>It is one rung of a ladder.</b> The rung above it is the STA join the census runs

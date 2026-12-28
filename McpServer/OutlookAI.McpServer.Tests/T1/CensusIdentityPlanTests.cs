@@ -33,6 +33,56 @@ public sealed class CensusIdentityPlanTests
     }
 
     [Fact]
+    public void ABaselinePlan_WalksAFolderOfFiveThousandItems_AndCountsOneOfFiveThousandAndOne()
+    {
+        // Q9 (b), 2026-12-21: the per-folder limit is 5,000, a folder AT it is walked, and one
+        // item more is counted.
+        CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
+
+        Assert.True(plan.TryIdentify("Sent Items", isVolatile: false, itemCount: 5_000, out CensusCountReason walked));
+        Assert.Equal(CensusCountReason.Walked, walked);
+        Assert.False(plan.TryIdentify("Archive", isVolatile: false, itemCount: 5_001, out CensusCountReason counted));
+        Assert.Equal(CensusCountReason.AbovePerFolderLimit, counted);
+    }
+
+    [Fact]
+    public void ABaselinePlan_SpendsTwentyFiveThousandItemsInAStore_AndCountsTheNextFolder()
+    {
+        // Five full folders spend the store's whole 25,000. The next folder with anything in it
+        // is counted for the STORE's budget, not for its own size; an empty one is still claimed,
+        // because walking it is free and it cannot lose anything.
+        CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.True(plan.ShouldIdentify("Folder " + i, isVolatile: false, itemCount: 5_000));
+            plan.Spend(5_000);
+        }
+
+        Assert.False(plan.TryIdentify("Folder 5", isVolatile: false, itemCount: 1, out CensusCountReason reason));
+        Assert.Equal(CensusCountReason.StoreItemBudgetSpent, reason);
+        Assert.True(plan.ShouldIdentify("Outbox", isVolatile: false, itemCount: 0));
+        Assert.Equal(25_000, plan.IdentifiedItems);
+        Assert.Contains("25000 item(s) identified", plan.Describe(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARepeatPlan_WalksAFolderThatGrewToTwentyThousand_AndCountsOneThatGrewPastIt()
+    {
+        // The repeat pass ignores the store budget, so what bounds it is four times the
+        // per-folder limit: 20,000 items since Q9 (b).
+        Dictionary<string, FolderCensus> baseline = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Sent Items"] = Walked(3),
+        };
+
+        CensusIdentityPlan plan = CensusIdentityPlan.Repeating(baseline);
+
+        Assert.True(plan.ShouldIdentify("Sent Items", false, 20_000));
+        Assert.False(plan.TryIdentify("Sent Items", false, 20_001, out CensusCountReason reason));
+        Assert.Equal(CensusCountReason.AbovePerFolderLimit, reason);
+    }
+
+    [Fact]
     public void ABaselinePlan_NeverWalksASelfPruningFolder()
     {
         // Deleted Items is both the largest folder in most stores and the one place a

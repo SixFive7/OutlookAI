@@ -226,7 +226,7 @@ public sealed class LiveFolderNameEncodingTests
     /// <summary>
     /// The Outlook half of the edge names, which needs no index and so runs on both guests: whether
     /// Outlook keeps each name, and whether every tool that prints a folder prints it as its names joined
-    /// by <c>/</c> - list_folders, find_folder (by its name), read, a full scan's hit and a move's
+    /// by <c>/</c> - list_folders, find_folder (by its name), read and a move's
     /// <c>fromFolder</c> and <c>toFolder</c> - with its own ID beside it. The move goes out to the parent
     /// and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A hit of the
     /// check of recent mail is recorded too, and held to the same print where one comes back.
@@ -261,8 +261,7 @@ public sealed class LiveFolderNameEncodingTests
                 c.ReadFolder = read.Folder;
                 c.ReadFolderId = read.FolderId;
 
-                c.ScanHit = FindHit(c, exhaustive: true);
-                c.SweepHit = FindHit(c, exhaustive: false);
+                c.SweepHit = FindHit(c);
 
                 // The name again under the same parent: refused, naming the folder that is there. Only for the
                 // names the live tier's create_folder makes (they start with the test-folder prefix); a second
@@ -312,7 +311,6 @@ public sealed class LiveFolderNameEncodingTests
             {
                 ExpectPrint(problems, c, "list_folders", c.Listed, c.FolderId);
                 ExpectPrint(problems, c, "read", c.ReadFolder, c.ReadFolderId);
-                ExpectPrint(problems, c, "the full scan's hit", c.ScanHit?.Folder, c.ScanHit?.FolderId);
                 ExpectPrint(problems, c, "move_mail's fromFolder", c.MoveOut?.FromFolder, c.MoveOut?.FromFolderId);
                 ExpectPrint(problems, c, "move_mail's toFolder on the way back", c.MoveBack?.ToFolder, c.MoveBack?.ToFolderId);
                 if (!string.Equals(c.FindFolderMatch, "exact", StringComparison.Ordinal))
@@ -326,11 +324,6 @@ public sealed class LiveFolderNameEncodingTests
                         || !c.SecondCreate.Contains("its folderId is " + c.FolderId, StringComparison.OrdinalIgnoreCase)))
                 {
                     problems.Add(c.Label + ": create_folder for the name the parent has did not refuse naming the folder: " + c.SecondCreate);
-                }
-
-                if (c.ScanHit != null && !string.Equals(c.ScanHit.Source, "exhaustive", StringComparison.Ordinal))
-                {
-                    problems.Add(c.Label + ": the full scan's hit came from '" + c.ScanHit.Source + "'");
                 }
 
                 if (c.SweepHit != null && string.Equals(c.SweepHit.Source, "live", StringComparison.Ordinal))
@@ -468,64 +461,27 @@ public sealed class LiveFolderNameEncodingTests
         }
     }
 
-    /// <summary>
-    /// The case's item as a folder-ID search finds it: through a full scan, or the default tiers. A full scan of a store
-    /// with Instant Search matches terms through Outlook's own index (<c>ci_phrasematch</c>), which takes a just-filed
-    /// item only once it has indexed it - on the indexed guest under load on 2026-12-15 that was later than the scan, and
-    /// no case came back. So a full scan that finds nothing through that engine is asked again, every
-    /// <see cref="FullScanPollSeconds"/> s for up to <see cref="FullScanWaitSeconds"/> s; the engine and the wait go on
-    /// the record.
-    /// </summary>
-    private HitSummary? FindHit(EdgeCase c, bool exhaustive)
+    /// <summary>The case's item as a search of its folder, by the folder's ID, finds it.</summary>
+    private HitSummary? FindHit(EdgeCase c)
     {
-        Stopwatch waited = Stopwatch.StartNew();
-        int attempts = 0;
-        while (true)
+        try
         {
-            attempts++;
-            SearchOutcome outcome;
-            try
+            SearchOutcome outcome = Service.Search(new SearchRequest
             {
-                outcome = Service.Search(new SearchRequest
-                {
-                    Query = c.Term,
-                    FolderId = c.FolderId,
-                    IncludeSubfolders = false,
-                    Exhaustive = exhaustive,
-                    Top = 10,
-                    SnippetChars = 0,
-                });
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                c.Notes.Add((exhaustive ? "full scan" : "search") + " THREW " + ex.GetType().Name + ": " + ex.Message);
-                return null;
-            }
-
-            HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == c.Subject);
-            string engine = outcome.Exhaustive?.Engine ?? string.Empty;
-            bool indexBacked = engine.StartsWith("ci_", StringComparison.Ordinal);
-            if (!exhaustive || hit != null || !indexBacked || waited.Elapsed.TotalSeconds >= FullScanWaitSeconds)
-            {
-                if (exhaustive)
-                {
-                    c.Notes.Add("full scan: engine " + engine + ", " + (hit != null ? "found" : "NOT found") + " after "
-                        + attempts.ToString(CultureInfo.InvariantCulture) + " attempt(s), "
-                        + waited.Elapsed.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) + " s");
-                }
-
-                return hit;
-            }
-
-            Thread.Sleep(TimeSpan.FromSeconds(FullScanPollSeconds));
+                Query = c.Term,
+                FolderId = c.FolderId,
+                IncludeSubfolders = false,
+                Top = 10,
+                SnippetChars = 0,
+            });
+            return outcome.Hits.FirstOrDefault(h => h.Subject == c.Subject);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            c.Notes.Add("search THREW " + ex.GetType().Name + ": " + ex.Message);
+            return null;
         }
     }
-
-    /// <summary>How long a full scan through Outlook's own index is asked again for a just-filed item: a ceiling.</summary>
-    private const int FullScanWaitSeconds = 180;
-
-    /// <summary>Gap between those asks.</summary>
-    private const int FullScanPollSeconds = 5;
 
     /// <summary>A tool printed the case's folder as its names joined by '/', with the folder's own ID beside it.</summary>
     private static void ExpectPrint(List<string> problems, EdgeCase c, string where, string? printed, string? folderId)
@@ -1095,8 +1051,6 @@ public sealed class LiveFolderNameEncodingTests
 
         public string? ReadFolderId { get; set; }
 
-        public HitSummary? ScanHit { get; set; }
-
         public HitSummary? SweepHit { get; set; }
 
         public MoveItemView? MoveOut { get; set; }
@@ -1115,7 +1069,7 @@ public sealed class LiveFolderNameEncodingTests
                 + Environment.NewLine + "    by ID: recursive " + (Recursive?.ToString() ?? "-") + "; non-recursive " + (NonRecursive?.ToString() ?? "-")
                 + Environment.NewLine + "    list_folders '" + (Listed ?? "-") + "'; find_folder " + (FindFolderMatch ?? "-")
                 + "; read '" + (ReadFolder ?? "-") + "' (" + (ReadFolderId ?? "-") + ")"
-                + Environment.NewLine + "    full scan hit " + DescribeHit(ScanHit) + "; check of recent mail hit " + DescribeHit(SweepHit)
+                + Environment.NewLine + "    check of recent mail hit " + DescribeHit(SweepHit)
                 + Environment.NewLine + "    move out: " + DescribeMove(MoveOut) + "; move back: " + DescribeMove(MoveBack)
                 + (SecondCreate != null ? Environment.NewLine + "    create_folder again: " + SecondCreate : string.Empty)
                 + (Notes.Count > 0 ? Environment.NewLine + "    notes: " + string.Join("; ", Notes) : string.Empty);
