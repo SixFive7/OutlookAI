@@ -160,8 +160,7 @@ internal static class ReadOnlyProductApi
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
             + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
         ["OutlookAI.Core.Services.MailService.Dispose"] = "releases the gateway's COM session",
-        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep; its cache is in memory",
-        ["OutlookAI.Core.Services.MailService.ClearSweepCache"] = "empties the in-memory sweep cache",
+        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep",
         ["OutlookAI.Core.Services.MailService.Read"] = "the read tool: reads one item; reads UnRead and never sets it",
         ["OutlookAI.Core.Services.MailService.Thread"] = "the thread tool: reads a conversation",
         ["OutlookAI.Core.Services.MailService.ListAccounts"] = "the list_accounts tool: reads the profile's accounts and stores",
@@ -240,12 +239,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.Answer|ILeftOutMailboxes.TakeBack"] =
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
             + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
-
-        // What the looks at whole folders found (question 260, 2026-12-28): OutlookAI's own list, under
-        // HKCU\Software\OutlookAI\Search\LookedAt, by a hash of the folder's place. A look only reads the folder's table and the index.
-        ["OutlookAI.Core.Services.MailService.TakeLook|ILookedAtFolders.Remember"] =
-            "keeps for the user's other mail servers that a folder was looked at mail by mail; the list is OutlookAI's, and no mail, no "
-            + "folder and no Outlook setting is touched",
 
         // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =

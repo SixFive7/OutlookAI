@@ -43,6 +43,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Most unreadable mails a refusal names; it says how many there are.</summary>
         internal const int MailsNamed = 10;
 
+        /// <summary>Most folders a sentence names.</summary>
+        private const int FoldersNamed = 3;
+
         /// <summary>For what is over once Windows Search has heard of a change in Outlook.</summary>
         internal static readonly int SoonSeconds = (int)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds;
 
@@ -88,15 +91,6 @@ namespace OutlookAI.Core.SearchCheck
             return worst == null
                 ? Refuse(new SearchRefusal { Reason = "notChecked" }, "Outlook has no mailbox open.", null, WithoutTheIndexWorks)
                 : OfMailbox(worst, judged, cannot);
-        }
-
-        /// <summary>
-        /// Whether a search refused because of what it read in Outlook: with numbers some seconds old that says nothing, and with
-        /// new ones the same search can answer.
-        /// </summary>
-        internal static bool GoesByNumbers(SearchRefusal refusal)
-        {
-            return refusal.Reason is SearchRemedies.Behind or SearchRemedies.UnreadableMails or NewMailNotReadReason;
         }
 
         /// <summary>The index gave other numbers after the search than before it, each time it was tried.</summary>
@@ -301,13 +295,15 @@ namespace OutlookAI.Core.SearchCheck
                     refusal.Reason = BeingLookedAtReason;
                     refusal.InIndex = folder!.Held;
                     refusal.AskAgainInSeconds = worst.LookedAtInSeconds;
-                    what = "OutlookAI is comparing " + Quote(folder.Path) + " of " + Quote(mailbox.Name) + " with the index mail by mail now, because the two numbers do "
-                        + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + ".";
+                    what = "OutlookAI is comparing " + AllFolders(refusal, "and") + " of " + Quote(mailbox.Name) + " with the index mail by mail now, because the two numbers do "
+                        + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + "."
+                        + FiledAsOne(refusal);
                     break;
                 case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);
-                    what = "mail in " + Quote(folder!.Path) + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet.";
+                    what = "mail in " + AllFolders(refusal, "or") + " of " + Quote(mailbox.Name) + " has just changed, and Windows Search has not taken that in yet."
+                        + FiledAsOne(refusal);
                     break;
                 case SearchVerdict.Behind:
                     AboutMailbox(refusal, worst);
@@ -324,13 +320,15 @@ namespace OutlookAI.Core.SearchCheck
                     refusal.Mails = mails.Take(MailsNamed).ToList();
                     refusal.MailsInAll = mails.Count;
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, folderId: refusal.FolderId);
-                    what = "Windows Search cannot read " + Count(mails.Count, "mail") + " in " + Quote(folder!.Path) + " of " + Quote(mailbox.Name)
-                        + ", so no search finds " + (mails.Count == 1 ? "it" : "them") + ", Outlook's own included: " + Named(mails) + ".";
+                    IReadOnlyList<string> holding = Holding(refusal, mails);
+                    what = "Windows Search cannot read " + Count(mails.Count, "mail") + " in " + NamesOf(holding, "and") + " of " + Quote(mailbox.Name)
+                        + ", so no search finds " + (mails.Count == 1 ? "it" : "them") + ", Outlook's own included: " + Named(mails) + "." + FiledAsOne(refusal);
                     help = remedy.Fix == null
                         ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say which folders those are: "
                             + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
-                        + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + AskFirst("repair");
+                        + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. "
+                        + (holding.Count > 1 ? "The repair does one folder at a time: this one is for " + Quote(refusal.Folder!) + ". " : string.Empty) + AskFirst("repair");
                     break;
                 case SearchVerdict.NoAnswer:
                 case SearchVerdict.Stopped:
@@ -465,10 +463,53 @@ namespace OutlookAI.Core.SearchCheck
         private static void AboutFolder(SearchRefusal refusal, MailboxStanding standing)
         {
             FolderVerdict folder = standing.Folder!;
-            refusal.Folder = folder.Path;
-            refusal.FolderId = folder.FolderEntryIds.Select(id => OutlookIds.FolderIdFromEntryId(id) ?? id).FirstOrDefault();
+            List<RefusedFolder> folders = folder.FolderEntryIds
+                .Select(id => new RefusedFolder
+                {
+                    Folder = standing.Compared.Mailbox.PathOf(id, folder.Path),
+                    FolderId = OutlookIds.FolderIdFromEntryId(id) ?? id,
+                })
+                .ToList();
+            string? holding = standing.Missing?.Missing.FirstOrDefault()?.FolderId;
+            RefusedFolder? about = folders.FirstOrDefault(f => f.FolderId == holding) ?? folders.FirstOrDefault();
+            refusal.Folder = about?.Folder ?? folder.Path;
+            refusal.FolderId = about?.FolderId;
+            refusal.Folders = folders.Count > 1 ? folders : null;
             refusal.InOutlook = folder.InOutlook;
             refusal.InIndex = folder.InOutlook - standing.FolderMissing;
+        }
+
+        /// <summary>Of the folders the refusal is about those these mails stand in, by path; the one it names when that is not known.</summary>
+        private static IReadOnlyList<string> Holding(SearchRefusal refusal, IReadOnlyList<MissingMailView> mails)
+        {
+            var ids = new HashSet<string?>(mails.Select(m => m.FolderId), StringComparer.Ordinal);
+            List<string> holding = (refusal.Folders ?? Array.Empty<RefusedFolder>()).Where(f => ids.Contains(f.FolderId)).Select(f => f.Folder).ToList();
+            return holding.Count > 0 ? holding : new[] { refusal.Folder! };
+        }
+
+        /// <summary>Every folder behind the numbers, for what is known of them together and of none by itself.</summary>
+        private static string AllFolders(SearchRefusal refusal, string word)
+        {
+            return NamesOf(refusal.Folders?.Select(f => f.Folder).ToList() ?? new List<string> { refusal.Folder! }, word);
+        }
+
+        /// <summary>Why more than one folder is named, as a sentence with a space before it; nothing for a folder by itself.</summary>
+        private static string FiledAsOne(SearchRefusal refusal)
+        {
+            return refusal.Folders == null
+                ? string.Empty
+                : " The index files " + AllFolders(refusal, "and") + " as one folder, because they have the same name.";
+        }
+
+        private static string NamesOf(IReadOnlyList<string> names, string word)
+        {
+            List<string> named = names.Take(FoldersNamed).Select(Quote).ToList();
+            if (names.Count > FoldersNamed)
+            {
+                named.Add(Number(names.Count - FoldersNamed) + " more");
+            }
+
+            return named.Count == 1 ? named[0] : string.Join(", ", named.Take(named.Count - 1)) + " " + word + " " + named[named.Count - 1];
         }
 
         private static void AboutMailbox(SearchRefusal refusal, MailboxStanding standing)

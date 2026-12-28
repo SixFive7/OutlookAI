@@ -104,7 +104,6 @@ public sealed class LiveSearchWordsTests
             _output.WriteLine($"a From other than its Sender: {(hasAnotherFrom ? "taken" : "Outlook does not let it be written")}");
 
             // As the sweep reads it, through the product: what arrived is found by its file name at once.
-            Service.ClearSweepCache();
             SearchOutcome atOnce = Service.Search(Request("quarterplan.txt", indexOnly: false));
             Assert.Contains(atOnce.Hits, hit => hit.Subject == subject);
             _output.WriteLine($"found by its file name on arrival, source {atOnce.Hits.First(hit => hit.Subject == subject).Source}");

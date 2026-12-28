@@ -154,7 +154,10 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
 
-        /// <summary>Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>); null when they were.</summary>
+        /// <summary>
+        /// Why not all of its folders were read (<see cref="MailboxObstacle.FoldersNotAllRead"/>), or what a mailbox Outlook does not
+        /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.
+        /// </summary>
         public string? FoldersNotReadBecause { get; set; }
 
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
@@ -183,6 +186,12 @@ namespace OutlookAI.Core.SearchCheck
         {
             return NotSearchableFolder.Holds(PathBelow(indexPath))
                 || SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>The path in Outlook of one of its folders; <paramref name="otherwise"/> for an id it does not know.</summary>
+        internal string PathOf(string folderEntryId, string otherwise)
+        {
+            return Folders.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? otherwise;
         }
 
         /// <summary>An index path of this mailbox as a path below the mailbox: without the name a shared one is filed under.</summary>

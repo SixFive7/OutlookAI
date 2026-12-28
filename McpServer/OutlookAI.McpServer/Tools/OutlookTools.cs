@@ -35,13 +35,7 @@ internal static class ServerRuntime
         () => new RemoteComGateway(allowStartingOutlook: true), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Lazy<MailService> LazyService = new(
-        () =>
-        {
-            MailService service = new(LazyGateway.Value);
-            service.LookAtEachFolderOnce();
-            return service;
-        },
-        LazyThreadSafetyMode.ExecutionAndPublication);
+        () => new MailService(LazyGateway.Value), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static int _released;
 

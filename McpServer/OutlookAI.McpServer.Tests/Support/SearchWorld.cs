@@ -208,13 +208,14 @@ internal sealed class SearchWorld
     /// A data file, tied to its place in the index by its name and by the hash of its path. With <paramref name="at"/> it stands
     /// at that path and has ids of its own, so that two can have one name.
     /// </summary>
-    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null, string? at = null)
+    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null, string? at = null, int? position = null)
     {
         string file = at ?? FileOf(name);
         string key = at == null ? name : name + "|" + at;
         return Add(new Mailbox(
             new ComStoreDetail(
-                name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: name, rootFolderEntryId: TestFolders.RootEntryId(key)),
+                name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: name, profilePosition: position,
+                rootFolderEntryId: TestFolders.RootEntryId(key)),
             indexed ? PlaceOf(name, indexedFrom ?? file) : null, name, null, key));
     }
 
@@ -249,6 +250,13 @@ internal sealed class SearchWorld
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)
     {
         return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false), account.IndexPrefix, account.IndexName, account));
+    }
+
+    /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
+    internal Mailbox Unopened(int position, string failure)
+    {
+        ComStoreDetail detail = OutlookComSession.UnopenedStoreDetail(position, failure);
+        return Add(new Mailbox(detail, null, detail.DisplayName, null));
     }
 
     /// <summary>Any other mailbox, as the test describes it.</summary>

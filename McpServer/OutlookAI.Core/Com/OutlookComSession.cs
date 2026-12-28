@@ -2256,11 +2256,6 @@ namespace OutlookAI.Core.Com
         /// seconds per search. These four cost 135 ms across all 5 stores (86 ms for
         /// the pre-fix Inbox+Sent pair).
         /// </para>
-        /// <para>
-        /// The set is identical for every store, which is what lets a cached all-stores
-        /// sweep serve a store-scoped request (SweepCache): both cover the same folders
-        /// per store.
-        /// </para>
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {

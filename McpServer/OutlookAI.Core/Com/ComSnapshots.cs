@@ -1813,9 +1813,10 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// One store's share of a sweep's folder counters.
     /// <para>
-    /// A cached all-stores sweep may serve a store-scoped search (SweepCache), which then reads
-    /// the entry of its own store and no other's. It is found by the store's entry id: two
-    /// stores can carry one name, and the names in the lists here are for showing only.
+    /// The swept-folder LIST has always been attributable (its entries are
+    /// <c>store/path</c>), the counters were not. They drive the coverage codes and with them
+    /// <c>degraded</c>, so another store's unreadable folder must not count as this search's gap.
+    /// A store is found here by its entry id: two can carry one name.
     /// </para>
     /// </summary>
     public sealed class ComStoreSweepCounters

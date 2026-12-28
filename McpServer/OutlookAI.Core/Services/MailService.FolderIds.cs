@@ -8,6 +8,7 @@ using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
@@ -54,7 +55,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(detail));
             }
 
-            return OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
+            return UnopenedMailbox.PlaceOf(detail.StoreId) != null ? detail.StoreId : OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
         }
 
         /// <summary>
@@ -352,6 +353,14 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal ComStoreDetail ResolveStoreId(string storeId, string parameterName)
         {
+            if (UnopenedMailbox.PlaceOf(storeId) != null)
+            {
+                throw new ArgumentException(
+                    parameterName + " '" + storeId + "' stands for a mailbox that Outlook does not open, so nothing in it can be read or searched. Only "
+                    + SearchFixNames.Tool + " with fix=" + SearchFixNames.LeaveMailboxOut + " takes it.",
+                    parameterName);
+            }
+
             if (!OutlookIds.TryDecodeStoreId(storeId, parameterName, out StoreIdParts? parts, out string? problem) || parts == null)
             {
                 throw new ArgumentException(problem, parameterName);
@@ -377,6 +386,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private string? StoreIdForEntries(string? storeEntryId, string? anyEntryIdInStore)
         {
+            if (UnopenedMailbox.PlaceOf(storeEntryId) != null)
+            {
+                return storeEntryId;
+            }
+
             if (!string.IsNullOrEmpty(storeEntryId))
             {
                 ComStoreDetail? detail = StoreWithEntryId(LastKnownStoreDetails(), storeEntryId);
@@ -1382,7 +1396,7 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                (ComMoveItemResult? moved, string? comError) = RunChange(
+                (ComMoveItemResult? moved, string? comError) = _gateway.Run(
                     s =>
                 {
                     ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e);
@@ -1400,7 +1414,8 @@ namespace OutlookAI.Core.Services
 
                     return (r, e);
                 },
-                    itemBudgetMs);
+                    itemBudgetMs,
+                    allowConnectFloor: true);
 
                 if (moved == null)
                 {

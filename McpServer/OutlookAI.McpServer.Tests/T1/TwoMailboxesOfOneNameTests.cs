@@ -65,7 +65,7 @@ public sealed class TwoMailboxesOfOneNameTests
     }
 
     [Fact]
-    public void ARememberedCheckOfEveryMailbox_ServesOneOfTheTwo_WithItsOwnFoldersAndMail()
+    public void EachOfTheTwo_AnswersWithItsOwnFoldersAndMail()
     {
         SearchWorld world = TwoArchives(out Mailbox one, out Mailbox two);
         two.Holding(world, "Sent Items", 2);
@@ -81,10 +81,8 @@ public sealed class TwoMailboxesOfOneNameTests
         {
             SearchOutcome answer = service.Search(Request(mailbox.Id));
             Assert.Equal(new[] { subject }, Subjects(answer));
-            Assert.Equal((true, folders), (answer.Sweep!.Cached, answer.Sweep.FoldersSwept));
+            Assert.Equal(folders, answer.Sweep!.FoldersSwept);
         }
-
-        Assert.Equal(1, world.Times("sweep"));
     }
 
     [Fact]

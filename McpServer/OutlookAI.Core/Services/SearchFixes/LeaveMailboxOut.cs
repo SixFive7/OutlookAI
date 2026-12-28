@@ -37,7 +37,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <inheritdoc/>
         public SearchFixPlan Plan(SearchFixRequest request)
         {
-            ComStoreDetail store = _service.MailboxToRepair(request.StoreId);
+            ComStoreDetail store = _service.MailboxToLeaveOut(request.StoreId);
             string name = SearchRefusalTexts.Quote(store.DisplayName);
             LeftOutMailbox? mark = _service.LeftOut.Read().Of(store.StoreId);
             if (request.Undo)
@@ -78,7 +78,7 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <inheritdoc/>
         public SearchFixOutcome Apply(SearchFixRequest request, SearchFixPlan plan)
         {
-            ComStoreDetail store = _service.MailboxToRepair(plan.Target);
+            ComStoreDetail store = _service.MailboxToLeaveOut(plan.Target);
             string name = SearchRefusalTexts.Quote(store.DisplayName);
             return request.Undo ? TakeBack(store, name) : LeaveOut(request, store, name, plan.State);
         }

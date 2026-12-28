@@ -171,5 +171,14 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Its size in bytes.</summary>
         public long? SizeBytes { get; set; }
+
+        /// <summary>
+        /// The path of the folder it stands in: the index files folders of one name in a shared mailbox as one, and then this is
+        /// the one of them that holds it.
+        /// </summary>
+        public string? Folder { get; set; }
+
+        /// <summary>That folder's ID.</summary>
+        public string? FolderId { get; set; }
     }
 }
