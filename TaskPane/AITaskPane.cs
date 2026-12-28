@@ -880,7 +880,7 @@ namespace OutlookAI.TaskPane
                     if (available == null)
                         return;
                     SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(
-                        true, available, region.Length > 0, SignatureAutoChoice.ChangedByPerson(region, before));
+                        true, available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable));
                     DebugLog("Automatic signature: " + plan.Outcome);
                     if (plan.Outcome != SignatureAutoChoiceOutcome.Choose)
                         return;

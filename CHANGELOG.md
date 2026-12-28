@@ -3232,6 +3232,20 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **The AI's automatic signature choice never deletes what you typed in or next to a signature.**
+  Click in front of "Kind regards", type a paragraph, and Word counts that paragraph as part of the
+  signature. The next edit in the AI pane then put another signature in the place of both, and said
+  only which one it chose. It happened when the text was there before you pressed the button, with
+  two or more signatures to choose from and the tick box on, its default; a P.S. in the signature or
+  a line you changed in it went the same way. v3.1.0.325 has no automatic choice and not this fault.
+  Now the AI replaces a signature only when it holds a signature's words and nothing else: the one the
+  pane put in itself and nobody touched since, or one that reads, word for word, as one of your
+  signature files. Any other word in it leaves the signature as it is, and then the AI is not asked
+  either. So a signature you changed by hand stays too, and one whose file you have edited since the
+  draft was made. "Select the best signature" still replaces what is there, because you ask for it.
+  Found in a review, by reading the code and running the rule on such texts; not yet seen in Outlook.
+  T1 `SignatureAutoChoiceTests` holds 18 cases.
+
 - 🐛 **The pane no longer says Claude Code is not installed when it is.**
   When a request ended without an answer and Claude Code's error output held "not found", "not
   recognized" or "no such file", the pane said "Claude Code CLI is not installed or not on PATH" and how

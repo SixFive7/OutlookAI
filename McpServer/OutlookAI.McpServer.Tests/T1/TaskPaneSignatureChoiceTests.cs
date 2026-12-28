@@ -33,6 +33,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "ComposeDocument.ApplySignature(",
         "ComposeDocument.RemoveSignature(",
         "SignatureAutoChoice.Plan(",
+        "SignatureAutoChoice.MayBeReplaced(",
         "SignatureAutoChoice.GoesIn(",
         "ClaudeService.SelectSignatureAsync(",
         "ReadSignatureCandidates(",
@@ -131,7 +132,10 @@ public sealed class TaskPaneSignatureChoiceTests
         }
 
         Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", choice);
-        Assert.Single(IndexesOf(choice, "_signatureNamePut"));
+
+        // And the same question is asked before the AI is: a signature that has to stay costs no request.
+        Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable))", choice, StringComparison.Ordinal);
+        Assert.Equal(2, IndexesOf(choice, "_signatureNamePut").Count);
         Assert.Matches(@"string region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!SignatureAutoChoice\.GoesIn\(", choice);
     }
 
