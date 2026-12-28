@@ -96,6 +96,16 @@ public sealed class TaggedContactSweepTests
     }
 
     [Fact]
+    public void ATableThatTakesTheNotesByTheirNameOnly_IsStillRead()
+    {
+        StandInStore store = new(Hub);
+        store.Contacts.Put("Ada Example", body: Tag + Marker);
+        store.Contacts.RefusedColumn = "http://schemas.microsoft.com/mapi/proptag/0x1000001F";
+
+        Assert.Equal(1, Count(store, Contacts));
+    }
+
+    [Fact]
     public void ADelete_TakesThisRunsOwn_AndLeavesAnotherRunsAndAPersons()
     {
         StandInStore store = new(Hub);

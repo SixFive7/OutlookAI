@@ -295,9 +295,9 @@ public sealed class StandInTable
         "MessageClass" => item.MessageClass,
         "Size" => item.Size,
         Proptag + "0x30080040" => item.LastChange,
-        Proptag + "0x3001001F" => item.FullName,
-        Proptag + "0x3A16001F" => item.CompanyName,
-        Proptag + "0x1000001F" => item.Body,
+        "FullName" or Proptag + "0x3001001F" => item.FullName,
+        "CompanyName" or Proptag + "0x3A16001F" => item.CompanyName,
+        "Body" or Proptag + "0x1000001F" => item.Body,
         _ => null,
     };
 }

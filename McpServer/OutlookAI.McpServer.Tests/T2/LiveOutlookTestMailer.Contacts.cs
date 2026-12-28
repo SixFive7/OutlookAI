@@ -25,17 +25,17 @@ public static partial class LiveOutlookTestMailer
     private const string HiddenFolderTag = "http://schemas.microsoft.com/mapi/proptag/0x10F4000B";
 
     /// <summary>
-    /// The columns a tag is looked for in, by the numbers MAPI gives them, which a table takes in any folder:
-    /// EntryID, subject, message class, full name, company, notes. A table cuts a text at 255 characters.
+    /// The columns a tag is looked for in: EntryID, subject, message class, full name, company, notes. By the numbers MAPI
+    /// gives them, which a folder of mail has too, and else by Outlook's names. A table cuts a text at 255 characters.
     /// </summary>
     private static readonly IReadOnlyList<string>[] TagColumns =
     {
         CensusTableRow.IdColumnNames,
         CensusTableRow.SubjectColumnNames,
         new[] { "MessageClass", "http://schemas.microsoft.com/mapi/proptag/0x001A001F" },
-        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3001001F" },
-        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3A16001F" },
-        new[] { "http://schemas.microsoft.com/mapi/proptag/0x1000001F" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3001001F", "FullName" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3A16001F", "CompanyName" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x1000001F", "Body" },
     };
 
     // ------------------------------------------------------------------ the text that carries the tag
