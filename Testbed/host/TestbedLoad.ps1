@@ -11,8 +11,11 @@
     maintainer's own work slowed down, and every run took about twice as long.
 
     THE LOAD LIMIT. A run starts only while the host's processors are less than 70 % busy over the
-    last 30 seconds. Otherwise it waits, says what for and since when, and holds no VM's lock or lease
-    while it waits. A run starts:
+    last 30 seconds with work at normal priority or above. Work at low priority does not count (question
+    268, decided by the maintainer 2026-12-28): Windows takes a processor away from it as soon as
+    anything else wants one, so a program that fills the PC that way holds nobody back - and until that
+    day one did: 18 workers at below-normal priority kept every test run waiting for hours. Otherwise the
+    run waits, says what for and since when, and holds no VM's lock or lease while it waits. A run starts:
       - in Invoke-TestsOnBuildVm.ps1, when it takes a build VM - looked at on every turn of its queue;
       - in Invoke-LiveTierOnGuest.ps1, before it builds the commit's payloads on this host, and again
         when it takes a guest - on every turn of its lease wait;
@@ -28,16 +31,30 @@
     Runs already going finish - nothing is stopped, saved or killed. The janitor and the idle-saver go
     on as before: they put VMs away and start nothing.
 
-    WHAT IS MEASURED. The share of time the host's logical processors were not idle, from kernel32's
-    GetSystemTimes. It read 62.0 % where \Processor(_Total)\% Processor Time read 62.1 % over one
-    11-second window on 2026-11-18, and it needs no counter name in the machine's language. On a Hyper-V
-    host it includes the VMs only under the hypervisor's ROOT scheduler, which this host runs (the System
-    log's Hyper-V-Hypervisor event 2, "scheduler type is 0x4", client Windows' default): their virtual
-    processors run as the host's own threads. Measured the same day over one 10-second window: 83.3 %
-    here, and 85.3 % by the hypervisor's own logical-processor counter, of which the guests' virtual
-    processors were 29.2 points and the host's 56.0 - the rest is the hypervisor itself. Under the core
-    scheduler the VMs would not show here at all. Task Manager's figure is % Processor Utility, which
-    weighs frequency boost in and read 81 % where this read 62 %: the limit is on time busy.
+    WHAT IS MEASURED. Two of Windows' own processor counters, over the same window (pdh.dll, by their
+    English names, which work in any language):
+      - % Processor Time, busy in all: the share of time the logical processors were not idle. The figure
+        GetSystemTimes gives, which the limit was on until 2026-12-28.
+      - % Priority Time, the one the limit is on: the share of time they ran threads that are not low
+        priority. The kernel adds it up per processor as it runs the threads, so it counts a process that
+        starts, ends or changes priority inside the window, and one whose times nobody may read, for
+        exactly what it did. A list of the processes and their times at each end of the window does not:
+        in 30 s 1,085 processes ended, 1,067 of them low priority - the agents' short-lived shells and
+        tools - and 18 points of the host's time belonged to no process on either list.
+    WHERE LOW ENDS: a thread below priority 8, the normal one. Measured 2026-12-28 on one processor of
+    this host with a busy thread of each kind: a thread at 7, whether of a normal-priority process or of a
+    below-normal one, does not count, and a thread at 8 does. So a below-normal (6) or idle (4) process
+    does not count, a low-priority background thread of a normal program does not either, and interrupts
+    do.
+    THE VMs COUNT, whatever priority their own processes show. On a Hyper-V host both counters include
+    them only under the hypervisor's ROOT scheduler, which this host runs (the System log's
+    Hyper-V-Hypervisor event 2, "scheduler type is 0x4", client Windows' default): their virtual
+    processors run as the host's own threads, at priority 15. Measured 2026-11-18 over one 10-second
+    window: 83.3 % busy here, and 85.3 % by the hypervisor's own logical-processor counter, of which the
+    guests' virtual processors were 29.2 points and the host's 56.0 - the rest is the hypervisor itself.
+    Under the core scheduler the VMs would not show here at all. Task Manager's figure is % Processor
+    Utility, which weighs frequency boost in and read 81 % where % Processor Time read 62 %: the limit is
+    on time busy.
 
     WHY 30 SECONDS. At about 60 % busy, sampled every second for four minutes on 2026-11-18, 10-second
     averages swung between 40 and 80 % and were at or over 70 % in 7 looks of 37; 30-second ones stayed
@@ -47,8 +64,8 @@
     FAILURE DIRECTIONS, each chosen so that the wrong answer is visible:
       - A pause file that is there and cannot be read counts as ON, and the run names the file: a switch
         half-written must not let runs in. `-Off` deletes it.
-      - Processor times that cannot be read let the run start, as every run started before this
-        existed, and the run says so: a broken measurement must not stop every agent's testing.
+      - Processor times that cannot be read, either of the two, let the run start, as every run started
+        before this existed, and the run says so: a broken measurement must not stop every agent's testing.
       - A record of recent starts that cannot be read counts as none.
       - The claim on the starts not had within 10 s reads as "another run is taking a VM just now": the
         run lets go of what it holds and waits one more turn.
@@ -72,7 +89,7 @@
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # The decision's numbers. Set-TestbedPause.ps1 -SelfTest pins them.
-$TestbedLoadLimitPercent = 70       # a run starts only while the host is less busy than this
+$TestbedLoadLimitPercent = 70       # a run starts only while work at normal priority or above keeps the host less busy than this
 # THE PROCESSOR BUDGET (237 (a), decided 2026-11-30): the test VMs in use may hold at most this share of
 # the host's logical processors together - 12 of the testbed host's 32 - on top of the load limit. Under
 # Windows 11's root scheduler Hyper-V's own caps and weights are not enforced, and a VM's virtual
@@ -111,14 +128,16 @@ function Get-TestbedGateDirectory {
 # =============================================================================================
 
 # The busy share between two readings of the processor times, in percent, from 0 to 100 - or $null
-# when no processor time passed between them.
+# when no processor time passed between them: busy in all, or -AtNormalPriority, with work at normal
+# priority or above only, for which the time spent on low-priority work is as free as idle time.
 function Get-BusyPercent {
-    param([object] $From, [object] $To)
+    param([object] $From, [object] $To, [switch] $AtNormalPriority)
     if ($null -eq $From -or $null -eq $To) { return $null }
     $total = [double]([long]$To.Total - [long]$From.Total)
     if ($total -le 0) { return $null }
-    $busy = 100.0 * (1.0 - ([double]([long]$To.Idle - [long]$From.Idle) / $total))
-    return [Math]::Max(0.0, [Math]::Min(100.0, $busy))
+    $free = [double]([long]$To.Idle - [long]$From.Idle)
+    if ($AtNormalPriority) { $free = [double]([long]$To.Free - [long]$From.Free) }
+    return [Math]::Max(0.0, [Math]::Min(100.0, 100.0 * (1.0 - ($free / $total))))
 }
 
 # The reading a look at the last $WindowSeconds starts from: the newest one at least that old. $null
@@ -235,13 +254,24 @@ function Format-TestbedPause {
     return "$text - no run starts until Set-TestbedPause.ps1 -Off"
 }
 
+# The measured load as every line prints it, both shares: busy in all, and how much of that is work at
+# normal priority or above and how much at low priority. The low share is the difference of the two
+# printed figures, so that they add up.
+function Format-TestbedLoad {
+    param([double] $BusyPercent, [double] $NormalPercent, [double] $Seconds)
+    $all = [int][Math]::Floor($BusyPercent)
+    $normal = [Math]::Min($all, [int][Math]::Floor($NormalPercent))
+    return ('{0} % busy over the last {1:N0} s, {2} % at normal priority or above and {3} % at low priority, which does not count' -f $all, $Seconds, $normal, ($all - $normal))
+}
+
 # THE DECISION: '' when a run may start, or what it waits for, as one sentence. The switch first; then
-# the load measured plus the VMs other runs took in the last two minutes, against the limit. A load
-# that could not be measured is no reason to wait (the banner).
+# the load measured at normal priority or above, plus the VMs other runs took in the last two minutes,
+# against the limit. A load that could not be measured is no reason to wait (the banner).
 function Get-TestbedGateVerdict {
     param(
         [object] $Pause,
-        [object] $BusyPercent,
+        [object] $NormalPercent,
+        [double] $BusyPercent = 0,
         [int]    $WindowSeconds = $TestbedLoadWindowSeconds,
         [double] $PendingPercent = 0,
         [int]    $PendingCount = 0,
@@ -249,26 +279,25 @@ function Get-TestbedGateVerdict {
         [int]    $SettleSeconds = $TestbedStartSettleSeconds
     )
     if ($null -ne $Pause) { return (Format-TestbedPause $Pause) }
-    if ($null -eq $BusyPercent) { return '' }
-    $busy = [double]$BusyPercent
-    if ($busy + $PendingPercent -lt $LimitPercent) { return '' }
-    if ($PendingCount -gt 0) {
-        return ("the host's processors were {0} busy over the last {1} s, and {2} VM(s) other runs took in the last {3} s count {4} more until their load shows: {5}, not under the {6} limit" -f (Format-Percent $busy), $WindowSeconds, $PendingCount, $SettleSeconds, (Format-Percent $PendingPercent), (Format-Percent ($busy + $PendingPercent)), (Format-Percent $LimitPercent))
-    }
-    return ("the host's processors were {0} busy over the last {1} s, not under the {2} limit" -f (Format-Percent $busy), $WindowSeconds, (Format-Percent $LimitPercent))
+    if ($null -eq $NormalPercent) { return '' }
+    $normal = [double]$NormalPercent
+    if ($normal + $PendingPercent -lt $LimitPercent) { return '' }
+    $text = "the host's processors were $(Format-TestbedLoad $BusyPercent $normal $WindowSeconds)"
+    if ($PendingCount -gt 0) { $text += (", and {0} VM(s) other runs took in the last {1} s count {2} more until their load shows" -f $PendingCount, $SettleSeconds, (Format-Percent $PendingPercent)) }
+    return ("{0}: {1} is not under the {2} limit" -f $text, (Format-Percent ($normal + $PendingPercent)), (Format-Percent $LimitPercent))
 }
 
 # What a run says when the gate lets it start: the switch, the load it went on and the starts it counted.
 function Format-TestbedGateOpen {
     param([object] $Look, [double] $PendingPercent = 0, [int] $PendingCount = 0, [int] $LimitPercent = $TestbedLoadLimitPercent, [int] $SettleSeconds = $TestbedStartSettleSeconds)
-    if ($null -eq $Look -or $null -eq $Look.BusyPercent) {
+    if ($null -eq $Look -or $null -eq $Look.NormalPercent) {
         $note = "the host's processor times were not read"
         if ($null -ne $Look -and $Look.Note) { $note = $Look.Note }
         return "open - the pause switch is off; $note"
     }
-    $text = "open - the pause switch is off, and the host's processors were {0} busy over the last {1:N0} s" -f (Format-Percent $Look.BusyPercent), $Look.Seconds
-    if ($PendingCount -gt 0) { $text += (", {0} more for {1} VM(s) other runs took in the last {2} s" -f (Format-Percent $PendingPercent), $PendingCount, $SettleSeconds) }
-    return ($text + (', under the {0} limit' -f (Format-Percent $LimitPercent)))
+    $text = "open - the pause switch is off, and the host's processors were $(Format-TestbedLoad $Look.BusyPercent $Look.NormalPercent $Look.Seconds)"
+    if ($PendingCount -gt 0) { $text += (", and {0} VM(s) other runs took in the last {1} s count {2} more" -f $PendingCount, $SettleSeconds, (Format-Percent $PendingPercent)) }
+    return ("{0}: {1} is under the {2} limit" -f $text, (Format-Percent ([double]$Look.NormalPercent + $PendingPercent)), (Format-Percent $LimitPercent))
 }
 
 # A line about a wait: the first says what it waits for, and its time is when the wait began; every
@@ -385,11 +414,14 @@ function Get-TestbedWaiting {
 # THE MEASUREMENT.
 # =============================================================================================
 
-# One reading of the host's processor times: every logical processor's idle time and total time
-# (kernel, which includes idle, plus user) since boot, in 100 ns units, from kernel32's GetSystemTimes -
-# compiled once per process by Add-Type, which on Windows PowerShell 5.1 is the .NET Framework's own
-# csc.exe (nothing installed: AGENTS.md, Dependencies). C# 5, which that compiler speaks. $null, with
-# $TestbedLoadReadError set, when it cannot be read.
+# One reading of the host's processor times, the average over its logical processors, in 100 ns units:
+# Idle, the time they were idle; Free, the time they were idle or ran low-priority threads; and Total, the
+# clock both are read against. They are the raw values behind Windows' counters % Processor Time and
+# % Priority Time (the banner), read through pdh.dll by one query this process keeps open: opened once in
+# about 0.1 s, then read in 3 to 6 ms, with the host 99 % busy. Compiled once per process by Add-Type, which
+# on Windows PowerShell 5.1 is the .NET Framework's own csc.exe (nothing installed: AGENTS.md,
+# Dependencies). C# 5, which that compiler speaks. $null, with $TestbedLoadReadError set, when it cannot be
+# read.
 function Get-HostProcessorTimes {
     try {
         if (-not ('OutlookAI.Testbed.HostProcessorTimes' -as [type])) {
@@ -397,30 +429,77 @@ function Get-HostProcessorTimes {
             if ($TestbedLoadReadError) { return $null }
             Add-Type -TypeDefinition @'
 using System;
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 namespace OutlookAI.Testbed
 {
     public static class HostProcessorTimes
     {
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
+        // PDH_RAW_COUNTER. For these two counters First is the time Windows subtracts - idle, or idle and
+        // low priority - and Second the clock.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RawCounter
+        {
+            public uint Status;
+            public System.Runtime.InteropServices.ComTypes.FILETIME When;
+            public long First;
+            public long Second;
+            public uint MultiCount;
+        }
 
-        // { idle, kernel + user }: every logical processor's, together, since boot, in 100 ns units.
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint PdhOpenQueryW(string dataSource, IntPtr userData, out IntPtr query);
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr userData, out IntPtr counter);
+        [DllImport("pdh.dll", ExactSpelling = true)]
+        private static extern uint PdhCollectQueryData(IntPtr query);
+        [DllImport("pdh.dll", ExactSpelling = true)]
+        private static extern uint PdhGetRawCounterValue(IntPtr counter, IntPtr type, out RawCounter value);
+        [DllImport("pdh.dll", ExactSpelling = true)]
+        private static extern uint PdhCloseQuery(IntPtr query);
+
+        private static IntPtr query, busy, priority;
+
+        private static void Check(uint status, string what)
+        {
+            if (status != 0) { throw new InvalidOperationException(what + " answered 0x" + status.ToString("X8")); }
+        }
+
+        private static RawCounter Value(IntPtr counter, string name)
+        {
+            RawCounter value;
+            Check(PdhGetRawCounterValue(counter, IntPtr.Zero, out value), name);
+            // 0 and 1 are valid data and new data.
+            if (value.Status > 1) { Check(value.Status, name); }
+            return value;
+        }
+
+        // { idle, idle or low priority, clock }: the logical processors' average, in 100 ns units.
         public static long[] Read()
         {
-            long idle, kernel, user;
-            if (!GetSystemTimes(out idle, out kernel, out user)) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
-            return new long[] { idle, kernel + user };
+            if (query == IntPtr.Zero)
+            {
+                IntPtr opened;
+                Check(PdhOpenQueryW(null, IntPtr.Zero, out opened), "PdhOpenQuery");
+                try
+                {
+                    Check(PdhAddEnglishCounterW(opened, @"\Processor Information(_Total)\% Processor Time", IntPtr.Zero, out busy), "% Processor Time");
+                    Check(PdhAddEnglishCounterW(opened, @"\Processor Information(_Total)\% Priority Time", IntPtr.Zero, out priority), "% Priority Time");
+                }
+                catch { PdhCloseQuery(opened); throw; }
+                query = opened;
+            }
+            Check(PdhCollectQueryData(query), "PdhCollectQueryData");
+            RawCounter all = Value(busy, "% Processor Time");
+            RawCounter normal = Value(priority, "% Priority Time");
+            return new long[] { all.First, normal.First, all.Second };
         }
     }
 }
 '@
         }
         $t = [OutlookAI.Testbed.HostProcessorTimes]::Read()
-        return [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = [long]$t[0]; Total = [long]$t[1] }
+        return [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = [long]$t[0]; Free = [long]$t[1]; Total = [long]$t[2] }
     }
     catch {
         $script:TestbedLoadReadError = $_.Exception.Message
@@ -443,7 +522,8 @@ function Add-HostReading {
 # The host's busy share over the last $WindowSeconds, from this process's readings: one taken now, and
 # the newest at least a window old as where the look starts. With none that old - a run's first look,
 # or its first after a gap such as its own build - the rest of a window is waited out first. $null when
-# the processor times cannot be read; else Percent, and Seconds, the span looked at.
+# the processor times cannot be read; else BusyPercent, busy in all, NormalPercent, busy at normal priority
+# or above - what the limit is on - and Seconds, the span looked at.
 function Measure-HostBusy {
     param([int] $WindowSeconds = $TestbedLoadWindowSeconds)
     $earlier = $TestbedLoadReadings.ToArray()
@@ -460,9 +540,10 @@ function Measure-HostBusy {
         $last = Add-HostReading -WindowSeconds $WindowSeconds
         if ($null -eq $last) { return $null }
     }
-    $percent = Get-BusyPercent $base $last
-    if ($null -eq $percent) { return $null }
-    return [pscustomobject]@{ Percent = $percent; Seconds = ($last.When - [DateTime]$base.When).TotalSeconds }
+    $busy = Get-BusyPercent $base $last
+    $normal = Get-BusyPercent $base $last -AtNormalPriority
+    if ($null -eq $busy -or $null -eq $normal) { return $null }
+    return [pscustomobject]@{ BusyPercent = $busy; NormalPercent = $normal; Seconds = ($last.When - [DateTime]$base.When).TotalSeconds }
 }
 
 # =============================================================================================
@@ -470,21 +551,22 @@ function Measure-HostBusy {
 # =============================================================================================
 
 # One look, on a turn of a run's wait: the switch, then the host's load over the last 30 s. Holds
-# nothing: the caller goes on to its VMs only when it says Go. Go, Why, Paused, BusyPercent, Seconds, Note.
+# nothing: the caller goes on to its VMs only when it says Go. Go, Why, Paused, BusyPercent and
+# NormalPercent as Measure-HostBusy gives them, Seconds, Note.
 function Test-TestbedGate {
     param([int] $LimitPercent = $TestbedLoadLimitPercent, [int] $WindowSeconds = $TestbedLoadWindowSeconds)
     $pause = Get-TestbedPause
     if ($null -ne $pause) {
         # Readings go on while the switch is on, so the last 30 s are known the moment it is turned off.
         [void](Add-HostReading -WindowSeconds $WindowSeconds)
-        return [pscustomobject]@{ Go = $false; Why = (Format-TestbedPause $pause); Paused = $true; BusyPercent = $null; Seconds = 0; Note = '' }
+        return [pscustomobject]@{ Go = $false; Why = (Format-TestbedPause $pause); Paused = $true; BusyPercent = $null; NormalPercent = $null; Seconds = 0; Note = '' }
     }
     $m = Measure-HostBusy -WindowSeconds $WindowSeconds
     if ($null -eq $m) {
-        return [pscustomobject]@{ Go = $true; Why = ''; Paused = $false; BusyPercent = $null; Seconds = 0; Note = "the host's processor times could not be read ($TestbedLoadReadError) - the load limit is not applied to this run" }
+        return [pscustomobject]@{ Go = $true; Why = ''; Paused = $false; BusyPercent = $null; NormalPercent = $null; Seconds = 0; Note = "the host's processor times could not be read ($TestbedLoadReadError) - the load limit is not applied to this run" }
     }
-    $why = Get-TestbedGateVerdict -Pause $null -BusyPercent $m.Percent -WindowSeconds $WindowSeconds -LimitPercent $LimitPercent
-    return [pscustomobject]@{ Go = (-not $why); Why = $why; Paused = $false; BusyPercent = $m.Percent; Seconds = $m.Seconds; Note = '' }
+    $why = Get-TestbedGateVerdict -Pause $null -NormalPercent $m.NormalPercent -BusyPercent $m.BusyPercent -WindowSeconds $WindowSeconds -LimitPercent $LimitPercent
+    return [pscustomobject]@{ Go = (-not $why); Why = $why; Paused = $false; BusyPercent = $m.BusyPercent; NormalPercent = $m.NormalPercent; Seconds = $m.Seconds; Note = '' }
 }
 
 # Each testbed VM's virtual processors and the memory it holds now - 0 when it does not run - by name, as
@@ -572,9 +654,10 @@ function Enter-TestbedStart {
     $keep = $false
     try {
         $pending = Get-PendingStarts -Starts @(Read-TestbedStarts) -NowUnix ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -SettleSeconds $SettleSeconds -ExceptRun $Run
-        $busy = $null
-        if ($null -ne $Look) { $busy = $Look.BusyPercent }
-        $why = Get-TestbedGateVerdict -Pause (Get-TestbedPause) -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent -SettleSeconds $SettleSeconds
+        $normal = $null
+        $busy = 0.0
+        if ($null -ne $Look -and $null -ne $Look.NormalPercent) { $normal = $Look.NormalPercent; $busy = [double]$Look.BusyPercent }
+        $why = Get-TestbedGateVerdict -Pause (Get-TestbedPause) -NormalPercent $normal -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent -SettleSeconds $SettleSeconds
         if (-not $why -and $VmName) {
             $sizes = Get-TestbedVmSizes
             if ($null -ne $sizes) {
@@ -649,7 +732,9 @@ function Wait-TestbedGate {
             $pending = [pscustomobject]@{ Percent = 0.0; Count = 0 }
             if ($look.Go) {
                 $pending = Get-PendingStarts -Starts @(Read-TestbedStarts) -NowUnix ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -ExceptRun $Run
-                $why = Get-TestbedGateVerdict -Pause $null -BusyPercent $look.BusyPercent -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent
+                $busy = 0.0
+                if ($null -ne $look.BusyPercent) { $busy = [double]$look.BusyPercent }
+                $why = Get-TestbedGateVerdict -Pause $null -NormalPercent $look.NormalPercent -BusyPercent $busy -WindowSeconds $WindowSeconds -PendingPercent $pending.Percent -PendingCount $pending.Count -LimitPercent $LimitPercent
                 if (-not $why) {
                     $waited = 0.0
                     if ($null -ne $since) { $waited = ((Get-Date) - $since).TotalSeconds }
