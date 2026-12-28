@@ -7216,11 +7216,13 @@ namespace OutlookAI.Core.Services
                 problems.Add(missingRuntime);
             }
 
-            // The apphost that was actually launched, which is precisely what a registration has to
-            // name in order to spawn this server - and, through RegisterAI (Q246), what each app holds.
+            // The apphost that was actually launched, and, through RegisterAI (Q246), what each app holds.
             string? runningFrom = HealthReporting.CurrentProcessPath();
-            McpRegistrationHealthView registration = HealthReporting.ReadMcpRegistration(runningFrom);
-            registration.RegisterAi = HealthReporting.ReadRegisterAi(runningFrom);
+            var registration = new McpRegistrationHealthView
+            {
+                RunningFrom = runningFrom,
+                RegisterAi = HealthReporting.ReadRegisterAi(runningFrom),
+            };
 
             return new HealthOutcome
             {

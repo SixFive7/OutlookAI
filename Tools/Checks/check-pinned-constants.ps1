@@ -205,45 +205,10 @@ if ($csUrl -and $issUrl) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 6. outlook_health's registration.status vocabulary.
-#    HealthReporting.Registration* == the values both READMEs publish for that field. The C#
-#    side is already one definition, and the add-in never sees these strings - it is the DOCS
-#    that are the second copy, and Markdown cannot read a C# constant. This is the field an
-#    agent is told to read to find out whether the server it is talking to is the registered
-#    one, so a renamed status leaves the published vocabulary describing a value the tool no
-#    longer emits, with nothing failing anywhere.
-#
-#    Two directions, deliberately split between the two files: the root README carries a clean
-#    "/"-separated list, so that one is compared as a SET (an ADDED status that nobody
-#    documented fails here); McpServer/README.md spells each value out with its own explanation
-#    in a table cell, so that one is checked for CONTAINMENT (a RENAMED status fails there).
+# 6. Retired 2026-12-28. It held the words of outlook_health's registration.status to the ones both
+#    READMEs published. That field looked at Claude Code's file alone, and said absent to a server
+#    another app had started; registration.registerAi says what every app holds, and the field is gone.
 # ---------------------------------------------------------------------------------------------
-$script:Checks++
-$codeStatuses = Get-PinnedAll 'McpServer/OutlookAI.Core/Services/HealthReporting.cs' `
-    '(?m)^\s*public const string Registration[A-Za-z]+\s*=\s*"([^"]+)"\s*;' 'registration statuses (HealthReporting.cs)'
-$rootList = Get-Pinned 'README.md' `
-    '`status`\s*\(([^)]*)\)' 'registration statuses (README.md)'
-if ($codeStatuses -and $rootList) {
-    $rootStatuses = @([regex]::Matches($rootList, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-    $left = (@($codeStatuses) | Sort-Object) -join ','
-    $right = (@($rootStatuses) | Sort-Object) -join ','
-    if ($left -cne $right) {
-        Fail "registration status vocabulary (README.md)" "HealthReporting emits {$left} but README.md documents {$right} for outlook_health's registration.status. An agent is told to read that field to learn whether this server is the registered one."
-    } else {
-        Pass "registration status vocabulary (README.md)" $left
-    }
-}
-$script:Checks++
-$serverRow = Get-Pinned 'McpServer/README.md' `
-    '(?m)^\|\s*`status`\s*\|(.+)$' 'registration statuses (McpServer/README.md)'
-if ($codeStatuses -and $serverRow) {
-    $missing = @(@($codeStatuses) | Where-Object { $serverRow -cnotmatch ('`' + [regex]::Escape($_) + '`') })
-    if ($missing.Count -gt 0) {
-        Fail "registration status vocabulary (McpServer/README.md)" "the registration.status row does not document $($missing -join ', ') - HealthReporting emits $((@($codeStatuses) | Sort-Object) -join ','). The field's own reference table has stopped describing what the tool returns."
-    } else {
-        Pass "registration status vocabulary (McpServer/README.md)" "all $(@($codeStatuses).Count) documented"
-    }
-}
 
 # ---------------------------------------------------------------------------------------------
 # 7. Retired 2026-12-15. It held McpRegistrationService's status codes to the list McpServer/README.md

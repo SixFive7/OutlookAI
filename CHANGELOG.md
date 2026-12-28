@@ -2136,10 +2136,10 @@ published under the MIT License and stay under it.
   measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
   decision of 2026-12-16 (stream K2, question 8 (b)).
 
-- ♻️ **Claude Code's configuration and RegisterAI's answers are read by one JSON grammar.**
-  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which reads `~/.claude.json` and
-  changes a project's `.mcp.json` in place, and checks and walks either file first, carried a strict
-  scanner of its own, and the registration in the AI apps (Q246) added `JsonTree`, a reader for
+- ♻️ **A project's `.mcp.json` and RegisterAI's answers are read by one JSON grammar.**
+  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which changes a project's `.mcp.json` in
+  place, and checks and walks the file first, carried a strict scanner of its own, and the
+  registration in the AI apps (Q246) added `JsonTree`, a reader for
   RegisterAI's documents with the same string, number and literal rules. `JsonTree` now holds the
   grammar once, read into values or only walked, and the editor's validator, its member walk, its
   string reading and its value skip all use it; about 260 lines of the editor's own scanning are
@@ -2770,9 +2770,9 @@ published under the MIT License and stay under it.
   with the seam for an account's offline period and the removal of what an earlier version wrote as
   policy. They are OutlookAI.Core's own now, public in `OutlookAI.Core.AddIn`
   (`McpServer/OutlookAI.Core/AddIn/`); the add-in uses them from the `OutlookAI.Core.dll` installed
-  beside it, and nothing is linked into Core any more (Q163 (a)). `outlook_health` reads
-  `~/.claude.json`, expands `${VAR}` references and compares paths with the add-in's
-  `McpConfigEditor` where it had copies of all three. The add-in's registry root is one constant,
+  beside it, and nothing is linked into Core any more (Q163 (a)). The server's own copies of the
+  reader of `~/.claude.json`, the expansion of `${VAR}` references and the comparison of paths are
+  gone. The add-in's registry root is one constant,
   `AddInServerContract.AppKeyPath`, which the tuning, registration and prompt keys are built from.
   The add-in's own reader of `~/.claude.json`, built on `JavaScriptSerializer` where no test could
   load it, is gone as well. Check 15 holds the namespace to its rule with fourteen files in it, and
@@ -3038,12 +3038,14 @@ published under the MIT License and stay under it.
   fields `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too. The result block
   `exhaustive` went with the scan.
 
-- 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
-  `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
-  came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). The apps a person
-  switched off, and each app's last check, are in `registration.registerAi.switchedOff` and
-  `registration.registerAi.lastPasses`; and `registration.registeredCommand` reads the file Claude
-  Code itself uses, which is `.config.json` in its configuration folder when that exists.
+- 🗑️ **`outlook_health` no longer looks at Claude Code's file itself.**
+  `registration.status` and `registration.registeredCommand` were about Claude Code alone, so a
+  server that Codex had started read `absent` while it was registered there. What every app holds is
+  in `registration.registerAi`, with the command as written in `clients` and the server that answers
+  in `registration.runningFrom`. `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc`
+  and `addInResolvedServerPath` came from the add-in's writer for `~/.claude.json`, which is gone
+  (Q250, Q252). The apps a person switched off, and each app's last check, are in
+  `registration.registerAi.switchedOff` and `registration.registerAi.lastPasses`.
 
 - 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
   Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
@@ -3420,15 +3422,6 @@ published under the MIT License and stay under it.
   blank line before it; with text right above the block, an empty paragraph is split off it first. A
   revision of such a draft replaces only what is above the block. Nothing is written into the quoted
   message any more, so the marker that bounds it no longer swallows the new text either.
-
-- 🐛 **The health report says when Claude Code's `~/.claude.json` cannot be read whole.**
-  `outlook_health` called the MCP registration `absent` when the file was there but read back empty,
-  which can happen in the moment Claude Code rewrites it. A file cut off part-way, or with more
-  after its closing brace, could be called `absent` too, or have its command read out of the part
-  before the break and be reported `ok` or `drifted`. Both are `unreadable` now: the server reads
-  the file with the add-in's code, by the rule the add-in applies before it writes a project's
-  `.mcp.json`, and only a file that is not there at all is `absent`. T1 `McpRegistrationHealthTests`
-  pins the rule.
 
 - 🐛 **A move names a folder whose name holds `/`, `\` or `%` the way list_folders does.**
   `move_mail` and `archive_mail` printed the folders an item left and went to as Outlook writes them,
