@@ -127,8 +127,8 @@ public sealed class SearchAnswerOrRefusalTests
 
         SearchRefusal refusal = Refused(service).Refusal;
 
-        // The newest of the 6 mails was read from Outlook itself, so 5 are missing.
-        Assert.Equal(("behind", 6L, 1L), (refusal.Reason, refusal.InOutlook, refusal.InIndex));
+        // New mail is read once more before it refuses, now from the time an empty index is given, and none of these is that new.
+        Assert.Equal(("behind", 6L, 0L), (refusal.Reason, refusal.InOutlook, refusal.InIndex));
         Assert.NotNull(refusal.AskAgainInSeconds);
     }
 

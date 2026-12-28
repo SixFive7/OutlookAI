@@ -80,7 +80,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private void NameLeftOut(SearchCheckView check, IReadOnlyList<LeftOutMailbox> leftOut)
         {
-            IReadOnlyList<ComStoreDetail>? known = LastKnownStoreDetails();
+            IReadOnlyList<ComStoreDetail>? known = LastKnownStoreListing();
             IReadOnlyList<ComStoreDetail>? open = known == null ? null : WithUnopenedByPlace(known);
             List<NotSearchedMailbox> named = leftOut
                 .Select(m => (Mark: m, Store: StoreWithEntryId(open, m.StoreEntryId)))

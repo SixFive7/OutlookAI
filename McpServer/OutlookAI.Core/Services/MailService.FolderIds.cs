@@ -353,14 +353,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal ComStoreDetail ResolveStoreId(string storeId, string parameterName)
         {
-            if (UnopenedMailbox.PlaceOf(storeId) != null)
-            {
-                throw new ArgumentException(
-                    parameterName + " '" + storeId + "' stands for a mailbox that Outlook does not open, so nothing in it can be read or searched. Only "
-                    + SearchFixNames.Tool + " with fix=" + SearchFixNames.LeaveMailboxOut + " takes it.",
-                    parameterName);
-            }
-
             if (!OutlookIds.TryDecodeStoreId(storeId, parameterName, out StoreIdParts? parts, out string? problem) || parts == null)
             {
                 throw new ArgumentException(problem, parameterName);

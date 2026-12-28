@@ -7,12 +7,7 @@
   for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
   `keep_all_mail` is not measured, and until it has it all every answer says for three days that older mail may be
   missing (`OfflinePeriodHistory`). The server's own number of mails per folder, which can be read (measured
-  2026-12-28), takes the place of the three days. (4) Windows can file an attachment without its text, and no number
-  shows that; no sign of it in the index is known. (5) What a look at a folder found, and since when its two numbers
-  differ, are in one server's memory, so the first search of a new chat refuses for a time over a mailbox with entries
-  of mail that is gone in a folder of more than 10,000 mails. If the index and Outlook say at the first look that a
-  difference is final, `DifferenceWatch` and `WindowsSearchWatch` go; if not, that memory goes where every server
-  reads it. Done when (1) to (3) have been seen on a machine and (4) and (5) are measured or decided.
+  2026-12-28), takes the place of the three days. Done when (1) to (3) have been seen on a machine.
 
 - [ ] **Three faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
