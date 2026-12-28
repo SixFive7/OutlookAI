@@ -1,3 +1,5 @@
+using System.Data.OleDb;
+using System.Runtime.InteropServices;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
@@ -89,12 +91,12 @@ public sealed class SeededCrawlPollTests
     public void AStatementThatRanForItsBoundIsOneLostPoll()
     {
         Assert.True(SeededCrawlPoll.IsExpiredStatement(
-            IndexProviderKind.OleDb, TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds)));
+            TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds)));
 
         // And longer still - the caller's stopwatch starts before the connection opens, so the
         // measured elapsed is normally longer than the statement the provider timed.
         Assert.True(SeededCrawlPoll.IsExpiredStatement(
-            IndexProviderKind.OleDb, TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds + 4)));
+            TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds + 4)));
     }
 
     [Fact]
@@ -103,10 +105,10 @@ public sealed class SeededCrawlPollTests
         // THE test. Everything else here is about what a run SAYS; this is what keeps the catch
         // from becoming a swallow. A statement that failed in a second did not run out of a
         // fifteen-second bound, whatever it failed with.
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, TimeSpan.FromSeconds(1)));
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, TimeSpan.Zero));
+        Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromSeconds(1)));
+        Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.Zero));
         Assert.False(SeededCrawlPoll.IsExpiredStatement(
-            IndexProviderKind.OleDb, TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds / 2)));
+            TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds / 2)));
     }
 
     [Fact]
@@ -118,23 +120,35 @@ public sealed class SeededCrawlPollTests
             (SeededCrawlPoll.StatementTimeoutSeconds * 1000) - SeededCrawlPoll.BoundToleranceMs);
         TimeSpan justOutside = justInside - TimeSpan.FromMilliseconds(1);
 
-        Assert.True(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, justInside));
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, justOutside));
+        Assert.True(SeededCrawlPoll.IsExpiredStatement(justInside));
+        Assert.False(SeededCrawlPoll.IsExpiredStatement(justOutside));
         Assert.Equal(1000, SeededCrawlPoll.BoundToleranceMs);
     }
 
     [Fact]
-    public void NothingIsEverALostPollOnTheClientThatIgnoresTheBound()
+    public void TheCaughtTypeCoversWhatEitherIndexClientThrows()
     {
-        // AdodbIndexClient takes commandTimeoutSeconds and never reads it, so on that provider
-        // there is no bound to expire - and an error from it is therefore always a fault. This is
-        // the half that answers "the exception type depends on which client was selected": it does
-        // not, because only one of the two clients implements the thing being caught.
-        Assert.False(SeededCrawlPoll.BoundIsHonoured(IndexProviderKind.AdodbCom));
-        Assert.True(SeededCrawlPoll.BoundIsHonoured(IndexProviderKind.OleDb));
+        // The probe takes whichever client opened. OleDbIndexClient's expired bound is an
+        // OleDbException, AdodbIndexClient's a COMException off the late-bound call.
+        Assert.True(typeof(ExternalException).IsAssignableFrom(typeof(OleDbException)));
+        Assert.True(typeof(ExternalException).IsAssignableFrom(typeof(COMException)));
+    }
 
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(
-            IndexProviderKind.AdodbCom, TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds * 10)));
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(null, OleDbIndexClient.DefaultCommandTimeoutSeconds)]
+    public void TheFallbackClientAppliesTheCallersBoundToo(int? asked, int applied)
+    {
+        // Read back from ADO itself, on a connection nobody opened. ADO's own default is 30.
+        object connection = AdodbIndexClient.CreateConnection(asked);
+        try
+        {
+            Assert.Equal(applied, (int)((dynamic)connection).CommandTimeout);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(connection);
+        }
     }
 
     [Fact]
@@ -142,8 +156,8 @@ public sealed class SeededCrawlPollTests
     {
         // Defensive, and cheap: "expired" is meaningless without something to expire against, and
         // zero is OLE DB's own spelling of "no limit".
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, TimeSpan.FromHours(1), 0));
-        Assert.False(SeededCrawlPoll.IsExpiredStatement(IndexProviderKind.OleDb, TimeSpan.FromHours(1), -5));
+        Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromHours(1), 0));
+        Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromHours(1), -5));
     }
 
     // ------------------------------------------------------------------ what the run says
@@ -360,17 +374,14 @@ public sealed class SeededCrawlPollTests
         string clean = SeededCrawlPoll.Accounting(IndexProviderKind.OleDb, pollsCompleted: 7, pollsLost: 0);
 
         Assert.Contains("7 completed poll(s), 0 lost", clean, StringComparison.Ordinal);
-        Assert.DoesNotContain("IGNORES", clean, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheAccountingSaysSoWhenTheProviderIgnoresTheBoundEntirely()
+    public void TheAccountingNamesTheClientThatAsked()
     {
-        // A run on the ADODB fallback is keeping no budget at all, and the line has to say that
-        // rather than print a bound it is not applying.
+        // A run on the ADODB fallback is a finding of its own, so the line names the client.
         string fallback = SeededCrawlPoll.Accounting(IndexProviderKind.AdodbCom, pollsCompleted: 2, pollsLost: 0);
 
-        Assert.Contains("IGNORES the bound", fallback, StringComparison.Ordinal);
         Assert.Contains("AdodbCom", fallback, StringComparison.Ordinal);
     }
 
@@ -387,8 +398,8 @@ public sealed class SeededCrawlPollTests
 
         Assert.Contains(
             "client.ExecuteRows(sql, 200, SeededCrawlPoll.StatementTimeoutSeconds)", source, StringComparison.Ordinal);
-        Assert.Contains("catch (OleDbException) when (", source, StringComparison.Ordinal);
-        Assert.Contains("SeededCrawlPoll.IsExpiredStatement(client.Provider", source, StringComparison.Ordinal);
+        Assert.Contains(
+            "catch (ExternalException) when (SeededCrawlPoll.IsExpiredStatement(statement.Elapsed))", source, StringComparison.Ordinal);
         Assert.DoesNotContain("catch (Exception", source, StringComparison.Ordinal);
 
         // And the three numbers are not re-typed beside the call that uses them.
