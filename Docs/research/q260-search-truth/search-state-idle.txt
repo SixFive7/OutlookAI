@@ -1,0 +1,57 @@
+elevated False
+service Running, start Automatic, can pause False, can stop True
+right to stop it: refused, error 5; to start it: refused, error 5; to pause it: refused, error 5; to read its status: granted
+03:11:59 572 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:01 25 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:03 3 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:05 86 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:07 4 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:10 650 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:12 29 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:16 1783 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:18 432 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:20 5 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:22 479 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+03:12:24 8 ms GetCatalogStatus 0x00000000 status 0 paused 0 | NumberOfItemsToIndex 0x00000000 0/0/0 | NumberOfItems 0x00000000 | URLBeingIndexed 0x00000000 mapi16: | ConnectTimeout 0x00000000 0 | DataTimeout 0x00000000 0 | GetURLIndexingState 0x80004001 0
+  Gathering Manager\BackOffFlushInterval = 0
+  Gathering Manager\BackOffUserEventsLimit = 1
+  Gathering Manager\ConnectTimeout = 20
+  Gathering Manager\DataTimeout = 20
+  Gathering Manager\DebugFilters = 0
+  Gathering Manager\DedicatedFilterProcessMemoryQuota = 104857600
+  Gathering Manager\DirMonOpenRetryDelaySecMaxMultiplier = 5
+  Gathering Manager\DirMonOpenRetryDelaySecs = 120
+  Gathering Manager\DisableBackOff = 0
+  Gathering Manager\DisableBackOffNotificationOverride = 1
+  Gathering Manager\DisableBackOffOnNotifications = 1
+  Gathering Manager\DisableBackOffOnUser = 0
+  Gathering Manager\FilterHostProcessTimeout = 120000
+  Gathering Manager\FilterProcessMemoryQuota = 104857600
+  Gathering Manager\MaxDownloadSize = 16
+  Gathering Manager\MaxGrowFactor = 4
+  Gathering Manager\RetryIntervalSeconds = 120
+  Gathering Manager\RetryIntervalSharingViolationSeconds = 5
+  Gathering Manager\RetryLimit = 4
+  Gathering Manager\BackOffDelay = 10
+  Gathering Manager\BackOffNotificationsRateThreshold = 0
+  Gathering Manager\BackOffLowMemoryThresholdKB = 65536
+  Gathering Manager\BackOffLowDiskThresholdMB = 1024
+  Gathering Manager\BackOffNotificationsProcessingDelay = 0
+  Gathering Manager\BackOffDelayedNotificationsLimit = 0
+  Gathering Manager\BackOffNotificationsForceAtMost = 0
+  Gathering Manager\BackOffOnUserActivityInterval1 = 70
+  Gathering Manager\BackOffOnUserActivityInterval2 = 40
+  Gathering Manager\MinEvictionTime = 2592000
+recovery actions of the service:
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: WSearch
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+
