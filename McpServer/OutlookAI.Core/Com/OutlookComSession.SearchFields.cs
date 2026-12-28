@@ -123,19 +123,11 @@ namespace OutlookAI.Core.Com
             List<string> recipientNames = people.Select(p => p.Name).OfType<string>().Where(name => name.Length > 0).ToList();
             List<string> recipientAddresses = people.Select(p => p.Address).OfType<string>().Where(MailRecipients.IsSmtpAddress).ToList();
 
-            // A bounce, a receipt and a task request have no list of recipients, only the names as they are shown.
-            foreach (string name in shownRecipients.Where(name => !recipientNames.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList())
-            {
-                recipientNames.Add(name);
-                if (MailRecipients.IsSmtpAddress(name))
-                {
-                    recipientAddresses.Add(name);
-                }
-                else
-                {
-                    addressesKnown = false;
-                }
-            }
+            // A bounce, a receipt and a task request have no list of recipients, only the names as they are shown. Beside a list a shown
+            // name that is not in it is nobody's, such as the "undisclosed-recipients:" of a newsletter, whose list is empty.
+            List<string> onlyShown = shownRecipients.Where(name => !recipientNames.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
+            recipientNames.AddRange(onlyShown);
+            recipientAddresses.AddRange(onlyShown.Where(MailRecipients.IsSmtpAddress));
 
             // An attached mail has no file name, only the name it is shown by.
             others.AddRange(attachments.Select(a => string.IsNullOrEmpty(a.FileName) ? a.DisplayName : a.FileName).OfType<string>().Where(name => name.Length > 0));
@@ -143,7 +135,7 @@ namespace OutlookAI.Core.Com
                 senderNames, senderAddresses, recipientNames, recipientAddresses, others,
                 senderAddressesKnown,
                 recipientsComplete: allOfThem && (shownRecipientsRead || people.Count > 0),
-                recipientAddressesKnown: addressesKnown,
+                recipientAddressesKnown: addressesKnown || (people.Count == 0 && onlyShown.All(MailRecipients.IsSmtpAddress)),
                 attachmentsComplete: attachmentsRead && attachments.All(a => !string.IsNullOrEmpty(a.FileName) || a.DisplayName != null),
                 othersComplete: textsRead && sendersAndOthersRead);
         }

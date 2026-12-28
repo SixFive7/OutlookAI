@@ -709,10 +709,9 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(proven.AsTheyWere);
-            int attachmentsNotRead = words != null && request.SearchIn != SearchIn.SubjectOnly ? proven.NewMailWithAttachments : 0;
-            if (attachmentsNotRead > 0)
+            if (proven.NewMailWithAttachments > 0)
             {
-                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(attachmentsNotRead));
+                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments));
             }
 
             SortForOrder(summaries, request.OrderBySizeDescending);
@@ -1150,9 +1149,9 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
         /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
-        /// by what Outlook gave some seconds ago would miss it and call itself complete. A failure is <see cref="SweepInfo.Error"/>:
-        /// whether that costs anything is shown by the comparison of the numbers. <paramref name="isMember"/> decides in place of
-        /// the words and filters where the question is which mails are of one conversation.
+        /// by what Outlook gave some seconds ago would miss it and call itself complete. When it fails, the search refuses
+        /// (<see cref="NewMailCheck.Failure"/>). <paramref name="isMember"/> decides in place of the words and filters where the question
+        /// is which mails are of one conversation.
         /// </summary>
         private NewMailCheck CheckNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
@@ -1233,29 +1232,12 @@ namespace OutlookAI.Core.Services
                     SweepBudgetMs,
                     allowConnectFloor: true);
             }
-            catch (OutlookUnavailableException ex)
-            {
-                info.Performed = false;
-                info.Error = ex.Message;
-                return check;
-            }
-            catch (TimeoutException ex)
-            {
-                // A bounded COM failure: the operation exceeded its budget and the COM
-                // host was restarted. Its message already says what timed out and what
-                // was done about it, so surface that rather than a bare type name -
-                // this text reaches the agent, and through it the user.
-                info.Performed = false;
-                info.Error = ex.Message;
-                return check;
-            }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Any failure is a content-free error here (S4), and what it costs is shown by the
-                // comparison of the numbers. Late-bound COM maps some HRESULTs to plain .NET
-                // exception types (e.g. E_INVALIDARG -> ArgumentException).
+                // Late-bound COM maps some HRESULTs to plain .NET exception types (e.g. E_INVALIDARG -> ArgumentException).
                 info.Performed = false;
                 info.Error = ComObjects.DescribeFailure(ex);
+                check.Failure = ex;
                 return check;
             }
 
@@ -1265,6 +1247,7 @@ namespace OutlookAI.Core.Services
             ApplySweepCounters(info, sweepResult);
 
             check.Read = NewMailOf(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
+            check.DraftsNotRead.UnionWith(sweepResult.DraftsNotRead);
 
             // What the sweep ACTUALLY looked back to, now that the stores it visited are
             // known: the planned value has to assume the fallback window applies to someone,
@@ -1307,6 +1290,12 @@ namespace OutlookAI.Core.Services
                 if (isAsked != false)
                 {
                     (isAsked == true ? check.Matching : check.Doubtful).Add(item);
+                }
+
+                if (words != null && request.SearchIn != SearchIn.SubjectOnly && item.HasAttachments != false
+                    && IsAsked(item, request, null, sender, recipient) != false)
+                {
+                    check.WithAttachments.Add(item);
                 }
             }
         }

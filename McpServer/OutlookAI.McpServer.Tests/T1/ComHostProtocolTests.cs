@@ -340,28 +340,6 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ComSweepResult_CarriesTheUnsortedCappedFoldersAcrossTheWire()
-    {
-        // The sort failure is observed in the CHILD, where the table lives, and it decides from
-        // when on the parent takes the folder for read (NewMailRead). Lost on the hop, the list
-        // reads as empty and the parent takes the oldest mail read for the border of a folder
-        // that was not sorted, so mail that is only missing here would count as compared.
-        ComSweepResult original = new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            itemCappedFolders: new[] { "alice@example.com/Inbox", "alice@example.com/Sent Items" },
-            itemCappedFoldersUnsorted: new[] { "alice@example.com/Sent Items" });
-
-        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
-        ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
-
-        Assert.NotNull(read);
-        Assert.Equal(2, read!.ItemCappedFolders.Count);
-        Assert.Equal(new[] { "alice@example.com/Sent Items" }, read.ItemCappedFoldersUnsorted);
-    }
-
-    [Fact]
     public void ComSweepResult_CarriesACutBodyAcrossTheWire()
     {
         // Measured in the CHILD, where the body bounds are applied, and the PARENT refuses by it. Lost on the hop, the flag
@@ -680,11 +658,14 @@ public sealed class ComHostProtocolTests
         // Lost on the hop, a folder read to its end reads as one that was not and a search refuses for nothing; and one whose
         // time was up reads as whole, and a search answers without the mail it did not read.
         ComSweepResult sweep = RoundTrip(new ComSweepResult(
-            Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedEarly: new[] { "0B" }, foldersReadWhole: new[] { "0A" }));
+            Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedEarly: new[] { "0B" }, foldersReadWhole: new[] { "0A" },
+            draftsNotRead: new[] { "0C" }));
+        Assert.Equal("0C", Assert.Single(sweep.DraftsNotRead));
         Assert.Equal("0A", Assert.Single(sweep.FoldersReadWhole));
         Assert.Equal("0B", Assert.Single(sweep.FoldersStoppedEarly));
 
         ComSweepResult none = RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0));
+        Assert.Empty(none.DraftsNotRead);
         Assert.Empty(none.FoldersReadWhole);
         Assert.Empty(none.FoldersStoppedEarly);
     }
