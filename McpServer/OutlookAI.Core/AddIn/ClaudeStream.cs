@@ -32,24 +32,33 @@ namespace OutlookAI.Core.AddIn
             get { return _result != null; }
         }
 
-        /// <summary>Takes one line.</summary>
+        /// <summary>Takes one line, whatever is in it: one that cannot be read is kept as it came.</summary>
         public void Read(string? line)
         {
             if (string.IsNullOrWhiteSpace(line))
                 return;
 
-            object? document;
             try
             {
-                document = JsonTree.Parse(line!);
+                ReadDocument(JsonTree.Parse(line!));
             }
-            catch (FormatException)
+            catch (Exception)
             {
                 // Not a document: a hook or an old version printed it. Kept for the message when no answer comes.
-                KeepRaw(line!);
-                return;
+                Keep(_raw, line!, RawKept);
             }
+        }
 
+        /// <summary>Adds a line to what is kept of a text, as far as there is room for it.</summary>
+        internal static void Keep(StringBuilder kept, string line, int most)
+        {
+            int room = most - kept.Length;
+            if (room > 0)
+                kept.Append(line, 0, Math.Min(line.Length, room)).Append('\n');
+        }
+
+        private void ReadDocument(object? document)
+        {
             switch (JsonTree.Text(document, "type"))
             {
                 case "result":
@@ -153,12 +162,6 @@ namespace OutlookAI.Core.AddIn
                         _cutOff = true;
                     break;
             }
-        }
-
-        private void KeepRaw(string line)
-        {
-            if (_raw.Length < RawKept)
-                _raw.Append(line.Length > RawKept ? line.Substring(0, RawKept) : line).Append('\n');
         }
     }
 

@@ -30,7 +30,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What Claude Code said about using another model, or null.</summary>
         public string? ModelNotice { get; }
 
-        /// <summary>What Claude Code wrote to stderr.</summary>
+        /// <summary>What Claude Code wrote to stderr, the first <see cref="ClaudeProcess.ErrorKept"/> characters of it.</summary>
         public string Error { get; }
     }
 
@@ -52,6 +52,9 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>The only file name this class starts.</summary>
         public const string FileName = "claude.exe";
+
+        /// <summary>How many characters of stderr are kept: its first words say what went wrong, and a flood must not fill Outlook's memory.</summary>
+        internal const int ErrorKept = 64 * 1024;
 
         private const int PollMs = 250;
 
@@ -144,33 +147,49 @@ namespace OutlookAI.Core.AddIn
                 var stream = new ClaudeStream();
                 var error = new StringBuilder();
                 bool heard = false;
+
+                // Both run on a pool thread, where an exception that gets out ends Outlook. So none does: not over what a
+                // line holds, not from the caller's progress, not over a line that comes when the request is over.
                 process.OutputDataReceived += (s, e) =>
                 {
-                    if (e.Data == null)
+                    try
                     {
-                        try { outputEnded.Set(); }
-                        catch (ObjectDisposedException) { }
-                        return;
-                    }
+                        if (e.Data == null)
+                        {
+                            outputEnded.Set();
+                            return;
+                        }
 
-                    string? detail;
-                    lock (gate)
+                        string? detail;
+                        lock (gate)
+                        {
+                            heard = true;
+                            stream.Read(e.Data);
+                            detail = stream.Detail;
+                        }
+
+                        progress?.Invoke(detail);
+                    }
+                    catch (Exception)
                     {
-                        heard = true;
-                        stream.Read(e.Data);
-                        detail = stream.Detail;
+                        // The answer does not depend on it: progress only shows what goes on.
                     }
-
-                    progress?.Invoke(detail);
                 };
                 process.ErrorDataReceived += (s, e) =>
                 {
-                    if (e.Data == null)
-                        return;
-                    lock (gate)
+                    try
                     {
-                        heard = true;
-                        error.AppendLine(e.Data);
+                        if (e.Data == null)
+                            return;
+                        lock (gate)
+                        {
+                            heard = true;
+                            ClaudeStream.Keep(error, e.Data, ErrorKept);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // No memory for it.
                     }
                 };
 

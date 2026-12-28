@@ -34,7 +34,7 @@ namespace OutlookAI.Core.AddIn
         public const int MaxDepth = 200;
 
         /// <summary>Reads <paramref name="text"/> as exactly one JSON value.</summary>
-        /// <exception cref="FormatException">The text is not one well-formed JSON value.</exception>
+        /// <exception cref="FormatException">The text is not one well-formed JSON value, or a number in it is too large for a double.</exception>
         public static object? Parse(string text)
         {
             if (text == null)
@@ -329,7 +329,14 @@ namespace OutlookAI.Core.AddIn
                 while (i < text.Length && IsDigit(text[i])) i++;
             }
 
-            return build ? (object)double.Parse(text.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture) : null;
+            if (!build)
+                return null;
+
+            // Too large for a double: the .NET Framework refuses it with an OverflowException, .NET makes it infinite.
+            if (!double.TryParse(text.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
+                || double.IsInfinity(number))
+                throw Malformed(text, start, "a number is too large");
+            return number;
         }
 
         private static bool IsDigit(char c)

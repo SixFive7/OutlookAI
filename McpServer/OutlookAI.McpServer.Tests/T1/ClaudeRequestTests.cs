@@ -164,6 +164,20 @@ public sealed class ClaudeRequestTests
     }
 
     [Fact]
+    public void ALineThatCannotBeRead_IsKeptAsItCame_AndNoMoreOfThemThanFitsAMessage()
+    {
+        var stream = new ClaudeStream();
+        for (int i = 0; i < 100; i++)
+        {
+            stream.Read("""{"n":1e999}""");
+        }
+
+        string error = stream.Answer("", 0).Error!;
+        Assert.Contains("1e999", error, StringComparison.Ordinal);
+        Assert.InRange(error.Length, 500, 600);
+    }
+
+    [Fact]
     public void TheEventsSayWhatClaudeCodeIsDoing_AndWhichModelAnswered()
     {
         var stream = new ClaudeStream();
@@ -420,6 +434,27 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
     }
 
     [Fact]
+    public void WhatClaudeCodePrints_AndAProgressThatThrows_EndNothing_AndOnlyTheStartOfStderrIsKept()
+    {
+        ClaudeRun run = Ask("noise", Long, progress: _ => throw new InvalidOperationException("the pane is gone"));
+
+        Assert.Equal("the answer", run.Answer.Text);
+        Assert.StartsWith("first words", run.Error, StringComparison.Ordinal);
+        Assert.InRange(run.Error.Length, ClaudeProcess.ErrorKept, ClaudeProcess.ErrorKept + 1);
+    }
+
+    /// <summary>On the .NET Framework a number too large for a double is an exception, and one that nobody caught ended the host.</summary>
+    [Fact]
+    public void OnTheNetFramework_ALineThatCannotBeRead_DoesNotEndTheHost()
+    {
+        using Process host = StartFrameworkHost(_stub.EmptyFolder(), "noise");
+        string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
+        Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
+
+        Assert.Equal("the answer", said.Trim());
+    }
+
+    [Fact]
     public void AFailedRequestGivesClaudeCodesOwnWords_ThoughItExitsWithACode()
     {
         ClaudeRun run = Ask("fail", Long);
@@ -521,6 +556,12 @@ public sealed class ClaudeStub : IDisposable
                 if (prompt == "slow")
                 {
                     for (int i = 0; i < 16; i++) { Thread.Sleep(500); Console.WriteLine("{\"type\":\"system\",\"subtype\":\"thinking_tokens\"}"); }
+                }
+                if (prompt == "noise")
+                {
+                    Console.WriteLine("{\"type\":\"system\",\"n\":1e999}");
+                    Console.Error.WriteLine("first words");
+                    for (int i = 0; i < 100; i++) Console.Error.WriteLine(new string('x', 4000));
                 }
                 if (prompt == "fail")
                 {

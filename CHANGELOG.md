@@ -3232,6 +3232,17 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A line from Claude Code that OutlookAI cannot read no longer ends Outlook.**
+  While Claude works, the pane reads what Claude Code prints on a thread where an error that nobody
+  catches ends the whole program, and nothing caught one there. A number too large for .NET, such as
+  `1e999`, was enough: measured with the pane's code on the .NET Framework and a small program in
+  Claude Code's place. Claude Code should never print one, but a hook of yours could. Such a line is
+  now kept as text and shown when no answer comes. A failure while the pane shows what Claude is doing
+  no longer ends Outlook either. And of what Claude Code writes to its error output the first 65,536
+  characters are kept, where all of it was: a program that kept writing took over 300 MB of memory in
+  5 seconds, measured the same way. v3.1.0.325 only keeps the lines and does not read them one by one,
+  so it does not have the first fault; it does keep them without a limit.
+
 - 🐛 **An answer too long for Claude to finish no longer reaches your draft without its beginning.**
   An answer can be 128,000 tokens long, Claude's thinking included. When the text runs into that limit,
   Claude Code asks for the rest and then hands over only the last piece, marked as a success. The pane
