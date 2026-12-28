@@ -295,46 +295,28 @@ public sealed class ComHostProtocolTests
     // -------------------------------------------------- sweep counters across the pipe
 
     [Fact]
-    public void ComSweepResult_CarriesItsPerStoreCountersAcrossTheWire()
+    public void ComSweepResult_CarriesItsCountersAndTheMailboxesItReadAcrossTheWire()
     {
-        // The sweep runs in the CHILD and the PARENT goes by its counters: a folder that would not
-        // read refuses the search it belongs to. Per-store attribution only exists if it survives this hop. Nothing
+        // The sweep runs in the CHILD and the PARENT tells what it did. Nothing
         // hand-writes that: the proxy reflects over IOutlookSession and serializes whatever
         // the contract returns, so a shape the serializer cannot rebuild fails silently -
-        // the counters would come back zeroed and every store-scoped search would report
+        // the counters would come back zeroed and every search would report
         // itself as having swept nothing.
-        ComSweepResult original = new ComSweepResult(
+        ComSweepResult read = RoundTrip(new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 7,
-            foldersSkipped: 1,
+            foldersSkipped: 2,
             sweptFolders: new[] { "alice@example.com/Inbox", "bob@example.com/Inbox" },
             foldersFailed: 1,
-            foldersAbsent: 1,
-            perStore: new[]
-            {
-                new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0),
-                new ComStoreSweepCounters(
-                    "bob@example.com", 3, 1, 1, 1, storeEntryId: "00B0", sweptFolders: new[] { "bob@example.com/Inbox" },
-                    itemCappedFolders: new[] { "bob@example.com/Sent Items" }, itemCappedFoldersUnsorted: new[] { "bob@example.com/Junk Email" }),
-            });
+            foldersAbsent: 3,
+            storesRead: new[] { "00A0", "00B0" }));
 
-        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
-        ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
+        Assert.Equal((7, 2, 1, 3), (read.FoldersSwept, read.FoldersSkipped, read.FoldersFailed, read.FoldersAbsent));
+        Assert.Equal(new[] { "alice@example.com/Inbox", "bob@example.com/Inbox" }, read.SweptFolders);
+        Assert.Equal(new[] { "00A0", "00B0" }, read.StoresRead);
 
-        Assert.NotNull(read);
-        Assert.Equal(2, read!.PerStore.Count);
-        Assert.Equal(original.FoldersSwept, read.FoldersSwept);
-        Assert.Equal(original.FoldersFailed, read.FoldersFailed);
-
-        ComStoreSweepCounters bob = read.PerStore[1];
-        Assert.Equal("bob@example.com", bob.StoreDisplayName);
-        Assert.Equal(3, bob.FoldersSwept);
-        Assert.Equal(1, bob.FoldersSkipped);
-        Assert.Equal(1, bob.FoldersFailed);
-        Assert.Equal(1, bob.FoldersAbsent);
-        Assert.Equal("00B0", bob.StoreEntryId);
-        Assert.Equal(("bob@example.com/Inbox", "bob@example.com/Sent Items", "bob@example.com/Junk Email"),
-            (Assert.Single(bob.SweptFolders), Assert.Single(bob.ItemCappedFolders), Assert.Single(bob.ItemCappedFoldersUnsorted)));
+        // And absent, an empty list - every reader reads it without a null check.
+        Assert.Empty(RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0)).StoresRead);
     }
 
     [Fact]
@@ -348,10 +330,6 @@ public sealed class ComHostProtocolTests
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,
             foldersSkipped: 0,
-            perStore: new[]
-            {
-                new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0, rowsUnreadable: 6),
-            },
             rowsUnreadable: 6);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
@@ -359,7 +337,6 @@ public sealed class ComHostProtocolTests
 
         Assert.NotNull(read);
         Assert.Equal(6, read!.RowsUnreadable);
-        Assert.Equal(6, Assert.Single(read.PerStore).RowsUnreadable);
     }
 
     [Fact]
@@ -739,21 +716,6 @@ public sealed class ComHostProtocolTests
         T? read = JsonSerializer.Deserialize<T>(json, ComHostProtocol.Json);
         Assert.NotNull(read);
         return read!;
-    }
-
-    [Fact]
-    public void ComSweepResult_WithNoPerStoreCounters_RoundTripsAsEmptyNotNull()
-    {
-        // Every consumer reads PerStore without a null check, and "the sweep reached no
-        // store" must stay a legible answer rather than a NullReferenceException in the
-        // parent after a child that reported one.
-        ComSweepResult original = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0);
-
-        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
-        ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
-
-        Assert.NotNull(read);
-        Assert.Empty(read!.PerStore);
     }
 
     // ------------------------------------------------------------- output parameters

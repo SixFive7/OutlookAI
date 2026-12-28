@@ -1450,9 +1450,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The widest window over the stores the sweep ACTUALLY visited, or null when it
-        /// visited none it can name (a folder-scoped sweep of an unnameable store, or a sweep
-        /// that reached nothing). Stores go by their entry ids. Pure over the COM result, so T1 pins it without a mailbox.
+        /// The widest window over the stores the sweep ACTUALLY read (<see cref="ComSweepResult.StoresRead"/>), or null when it
+        /// read none. Pure over the COM result, so T1 pins it without a mailbox.
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
@@ -1465,9 +1464,9 @@ namespace OutlookAI.Core.Services
             }
 
             DateTime? widest = null;
-            foreach (ComStoreSweepCounters counters in result.PerStore)
+            foreach (string store in result.StoresRead)
             {
-                DateTime window = WindowOf(counters.StoreEntryId, perStoreUtc, fallbackUtc);
+                DateTime window = WindowOf(store, perStoreUtc, fallbackUtc);
                 if (widest == null || window < widest.Value)
                 {
                     widest = window;

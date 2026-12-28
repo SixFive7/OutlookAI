@@ -118,11 +118,7 @@ public sealed class SweepWindowTests
                 foldersSwept: 8,
                 foldersSkipped: 0,
                 sweptFolders: new[] { IndexedStore + "/Inbox", PstStore + "/Inbox" },
-                perStore: new[]
-                {
-                    new ComStoreSweepCounters(IndexedStore, 4, 0, 0, 0),
-                    new ComStoreSweepCounters(PstStore, 4, 0, 0, 0),
-                });
+                storesRead: new[] { "store-alice", "store-pst" });
         }
 
         private static ComMailBrief Mail(string entryId, string store, string storeId)

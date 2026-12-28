@@ -46,12 +46,7 @@ public sealed class SweepScopeAndWindowTests
             foldersFailed: 1,
             foldersAbsent: 5,
             itemCappedFolders: new[] { StoreB + "/Inbox" },
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(StoreA, foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0, storeEntryId: IdOf(StoreA)),
-                new ComStoreSweepCounters(StoreB, foldersSwept: 2, foldersSkipped: 1, foldersFailed: 1, foldersAbsent: 1, rowsUnreadable: 6, storeEntryId: IdOf(StoreB)),
-                new ComStoreSweepCounters(StoreC, foldersSwept: 0, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 4, storeEntryId: IdOf(StoreC)),
-            },
+            storesRead: new[] { IdOf(StoreA), IdOf(StoreB) },
             rowsUnreadable: 6);
     }
 
@@ -219,18 +214,23 @@ public sealed class SweepScopeAndWindowTests
         // Before the sweep runs, the fallback has to be assumed to apply to SOMEONE, so the
         // planned widest window is 7 days on every unscoped search. On a fully catalogued
         // profile it applies to no one, and reporting the plan would say "swept back 7 days"
-        // over a sweep that swept back eleven minutes.
+        // over a sweep that swept back eleven minutes. And the check read nothing of the third
+        // mailbox, which has the widest window of all: one it did not reach never counts as read.
         Dictionary<string, DateTime> windows = new(StringComparer.OrdinalIgnoreCase)
         {
             [IdOf(StoreA)] = NowUtc.AddMinutes(-11),
             [IdOf(StoreB)] = NowUtc.AddHours(-9),
-            [IdOf(StoreC)] = NowUtc.AddMinutes(-40),
+            [IdOf(StoreC)] = NowUtc.AddDays(-3),
         };
 
         ComSweepResult visited = ThreeStores();
         Assert.Equal(
             NowUtc.AddHours(-9),
             MailService.WindowActuallyUsed(visited, NowUtc.AddDays(-7), windows));
+
+        // And a check that read no mailbox at all has no window to tell.
+        ComSweepResult nothing = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 12);
+        Assert.Null(MailService.WindowActuallyUsed(nothing, NowUtc.AddDays(-7), windows));
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class SweepScopeAndWindowTests
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,
             foldersSkipped: 0,
-            perStore: new[] { new ComStoreSweepCounters(StoreC, 4, 0, 0, 0) });
+            storesRead: new[] { IdOf(StoreC) });
 
         Assert.Equal(
             NowUtc.AddDays(-7),

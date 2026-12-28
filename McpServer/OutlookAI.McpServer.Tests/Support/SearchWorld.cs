@@ -573,9 +573,7 @@ internal sealed class SearchWorld
         return new ComSweepResult(
             read, folders.Count, 0, folders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
             itemCappedFolders: cappedFolders.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
-            perStore: folders.GroupBy(f => f.Mailbox).Select(g => new ComStoreSweepCounters(
-                g.Key.Name, g.Count(), 0, 0, 0, storeEntryId: g.Key.StoreEntryId, sweptFolders: g.Select(f => f.Mailbox.Name + "/" + f.Path).ToList(),
-                itemCappedFolders: g.Where(cappedFolders.Contains).Select(f => f.Mailbox.Name + "/" + f.Path).ToList())).ToList(),
+            storesRead: folders.Select(f => f.Mailbox.StoreEntryId).Distinct().ToList(),
             foldersStoppedEarly: cappedFolders.Select(f => f.EntryId).ToList(), foldersReadWhole: readWhole);
     }
 

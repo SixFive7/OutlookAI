@@ -124,14 +124,14 @@ public sealed class SweepRefusalTelemetryTests
         Capped(tally, "ItemCappedUnsorted").Add("alice@example.com/Sent Items");
         Capped(tally, "StoppedEarly").Add("0B");
         Capped(tally, "ReadWhole").Add("0A");
+        Capped(tally, "StoresRead").Add("0C");
 
         ComSweepResult result = Build(
             tally,
             items: new[] { Brief("AAA"), Brief("BBB") },
             sweptFolders: new[] { "alice@example.com/Inbox", "alice@example.com/Sent Items" },
             foldersSkipped: 13,
-            foldersAbsent: 17,
-            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 2, 13, 3, 17, 5) });
+            foldersAbsent: 17);
 
         Assert.Equal(3, result.FoldersFailed);
         Assert.Equal(5, result.RowsUnreadable);
@@ -143,7 +143,7 @@ public sealed class SweepRefusalTelemetryTests
         Assert.Equal(new[] { "alice@example.com/Sent Items" }, result.ItemCappedFoldersUnsorted);
         Assert.Equal(new[] { "0B" }, result.FoldersStoppedEarly);
         Assert.Equal(new[] { "0A" }, result.FoldersReadWhole);
-        Assert.Equal("alice@example.com", Assert.Single(result.PerStore).StoreDisplayName);
+        Assert.Equal(new[] { "0C" }, result.StoresRead);
     }
 
     /// <summary>
@@ -225,9 +225,9 @@ public sealed class SweepRefusalTelemetryTests
 
     private static void Set(object tally, string name, int value) => Property(tally, name).SetValue(tally, value);
 
-    private static List<string> Capped(object tally, string name)
+    private static ICollection<string> Capped(object tally, string name)
     {
-        return (List<string>?)Property(tally, name).GetValue(tally)
+        return (ICollection<string>?)Property(tally, name).GetValue(tally)
             ?? throw new InvalidOperationException("SweepTally." + name + " was null.");
     }
 
@@ -236,8 +236,7 @@ public sealed class SweepRefusalTelemetryTests
         IReadOnlyList<ComMailBrief>? items = null,
         IReadOnlyList<string>? sweptFolders = null,
         int foldersSkipped = 0,
-        int foldersAbsent = 0,
-        IReadOnlyList<ComStoreSweepCounters>? perStore = null)
+        int foldersAbsent = 0)
     {
         MethodInfo method =
             typeof(OutlookComSession).GetMethod("BuildSweepResult", BindingFlags.NonPublic | BindingFlags.Static)
@@ -253,7 +252,6 @@ public sealed class SweepRefusalTelemetryTests
             sweptFolders ?? Array.Empty<string>(),
             foldersSkipped,
             foldersAbsent,
-            perStore ?? Array.Empty<ComStoreSweepCounters>(),
         };
 
         return (ComSweepResult?)method.Invoke(null, args)

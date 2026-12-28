@@ -286,7 +286,6 @@ public sealed class SweepSortMutationTests
             foldersSwept: 4,
             foldersSkipped: 0,
             sweptFolders: new[] { "alice@example.com/Inbox" },
-            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0) },
             sortRefusedFolders: sortRefusedFolders);
     }
 

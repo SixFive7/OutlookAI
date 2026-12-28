@@ -2703,32 +2703,18 @@ namespace OutlookAI.Core.Com
                 if (!string.IsNullOrEmpty(folderEntryId))
                 {
                     // The folder by its ID (Q131-Q136): opened by entry id, its store read off the
-                    // folder itself. It stands in ONE store, so the whole tally is that store's. Reported
-                    // per store anyway: the caller then has one rule for reading counters, instead of one
-                    // rule per sweep shape.
-                    StoreSweepBucket only = SweepScopedFolderById(
+                    // folder itself.
+                    SweepScopedFolderById(
                         ns, folderEntryId!, windows, sinceUtc, perFolderCap, includeBodies,
                         includeSubfolders, items, sweptFolders, ref skipped, tally);
-                    only.Swept = sweptFolders.Count;
-                    only.Skipped = skipped;
-                    only.Failed = tally.Failed;
-                    only.RowsUnreadable = tally.RowsUnreadable;
-                    only.SweptFolders.AddRange(sweptFolders);
-                    only.ItemCapped.AddRange(tally.ItemCapped);
-                    only.ItemCappedUnsorted.AddRange(tally.ItemCappedUnsorted);
                     return BuildSweepResult(
                         tally,
                         items,
                         sweptFolders,
                         foldersSkipped: skipped,
-                        foldersAbsent: 0,
-                        perStore: new[] { only.ToCounters() });
+                        foldersAbsent: 0);
                 }
 
-                // The counters, attributed to the store they happened in. The scalar
-                // totals below stay the whole sweep's; a store-scoped caller reads its own
-                // entry, so another store's unreadable folder can no longer degrade it.
-                List<StoreSweepBucket> buckets = new List<StoreSweepBucket>();
                 object stores = ns.Stores;
                 try
                 {
@@ -2759,15 +2745,12 @@ namespace OutlookAI.Core.Com
                         {
                             // Question 243: a store that will not open used to throw out of this loop and fail
                             // every unscoped search. Its mail is not swept, and that is a hole: its default folders
-                            // count as skipped, in a bucket under its label. The search refuses for such a store by
-                            // itself (MailboxObstacle.NotOpened). A SCOPED sweep leaves it alone: it can be neither
+                            // count as skipped. The search refuses for such a store by itself
+                            // (MailboxObstacle.NotOpened). A SCOPED sweep leaves it alone: it can be neither
                             // matched against the requested store nor ruled out.
                             if (onlyStore == null)
                             {
-                                StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName, entry.StoreId);
-                                unopened.Skipped = DefaultSweepFolders.Length;
                                 skipped += DefaultSweepFolders.Length;
-                                buckets.Add(unopened);
                             }
 
                             continue;
@@ -2777,9 +2760,8 @@ namespace OutlookAI.Core.Com
 
                         // Gap G2. This used to be one try around both reads, and either
                         // failure abandoned the store: its four default folders were
-                        // added to the SKIPPED total and to no per-store bucket, so an
-                        // unscoped search lost that store's fresh mail with nothing in
-                        // the payload attributing the loss to anything. Both reads are
+                        // added to the SKIPPED total, so an unscoped search lost that
+                        // store's fresh mail. Both reads are
                         // separate now (HoldStoreEntries) and neither is fatal - the name falls back to a
                         // StoreNaming label, and the id falls back to empty, which the
                         // one-argument GetItemFromID overload handles wherever a swept
@@ -2795,9 +2777,6 @@ namespace OutlookAI.Core.Com
                             // requested store's own coverage is untouched by it.
                             continue;
                         }
-
-                        StoreSweepBucket bucket = new StoreSweepBucket(storeName, storeId);
-                        buckets.Add(bucket);
 
                         // One per store, so its ExchangeStoreType is read once. It
                         // borrows the store; HoldStoreEntries' dispose still releases it.
@@ -2827,7 +2806,6 @@ namespace OutlookAI.Core.Com
                                     // report. Counted only so the arithmetic still adds
                                     // up to the folder set this sweep set out to cover.
                                     absent++;
-                                    bucket.Absent++;
                                     continue;
                                 }
 
@@ -2836,7 +2814,6 @@ namespace OutlookAI.Core.Com
                                     // The folder is there and would not open - mail may
                                     // be sitting in it unseen, which IS a coverage gap.
                                     skipped++;
-                                    bucket.Skipped++;
                                     continue;
                                 }
 
@@ -2856,31 +2833,24 @@ namespace OutlookAI.Core.Com
                                     out bool sortRefused);
                                 tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
 
-                                // Counted whatever the outcome, and attributed to this
-                                // store: rows lost inside a folder are this store's
-                                // loss, and a folder that then FAILED can still have
-                                // dropped rows before it did.
+                                // Counted whatever the outcome: a folder that then FAILED
+                                // can still have dropped rows before it did.
                                 tally.RowsUnreadable += rowsUnreadable;
-                                bucket.RowsUnreadable += rowsUnreadable;
                                 if (outcome == SweepOutcome.Failed)
                                 {
                                     // A folder whose table could not be read has NO
                                     // freshness coverage - reporting it as swept was a
                                     // lie (section-12 no-silent-caps discipline).
                                     skipped++;
-                                    bucket.Skipped++;
                                     tally.Failed++;
-                                    bucket.Failed++;
                                     continue;
                                 }
 
                                 sweptFolders.Add(label);
-                                bucket.SweptFolders.Add(label);
-                                bucket.Swept++;
+                                tally.StoresRead.Add(storeId);
                                 if (outcome == SweepOutcome.ItemCapped)
                                 {
                                     tally.ItemCapped.Add(label);
-                                    bucket.ItemCapped.Add(label);
                                     if (!sortApplied)
                                     {
                                         // Only where BOTH happened: an unsorted folder
@@ -2888,7 +2858,6 @@ namespace OutlookAI.Core.Com
                                         // sorted folder that hit it lost its oldest end,
                                         // which is exactly what the advice already says.
                                         tally.ItemCappedUnsorted.Add(label);
-                                        bucket.ItemCappedUnsorted.Add(label);
                                     }
                                 }
                             }
@@ -2899,7 +2868,6 @@ namespace OutlookAI.Core.Com
                                 // there but unreadable has no freshness coverage, so it
                                 // stays a skip (absence is handled above, at resolution).
                                 skipped++;
-                                bucket.Skipped++;
                             }
                             finally
                             {
@@ -2918,8 +2886,7 @@ namespace OutlookAI.Core.Com
                     items,
                     sweptFolders,
                     foldersSkipped: skipped,
-                    foldersAbsent: absent,
-                    perStore: buckets.Select(b => b.ToCounters()).ToList());
+                    foldersAbsent: absent);
             });
         }
 
@@ -2954,8 +2921,7 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComMailBrief> items,
             IReadOnlyList<string> sweptFolders,
             int foldersSkipped,
-            int foldersAbsent,
-            IReadOnlyList<ComStoreSweepCounters> perStore)
+            int foldersAbsent)
         {
             return new ComSweepResult(
                 items,
@@ -2965,7 +2931,7 @@ namespace OutlookAI.Core.Com
                 tally.Failed,
                 tally.ItemCapped,
                 foldersAbsent,
-                perStore,
+                tally.StoresRead.ToList(),
                 tally.RowsUnreadable,
                 tally.ItemCappedUnsorted,
                 tally.SortRefused,
@@ -3038,44 +3004,6 @@ namespace OutlookAI.Core.Com
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// One store's running counters while the default-folder sweep walks it.
-        /// </summary>
-        private sealed class StoreSweepBucket
-        {
-            internal StoreSweepBucket(string storeDisplayName, string storeEntryId)
-            {
-                StoreDisplayName = storeDisplayName;
-                StoreEntryId = storeEntryId;
-            }
-
-            internal string StoreDisplayName { get; }
-
-            internal string StoreEntryId { get; }
-
-            internal List<string> SweptFolders { get; } = new List<string>();
-
-            internal List<string> ItemCapped { get; } = new List<string>();
-
-            internal List<string> ItemCappedUnsorted { get; } = new List<string>();
-
-            internal int Swept { get; set; }
-
-            internal int Skipped { get; set; }
-
-            internal int Failed { get; set; }
-
-            internal int Absent { get; set; }
-
-            internal int RowsUnreadable { get; set; }
-
-            internal ComStoreSweepCounters ToCounters()
-            {
-                return new ComStoreSweepCounters(
-                    StoreDisplayName, Swept, Skipped, Failed, Absent, RowsUnreadable, StoreEntryId, SweptFolders, ItemCapped, ItemCappedUnsorted);
-            }
-        }
-
-        /// <summary>
         /// Mutable counters a sweep collects so the caller can report partial coverage
         /// instead of implying complete coverage (section-12 no-silent-caps discipline).
         /// </summary>
@@ -3097,6 +3025,9 @@ namespace OutlookAI.Core.Com
 
             /// <summary>See <see cref="ComSweepResult.FoldersReadWhole"/>.</summary>
             internal List<string> ReadWhole { get; } = new List<string>();
+
+            /// <summary>See <see cref="ComSweepResult.StoresRead"/>.</summary>
+            internal HashSet<string> StoresRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>
             /// Whether the WHOLE sweep's soft budget is spent, so that the walk must stop. Asked at every STORE and FOLDER
@@ -3225,11 +3156,10 @@ namespace OutlookAI.Core.Com
         /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits and
         /// <see cref="FolderWalkDepthGuard"/> levels - see <see cref="DecideSweepWalk"/>). Only mail folders
         /// (DefaultItemType 0) are swept, but non-mail folders still get their subtrees visited, which is precisely why the walk is bounded by folders VISITED rather
-        /// than by folders swept. The store - its name for showing, its id for the counters and for re-opening
+        /// than by folders swept. The store - its name for showing, its id for its window and for re-opening
         /// the hits - is read off the folder. A folder that will not open is one skipped folder.
-        /// Returns the store's counters, still to be filled in.
         /// </summary>
-        private StoreSweepBucket SweepScopedFolderById(
+        private void SweepScopedFolderById(
             dynamic ns,
             string folderEntryId,
             IReadOnlyDictionary<string, DateTime> windows,
@@ -3246,7 +3176,7 @@ namespace OutlookAI.Core.Com
             if (folder == null)
             {
                 skipped++;
-                return new StoreSweepBucket(string.Empty, string.Empty);
+                return;
             }
 
             object? store = null;
@@ -3275,7 +3205,6 @@ namespace OutlookAI.Core.Com
                     WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
                     0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
                     items, sweptFolders, ref skipped, tally);
-                return new StoreSweepBucket(storeName, storeId);
             }
             finally
             {
@@ -3356,6 +3285,7 @@ namespace OutlookAI.Core.Com
                 else
                 {
                     sweptFolders.Add(label);
+                    tally.StoresRead.Add(storeId);
                     if (outcome == SweepOutcome.ItemCapped)
                     {
                         tally.ItemCapped.Add(label);
