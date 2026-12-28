@@ -2347,6 +2347,15 @@ published under the MIT License and stay under it.
   names the SDK each machine's install step must find, and a relative output folder no longer
   breaks the live-tier payload's offline feed check.
 
+- 📝 **The two measurements of drafts with nothing shown are in the repository, with their mistake.**
+  `Docs/research/q223-word-unseen` is the one the maintainer chose from on 2026-12-28: every way that
+  was tried to have Outlook's Word editor with no window seen, on Office LTSC 2024 and 2021, with the
+  results of each run. The way he chose, Outlook's "Message" page, turned out that same day to make
+  mails leave as `winmail.dat`, so it is not used; both files say how the runs missed it.
+  `Docs/research/q223-drafts-without-the-editor` is the other: drafts written as OutlookAI's own HTML,
+  or in a Word of OutlookAI's own, neither of which was built. `Testbed/MEDIA.md` names the Office LTSC
+  2021 medium they were measured with.
+
 - 📝 **The README's section on Outlook's lifetime and tray icon describes the lifetime pin.**
   It was written before pins existed. It now says that the first draft written in an Outlook with no
   window adds one hidden window, which every agent session shares and connecting never adds; that the

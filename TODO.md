@@ -510,11 +510,10 @@
   process of its own, did not repeat it. **The maintainer's answers to Q223, 2026-12-21** (`QUESTIONS.md`
   decision log, two entries): find a way that neither takes the focus nor flashes; no window with a taskbar
   button may stand off the screen, so Outlook's main window parked there is out; and research in depth
-  before anything is built, then explain every way to him. Two streams measure: whether Outlook's editor can
-  be had with no window seen, from outside and through the add-in, or an Outlook started minimised in the
-  ordinary way serves; and whether a draft can be written without that editor, as OutlookAI's own HTML -
-  which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
-  or with a Word that OutlookAI starts itself.
+  before anything is built, then explain every way to him. Both measurements are done (`Docs/research/q223-word-unseen`,
+  `Docs/research/q223-drafts-without-the-editor`). On 2026-12-28 he chose Outlook's "Message" page, which loads Word unseen;
+  the same day it turned out that a draft with that page is sent as `winmail.dat`, so no draft that is kept may have it.
+  **Open:** whether the page on a draft that is thrown away has Outlook hand out the editor of the drafts after it.
 
 - [ ] **update_draft with `display` on, on a draft whose window is open, ends an Outlook started with no
   window, and still answers `displayed: true`** (found 2026-12-21 beside stream N3's part 1, on Office
