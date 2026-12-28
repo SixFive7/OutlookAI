@@ -106,6 +106,16 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.ThreadOutcome"] = Data,
         ["OutlookAI.Core.Services.TuningHealthView"] = Data,
 
+        // The search check's verdicts (question 260), as outlook_health reports them.
+        ["OutlookAI.Core.SearchCheck.SearchCheckView"] = Data,
+        ["OutlookAI.Core.SearchCheck.WindowsSearchView"] = Data,
+        ["OutlookAI.Core.SearchCheck.MailboxCheckView"] = Data,
+        ["OutlookAI.Core.SearchCheck.FolderCheckView"] = Data,
+        ["OutlookAI.Core.SearchCheck.MissingMailsView"] = Data,
+        ["OutlookAI.Core.SearchCheck.MissingMailView"] = Data,
+        ["OutlookAI.Core.SearchCheck.SearchCheckScope"] = Data,
+        ["OutlookAI.Core.SearchCheck.NewMailRead"] = Data,
+
         // The corpus freshness check the Phase-1 fixture runs (LiveCorpusFreshness): parses a manifest
         // file and plans against it. Planning only - the corpus tool's write commands live elsewhere.
         ["OutlookAI.RemediationTools.CorpusFreshness"] = Data,
@@ -158,6 +168,11 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.ListFolders"] = "the list_folders tool: reads a folder tree",
         ["OutlookAI.Core.Services.MailService.FindFolder"] = "the find_folder tool: walks folder trees by reading them and returns candidates; it never acts (Q136 (ii))",
         ["OutlookAI.Core.Services.MailService.Health"] = "the outlook_health tool: reads state; its audit check opens the log for append and writes nothing",
+        ["OutlookAI.Core.Services.MailService.CheckSearch"] =
+            "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state (question 260)",
+        ["OutlookAI.Core.Services.MailService.NewMailOf"] = "turns a sweep already made into arrival times per folder, for the search check",
+        ["OutlookAI.Core.Services.MailService.FindMissingMails"] =
+            "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them (question 260)",
         ["OutlookAI.Core.Com.OutlookProcesses.InThisSession"] =
             "lists this Windows session's OUTLOOK.EXE processes (Process.GetProcessesByName and each one's session id); the "
             + "live tier's watch on Outlook holds them to read their exit codes (stream K2, question 9 (a)) and touches no mail",
@@ -217,7 +232,18 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.SetValue"] =
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
+
+        // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
+        ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
+            "sets how long the ADODB connection this member has just made waits for one question to the Windows Search index, "
+            + "which only answers questions: Windows' own component and never an Outlook object",
     };
+
+    /// <summary>
+    /// What stands before the property's name in an exemption for a late-bound property SET, so that one for a call never
+    /// covers a set.
+    /// </summary>
+    internal const string PropertySet = "set ";
 
     /// <summary>
     /// Test-side methods that name a write-capable MCP tool ONLY to refuse it before anything is sent -

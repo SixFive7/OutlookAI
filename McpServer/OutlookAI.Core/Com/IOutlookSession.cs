@@ -291,5 +291,27 @@ namespace OutlookAI.Core.Com
             string expectedContentHash,
             string? sentOnBehalfOfName,
             out string? error);
+
+        /// <summary>
+        /// How Outlook is connected to Exchange - the profile's primary account and every account - for the search
+        /// check (question 260). Reads two properties per account; opens no store's folders.
+        /// </summary>
+        ComConnectionModes ReadConnectionModes();
+
+        /// <summary>
+        /// Counts the items of the folders a search covers (question 260): one folder, with or without the folders below
+        /// it, or a whole store when <paramref name="folderEntryId"/> is null. It opens no item, and it asks for each
+        /// folder's name, count and id in one call where the folder list (<see cref="ListFolders"/>) takes ten. With
+        /// <paramref name="untilMail"/> it stops at the first mail (<see cref="ComFolderCounts.MailFound"/>): for a mailbox
+        /// the index does not hold, of which only that is asked. Throws when the store or the folder does not open.
+        /// </summary>
+        ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail);
+
+        /// <summary>
+        /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
+        /// <paramref name="skipRows"/> rows are passed over, then at most <paramref name="maxRows"/> are read. No item
+        /// is opened. Throws when no folder has the id.
+        /// </summary>
+        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows);
     }
 }

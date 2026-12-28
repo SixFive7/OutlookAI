@@ -106,10 +106,17 @@ namespace OutlookAI.Core.IndexSearch
 
     /// <summary>
     /// Fallback client: late-bound ADODB COM (the exact path the section-5 probe scripts
-    /// proved on this machine). Only used when the OleDb provider path fails.
+    /// proved on this machine). Used when the OleDb provider path fails, and always for a GROUP ON
+    /// statement: that answers with a column holding each group's own rows, and System.Data.OleDb
+    /// cannot read past it - 80 of 80 tries on the indexed guest on 2026-12-28 ended in a null
+    /// reference inside the library (RowBinding.FreeChapter) or in 0x80040E25 (rows not released).
+    /// ADODB gave the right counts 10 times out of 10, in about a tenth of a second.
     /// </summary>
     public sealed class AdodbIndexClient : IIndexClient
     {
+        /// <summary>ADO's <c>adChapter</c>: a column that holds rows of its own (DataTypeEnum).</summary>
+        private const int AdoChapterType = 136;
+
         /// <inheritdoc />
         public IndexProviderKind Provider => IndexProviderKind.AdodbCom;
 
@@ -121,31 +128,29 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(sql));
             }
 
-            Type connectionType = Type.GetTypeFromProgID("ADODB.Connection")
-                ?? throw new InvalidOperationException("ADODB.Connection ProgID is not registered.");
-            Type recordsetType = Type.GetTypeFromProgID("ADODB.Recordset")
-                ?? throw new InvalidOperationException("ADODB.Recordset ProgID is not registered.");
-
             List<IReadOnlyDictionary<string, object?>> rows = new List<IReadOnlyDictionary<string, object?>>();
             dynamic? connection = null;
             dynamic? recordset = null;
             try
             {
-                connection = Activator.CreateInstance(connectionType)
-                    ?? throw new InvalidOperationException("Failed to create ADODB.Connection.");
+                connection = CreateConnection(commandTimeoutSeconds);
                 connection.Open(OleDbIndexClient.ConnectionString);
 
-                recordset = Activator.CreateInstance(recordsetType)
-                    ?? throw new InvalidOperationException("Failed to create ADODB.Recordset.");
-                recordset.Open(sql, connection);
+                // Through the connection, not a recordset of our own: ADO documents the connection's
+                // CommandTimeout for Execute. The recordset it returns is forward-only and read-only.
+                recordset = connection.Execute(sql);
 
                 dynamic fields = recordset.Fields;
                 int fieldCount = fields.Count;
                 string[] names = new string[fieldCount];
+                bool[] chapter = new bool[fieldCount];
                 for (int i = 0; i < fieldCount; i++)
                 {
                     dynamic field = fields.Item(i);
                     names[i] = (string)field.Name;
+
+                    // A GROUP ON statement's column of rows is not read: nothing here asks for the rows.
+                    chapter[i] = (int)field.Type == AdoChapterType;
                 }
 
                 while (rows.Count < maxRows && !(bool)recordset.EOF)
@@ -153,6 +158,11 @@ namespace OutlookAI.Core.IndexSearch
                     Dictionary<string, object?> row = new Dictionary<string, object?>(fieldCount, StringComparer.OrdinalIgnoreCase);
                     for (int i = 0; i < fieldCount; i++)
                     {
+                        if (chapter[i])
+                        {
+                            continue;
+                        }
+
                         object? value = fields.Item(i).Value;
                         row[names[i]] = value is DBNull ? null : value;
                     }
@@ -168,6 +178,21 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             return rows;
+        }
+
+        /// <summary>
+        /// An unopened connection that carries the statement's time limit, under the same rule as the primary
+        /// client: the caller's own, or the default. Until 2026-12-28 the argument was ignored here and ADO's
+        /// own 30 s stood for every caller, outlook_health's 4 s included.
+        /// </summary>
+        internal static object CreateConnection(int? commandTimeoutSeconds)
+        {
+            Type connectionType = Type.GetTypeFromProgID("ADODB.Connection")
+                ?? throw new InvalidOperationException("ADODB.Connection ProgID is not registered.");
+            dynamic connection = Activator.CreateInstance(connectionType)
+                ?? throw new InvalidOperationException("Failed to create ADODB.Connection.");
+            connection.CommandTimeout = commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds;
+            return connection;
         }
 
         private static void TryCloseAndRelease(dynamic? comObject)
@@ -221,7 +246,9 @@ namespace OutlookAI.Core.IndexSearch
             catch (Exception oleDbError) when (oleDbError is OleDbException || oleDbError is InvalidOperationException || oleDbError is NotSupportedException || oleDbError is PlatformNotSupportedException)
             {
                 AdodbIndexClient adodb = new AdodbIndexClient();
-                int probeRows = adodb.ExecuteRows(probeSql, 1).Count;
+
+                // 30 s, not the default 60: the first way in may have used up its own 60 already.
+                int probeRows = adodb.ExecuteRows(probeSql, 1, 30).Count;
                 report = string.Format(
                     CultureInfo.InvariantCulture,
                     "IndexClient=AdodbCom fallback (OleDb failed: {0}: {1}; ADODB probe rows={2})",

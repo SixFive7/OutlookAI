@@ -223,11 +223,16 @@ namespace OutlookAI.Core.IndexSearch
     public sealed class IndexSearchService
     {
         private readonly IIndexClient _client;
+        private readonly IIndexClient _countingClient;
 
-        /// <summary>Creates a service over an explicit client (tests inject fakes here).</summary>
-        public IndexSearchService(IIndexClient client)
+        /// <summary>
+        /// Creates a service over an explicit client (tests inject fakes here). <paramref name="countingClient"/> runs
+        /// the statement that counts per folder, and is the same client when it is null.
+        /// </summary>
+        public IndexSearchService(IIndexClient client, IIndexClient? countingClient = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
+            _countingClient = countingClient ?? client;
         }
 
         /// <summary>Provider that serves this service's queries.</summary>
@@ -235,11 +240,12 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Creates a service on the auto-selected provider (OleDb primary, ADODB COM
-        /// fallback); <paramref name="providerReport"/> records the choice.
+        /// fallback); <paramref name="providerReport"/> records the choice. The count per folder always
+        /// goes through ADODB, the one of the two that can read it (<see cref="AdodbIndexClient"/>).
         /// </summary>
         public static IndexSearchService CreateDefault(out string providerReport)
         {
-            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport));
+            return new IndexSearchService(IndexClientFactory.CreateAuto(out providerReport), new AdodbIndexClient());
         }
 
         /// <summary>
@@ -457,6 +463,66 @@ namespace OutlookAI.Core.IndexSearch
         /// real profile, and a bound keeps a malformed index from being drained whole.
         /// </summary>
         public const int MaxStoreRoots = 500;
+
+        /// <summary>
+        /// The number of items per folder under <paramref name="scope"/>, by whole folder path, in one statement
+        /// (<see cref="WsSqlBuilder.BuildFolderCounts"/>). <paramref name="cut"/> is true when the index holds more than
+        /// <paramref name="maxFolders"/> folders, and the counts are then not all there. Items that arrived at
+        /// <paramref name="arrivedBeforeUtc"/> or later are left out when it is given.
+        /// </summary>
+        public IReadOnlyList<IndexFolderCount> CountItemsPerFolder(
+            string scope, int maxFolders, out bool cut, int? commandTimeoutSeconds = null, DateTime? arrivedBeforeUtc = null)
+        {
+            if (maxFolders < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxFolders));
+            }
+
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+                _countingClient.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
+            cut = rows.Count > maxFolders;
+            List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
+            foreach (IReadOnlyDictionary<string, object?> row in rows)
+            {
+                row.TryGetValue("System.ItemFolderPathDisplay", out object? path);
+                if (!row.TryGetValue(WsSqlBuilder.FolderCountColumn, out object? total) || total == null)
+                {
+                    throw new InvalidOperationException("Windows Search answered the count per folder without a count.");
+                }
+
+                counts.Add(new IndexFolderCount(path as string, Convert.ToInt64(total, CultureInfo.InvariantCulture)));
+            }
+
+            return counts;
+        }
+
+        /// <summary>
+        /// Every item the index holds of one folder (<see cref="WsSqlBuilder.BuildFolderRows"/>), attachments left out.
+        /// </summary>
+        public IReadOnlyList<IndexFolderRow> ReadFolderRows(string scope, string folderPath, int? commandTimeoutSeconds = null)
+        {
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath), int.MaxValue, commandTimeoutSeconds);
+            List<IndexFolderRow> found = new List<IndexFolderRow>(rows.Count);
+            foreach (IReadOnlyDictionary<string, object?> row in rows)
+            {
+                row.TryGetValue("System.Subject", out object? subject);
+                row.TryGetValue("System.Size", out object? size);
+                found.Add(new IndexFolderRow(
+                    subject as string,
+                    size == null ? (long?)null : Convert.ToInt64(size, CultureInfo.InvariantCulture),
+                    UtcOf(row, "System.Message.DateReceived"),
+                    UtcOf(row, "System.DateModified")));
+            }
+
+            return found;
+        }
+
+        /// <summary>A date column of a row, which Windows Search hands over in UTC without saying so; null when it is empty.</summary>
+        private static DateTime? UtcOf(IReadOnlyDictionary<string, object?> row, string column)
+        {
+            return row.TryGetValue(column, out object? value) && value is DateTime moment ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : (DateTime?)null;
+        }
 
         /// <summary>
         /// The current Windows user's MAPI root in the index, <c>mapi16://{SID}/</c>: Outlook

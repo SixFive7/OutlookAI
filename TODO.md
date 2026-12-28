@@ -1,9 +1,9 @@
 # TODO
 
 - [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
-  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Three parts are left, on branches of their own: what the index,
-  Outlook's search box and Windows Search's state really do, measured on a test machine; the check, which first only
-  reports in `outlook_health`; then the refusals, with the fix that moves unreadable mails to a folder
+  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Two parts are left, on branches of their own: what the index,
+  Outlook's search box and Windows Search's state really do, measured on a test machine; and the refusals, which rest on
+  the check that `outlook_health` reports as `searchCheck`, with the fix that moves unreadable mails to a folder
   "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
   get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
   mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a

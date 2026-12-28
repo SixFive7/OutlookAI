@@ -106,7 +106,7 @@ namespace OutlookAI.Core.Com
     /// Never quits or kills Outlook (S7); may start it when allowed (D17), except while
     /// the OutlookAISetup installer mutex is held.
     /// </summary>
-    public sealed class OutlookComSession : IOutlookSession, IDisposable
+    public sealed partial class OutlookComSession : IOutlookSession, IDisposable
     {
         private const int OlMailItemClass = 43;
 

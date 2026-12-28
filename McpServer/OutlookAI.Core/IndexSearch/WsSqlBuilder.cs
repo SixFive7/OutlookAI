@@ -448,6 +448,41 @@ namespace OutlookAI.Core.IndexSearch
                 + ValidateScope(scope) + "' AND System.ProviderItemID='" + providerItemId + "'";
         }
 
+        /// <summary>The column <see cref="BuildFolderCounts"/> returns each folder's number of items in.</summary>
+        public const string FolderCountColumn = "Total";
+
+        /// <summary>
+        /// Statement counting the items under a scope per folder, one row per folder path
+        /// (<c>System.ItemFolderPathDisplay</c>), in one pass over the index: measured at 0.16 to 0.30 s for
+        /// 270,000 mails (question 260). An attachment is a row of its own without a message class, so the
+        /// class is what keeps a mail counted once. The grouping column has to be in the inner SELECT.
+        /// With <paramref name="arrivedBeforeUtc"/> - a whole second - it leaves out what arrived from then on; an item
+        /// without an arrival time counts either way.
+        /// </summary>
+        public static string BuildFolderCounts(string scope, DateTime? arrivedBeforeUtc = null)
+        {
+            string older = arrivedBeforeUtc == null
+                ? string.Empty
+                : " AND (" + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(arrivedBeforeUtc.Value) + "' OR " + DateReceivedColumn + " IS NULL)";
+            return "GROUP ON " + FolderPathColumn + " AGGREGATE COUNT() AS '" + FolderCountColumn + "' OVER (SELECT " + FolderPathColumn
+                + ", System.ItemUrl FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + MessageClassPresent + older + ")";
+        }
+
+        /// <summary>
+        /// Statement listing the items of ONE folder, by its whole folder path, with what pairs a mail with
+        /// Outlook's own row of it: arrival time, size, subject and last change (question 260). It is asked only by
+        /// the lookup that names a folder's missing mails.
+        /// </summary>
+        public static string BuildFolderRows(string scope, string folderPath)
+        {
+            return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
+                + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath })
+                + " AND " + MessageClassPresent;
+        }
+
+        /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>
+        private const string MessageClassPresent = "System.Message.MessageClass IS NOT NULL";
+
         /// <summary>Statement probing whether any item exists under a scope (TOP 1, URL only).</summary>
         public static string BuildScopeExistenceProbe(string scope)
         {
