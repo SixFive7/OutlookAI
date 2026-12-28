@@ -96,7 +96,7 @@ internal static class TestFolders
     /// <see cref="FolderEntryId"/> (its names: the path split on '/') or <see cref="FolderEntryIdOfNames"/>,
     /// a mail folder nothing refuses. Sets the out slot; <c>FolderNotFound</c> for an id it never made.
     /// </summary>
-    internal static ComFolderDetail? Describe(object?[]? args, string? storeEntryId = null)
+    internal static ComFolderDetail? Describe(object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false)
     {
         string entryId = (args?[0] as string) ?? string.Empty;
         if (!Known.TryGetValue(entryId, out (string Store, string[] Names) folder))
@@ -117,7 +117,7 @@ internal static class TestFolders
         string[] segments = folder.Names;
         return new ComFolderDetail(
             entryId, segments[^1], segments, folder.Store, storeEntryId, RootEntryId(folder.Store),
-            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget: null);
+            defaultItemType: 0, itemCount: 1, unreadCount: 0, isStoreRoot: false, refusedAsTarget: null, holdsMailToSend: holdsMailToSend);
     }
 
     private static string EntryId(string store, uint nid)

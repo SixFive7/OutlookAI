@@ -54,6 +54,29 @@ public sealed class SendConfirmationTests
         Assert.Equal(ApprovalCodeFit.Fits, UserApproval.Check(code, DraftA, HashA));
     }
 
+    /// <summary>Send and fix_search ask here whether a call may go ahead, so that the two never differ (question 260).</summary>
+    [Theory]
+    [InlineData("fits", null, "confirm_token", null)]
+    [InlineData("changed", null, null, ApprovalCodeFit.Changed)]
+    [InlineData("another", null, null, ApprovalCodeFit.NotForThis)]
+    [InlineData(null, "do it", "user_direction", null)]
+    [InlineData("fits", "do it", "confirm_token+user_direction", null)]
+    [InlineData("changed", "do it", "user_direction", ApprovalCodeFit.Changed)]
+    [InlineData("another", "do it", "user_direction", ApprovalCodeFit.NotForThis)]
+    public void TheUsersWordsDecide_AndACodeAloneHasToFit(string? code, string? words, string? by, ApprovalCodeFit? misfit)
+    {
+        string? given = code switch
+        {
+            "fits" => UserApproval.CodeFor(DraftA, HashA),
+            "changed" => UserApproval.CodeFor(DraftA, HashB),
+            "another" => UserApproval.CodeFor(DraftB, HashA),
+            _ => null,
+        };
+
+        UserApproval.Answer answer = UserApproval.Decide(given, words, DraftA, HashA);
+        Assert.Equal((by, misfit), (answer.By, answer.CodeMisfit));
+    }
+
     [Fact]
     public void TheCode_OfADraftThatChangedSince_IsToldApartFromAnotherDraftsCode()
     {

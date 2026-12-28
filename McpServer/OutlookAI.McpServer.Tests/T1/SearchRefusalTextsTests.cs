@@ -45,7 +45,7 @@ public sealed class SearchRefusalTextsTests
     }
 
     /// <summary>A mailbox of 100 mails in one folder, of which so many are missing.</summary>
-    private static MailboxStanding Missing(SearchVerdict verdict, WindowsSearchCondition windows, int missing, string name = Mailbox, TimeSpan stood = default)
+    private static MailboxStanding Missing(SearchVerdict verdict, WindowsSearchCondition windows, int missing, string name = Mailbox, TimeSpan stood = default, bool mailToSend = false)
     {
         FolderVerdict folder = new("Inbox/Offers", new[] { FolderEntryId }, 100, 100 - missing, verdict, stood);
         List<MissingMailView> mails = Enumerable.Range(1, missing)
@@ -53,7 +53,7 @@ public sealed class SearchRefusalTextsTests
         return new MailboxStanding(
             new MailboxVerdict(Box(name), verdict, new[] { folder }), verdict, folder,
             verdict == SearchVerdict.UnreadableMails ? new MissingMailsView { Missing = mails } : null,
-            SearchRemedies.For(verdict, null, windows), mailsMissing: missing, folderMissing: missing, foldersNotComplete: new[] { FolderEntryId });
+            SearchRemedies.For(verdict, null, windows, mailToSend), mailsMissing: missing, folderMissing: missing, foldersNotComplete: new[] { FolderEntryId });
     }
 
     /// <summary>What every refusal has: how it starts, one of the ways on, plain characters, and only offers the table of remedies has.</summary>
@@ -200,6 +200,20 @@ public sealed class SearchRefusalTextsTests
         Assert.Contains("the folder 'Not searchable' at the top of the same mailbox", refused.Message, StringComparison.Ordinal);
         Assert.Contains("Nothing is deleted", refused.Message, StringComparison.Ordinal);
         Assert.Equal(FolderId, refused.Refusal.Repair!.Arguments["folder_id"]);
+    }
+
+    [Theory]
+    [InlineData(1, "In Outlook the user can send or delete it.")]
+    [InlineData(2, "In Outlook the user can send or delete them.")]
+    public void UnreadableMailsThatAreStillToBeSent_AreNotOfferedToBeMoved(int missing, string says)
+    {
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, Missing(SearchVerdict.UnreadableMails, WindowsSearchCondition.Done, missing, mailToSend: true));
+        SearchRemedy remedy = SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done, mailToSend: true)!;
+        Assert.Equal(("unreadableMails", null, LeavingOut.AtOnce), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
+        Reads(refused, remedy);
+        Assert.Contains("a mail moved out of the Outbox is never sent. " + says, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Not searchable", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

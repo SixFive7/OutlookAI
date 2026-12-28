@@ -13,7 +13,7 @@ namespace OutlookAI.Core.Services.SearchFixes
     /// </summary>
     internal sealed class KeepAllMail : ISearchFix
     {
-        /// <summary>Not known, and said wherever the repair is spoken of: it was measured that Outlook takes the setting over, not what it then does.</summary>
+        /// <summary>Said before the yes and after it: it was measured that Outlook takes the setting over, not what it then does.</summary>
         internal const string NotMeasured =
             "Whether Outlook really downloads the older mail after this change was never measured.";
 
@@ -99,7 +99,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     return Outcome("done", "The account of " + name + " is set to keep all its mail on this PC" + Before(written) + ". The user has to restart Outlook now. " + AfterTheRestart);
                 case AccountOfflinePeriodOutcome.HalfWritten:
                 case AccountOfflinePeriodOutcome.ReadBackMismatch:
-                    return Outcome("partly_done", written.Message + " The user should look at the setting in Outlook: " + ByHand);
+                    return Outcome("partly_done", written.Message + " The user should set it in Outlook instead. " + ByHand);
                 default:
                     throw NotDone(store, "notWritten", written.Message + " " + ByHand);
             }

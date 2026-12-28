@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using OutlookAI.Core.Com;
@@ -91,7 +92,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 Fix = Name,
                 Status = all ? "done" : "partly_done",
-                Message = SearchRefusalTexts.Count(moved, "mail") + (all ? string.Empty : " of " + SearchRefusalTexts.Count(mails.Count, "mail"))
+                Message = (all ? string.Empty : moved.ToString("N0", CultureInfo.InvariantCulture) + " of ") + SearchRefusalTexts.Count(mails.Count, "mail")
                     + (moved == 1 ? " was" : " were") + " moved from " + where + " to the folder " + Aside + " at the top of the same mailbox" + madeNow
                     + ". Searches leave that folder out and say how many mails stand in it."
                     + (all ? string.Empty : " In 'moved', 'error' says of each of the others why it was not, or what is not known of it.")

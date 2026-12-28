@@ -6,6 +6,7 @@ using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.Services.SearchFixes;
 using OutlookAI.McpServer.Tests.T1;
 
 namespace OutlookAI.McpServer.Tests;
@@ -65,6 +66,9 @@ internal sealed class SearchWorld
 
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
+
+        /// <summary>Whether mail stands here that is still to be sent, as Outlook says; null when it does not say.</summary>
+        internal bool? HoldsMailToSend { get; set; } = false;
 
         internal List<Mail> InOutlook { get; } = new();
 
@@ -135,12 +139,28 @@ internal sealed class SearchWorld
     /// <summary>
     /// Called before every step with its name and how often it was taken: <c>sweep</c> (new mail read from Outlook),
     /// <c>folders</c> (a mailbox's folders counted in Outlook), <c>count</c> (the index counted per folder), <c>search</c>,
-    /// <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index).
+    /// <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index), <c>make</c> (a folder made)
+    /// and <c>move</c> (one mail moved).
     /// </summary>
     internal Action<string, int>? Before { get; set; }
 
     /// <summary>Outlook does not run and does not start.</summary>
     internal bool OutlookIsGone { get; set; }
+
+    /// <summary>Why Outlook makes no folder, in the words of the session; null when it does.</summary>
+    internal string? FolderRefused { get; set; }
+
+    /// <summary>Why Outlook does not move a mail, in the words of the session; null when it does. It can throw, as the session does.</summary>
+    internal Func<Mail, string?> MoveRefused { get; set; } = _ => null;
+
+    /// <summary>The Windows Search service, for the repair that restarts it.</summary>
+    internal WindowsSearchServiceInMemory WindowsSearchService { get; } = new();
+
+    /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
+    internal FakeProfile Profile { get; } = new();
+
+    /// <summary>The accounts that wait for a restart of Outlook after that repair.</summary>
+    internal OfflinePeriodChangesInMemory PeriodChanges { get; } = new();
 
     /// <summary>How often each step was taken.</summary>
     internal Dictionary<string, int> Steps { get; } = new();
@@ -278,6 +298,14 @@ internal sealed class SearchWorld
             SearchCheckClock = () => Now,
         };
         service.LeftOut = leftOut ?? service.LeftOut;
+
+        // A repair reaches this scene and never the PC: no registry, no service, no prompt.
+        service.SearchFixes = service.SearchFixes.Select(fix => fix.Name switch
+        {
+            SearchFixNames.RestartWindowsSearch => new RestartWindowsSearch(service, WindowsSearchService),
+            SearchFixNames.KeepAllMail => new KeepAllMail(service, Profile, PeriodChanges),
+            _ => fix,
+        }).ToList();
         return service;
     }
 
@@ -308,7 +336,12 @@ internal sealed class SearchWorld
                 ? throw new OutlookUnavailableException("Outlook is not running and could not be started.")
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
-                TestFolders.Describe(args, _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0])?.Mailbox.StoreEntryId));
+            {
+                Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0]);
+                return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend);
+            });
+            s.Answering(nameof(IOutlookSession.TryCreateFolder), args => MakeFolder(args!));
+            s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move(args!));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
                 _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[1], (bool)args[2]!, (bool)args[4]!));
@@ -344,6 +377,43 @@ internal sealed class SearchWorld
         return new ComFolderRows(
             mails.Skip(skip).Take(most).Select(m => new ComFolderRow(m.EntryId, m.Subject, "IPM.Note", m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
             mails.Count > skip + most);
+    }
+
+    /// <summary>A folder at the top of a mailbox: made, or the id of the one that is there. The last argument is the reason, as in the session.</summary>
+    private ComFolderDetail? MakeFolder(object?[] args)
+    {
+        Step("make");
+        Mailbox mailbox = _mailboxes.Single(m => TestFolders.RootEntryId(m.Name) == (string)args[0]!);
+        string name = (string)args[1]!;
+        Folder? there = mailbox.Folders.FirstOrDefault(f => string.Equals(f.Path, name, StringComparison.OrdinalIgnoreCase));
+        args[2] = FolderRefused ?? (there == null ? null : "FolderExists:" + there.EntryId);
+        return args[2] == null ? TestFolders.Describe(new object?[] { mailbox.Holding(this, name, 0).EntryId, null }, mailbox.StoreEntryId) : null;
+    }
+
+    /// <summary>One mail to another folder, where it has another id, as in Outlook. The index knows nothing of it.</summary>
+    private ComMoveItemResult? Move(object?[] args)
+    {
+        Step("move");
+        List<Folder> folders = _mailboxes.SelectMany(m => m.Folders).ToList();
+        Folder? from = folders.FirstOrDefault(f => f.InOutlook.Any(m => m.EntryId == (string)args[0]!));
+        if (from == null)
+        {
+            args[3] = "ItemNotFound";
+            return null;
+        }
+
+        Mail mail = from.InOutlook.Single(m => m.EntryId == (string)args[0]!);
+        args[3] = MoveRefused(mail);
+        if (args[3] != null)
+        {
+            return null;
+        }
+
+        Folder to = folders.Single(f => f.EntryId == (string)args[2]!);
+        from.InOutlook.Remove(mail);
+        Mail moved = Put(to, mail.Subject, mail.ReceivedUtc, mail.Body, size: mail.Size);
+        return new ComMoveItemResult(
+            mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, Array.Empty<string>(), from.EntryId, to.EntryId);
     }
 
     /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it.</summary>
