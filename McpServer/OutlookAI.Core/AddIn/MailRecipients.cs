@@ -47,21 +47,9 @@ namespace OutlookAI.Core.AddIn
                     try
                     {
                         recipient = collection[i];
-                        dynamic r = (dynamic)recipient!;
-                        int type = 1;
-                        try
-                        {
-                            type = (int)r.Type;
-                        }
-                        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                        {
-                        }
-
-                        string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
-                        string? name = TryGetString(() => (string?)r.Name);
-                        string? address = TryGetSmtpAddress(recipient!) ?? TryGetString(() => (string?)r.Address);
-                        recipients.Add(new ComRecipientInfo(kind, name, address));
-                        if (name == null && address == null)
+                        ComRecipientInfo read = ReadOne(recipient!);
+                        recipients.Add(read);
+                        if (read.Name == null && read.Address == null)
                         {
                             unread++;
                         }
@@ -88,6 +76,25 @@ namespace OutlookAI.Core.AddIn
             }
 
             return recipients;
+        }
+
+        /// <summary>One recipient, which is also what Outlook gives for a member of a contact group; a name or an address that does not read is null.</summary>
+        internal static ComRecipientInfo ReadOne(object recipient)
+        {
+            dynamic r = recipient;
+            int type = 1;
+            try
+            {
+                type = (int)r.Type;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+            }
+
+            string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
+            string? name = TryGetString(() => (string?)r.Name);
+            string? address = TryGetSmtpAddress(recipient) ?? TryGetString(() => (string?)r.Address);
+            return new ComRecipientInfo(kind, name, address);
         }
 
         /// <summary>

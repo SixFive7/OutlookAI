@@ -475,11 +475,11 @@ public sealed class SearchCheckTests
         /// <summary>Its properties are asked of the folder itself.</summary>
         public WalkedFolder PropertyAccessor => this;
 
-        /// <summary>Name, count, whether it has folders, id and container class.</summary>
+        /// <summary>Name, count, whether it has folders, id, container class, whether it is hidden, and its type.</summary>
         public object[] GetProperties(object[] names)
         {
             _whenRead?.Invoke();
-            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note" };
+            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note", false, 1 };
         }
     }
 

@@ -151,6 +151,12 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>Where the store's Deleted Items is, for a walk that leaves out what lies under it and for a delete that moves there.</summary>
+        public static OutlookComSession.DefaultFolderResolution DeletedItems(ISpecialFolderStore store, out string? entryId)
+        {
+            return ResolveEntryId(store ?? throw new ArgumentNullException(nameof(store)), SpecialFolders.OlFolderDeletedItems, out entryId);
+        }
+
         /// <summary>
         /// One special folder's EntryID, looked up without creating the folder; the folder itself
         /// is released here. A folder that resolves but will not say its EntryID is
