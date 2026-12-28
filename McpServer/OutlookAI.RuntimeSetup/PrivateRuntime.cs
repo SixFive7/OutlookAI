@@ -66,7 +66,16 @@ namespace OutlookAI.RuntimeSetup
         private static readonly TimeSpan SilenceLimit = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(20);
 
-        /// <summary>What setup reads from the exit code. The log says which of the two ways 0 came about.</summary>
+        /// <summary>
+        /// The claim a run takes, one at a time: setup, the add-in at an Outlook start, and the add-in of an Outlook that
+        /// was closed and opened again while the first run still downloads. A second one waits, and finds the runtime there.
+        /// </summary>
+        public const string ClaimName = @"Local\OutlookAI.RuntimeSetup";
+
+        /// <summary>How long a run waits for another one: longer than that one can take.</summary>
+        private static readonly TimeSpan ClaimWait = RunTimeout + TimeSpan.FromMinutes(5);
+
+        /// <summary>What setup, and the add-in's <see cref="RuntimeSetupTool.Sentence"/>, read from the exit code. The log says which of the two ways 0 came about.</summary>
         public enum ExitCode
         {
             Ready = 0,
@@ -131,7 +140,7 @@ namespace OutlookAI.RuntimeSetup
         }
 
         /// <summary>The log of the last run, beside the runtime folder: <c>dotnet-setup.log</c>.</summary>
-        public static string LogPath(string root) => root + "-setup.log";
+        public static string LogPath(string root) => root + ServerDotnetRuntime.SetupLogSuffix;
 
         /// <summary>The prefix of a work folder's name, beside the runtime folder: <c>dotnet.setup-</c>.</summary>
         public static string WorkFolderPrefix(string root) => Path.GetFileName(root) + ".setup-";
@@ -152,8 +161,14 @@ namespace OutlookAI.RuntimeSetup
         public static ExitCode Run(string? from, string root)
         {
             PrivateRuntime? runtime = null;
+            IDisposable? claim = null;
             try
             {
+                // Before the log is opened, which is the other run's while it goes: without the claim this one leaves no line.
+                claim = ProcessClaim.Take(ClaimName, ClaimWait);
+                if (claim == null)
+                    return ExitCode.Failed;
+
                 using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // Fetch holds the limits
                 runtime = new PrivateRuntime(root, Package.Pinned, HttpDownload(http));
                 using var cancel = new CancellationTokenSource(RunTimeout);
@@ -170,6 +185,7 @@ namespace OutlookAI.RuntimeSetup
             finally
             {
                 runtime?.Dispose();
+                claim?.Dispose();
             }
         }
 

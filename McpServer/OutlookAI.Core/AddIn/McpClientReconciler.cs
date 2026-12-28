@@ -86,15 +86,33 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The product's pass for a given install folder - setup's helper, which knows its own.</summary>
         public static McpClientReconcileResult Run(McpClientPass pass, string? installDir)
         {
+            // Before the claim: a download can take minutes, and a switch used in OutlookAI Settings meanwhile must not wait for it.
+            string? lastTry = SetUpMissingRuntime(pass, installDir, ServerDotnetRuntime.IsAvailable, helper => RuntimeSetupTool.Run(helper, RuntimeSetupTool.Wait));
             return Reconcile(pass, installDir, installDir == null ? null : RegisterAiTool.Under(installDir), ServerDotnetRuntime.IsAvailable,
                 McpClientSettingsStore.Read, (client, owed) => McpClientSettingsStore.WriteRemovalOwed(client, owed), () => DateTime.UtcNow,
-                McpClientRecord.Write, new RegistryMcpClientStatusStore(), ClaimAcrossProcesses);
+                McpClientRecord.Write, new RegistryMcpClientStatusStore(), wait => ProcessClaim.Take(ClaimName, wait), lastTry);
+        }
+
+        /// <summary>
+        /// Puts the mail server's runtime in place at an Outlook start where it is missing, by the helper setup runs
+        /// (<see cref="RuntimeSetupTool"/>): setup could not, or was cut off, and nothing else tries before the next
+        /// release. Not in setup's own passes, which follow setup's own run of the helper, nor in OutlookAI Settings,
+        /// where a person waits for an answer.
+        /// </summary>
+        /// <param name="setUp">Runs the helper at this path and says what became of it, or null when the runtime is there.</param>
+        /// <returns>What became of the try, for the pass to say, or null.</returns>
+        public static string? SetUpMissingRuntime(McpClientPass pass, string? installDir, Func<bool> runtimeAvailable, Func<string, string?> setUp)
+        {
+            if (pass != McpClientPass.Launch || installDir == null || runtimeAvailable())
+                return null;
+            return setUp(RuntimeSetupTool.PathUnder(installDir));
         }
 
         /// <summary>
         /// The pass itself, with everything it touches handed in, so T1 runs it against a fake RegisterAI. The settings
         /// are read once the claim is held, so that a pass that waited does not undo a switch used meanwhile. Never throws.
         /// </summary>
+        /// <param name="lastTry">What became of the try to set the runtime up just before (<see cref="SetUpMissingRuntime"/>), or null.</param>
         public static McpClientReconcileResult Reconcile(
             McpClientPass pass,
             string? installDir,
@@ -105,7 +123,8 @@ namespace OutlookAI.Core.AddIn
             Func<DateTime> utcNow,
             Action<McpClientReconcileResult> record,
             IMcpClientStatusStore store,
-            Func<TimeSpan, IDisposable?> claim)
+            Func<TimeSpan, IDisposable?> claim,
+            string? lastTry = null)
         {
             var run = new PassRun(pass, utcNow);
             try
@@ -119,7 +138,7 @@ namespace OutlookAI.Core.AddIn
                         return Finish(run, record);
                     }
 
-                    Work(run, installDir, tool, runtimeAvailable, settings, removalOwed);
+                    Work(run, installDir, tool, () => runtimeAvailable() ? null : ServerDotnetRuntime.MissingText(lastTry), settings, removalOwed);
                     if (run.Reading == null)
                         store.Forget();
                     else
@@ -135,7 +154,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The pass, once the claim is held. Never throws.</summary>
-        private static void Work(PassRun run, string? installDir, IRegisterAi? tool, Func<bool> runtimeAvailable, Func<McpClientSettings> settings, Action<string, bool> removalOwed)
+        private static void Work(PassRun run, string? installDir, IRegisterAi? tool, Func<string?> runtimeMissing, Func<McpClientSettings> settings, Action<string, bool> removalOwed)
         {
             try
             {
@@ -157,7 +176,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    Bring(run, installDir!, tool, runtimeAvailable, settings(), removalOwed);
+                    Bring(run, installDir!, tool, runtimeMissing, settings(), removalOwed);
                 }
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
@@ -168,7 +187,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Brings every app to the settings.</summary>
-        private static void Bring(PassRun run, string installDir, IRegisterAi tool, Func<bool> runtimeAvailable, McpClientSettings settings, Action<string, bool> removalOwed)
+        private static void Bring(PassRun run, string installDir, IRegisterAi tool, Func<string?> runtimeMissing, McpClientSettings settings, Action<string, bool> removalOwed)
         {
             // A switch can be older than the RegisterAI beside it, and newer: only an app this one knows may be named.
             var off = new List<string>();
@@ -183,7 +202,7 @@ namespace OutlookAI.Core.AddIn
                 off.AddRange(settings.SwitchedOff.Where(id => known!.Contains(id, StringComparer.Ordinal)));
             }
 
-            bool registering = CanRegister(run, installDir, runtimeAvailable);
+            bool registering = CanRegister(run, installDir, runtimeMissing);
             RegisterAiDocument? answer = null;
             if (registering)
                 answer = run.Ask(tool, McpClientRegistrar.RegisterArguments(installDir, HarnessArguments(off).Concat(RegisterAiOptions.Approval(settings))));
@@ -214,7 +233,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Whether there is a mail server to register and a runtime for it; why not is said in the pass.</summary>
-        private static bool CanRegister(PassRun run, string installDir, Func<bool> runtimeAvailable)
+        private static bool CanRegister(PassRun run, string installDir, Func<string?> runtimeMissing)
         {
             string server = McpClientRegistrar.ServerPathUnder(installDir);
             if (!File.Exists(server))
@@ -223,10 +242,10 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
 
-            if (!runtimeAvailable())
+            string? missing = runtimeMissing();
+            if (missing != null)
             {
-                run.Trouble(McpClientOutcome.NotAttempted, "The .NET 11 runtime the mail server needs is not installed, so OutlookAI did not register it where it could not start. "
-                    + "Running the OutlookAI installer again sets the runtime up, and then registers it.");
+                run.Trouble(McpClientOutcome.NotAttempted, missing);
                 return false;
             }
 
@@ -352,55 +371,5 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The claim across processes: a named mutex, held by the thread that runs the reconcile, or null when another holds it past the wait.</summary>
-        public static IDisposable? ClaimAcrossProcesses(TimeSpan wait)
-        {
-            var mutex = new Mutex(false, ClaimName);
-            bool owned;
-            try
-            {
-                owned = mutex.WaitOne(wait);
-            }
-            catch (AbandonedMutexException)
-            {
-                // A process that held it ended without letting go; the claim is this one's now.
-                owned = true;
-            }
-
-            if (!owned)
-            {
-                mutex.Dispose();
-                return null;
-            }
-
-            return new MutexClaim(mutex);
-        }
-
-        private sealed class MutexClaim : IDisposable
-        {
-            private Mutex? _mutex;
-
-            public MutexClaim(Mutex mutex)
-            {
-                _mutex = mutex;
-            }
-
-            public void Dispose()
-            {
-                Mutex? mutex = Interlocked.Exchange(ref _mutex, null);
-                if (mutex == null)
-                    return;
-                try
-                {
-                    mutex.ReleaseMutex();
-                }
-                catch (ApplicationException)
-                {
-                    // Not owned by this thread any more; nothing to give back.
-                }
-
-                mutex.Dispose();
-            }
-        }
     }
 }

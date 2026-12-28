@@ -1704,7 +1704,10 @@ published under the MIT License and stay under it.
   and the installer no longer installs a .NET runtime for the whole machine. On every install and
   every silent update it downloads Microsoft's runtime package, about 40 MB, checks its length and
   SHA-512 against what Microsoft publishes, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`;
-  once the runtime is there, it downloads nothing. It is .NET 11.0.1, Microsoft's security release
+  once the runtime is there, it downloads nothing. Where it could not be fetched, because the PC had
+  no network just after Outlook closed, say, the add-in fetches it at every Outlook start until it is
+  there, and then registers the server; OutlookAI Settings and `outlook_health` say what is missing
+  meanwhile. It is .NET 11.0.1, Microsoft's security release
   of 8 December 2026. A silent update used to skip the runtime,
   because installing it for the whole machine needed an administrator's answer. The installer stays
   under the updater's 50 MB limit, since the runtime is never inside it. On a machine without

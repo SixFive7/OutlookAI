@@ -207,6 +207,10 @@ end;
 // server is stopped this way simply spawn a fresh one on their next mail call; nothing is
 // persisted in the server process, so no state is lost. Best effort throughout: a machine
 // where this fails still gets the normal in-use handling from CloseApplications.
+//
+// The third name is the helper that sets up the server's .NET runtime, which the add-in starts
+// itself when setup could not: it can still be downloading after Outlook has closed. Stopped
+// half-way it leaves a work folder, which setup's own run of it removes before it starts over.
 procedure StopRunningMcpServers;
 var
   ResultCode: Integer;
@@ -217,7 +221,7 @@ begin
   if AppDir = '' then
     exit;
 
-  // Both image names, still matched by path under {app} so a developer build running
+  // Every image name, still matched by path under {app} so a developer build running
   // from a source tree is left alone. The COM host is stopped FIRST: stopping the parent
   // first would orphan it briefly, and an orphan still holds the file we are about to
   // replace.
@@ -230,7 +234,7 @@ begin
   // in-use handling from CloseApplications takes over, which is the same best-effort
   // outcome every other failure here already has.
   CmdLine := 'try { Get-CimInstance Win32_Process -OperationTimeoutSec 30 '
-    + '| Where-Object { ($_.Name -eq ''OutlookAI.ComHost.exe'' -or $_.Name -eq ''OutlookAI.McpServer.exe'') '
+    + '| Where-Object { ($_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''OutlookAI.RuntimeSetup.exe'') '
     + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + AppDir + ''', '
     + '[StringComparison]::OrdinalIgnoreCase) } '
     + '| Sort-Object { if ($_.Name -eq ''OutlookAI.ComHost.exe'') { 0 } else { 1 } } '
@@ -512,7 +516,8 @@ end;
 // (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went; its log,
 // {localappdata}\OutlookAI\dotnet-setup.log, says why. A failure is reported on an interactive
 // install and logged on a silent one - the add-in works without the mail server, OutlookAI
-// Settings says what is missing, and the next install or update tries again.
+// Settings says what is missing, and the add-in runs this same helper at every Outlook start until
+// the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
 // The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the
 // command line would read it as an escaped quote.
 procedure SetUpServerRuntime;
@@ -561,7 +566,8 @@ begin
     MsgBox('The .NET runtime the mail server needs could not be set up. ' + Reason + #13#10 + #13#10 +
       'The Outlook add-in will still work. The mail server that lets AI agents' + #13#10 +
       'search and read your mail needs it, and will not start without it.' + #13#10 + #13#10 +
-      'Run the installer again to retry, or install the .NET 11 runtime from:' + #13#10 +
+      'OutlookAI tries again at every Outlook start. You can also run the' + #13#10 +
+      'installer again, or install the .NET 11 runtime from:' + #13#10 +
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 

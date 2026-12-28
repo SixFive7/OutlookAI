@@ -740,6 +740,51 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(McpClientOutcome.NotAttempted, off.Problem!.Outcome);
     }
 
+    /// <summary>Only an Outlook start sets a missing runtime up; setup's passes follow setup's own try, and a person waits for Settings'.</summary>
+    [Theory]
+    [InlineData(McpClientPass.Launch, false, true)]
+    [InlineData(McpClientPass.Launch, true, false)]
+    [InlineData(McpClientPass.Install, false, false)]
+    [InlineData(McpClientPass.Update, false, false)]
+    [InlineData(McpClientPass.Settings, false, false)]
+    [InlineData(McpClientPass.Uninstall, false, false)]
+    public void AnOutlookStartSetsAMissingRuntimeUp(McpClientPass pass, bool available, bool setsUp)
+    {
+        using var install = new Install();
+        var ran = new List<string>();
+        string? SetUp(string helper)
+        {
+            ran.Add(helper);
+            return "The last try could not download it.";
+        }
+
+        string? lastTry = McpClientReconciler.SetUpMissingRuntime(pass, install.Dir, () => available, SetUp);
+
+        Assert.Equal(setsUp ? new[] { Path.Combine(install.Dir, "RuntimeSetup", "OutlookAI.RuntimeSetup.exe") } : Array.Empty<string>(), ran);
+        Assert.Equal(setsUp ? "The last try could not download it." : null, lastTry);
+        Assert.Null(McpClientReconciler.SetUpMissingRuntime(pass, null, () => false, SetUp));
+    }
+
+    [Fact]
+    public void WhileTheRuntimeIsMissing_ThePassAndTheHealthToolSayWhatIsMissingAndWhatOutlookAIDoes()
+    {
+        using var install = new Install();
+        var recorded = new List<McpClientReconcileResult>();
+
+        McpClientReconcileResult failed = McpClientReconciler.Reconcile(McpClientPass.Launch, install.Dir, new SimulatedRegisterAi(), () => false, () => Defaults, (_, _) => { },
+            () => Now, recorded.Add, new MemoryStore(), _ => new Claim(), "The last try could not download it.");
+
+        Assert.Equal(".NET 11 runtime", failed.Problem!.Detail.Substring(4, 15));
+        Assert.Contains("no AI app can start the server. The last try could not download it. OutlookAI fetches it, about 40 MB, at every Outlook start", failed.Problem.Detail, StringComparison.Ordinal);
+        Assert.Contains(@"%LOCALAPPDATA%\OutlookAI\dotnet-setup.log", failed.Problem.Detail, StringComparison.Ordinal);
+        Assert.Same(failed, Assert.Single(recorded));
+
+        Assert.Equal(ServerDotnetRuntime.MissingText(), HealthReporting.MissingRuntime(install.Dir, () => false));
+        Assert.Null(HealthReporting.MissingRuntime(install.Dir, () => true));
+        Assert.Null(HealthReporting.MissingRuntime(null, () => false));
+        Assert.Null(HealthReporting.MissingRuntime(@"C:\Users\<user>\nowhere", () => false));
+    }
+
     [Fact]
     public void NoRegisterAiNoInstallAndAClaimSomebodyHoldsAskNothing_AndSayWhy()
     {

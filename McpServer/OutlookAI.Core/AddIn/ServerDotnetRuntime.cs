@@ -82,6 +82,21 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// What a person reads while <see cref="IsAvailable"/> is false, in OutlookAI Settings and in outlook_health.
+        /// </summary>
+        /// <param name="lastTry">What became of the try just made, one sentence (<see cref="RuntimeSetupTool.Run"/>), or null.</param>
+        public static string MissingText(string? lastTry = null)
+        {
+            return "The .NET " + Major + " runtime that OutlookAI's mail server needs is not on this PC, so no AI app can start the server. "
+                + (lastTry == null ? "" : lastTry + " ")
+                + "OutlookAI fetches it, about 40 MB, at every Outlook start until it is there; running the OutlookAI installer again does so too. "
+                + @"The log is %LOCALAPPDATA%\OutlookAI\" + FolderName + SetupLogSuffix + ".";
+        }
+
+        /// <summary>What the name of the setup helper's log adds to the runtime folder's: <c>dotnet-setup.log</c>, beside it.</summary>
+        public const string SetupLogSuffix = "-setup.log";
+
+        /// <summary>
         /// True when the machine-wide .NET holds some Microsoft.NETCore.App of <see cref="Major"/>:
         /// the server's roll-forward (Minor) takes a newer 11.x but never a 12.x or a 10.x. Probes the
         /// folders, because the <c>sharedfx</c> registry key is absent on machines that do have the
