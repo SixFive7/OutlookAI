@@ -11,6 +11,7 @@ using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
 
@@ -179,48 +180,34 @@ public static partial class OutlookTools
     // landed mid-word inside DEGRADED RESULTS, taking the rest of that instruction plus the
     // folder-scope and results sections with it. What stays here is what a
     // caller needs BEFORE the call (purpose, matching semantics) plus the one thing that is
-    // a shipped behaviour the agent must act on (degraded=true is a SUCCESS the user has to
-    // be told about). Everything that describes the ANSWER moved to where the answer already
-    // reports it - the advice/scope/sweep blocks - and everything that is per-argument
+    // a shipped behaviour the agent must act on (a search refuses when mail could be missing,
+    // question 260). Everything that describes the ANSWER moved to where the answer already
+    // reports it - its advice - and everything that is per-argument
     // how-to-call detail moved onto the arguments. The same measurement showed the cut is
     // PER STRING with no per-tool bucket, so that move really did buy room rather than
     // shuffling text between two halves of one budget; the arguments carry their own budget,
     // which is a house limit rather than a client one. DescriptionBudgetCiTests measures all
     // of it from the wire.
     //
-    // DEGRADED RESULTS was rewritten when freshness gained its third value: it used to
-    // state degraded=true and freshness="index-only" as one fact, which stopped being true
-    // the moment a sweep that RAN but covered part of its scope also earned degraded=true.
-    // A sentence that pairs the flag with one specific value teaches the agent to read the
-    // value instead of the flag, so it now leads with what the flag MEANS and lists the two
-    // values under it. Rewritten inside the existing budget, not on top of it: the paragraph
-    // paid for the new state by dropping the parenthetical listing Outlook's states, which
-    // advice already spells out at runtime, and two words elsewhere. Measured from the wire
-    // at 1798 before and 1791 after.
+    // ANSWER OR REFUSAL took the place of FRESHNESS and DEGRADED RESULTS on 2026-12-28 (question
+    // 260): an answer is complete or there is none, so nothing of it is left to be weighed.
     [McpServerTool(Name = "search")]
     [Description("Search locally indexed Outlook mail across all accounts, folders and delegate mailboxes. "
-        + "Sub-second and cheap: iterate with refined terms instead of pulling large result sets.\n\n"
+        + "Cheap: iterate with refined terms instead of pulling large result sets; in one store or folder it is faster.\n\n"
         + "MATCHING: a search finds what Outlook's own search box finds. Every word of query has to be in the mail, "
         + "in any order and in different parts of it if need be: subject, body, sender, recipients, attachment names "
         + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
         + "voice does not. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
         + "phrase of whole words. There are no operators and no from: or subject: prefixes: use the parameters, and "
         + "for OR one search per alternative. Omit query to filter only by from / to, date and flags.\n\n"
-        + "FRESHNESS: results always include mail that arrived after the last index update: the server sweeps it "
-        + "live through Outlook (started headless when needed) and merges it in; the sweep block reports what "
-        + "that covered.\n\n"
-        + "DEGRADED RESULTS: degraded=true means NOT fully fresh - the live check could not run "
-        + "(freshness=\"index-only\") or it covered only part of its scope (freshness=\"partial\"; "
-        + "sweep.coverageGaps says which). Everything already "
-        + "indexed is present and correct; recent mail from the uncovered part may be missing. This is a "
-        + "SUCCESSFUL result, not an error - but SAY SO TO THE USER when degraded is true, because an answer that "
-        + "looks complete and quietly is not is worse than a visible failure. advice spells out the reason and the "
-        + "remedy; outlook_health gives the full picture.\n\n"
+        + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
+        + "answer is complete, an empty one too. Mail that came in just now is read from Outlook, which is started when "
+        + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
+        + "it names is started only after the user's yes, or when they told you up front.\n\n"
+        + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Mails in a mailbox's folder "
+        + "'Not searchable' are left out too, because Windows Search cannot read them; advice says how many.\n\n"
         + "RESULTS: each hit's id feeds read, thread, save_attachment, open_in_outlook, move_mail and "
-        + "archive_mail (ids last this session). Read advice whenever present and relay what "
-        + "concerns the user: every partial "
-        + "result, cap, skipped folder, widened scope and freshness gap is reported there, alongside the scope "
-        + "and sweep blocks.")]
+        + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
     public static async Task<CallToolResult> Search(
         [Description("The words to look for, all of them required, each the beginning of a word anywhere in the mail (see "
             + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words. A file name, an "
@@ -233,27 +220,15 @@ public static partial class OutlookTools
         string? search_in = null,
         [Description("The store to search, by its storeId - from list_accounts (also shown by list_folders, "
             + "find_folder and every search hit). " + StoreIdRule + " Omit for all stores. The scope is honoured "
-            + "exactly and never silently widened. A store the profile has but Windows Search has not indexed (a PST, "
-            + "a fresh install, indexing off or still building) cannot be searched in full: only its mail of the last "
-            + "days is read, and the answer says so with index.storeNotIndexed=true, sweep.storesWithoutIndex naming "
-            + "it, coverageGaps no_index_frontier and degraded=true. An empty answer then does not mean that there is "
-            + "no such mail - tell the user, with the remedy advice names.")]
+            + "exactly and never silently widened. When one mailbox cannot be searched, a search over all of them is "
+            + "refused, and one in another mailbox still answers. A mailbox the user left out is refused by name.")]
         string? store_id = null,
         [Description("The folder to search, by its folderId. " + FolderIdRule + " A folder ID names its store too, so "
             + "store_id is not needed with it. Includes its subfolders unless include_subfolders=false. A local mail "
-            + "file's folder is found in the search index by its ID, so it searches even while Outlook is not running; "
-            + "an Exchange folder is looked up through Outlook, which is started when needed. Delegate/shared "
-            + "mailboxes are indexed WITHOUT their folder nesting, so a folder scope there matches by folder NAME: the "
-            + "search widens to the whole delegate mailbox when the subfolder set cannot be built, and can return mail "
-            + "from a second folder with the same name elsewhere in that mailbox - advice says so whenever it happens, "
-            + "and the scope block reports what was actually covered. Setting folder_id also aims the freshness sweep "
-            + "at that folder and its subfolders; without it the sweep covers Inbox, Sent Items, Deleted Items and "
-            + "Junk Email of the store(s) in scope - those four folders only, not their subfolders - so for brand-new "
-            + "mail filed anywhere else, pass folder_id. Branch on sweep.scopeShape rather than on the sweep.scope "
-            + "sentence: default_folders means exactly that shallow four-folder set, folder means the named folder "
-            + "plus its subtree, folder_only means the named folder alone.")] string? folder_id = null,
-        [Description("Whether folder covers its subfolders. Default true, in every mode. Set false to search that "
-            + "one folder only.")]
+            + "file's folder is found in the search index by its ID; any other is looked up through Outlook. Only the "
+            + "folders searched have to be complete in the index, so this can answer where a search over the whole mailbox "
+            + "is refused.")] string? folder_id = null,
+        [Description("Whether folder_id covers its subfolders. Default true. Set false to search that one folder only.")]
         bool include_subfolders = true,
         [Description("Sender filter: words of the name, or the address whole or from its beginning, read like those of "
             + "query. Who sent a mail on another's behalf counts too.")] string? from = null,
@@ -266,9 +241,8 @@ public static partial class OutlookTools
         [Description("Include attachment-CONTENT matches. The index reads EVERY attachment type - documents, "
             + "images, embedded messages, calendar invites, media - and those matches come back as separate hits "
             + "with isAttachmentHit=true (read on such a hit opens the parent mail). Default true. Setting it "
-            + "false drops only those hits; the mails themselves, including the freshness sweep's, are "
-            + "unaffected. The sweep never opens an attachment - its text is matched by the index "
-            + "alone, so a word living only inside an attachment is findable only once that mail is indexed.")]
+            + "false drops only those hits. The text inside an attachment of a mail that came in just now is not "
+            + "searched yet; advice says so.")]
         bool include_attachment_hits = true,
         [Description("Max hits (1-100, default 25). Keep small - iterate instead. truncated=true in the response "
             + "means more matches exist beyond top: narrow with store_id/folder_id/from/after rather than raising it.")]
@@ -1197,7 +1171,7 @@ public static partial class OutlookTools
     internal static string TimeoutAdvice(string? operationName)
     {
         string tail = " The COM host was restarted, so the next call starts clean; Outlook itself may be busy, showing "
-            + "a dialog, or not responding - check outlook_health, and search still returns indexed results meanwhile.";
+            + "a dialog, or not responding - check outlook_health.";
 
         return MutationOutcome.ForInterrupted(operationName) == MutationOutcome.Unknown
             ? MutationOutcome.DescribeInterrupted(operationName) + tail
@@ -1288,8 +1262,7 @@ public static partial class OutlookTools
         {
             return Error("OutlookStarting", ex.Message,
                 "Nothing is wrong. Outlook was not running (or is still coming up) and is being started in the "
-                + "background; this returned at once instead of making you wait. Retry after the stated delay. search "
-                + "works meanwhile and returns indexed mail.",
+                + "background; this returned at once instead of making you wait. Retry after the stated delay.",
                 // Provable: this is raised WITHOUT contacting Outlook, so no call was made.
                 outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.RetryAfterSeconds);
@@ -1314,8 +1287,8 @@ public static partial class OutlookTools
         {
             return Error("OutlookUnresponsive", ex.Message,
                 "This answered immediately instead of waiting on a call that would not return. TELL THE USER Outlook is "
-                + "not responding and that restarting Outlook fixes it now. search still returns indexed mail meanwhile. "
-                + "Outlook is re-checked automatically, so this also clears by itself. outlook_health shows the state.",
+                + "not responding and that restarting Outlook fixes it now. Outlook is re-checked automatically, so this "
+                + "also clears by itself. outlook_health shows the state.",
                 // Same reason as OutlookStarting: refused before anything is dispatched.
                 outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.RetryAfterSeconds);
@@ -1335,8 +1308,7 @@ public static partial class OutlookTools
         catch (ComHostUnavailableException ex)
         {
             return Error("ComHostUnavailable", ex.Message,
-                "The Outlook COM host could not be started or stopped unexpectedly. outlook_health reports its state; "
-                + "search still returns indexed results without it.",
+                "The Outlook COM host could not be started or stopped unexpectedly. outlook_health reports its state.",
                 // Null unless the host died holding a request: "could not be started" is not
                 // the same claim as "your mail is untouched", and only the raising site knew.
                 outcome: ex.Outcome);
@@ -1351,6 +1323,13 @@ public static partial class OutlookTools
             return Error("ResponseTooLarge", ex.Message,
                 ResponseTooLargeAdvice(ex.Operation),
                 outcome: MutationOutcome.ForCompleted(ex.Operation));
+        }
+        catch (SearchRefusedException ex)
+        {
+            // Question 260: a search that could miss a mail gives no answer. The message is written to be passed on as it
+            // stands; "refused" beside it holds the same as fields, with what each repair it names is called with.
+            return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged,
+                retryAfterSeconds: ex.Refusal.AskAgainInSeconds, refused: ex.Refusal);
         }
         catch (SendRefusedException ex)
         {
@@ -1398,8 +1377,7 @@ public static partial class OutlookTools
         catch (OutlookUnavailableException ex)
         {
             return Error("OutlookUnavailable", ex.Message,
-                "Retry after the add-in update finishes. search still works meanwhile (index results with a freshness "
-                + "warning), as does outlook_health.");
+                "Retry after the add-in update finishes. outlook_health works meanwhile.");
         }
         catch (ArgumentException ex)
         {
@@ -1460,9 +1438,12 @@ public static partial class OutlookTools
         string? reason = null,
         string? outcome = null,
         int? retryAfterSeconds = null,
-        string? writingRules = null)
+        string? writingRules = null,
+        SearchRefusal? refused = null)
     {
-        // 'reason' is the machine-readable refusal code (send/draft refusals), and
+        // 'refused' stands beside the error and not in it: what a refused search is about, and the repairs it offers.
+        //
+        // 'reason' is the machine-readable refusal code (send/draft/search refusals), and
         // 'retryAfterSeconds' is machine-readable retry guidance for the transient states
         // (Outlook starting, Outlook unresponsive). 'writingRules' carries the user's own
         // writing prompt on the one error that exists to deliver it, and is last because it
@@ -1477,7 +1458,7 @@ public static partial class OutlookTools
         // sentence is the one thing no test can check. Absent means this server is NOT
         // stating an outcome, which is deliberately different from stating that nothing
         // changed.
-        var payload = new { error = new { type, reason, outcome, message, advice, retryAfterSeconds, writingRules } };
+        var payload = new { error = new { type, reason, outcome, message, advice, retryAfterSeconds, writingRules }, refused };
         return new CallToolResult
         {
             IsError = true,
