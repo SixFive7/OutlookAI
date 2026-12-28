@@ -15,8 +15,11 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         Whole = 1,
 
-        /// <summary>It looks at small folders and lets the large ones be: whether a mailbox that is left out can come back.</summary>
-        SmallFoldersOnly = 2,
+        /// <summary>
+        /// As for a search, and a look that explains the numbers is good for as long as it does: whether a mailbox that is left out can
+        /// come back, which every search asks and nobody waits for.
+        /// </summary>
+        OnceForTheNumbers = 2,
     }
 
     /// <summary>What a search covers, for the search check: the same folders are counted, and no others.</summary>

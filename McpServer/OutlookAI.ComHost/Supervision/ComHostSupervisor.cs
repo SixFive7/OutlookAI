@@ -226,9 +226,11 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             bool notRunning = verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed;
-            if (notRunning && ComSessionOperations.NeverStartsOutlook(operation))
+
+            // An Outlook on its way out counts as starting: one that ends a moment later would be started again by the wait for it.
+            if ((notRunning || verdict == LivenessVerdict.Starting) && ComSessionOperations.NeverStartsOutlook(operation))
             {
-                throw new OutlookUnavailableException("Outlook was closed while a folder was read from it.");
+                throw new OutlookUnavailableException("Outlook was closed, or is starting or closing, while a folder was read from it.");
             }
 
             if (notRunning && _setupIsRunning())

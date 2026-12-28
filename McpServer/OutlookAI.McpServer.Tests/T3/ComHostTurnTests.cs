@@ -63,14 +63,17 @@ public sealed class ComHostTurnTests
         Assert.Equal(0, supervisor.ConsecutiveTimeouts);
     }
 
-    [Fact]
-    public async Task AStepOfALookAtAFolder_WithNoOutlookRunning_StartsNone()
+    /// <summary>An Outlook that is on its way out has no window any more either, and counts as starting.</summary>
+    [Theory]
+    [InlineData(OutlookLivenessState.NotRunning)]
+    [InlineData(OutlookLivenessState.Starting)]
+    public async Task AStepOfALookAtAFolder_WithNoOutlookToAsk_StartsNone(OutlookLivenessState outlook)
     {
         // It goes on beside the tools for a minute or more, and the user can close Outlook in that time.
         using ComHostSupervisor supervisor = new(
             allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
-            OutlookLivenessState.NotRunning);
+            outlook);
         OutlookUnavailableException closed = await Assert.ThrowsAsync<OutlookUnavailableException>(
             () => Ask(supervisor, nameof(IOutlookSession.ReadFolderRows), Ample));
         Assert.Contains("closed", closed.Message, StringComparison.Ordinal);

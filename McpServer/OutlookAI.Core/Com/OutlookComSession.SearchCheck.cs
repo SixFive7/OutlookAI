@@ -247,7 +247,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: the folders a search of a whole mailbox leaves out, by entry id: "Sync Issues", with Outlook's logs and copies
-        /// of conflicts. This is the one place where that is decided. The query, the check of new mail, the count and the pairing
+        /// of conflicts, which Outlook's own box finds only when it is asked in that folder (measured 2026-12-28). This is the one
+        /// place where that is decided. The query, the check of new mail, the count and the pairing
         /// go by what is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take it in like any folder.
         /// </summary>
         private static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(ISpecialFolderStore store) => SpecialFolders.SyncIssuesEntryIds(store);

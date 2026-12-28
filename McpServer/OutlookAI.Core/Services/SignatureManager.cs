@@ -1496,7 +1496,7 @@ namespace OutlookAI.Core.Services
                 xml = xml.Substring(0, anchor) + entries + xml.Substring(anchor);
             }
 
-            Encoding encoding = decoded.HasBom ? new UTF8Encoding(true) : Encoding.GetEncoding(decoded.CodePage == 20127 ? 65001 : decoded.CodePage);
+            Encoding encoding = decoded.HasBom ? new UTF8Encoding(true) : SignatureText.CodePage(decoded.CodePage == 20127 ? 65001 : decoded.CodePage);
             byte[] body = encoding.GetBytes(xml);
             return decoded.HasBom ? encoding.GetPreamble().Concat(body).ToArray() : body;
         }

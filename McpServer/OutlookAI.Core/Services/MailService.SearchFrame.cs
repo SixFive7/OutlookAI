@@ -699,7 +699,7 @@ namespace OutlookAI.Core.Services
 
             SearchCheckScope theirs = new SearchCheckScope
             {
-                Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true, Looks = MailByMail.SmallFoldersOnly,
+                Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true, Looks = MailByMail.OnceForTheNumbers,
             };
             SearchStanding standing = Settle(JudgeSearch(theirs, SearchIndexTimeoutSeconds, null, null), theirs);
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)
