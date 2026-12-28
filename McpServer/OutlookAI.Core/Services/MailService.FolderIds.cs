@@ -1383,17 +1383,18 @@ namespace OutlookAI.Core.Services
             {
                 throw;
             }
-            catch (OutlookBusyException ex)
+            catch (OutlookNotReadyException ex)
             {
-                // Never sent: this item waited for an earlier request until its time was up.
+                // Never sent, as for archive_mail.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
             {
                 return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);
             }
-            catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
+                // This mail's failure, whatever it was, as for archive_mail.
                 return FailedItem(id, ex.Message, OutcomeOf(ex));
             }
         }

@@ -164,14 +164,8 @@ namespace OutlookAI.ComHost.Supervision
     /// <summary>
     /// Raised immediately, without contacting Outlook, while Outlook is known to be
     /// unresponsive.
-    /// <para>
-    /// Derives from <see cref="TimeoutException"/> so every layer that already degrades
-    /// gracefully on a deadline breach - notably the freshness sweep, which falls back to
-    /// index-only results - treats this identically, and reports its message rather than a
-    /// type name.
-    /// </para>
     /// </summary>
-    public sealed class ComHostUnresponsiveException : TimeoutException
+    public sealed class ComHostUnresponsiveException : OutlookNotReadyException
     {
         /// <summary>Creates the exception after repeated timeouts.</summary>
         public ComHostUnresponsiveException(int consecutiveTimeouts, int retryAfterSeconds)
@@ -209,12 +203,10 @@ namespace OutlookAI.ComHost.Supervision
     /// A cold Outlook start can take tens of seconds. Blocking a tool call for that long
     /// is indistinguishable, from the caller's side, from the hang this whole design
     /// exists to remove - so the caller is told what is happening and roughly how long to
-    /// wait, and can do something useful meanwhile. Derives from
-    /// <see cref="TimeoutException"/> so the freshness sweep degrades to index-only
-    /// results rather than failing the search.
+    /// wait, and can do something useful meanwhile.
     /// </para>
     /// </summary>
-    public sealed class ComHostStartingException : TimeoutException
+    public sealed class ComHostStartingException : OutlookNotReadyException
     {
         /// <summary>Creates the exception.</summary>
         public ComHostStartingException(int retryAfterSeconds, string reason)
@@ -229,13 +221,21 @@ namespace OutlookAI.ComHost.Supervision
     }
 
     /// <summary>
-    /// Raised when the COM host could not be started, or died and is in start backoff.
+    /// Raised when the COM host could not be started, or died and is in start backoff. It states what became of the
+    /// request: nothing was changed when there was no host to send it to, and what the operation says when the host died
+    /// over it. <see cref="MailService"/> reads that too, which cannot see this type.
     /// </summary>
-    public sealed class ComHostUnavailableException : Exception
+    public sealed class ComHostUnavailableException : OperationOutcomeException
     {
-        /// <summary>Creates the exception.</summary>
+        /// <summary>Creates the exception for a request that no host was there to take.</summary>
         public ComHostUnavailableException(string message)
-            : base(message)
+            : base(MutationOutcome.Unchanged, message)
+        {
+        }
+
+        /// <summary>Creates the exception for a request that no host was there to take, with an inner cause.</summary>
+        public ComHostUnavailableException(string message, Exception inner)
+            : base(MutationOutcome.Unchanged, message, inner)
         {
         }
 
@@ -247,23 +247,15 @@ namespace OutlookAI.ComHost.Supervision
         /// prose is what a model reads and the field is what it can branch on, and only the
         /// site that knew the operation name can fill it in.
         /// </param>
-        public ComHostUnavailableException(string message, string? outcome)
-            : base(message)
-        {
-            Outcome = outcome;
-        }
-
-        /// <summary>Creates the exception with an inner cause.</summary>
-        public ComHostUnavailableException(string message, Exception inner)
-            : base(message, inner)
+        public ComHostUnavailableException(string message, string outcome)
+            : base(outcome, message)
         {
         }
 
-        /// <summary>
-        /// Whether the interrupted request took effect, when the raising site could say.
-        /// Null for the states where nothing was ever dispatched (no host, start backoff),
-        /// which is deliberately not the same as claiming nothing changed.
-        /// </summary>
-        public string? Outcome { get; }
+        /// <summary>Creates the exception for a request that broke off on its way to the host, with the cause.</summary>
+        public ComHostUnavailableException(string message, string outcome, Exception inner)
+            : base(outcome, message, inner)
+        {
+        }
     }
 }

@@ -1248,7 +1248,7 @@ public static class ComCorpusMailbox
             accessor = item.PropertyAccessor;
             accessor!.SetProperty(PrMessageDeliveryTime, DateTime.SpecifyKind(deliveryUtc, DateTimeKind.Utc));
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return (null, ToolFailure.Describe(ex));
         }
@@ -1261,7 +1261,7 @@ public static class ComCorpusMailbox
         {
             item.Save();
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return (null, ToolFailure.Describe(ex));
         }
@@ -1283,11 +1283,7 @@ public static class ComCorpusMailbox
             object? value = accessor!.GetProperty(PrMessageDeliveryTime);
             return value is DateTime d ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : null;
         }
-        catch (COMException)
-        {
-            return null;
-        }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return null;
         }
@@ -1308,20 +1304,11 @@ public static class ComCorpusMailbox
             RemoveDeliveryTime(item);
             return null;
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return ToolFailure.Describe(ex);
         }
     }
-
-    /// <summary>
-    /// A COM call failure, or <see cref="UnauthorizedAccessException"/> - the shape E_ACCESSDENIED takes
-    /// through the interop, and the one the PropertyAccessor's refused <c>DeleteProperty</c> took on
-    /// OAI-UNINDEXED, 2026-09-27. <see cref="OutlookComSession.IsComCallFailure"/> does not include it,
-    /// and that is how the refusal escaped the undated probe and ended the run.
-    /// </summary>
-    private static bool IsUndatedWriteRefusal(Exception ex)
-        => OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException;
 
     /// <summary>
     /// Removes PR_MESSAGE_DELIVERY_TIME from a SAVED undated item and saves it again. An item that does
@@ -1546,7 +1533,7 @@ public static class ComCorpusMailbox
             whileHeld?.Invoke(kind, subject);
             return verified;
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return new CorpusUndatedProbe(kind, folder != null, false, false, false, false, true, ToolFailure.Describe(ex));
         }

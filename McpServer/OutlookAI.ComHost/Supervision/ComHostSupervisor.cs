@@ -524,7 +524,8 @@ namespace OutlookAI.ComHost.Supervision
                 {
                     _ = _pending.TryRemove(id, out _);
                     pending.Dispose();
-                    throw new ComHostUnavailableException("Could not send the request to the COM host.", ex);
+                    throw new ComHostUnavailableException(
+                        "Could not send the request to the COM host.", MutationOutcome.ForInterrupted(operation), ex);
                 }
 
                 ComHostResponse response;

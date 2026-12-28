@@ -55,4 +55,19 @@ internal static class ToolShapes
         string text = result.GetProperty("content")[0].GetProperty("text").GetString()!;
         return JsonDocument.Parse(text).RootElement;
     }
+
+    /// <summary>
+    /// How many seconds a payload says to wait because Outlook is only now starting (<c>OutlookStarting</c>), or null when
+    /// it says no such thing. The call that got it changed nothing, whatever the tool, so it can be made again.
+    /// </summary>
+    public static int? OutlookStartsFor(JsonElement payload)
+    {
+        return payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("error", out JsonElement error)
+            && error.ValueKind == JsonValueKind.Object
+            && error.TryGetProperty("type", out JsonElement type)
+            && type.GetString() == "OutlookStarting"
+            ? error.GetProperty("retryAfterSeconds").GetInt32()
+            : null;
+    }
 }

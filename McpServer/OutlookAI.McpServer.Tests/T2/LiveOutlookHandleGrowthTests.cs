@@ -966,13 +966,7 @@ public sealed class LiveOutlookHandleGrowthTests
         while (true)
         {
             (JsonElement answer, bool isError) = await server.CallToolWithIsErrorAsync(tool, arguments);
-            bool starting = answer.ValueKind == JsonValueKind.Object
-                && answer.TryGetProperty("error", out JsonElement error)
-                && error.ValueKind == JsonValueKind.Object
-                && error.TryGetProperty("type", out JsonElement type)
-                && type.ValueKind == JsonValueKind.String
-                && type.GetString() == "OutlookStarting";
-            if (!starting || waited.ElapsedMilliseconds >= OutlookStartPolicy.StartingLimitMilliseconds + 30_000)
+            if (ToolShapes.OutlookStartsFor(answer) == null || waited.ElapsedMilliseconds >= OutlookStartPolicy.StartingLimitMilliseconds + 30_000)
             {
                 Run.Log("handles: " + tool + " answered OutlookStarting " + refused.ToString(CultureInfo.InvariantCulture)
                     + " time(s) before it was answered, " + (waited.ElapsedMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) + " s");

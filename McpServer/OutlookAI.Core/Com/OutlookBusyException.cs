@@ -10,12 +10,10 @@ namespace OutlookAI.Core.Com
     /// under the request that was running.
     /// <para>
     /// A request that changes something raises this only before it was sent, and one that only reads changes
-    /// nothing, so nothing was changed by the request that raises it. Derives from <see cref="TimeoutException"/>
-    /// so every layer that degrades on a deadline - the check of recent mail falls back to index-only results -
-    /// degrades on this too, with the message as its reason.
+    /// nothing, so nothing was changed by the request that raises it.
     /// </para>
     /// </summary>
-    public sealed class OutlookBusyException : TimeoutException
+    public sealed class OutlookBusyException : OutlookNotReadyException
     {
         /// <summary>
         /// What the agent is told to do with it. It does not send the agent to search, which answers an unresponsive

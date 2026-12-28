@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Client
 {
@@ -75,7 +76,8 @@ namespace OutlookAI.ComHost.Client
         /// <para>
         /// It is the LAST call rather than the failing one, which is the best answer
         /// obtainable here and never a worse one: the COM host serves requests serially, so
-        /// the last call dispatched is the one that was in flight. Null when nothing was
+        /// the last call dispatched is the one that was in flight. A read after a call that changes
+        /// something does not take its place: what a failure then says has to cover the change. Null when nothing was
         /// dispatched, and callers must treat null as "do not state an outcome" rather than
         /// as a mutation, because a failure raised before any COM work changed nothing.
         /// </para>
@@ -146,7 +148,8 @@ namespace OutlookAI.ComHost.Client
 
             internal void Note(string operationName)
             {
-                if (!string.IsNullOrWhiteSpace(operationName))
+                if (!string.IsNullOrWhiteSpace(operationName)
+                    && (_last == null || ComSessionOperations.IsRetryable(_last) || !ComSessionOperations.IsRetryable(operationName)))
                 {
                     _last = operationName;
                 }

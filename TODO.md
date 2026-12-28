@@ -274,14 +274,6 @@
   (`ReviseHeldDocument`). Done when a live test, in an Outlook with and without a main window, finds the same window
   open with the new text, saved, and Outlook still running.
 
-- [ ] **`update_draft` and `send` say "nothing was changed" when Outlook was not ready for the call.** When Outlook is
-  starting or hangs, the call is refused before anything reaches it, and the other tools say so (`OutlookStarting`,
-  `unchanged`, when to try again). These two answer that the outcome is unknown, because Core does not know the two
-  exceptions of the COM host (`ComHostStartingException`, `ComHostUnresponsiveException`), and `update_draft` also
-  hides `OutlookNotRespondingException`. Wanted: move the two, or a base of theirs, into Core and let all three
-  through beside `OutlookBusyException` in `MailService`. Done when T1 holds it for both tools and `StartingFor` in
-  `T2/LiveWindowPlaceMeasurementTests.cs` is gone.
-
 - [ ] **`OpenedWindows` moves no window it is not sure it opened.** When Windows does not answer the first look at
   Outlook's windows, `BringBackStranded` returns an empty list, so every window counts as new, and one the person
   placed half off a screen is moved. Return null for "unknown" and judge every window then as one that was already
@@ -312,16 +304,6 @@
   what is still open; one that stays is section 8 item 10's check on a guest, that a one-line job's failing exit code
   comes back. Done when every command in sections 2.9 and 3 uses the ids of `Testbed/testbed.json` and no answered
   question stands as open.
-
-- [ ] **A change that Outlook refuses for lack of rights does not say what became of it, and can end a whole batch.**
-  .NET hands over Outlook's "access denied" as `UnauthorizedAccessException` (seen on a test guest, writing a
-  property), and `ComObjects.IsCallFailure` does not count that type as a failed call. Read in the code, not yet seen:
-  one refused mail ends `move_mail` or `archive_mail` without naming the mails already moved, a draft already saved is
-  neither named nor registered for `discard_draft`, and one refused folder drops the check for new mail in every
-  mailbox. Wanted: the type counts as a failed call, and the last two arms of `OutlookTools.GuardAsync` state the
-  `outcome` as the `ComFailure` arm does. In the same round the two tests that are missing beside it: a mail that
-  moved while its audit line could not be written answers `applied` and the rest of the batch is not tried, and a COM
-  host that crashes during `new_draft` answers `unknown`. Done when T1 and T3 hold all of this.
 
 - [ ] **Two live tests for what only a real Outlook can show.** (1) `update_draft` promises that attaching a file and
   naming one of the same name in `remove_attachments` replaces it. The code adds the new file first and then removes

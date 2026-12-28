@@ -8409,11 +8409,7 @@ namespace OutlookAI.Core.Com
                 ((dynamic)accessor!).SetProperty(schemaName, value);
                 return true;
             }
-            catch (COMException)
-            {
-                return false;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            catch (Exception ex) when (IsComCallFailure(ex))
             {
                 return false;
             }

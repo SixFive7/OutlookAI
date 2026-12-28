@@ -1269,11 +1269,10 @@ public static partial class OutlookTools
             //
             // "Retry" was unconditional here and carried the same defect as the COMException
             // arm below: a cancelled move or send may already have happened.
-            string? cancelledIn = ComHostRequestContext.LastOperationName;
-            string? cancelledOutcome = cancelledIn == null ? null : MutationOutcome.ForInterrupted(cancelledIn);
+            string? cancelledOutcome = OutcomeOfWhatWasAsked();
             return Error("Cancelled", ex.Message,
                 cancelledOutcome == MutationOutcome.Unknown
-                    ? MutationOutcome.DescribeInterrupted(cancelledIn)
+                    ? MutationOutcome.DescribeInterrupted(ComHostRequestContext.LastOperationName)
                         + " Do NOT simply retry: read the item or search for it first and decide from what you find."
                     : "The operation was cancelled before it completed. Retry; if it repeats, check outlook_health.",
                 outcome: cancelledOutcome);
@@ -1331,8 +1330,8 @@ public static partial class OutlookTools
             return Error("ComHostUnavailable", ex.Message,
                 "The Outlook COM host could not be started or stopped unexpectedly. outlook_health reports its state; "
                 + "search still returns indexed results without it.",
-                // Null unless the host died holding a request: "could not be started" is not
-                // the same claim as "your mail is untouched", and only the raising site knew.
+                // Unchanged when there was no host to take the request; what the operation says when the host died
+                // over it. Only the raising site knew which.
                 outcome: ex.Outcome);
         }
         catch (ComHostResponseTooLargeException ex)
@@ -1419,7 +1418,7 @@ public static partial class OutlookTools
                     ? MailService.DescribeOutlookWentAway(failure)
                     : failure,
                 ComFailureAdvice(failedIn),
-                outcome: failedIn == null ? null : MutationOutcome.ForInterrupted(failedIn));
+                outcome: OutcomeOfWhatWasAsked());
         }
         catch (ComHostRemoteException ex)
         {
@@ -1428,12 +1427,22 @@ public static partial class OutlookTools
             // names the pipe the failure crossed and tells an agent nothing it can act on,
             // while the child-side name is the same word it would have seen had the work
             // run in this process. The message is already the child's own.
-            return Error(ex.RemoteType, ex.Message, null);
+            return Error(ex.RemoteType, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return Error(ex.GetType().Name, ex.Message, null);
+            return Error(ex.GetType().Name, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
         }
+    }
+
+    /// <summary>
+    /// What a failure that names no operation may say about the user's mail: by the last thing this call asked of
+    /// Outlook that could change something. Null when it asked nothing.
+    /// </summary>
+    private static string? OutcomeOfWhatWasAsked()
+    {
+        string? operation = ComHostRequestContext.LastOperationName;
+        return operation == null ? null : MutationOutcome.ForInterrupted(operation);
     }
 
     /// <summary>A successful tool result. The text payload is byte-identical to what this server has always returned.</summary>

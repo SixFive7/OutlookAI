@@ -2221,7 +2221,7 @@ public static class LiveOutlookTestMailer
 
                         setErrors.Add(null);
                     }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException)
+                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                     {
                         setErrors.Add(ex.GetType().Name + ": " + ex.Message);
                     }

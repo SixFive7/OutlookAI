@@ -356,7 +356,8 @@ published under the MIT License and stay under it.
 
 - ✨ **Failures say in one plain value whether your mail changed: `unchanged`, `applied` or `unknown`.**
   The values are "unchanged" (your mail is exactly as it was), "applied" (it DID happen - only the
-  reporting failed) or "unknown" (nobody can say; look before repeating the call). It is the only
+  reporting failed) or "unknown" (nobody can say; look before repeating the call). A failure nobody
+  foresaw states it too, by the last thing that was asked of Outlook. It is the only
   way to state the middle case at all: a move that succeeded and could not be written to the audit
   log was being reported as a move that failed, because the only field available was a yes/no. A
   failure without the value, such as a refused argument, states no outcome, which is not the same as
@@ -2007,7 +2008,8 @@ published under the MIT License and stay under it.
 - ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
   If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
   how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
-  meanwhile, and searches keep working from the index.
+  meanwhile, and searches keep working from the index. The answer says that nothing was changed, for
+  a draft, a send and each mail of a batch of moves alike.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
@@ -3075,6 +3077,17 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A mail Outlook refuses to move for lack of rights no longer hides what became of the others.**
+  `move_mail` and `archive_mail` move up to 50 mails in one call. Outlook's "access denied" reaches
+  the mail server as a kind of error it did not count as a failed call, so one such mail ended the
+  whole call: the answer did not say which mails had already moved, nor their new ids. A draft that
+  was saved before such a refusal was not named, so `discard_draft` could not reach it, and one
+  folder that refused ended the check for new mail in every mailbox. It counts as a failed call now,
+  and whatever else goes wrong with one mail of a batch, Outlook's helper program ending included,
+  is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
+  same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
+  while its audit line could not be written is reported as moved and the rest as not attempted.
 
 - 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
   When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a

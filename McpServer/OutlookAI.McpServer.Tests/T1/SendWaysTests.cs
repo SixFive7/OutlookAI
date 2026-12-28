@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
@@ -491,21 +492,6 @@ public sealed class SendWaysTests
     }
 
     [Fact]
-    public void ASendThatNeverGotItsTurn_IsNotReadAsAMailThatWentOut()
-    {
-        // It waited behind an earlier request until its time was up and was never sent, so the draft that is
-        // gone afterwards is a draft somebody deleted.
-        Draft draft = new Draft { SendThrows = () => new OutlookBusyException(nameof(IOutlookSession.TrySendDraft), null, 5_000) };
-        using MailService service = draft.Service();
-        _ = Assert.Throws<OutlookBusyException>(() => service.Send(draft.EntryId, userDirection: UserWords));
-
-        draft.Gone = true;
-        InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
-            () => service.Send(draft.EntryId, userDirection: UserWords));
-        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ARepeat_AfterALostAnswer_WhenTheDraftIsGone_SaysTheMailVeryProbablyWentOut()
     {
         // On Exchange a sent draft's EntryID stops resolving at all. With a send of ours handed to Outlook
@@ -579,24 +565,39 @@ public sealed class SendWaysTests
         Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AFailureBeforeAnythingWasDispatched_IsReportedAsItself_NotAsAnUnknownOutcome()
+    [Theory]
+    [MemberData(nameof(NotReadyFailures.Names), MemberType = typeof(NotReadyFailures))]
+    public async Task ASendOutlookWasNotReadyFor_SaysNothingChanged_AndADraftGoneLaterIsNoMailThatWentOut(string why)
     {
-        // Outlook not responding is raised by the gate in front of each request: nothing reached Outlook.
-        Draft draft = new Draft { SendThrows = () => new OutlookNotRespondingException("Outlook is not responding.", 30) };
+        Draft draft = new Draft { SendThrows = () => NotReadyFailures.Create(why) };
         using MailService service = draft.Service();
 
-        Assert.Throws<OutlookNotRespondingException>(() => service.Send(draft.EntryId, userDirection: UserWords));
+        JsonElement error = await ErrorOf(() => service.Send(draft.EntryId, userDirection: UserWords));
 
-        // And the record says nothing was dispatched, so a draft deleted afterwards is not taken for a sent one.
-        Assert.True(
-            IndexOf(AuditLinesOf(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
-            "a send stopped before dispatch must end its send_started line");
-        draft.SendThrows = null;
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        Assert.Equal(NotReadyFailures.Create(why).Message, error.GetProperty("message").GetString());
+        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        Assert.True(IndexOf(lines, " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0, "the send_started line was left open");
+        Assert.True(IndexOf(lines, " op=send_outcome_unknown ", string.Empty) < 0);
+
         draft.Gone = true;
         InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
             () => service.Send(draft.EntryId, userDirection: UserWords));
-        Assert.DoesNotContain("very probably", repeat.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("very probably went out", repeat.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHostThatDiedOverTheSend_LeavesItsOutcomeUnknown()
+    {
+        Draft draft = new Draft { SendThrows = () => new ComHostUnavailableException("The COM host exited.", MutationOutcome.Unknown) };
+        using MailService service = draft.Service();
+
+        OperationOutcomeException lost = Assert.Throws<OperationOutcomeException>(
+            () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.Equal(MutationOutcome.Unknown, lost.Outcome);
+        Assert.Contains("Call send again with the SAME id", lost.Message, StringComparison.Ordinal);
+        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", string.Empty) >= 0);
     }
 
     [Fact]
@@ -639,6 +640,14 @@ public sealed class SendWaysTests
         Assert.StartsWith("Nothing was sent.", advice, StringComparison.Ordinal);
         Assert.DoesNotContain("fresh token", advice, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, draft.SendCalls);
+    }
+
+    private static async Task<JsonElement> ErrorOf(Func<SendOutcome> call)
+    {
+        CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, call);
+        Assert.True(result.IsError);
+        using JsonDocument parsed = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        return parsed.RootElement.GetProperty("error").Clone();
     }
 
     // ---------------------------------------------------------------- the history the repeats read

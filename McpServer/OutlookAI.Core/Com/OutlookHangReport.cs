@@ -9,13 +9,8 @@ namespace OutlookAI.Core.Com
     /// within the limit - by the gate in front of each request, or by a connection that finds it so while
     /// it waits. Its message is the whole report: what is stuck and why, the process, how to end it and
     /// what ending it risks (<see cref="OutlookHangReport"/>).
-    /// <para>
-    /// Derives from <see cref="TimeoutException"/> so every layer that degrades on a deadline - the
-    /// freshness sweep falls back to index-only results - degrades on this too, carrying the report as
-    /// its reason. Nothing was dispatched to Outlook when it is raised.
-    /// </para>
     /// </summary>
-    public sealed class OutlookNotRespondingException : TimeoutException
+    public sealed class OutlookNotRespondingException : OutlookNotReadyException
     {
         /// <summary>
         /// What the agent is told to do with the report (Q177 (a), decided by the maintainer 2026-11-18:

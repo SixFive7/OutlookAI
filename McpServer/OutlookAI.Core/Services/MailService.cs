@@ -4938,11 +4938,12 @@ namespace OutlookAI.Core.Services
                 throw;
             }
             catch (Exception ex) when (
-                ex is Com.OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException)
+                ex is OutlookNotReadyException || ex is OutlookUnavailableException || ex is OperationCanceledException
+                || SaysNothingChanged(ex))
             {
-                // The update was never sent: it waited for an earlier request until its time was up, Outlook is closed
-                // while OutlookAI is being updated, or the client cancelled before that. An intent this call recorded
-                // has nothing to finish; one from an earlier attempt still does.
+                // The update was never sent: Outlook was starting, stuck or busy with an earlier request, it is closed
+                // while OutlookAI is being updated, the COM host would not start, or the client cancelled before that. An
+                // intent this call recorded has nothing to finish; one from an earlier attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -5823,20 +5824,16 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
         /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
-        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one not
-        /// responding, one busy with an earlier request, a refusal, the client's own cancellation.
-        /// Core cannot see the COM host's own types, so the host's two refusals raised before dispatch, while
-        /// it starts and while it is unresponsive, still read as unknown here: the safe side, and the advice
-        /// that goes with it - the same id again - settles them in one call.
+        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one that was not
+        /// ready (<see cref="OutlookNotReadyException"/>), a refusal, the client's own cancellation.
         /// </summary>
         private static bool IsSendRoundTripFailure(Exception ex)
         {
             return !(ex is OperationCanceledException
                 || ex is OutlookUnavailableException
-                || ex is OutlookNotRespondingException
-                || ex is Com.OutlookBusyException
+                || ex is OutlookNotReadyException
                 || ex is SendRefusedException
-                || ex is OperationOutcomeException
+                || SaysNothingChanged(ex)
                 || ex is ArgumentException);
         }
 
@@ -6427,9 +6424,9 @@ namespace OutlookAI.Core.Services
             {
                 throw;
             }
-            catch (Com.OutlookBusyException ex)
+            catch (OutlookNotReadyException ex)
             {
-                // Never sent: this item waited for an earlier request until its time was up.
+                // Never sent: Outlook was starting, stuck, or busy with an earlier request until this item's time was up.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
@@ -6439,8 +6436,9 @@ namespace OutlookAI.Core.Services
                 // whose outcome nobody can now state, which the message has to say.
                 return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);
             }
-            catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
+                // Whatever it was, it is this mail's: ending the call here would lose what became of the mails before it.
                 return FailedItem(id, ex.Message, OutcomeOf(ex));
             }
         }
@@ -6545,6 +6543,9 @@ namespace OutlookAI.Core.Services
         {
             return ex is OperationOutcomeException stated ? stated.Outcome : Com.MutationOutcome.Unknown;
         }
+
+        /// <summary>Whether a failure states itself that nothing was changed, as a COM host that would not start does.</summary>
+        private static bool SaysNothingChanged(Exception ex) => OutcomeOf(ex) == Com.MutationOutcome.Unchanged;
 
         /// <summary>
         /// Whether a refused or failed move left the item where it was. Every NAMED code is
