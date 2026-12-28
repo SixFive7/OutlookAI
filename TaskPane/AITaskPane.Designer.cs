@@ -71,7 +71,7 @@ namespace OutlookAI.TaskPane
             this.grpQuickActions.Size = new System.Drawing.Size(240, 56);
             this.grpQuickActions.TabIndex = 0;
             this.grpQuickActions.TabStop = false;
-            this.grpQuickActions.Text = "Quick Actions (Edit Current Email)";
+            this.grpQuickActions.Text = QuickActionsCaption;
 
             // pnlQuickButtons
             // Host for the quick-action buttons. There are no buttons here because there is no
@@ -147,7 +147,7 @@ namespace OutlookAI.TaskPane
             // Y comes from LayoutPane(), same reason as grpInstruction above.
             this.lblStatus.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.lblStatus.Name = "lblStatus";
-            this.lblStatus.Size = new System.Drawing.Size(240, 32);
+            this.lblStatus.Size = new System.Drawing.Size(240, PaneLayout.StatusHeight);
             this.lblStatus.Visible = false;
 
             // btnStop

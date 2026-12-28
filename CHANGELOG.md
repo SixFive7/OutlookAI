@@ -3317,6 +3317,107 @@ published under the MIT License and stay under it.
   v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
   reading the code before the release; a test holds the two places.
 
+- 🐛 **The AI pane shows an error whole, with what to do about it.**
+  The line under the buttons was two lines high and cut the rest off. Somebody who was not signed in to
+  Claude Code read "Claude Code is not authenticated." and three dots, and not the command to run, with
+  most of the pane empty below it. The line is now as high as its text. v3.1.0.325 has the same fault.
+  And in a pane dragged narrower than about 230 pixels, the heading over the quick buttons is "Quick
+  Actions": its longer form took a second line there, under the first row of buttons.
+
+- 🐛 **No answer goes into a mail while Outlook asks you something about that mail.**
+  When you press Send while Claude still works, and Outlook asks whether the mail may go without a
+  subject, the answer could go into the mail under that question. Your "Send anyway" would then have
+  sent a text you never read. v3.1.0.325 has the same fault, but there a request ends after 2 minutes;
+  now it may take as long as Claude needs. The answer waits until Outlook's window over the mail is
+  closed, and the pane says that it is ready and waits. What you typed meanwhile counts, as always, and
+  a mail that is sent takes nothing more. The AI's choice of a signature waits in the same way. Found by
+  reading the code; not seen in Outlook, nor whether Outlook takes a change to a mail at that moment.
+
+- 🐛 **An AI edit in a reply to a plain-text mail keeps the quoted mail.**
+  Outlook marks where the quoted mail begins, and the AI pane writes above that mark. In a reply to or
+  a forward of a plain-text mail Outlook puts no such mark. So when there was no signature between
+  your text and the quoted mail, the pane took all of it for your draft, and the answer replaced it.
+  v3.1.0.325 has this fault too. The pane now finds the quoted mail by the line Outlook puts above it,
+  "-----Original Message-----" in the language of your Outlook, with the lines "From:" and "Sent:"
+  under it, and marks it before it reads or writes. Claude also gets it as the quoted mail, where it
+  was given as a part of your draft. A mail from which you took that line out reads as before. That
+  the quoted mail was lost was measured on 2026-12-26 in drafts the mail server made; in the pane it
+  was read in the code, and this has not been run in Outlook yet. The mail server's replies to
+  plain-text mail still have the fault.
+
+- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
+  An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
+  style and a few for the signature's marker, so taking it back took as many presses. Now it is one
+  step, and its undo brings back the text you had, with its formatting. When the AI also changes the
+  signature, that is a second step, because it comes later; "Select the best signature" is one step
+  as well. Measured in Outlook's compose window on 2026-12-26 with a build that also keeps pictures
+  and tables: 11 steps without this and one with it, after which the draft was back as it was. This
+  smaller change has not been run in Outlook yet. T1 `OneUndoStepTests` holds it on a stand-in for
+  Word's document, and holds the pane to it.
+
+- 🐛 **A signature added to an empty mail leaves a line above it for your text.**
+  In a new mail from an account without a default signature, "Select the best signature" put the
+  signature on the mail's only line. You then typed right in front of it, and Word counted all of that
+  as part of the signature: Claude was not given it as your draft, and pressing the button again
+  deleted it. v3.1.0.325 has this fault too. Now the signature goes below an empty line. And when your
+  text ends the mail with no line under it, the signature starts on a new line, not at the end of
+  your last one. The mail server puts signatures in with the same code: a draft it makes without
+  text, or a signature it adds to a draft that has none, changes in the same way. A draft with text
+  and a signature reads as it did, since its text takes the place of the empty line. Found by reading
+  the code. T1 `SignatureAtTheEndTests` shows it on a stand-in for Word's document; in Outlook it has
+  not been run yet.
+
+- 🐛 **The AI's automatic signature choice never deletes what you typed in or next to a signature.**
+  Click in front of "Kind regards", type a paragraph, and Word counts that paragraph as part of the
+  signature. The next edit in the AI pane then put another signature in the place of both, and said
+  only which one it chose. It happened when the text was there before you pressed the button, with
+  two or more signatures to choose from and the tick box on, its default; a P.S. in the signature or
+  a line you changed in it went the same way. v3.1.0.325 has no automatic choice and not this fault.
+  Now the AI replaces a signature only when it holds a signature's words and nothing else: the one the
+  pane put in itself and nobody touched since, or one that reads, word for word, as one of your
+  signature files. Any other word in it leaves the signature as it is, and then the AI is not asked
+  either. So a signature you changed by hand stays too, and one whose file you have edited since the
+  draft was made. "Select the best signature" still replaces what is there, because you ask for it.
+  Found in a review, by reading the code and running the rule on such texts; not yet seen in Outlook.
+  T1 `SignatureAutoChoiceTests` holds 18 cases.
+
+- 🐛 **The pane no longer says Claude Code is not installed when it is.**
+  When a request ended without an answer and Claude Code's error output held "not found", "not
+  recognized" or "no such file", the pane said "Claude Code CLI is not installed or not on PATH" and how
+  to install it. That was never right: OutlookAI starts Claude Code only after it has found it, and does
+  not look on PATH. What was missing was something else, such as a program that one of your hooks
+  calls. The pane now shows what Claude Code said. A Claude Code that is not there still gets its own
+  message, with where OutlookAI looked.
+
+- 🐛 **A finished answer no longer waits 10 seconds for a program Claude Code left running.**
+  A program that Claude Code starts, for a hook of yours for example, holds Claude Code's output open
+  for as long as it runs. The pane had the answer and still waited up to 10 seconds for the end of that
+  output. With a small program in Claude Code's place that answers at once, the answer came after 10.4
+  and 10.7 seconds, and Stop did nothing meanwhile. Now the answer goes in as soon as it is there and
+  Claude Code has exited, and Stop works while the pane still waits for one. The program itself is left
+  running, as before. And where Windows can neither group Claude Code with what it started nor start its
+  own `taskkill`, Stop now ends at least Claude Code itself, which went on running until now.
+
+- 🐛 **A line from Claude Code that OutlookAI cannot read no longer ends Outlook.**
+  While Claude works, the pane reads what Claude Code prints on a thread where an error that nobody
+  catches ends the whole program, and nothing caught one there. A number too large for .NET, such as
+  `1e999`, was enough: measured with the pane's code on the .NET Framework and a small program in
+  Claude Code's place. Claude Code should never print one, but a hook of yours could. Such a line is
+  now kept as text and shown when no answer comes. A failure while the pane shows what Claude is doing
+  no longer ends Outlook either. And of what Claude Code writes to its error output the first 65,536
+  characters are kept, where all of it was: a program that kept writing took over 300 MB of memory in
+  5 seconds, measured the same way. v3.1.0.325 only keeps the lines and does not read them one by one,
+  so it does not have the first fault; it does keep them without a limit.
+
+- 🐛 **An answer too long for Claude to finish no longer reaches your draft without its beginning.**
+  An answer can be 128,000 tokens long, Claude's thinking included. When the text runs into that limit,
+  Claude Code asks for the rest and then hands over only the last piece, marked as a success. The pane
+  put that piece in your draft as the whole answer. It now says that the answer came back incomplete
+  and leaves the draft as you have it. This takes a very long draft or a very long time of thinking.
+  Measured with Claude Code 2.1.358 against a stand-in for the API; v3.1.0.325 reads the same field and
+  so has the same fault. When the limit is reached while Claude is still thinking, no text is lost, and
+  the answer still goes in.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
@@ -5198,6 +5299,21 @@ published under the MIT License and stay under it.
   would be worse than a gap.
 
 ### Security
+
+- 🔒 **A mail cannot have the AI pane send a file of your PC to Claude.**
+  Claude Code replaces `@` with a path behind it, as in `@C:/Users/<user>/Documents/notes.txt`, by
+  what that file holds, a folder by the names in it, and it does so in a run without tools too. A
+  pane request holds the quoted mail, so a mail with such a path in it had that file sent along to
+  Anthropic, and could ask for its text in your reply. v3.1.0.325 has this fault. Every request now
+  starts Claude Code with `CLAUDE_CODE_DISABLE_ATTACHMENTS`, its own documented switch, and with every
+  read of a file denied, so that one still holds where the other is ever dropped or turned off. A path
+  in a mail stays the words it is. Your own `CLAUDE.md` and the files it imports still count. Measured
+  against a stand-in for Anthropic's service, with a file, a folder and a picture, each lock by itself
+  and both together: on Claude Code 2.0.76 to 2.1.358 nothing of them was sent, also when your own
+  settings or environment turn the switch off. A Claude Code too old for the pane is refused, as
+  before. An organization's policy that turns the switch off was not tried. Nothing else in a mail made
+  Claude Code read or fetch anything: a path to another computer, of which this PC made no connection,
+  a web address, or a line that starts with `/`, `!` or `#`.
 
 - 🔒 **AI pane requests run without tools, servers or a transcript, in an empty folder.**
   A request holds the text of mail that others wrote, and Claude Code ran it with the tools, the

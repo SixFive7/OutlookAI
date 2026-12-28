@@ -55,9 +55,31 @@ public sealed class PaneLayoutTests
         return new Size(widest, lines * PaneLayout.Scaled(13, scale));
     };
 
-    private static PaneLayout Lay(int clientWidth, float scale, string[] captions) => PaneLayout.For(
-        clientWidth, scale, captions.Length, Measure(captions, scale),
-        new PaneHeights(PaneLayout.Scaled(26, scale), PaneLayout.Scaled(170, scale), PaneLayout.Scaled(32, scale), PaneLayout.Scaled(26, scale)));
+    private static PaneLayout Lay(int clientWidth, float scale, string[] captions, string status = "") => PaneLayout.For(
+        clientWidth, scale, captions.Length, Measure(captions, scale), width => Measure(new[] { status }, scale)(0, width).Height,
+        new PaneHeights(PaneLayout.Scaled(26, scale), PaneLayout.Scaled(170, scale), PaneLayout.Scaled(26, scale)));
+
+    /// <summary>
+    /// The way out of an error is in the last lines of its text, which the pane cut off after two (seen on the guest: "Claude
+    /// Code is not authenticated." and an ellipsis). The line is as high as its text, never lower than it was, and the Stop
+    /// button stays below it.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TheStatusLineIsAsHighAsItsText(float scale)
+    {
+        string text = string.Join(" ", Enumerable.Repeat("Run this command in a terminal: claude.", 6));
+        int width = PaneLayout.Scaled(260, scale);
+        PaneLayout two = Lay(width, scale, Array.Empty<string>(), "Done!");
+        PaneLayout all = Lay(width, scale, Array.Empty<string>(), text);
+
+        Assert.Equal(PaneLayout.Scaled(PaneLayout.StatusHeight, scale), two.Status.Height);
+        Assert.Equal(Measure(new[] { text }, scale)(0, all.Width).Height, all.Status.Height);
+        Assert.True(all.Status.Height > two.Status.Height);
+        Assert.Equal(two.Status.Top, all.Status.Top);
+        Assert.Equal(two.Stop.Top - two.Status.Bottom, all.Stop.Top - all.Status.Bottom);
+    }
 
     /// <summary>Whether <paramref name="inner"/> stands in a frame this wide, clear of its right edge by the margin on its left.</summary>
     private static bool Within(Rectangle inner, int frameWidth) =>
@@ -203,6 +225,9 @@ public sealed class PaneLayoutTests
         {
             Assert.Contains(control, place, StringComparison.Ordinal);
         }
+
+        Assert.Contains("StatusTextHeight,", place, StringComparison.Ordinal);
+        Assert.Contains("LayoutPane();", SourceText.CodeOnly(SourceText.MemberBody(pane, "private void ShowStatus(", "        ", path)), StringComparison.Ordinal);
 
         string[] anchored = designer.Split('\n').Where(l => l.Contains(".Anchor = ", StringComparison.Ordinal))
             .Select(l => l.Trim().Split('.')[1]).OrderBy(n => n, StringComparer.Ordinal).ToArray();
