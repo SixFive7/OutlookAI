@@ -47,6 +47,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Leaving this mailbox out of searches, where that is offered.</summary>
         public SearchFixOffer? LeaveOut { get; set; }
+
+        /// <summary>
+        /// The part of the message that says what is wrong, and when to search again: a repair that does not fit answers with
+        /// it. Not part of the tool's answer.
+        /// </summary>
+        internal string WhatIsWrong { get; set; } = string.Empty;
     }
 
     /// <summary>A repair a refusal names: the tool and what to give it. It is started only after the user's yes.</summary>

@@ -277,7 +277,7 @@ internal sealed class SearchWorld
             ReadOfflinePeriods = () => Periods,
             SearchCheckClock = () => Now,
         };
-        service.LeftOut = leftOut ?? service.LeftOut;
+        service.LeftOut = leftOut ?? new LeftOutInMemory();
         return service;
     }
 
@@ -307,6 +307,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetStoreDetails), _ => OutlookIsGone
                 ? throw new OutlookUnavailableException("Outlook is not running and could not be started.")
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
+            s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
                 TestFolders.Describe(args, _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0])?.Mailbox.StoreEntryId));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(

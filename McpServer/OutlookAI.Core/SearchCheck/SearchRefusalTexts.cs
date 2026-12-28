@@ -121,7 +121,7 @@ namespace OutlookAI.Core.SearchCheck
                 (mailboxes.Count == 1
                         ? Quote(first.Name) + " was left out of searches on " + since
                         : "every mailbox of this search was left out of searches, " + Quote(first.Name) + " on " + since)
-                    + " after the user's yes: " + InWords(first.Reason) + ". It still cannot be searched.",
+                    + " after the user's yes: " + LeftOutTexts.Why(first.Reason) + ". It still cannot be searched.",
                 "It takes part again by itself as soon as it can be searched. The user can take it back sooner in OutlookAI Settings, or with "
                     + SearchFixNames.Tool + " (fix=" + SearchFixNames.LeaveMailboxOut + ", undo=true); a search then says what is wrong now.",
                 OtherPlacesWork);
@@ -185,35 +185,6 @@ namespace OutlookAI.Core.SearchCheck
         {
             return Count(mails, "mail") + (mails == 1 ? " stands" : " stand") + " in the folder " + Quote(NotSearchableFolder.Name) + " of " + Quote(mailbox)
                 + ", which searches leave out: Windows Search cannot read " + (mails == 1 ? "it." : "them.");
-        }
-
-        /// <summary>A <see cref="SearchRemedies"/> reason as a clause; another word stays as it is.</summary>
-        internal static string InWords(string reason)
-        {
-            switch (reason)
-            {
-                case "notOpened":
-                    return "Outlook did not open it";
-                case "notKeptOnThisPc":
-                    return "it is not kept on this PC";
-                case "keptOnlyPartly":
-                    return "only a part of it is kept on this PC";
-                case "headersOnly":
-                    return "Outlook downloads only its headers";
-                case "leftOutOfWindowsSearch":
-                    return "Windows Search is set to leave it out";
-                case "sharesItsIndexStore":
-                    return "the index cannot tell its mail from another mailbox's";
-                case "sharedNotInTheIndex":
-                case "notInTheIndex":
-                    return "the index holds nothing of it";
-                case "indexedAtAnotherPlace":
-                    return "the index holds it at another place";
-                case "unreadableMails":
-                    return "Windows Search cannot read some of its mails";
-                default:
-                    return reason;
-            }
         }
 
         private static SearchRefusedException OfFailure(SearchJudgement judged)
@@ -467,10 +438,11 @@ namespace OutlookAI.Core.SearchCheck
         {
             string? also = refusal.AlsoNotComplete == null ? null : "Not complete either: " + string.Join(", ", refusal.AlsoNotComplete.Select(Quote)) + ".";
             string? again = refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
+            refusal.WhatIsWrong = Join(what, again);
             return new SearchRefusedException(refusal, Opening + Join(what, again, help, also, works));
         }
 
-        private static string Join(params string?[] sentences)
+        internal static string Join(params string?[] sentences)
         {
             return string.Join(" ", sentences.Where(s => !string.IsNullOrEmpty(s)));
         }
@@ -481,7 +453,7 @@ namespace OutlookAI.Core.SearchCheck
             return trimmed.EndsWith(".", StringComparison.Ordinal) ? trimmed : trimmed + ".";
         }
 
-        private static string Quote(string name)
+        internal static string Quote(string name)
         {
             return "'" + name + "'";
         }
@@ -491,7 +463,7 @@ namespace OutlookAI.Core.SearchCheck
             return number.ToString("N0", CultureInfo.InvariantCulture);
         }
 
-        private static string Count(long number, string unit)
+        internal static string Count(long number, string unit)
         {
             return Number(number) + " " + unit + (number == 1 ? string.Empty : "s");
         }

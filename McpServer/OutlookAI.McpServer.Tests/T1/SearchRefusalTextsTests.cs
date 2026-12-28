@@ -300,7 +300,7 @@ public sealed class SearchRefusalTextsTests
             .Append(SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done)!);
         List<string> reasons = all.Where(r => r.LeavingOut != LeavingOut.Never).Select(r => r.Reason).Distinct().ToList();
         Assert.True(reasons.Count >= 9, string.Join(", ", reasons));
-        Assert.All(reasons, reason => Assert.Contains(' ', SearchRefusalTexts.InWords(reason)));
-        Assert.Equal("a word of a later version", SearchRefusalTexts.InWords("a word of a later version"));
+        Assert.All(reasons, reason => Assert.Contains(' ', LeftOutTexts.Why(reason)));
+        Assert.Equal("a word of a later version", LeftOutTexts.Why("a word of a later version"));
     }
 }
