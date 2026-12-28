@@ -46,7 +46,7 @@ Seven projects:
 | `OutlookAI.McpServer.Tests` | net11.0-windows | Three test tiers (below). |
 | `OutlookAI.RuntimeSetup` | **net48** + net11.0-windows | Setup's helper: fetches the server's own .NET runtime and runs the registration (see Deployment and registration). The net48 build ships; the other is for the tests. |
 | `OutlookAI.RemediationTools` | net11.0-windows x64 | Operator console that builds, checks and removes the test machines' generated mail. Never ships. |
-| `OutlookAI.AuditLogStress` | net48 + net11.0-windows | Writes to one audit log from many processes, for `T1/AuditLogStressTests`. Never ships. |
+| `OutlookAI.AuditLogStress` | net48 + net11.0-windows | Writes to one audit log from many processes, for `T1/AuditLogStressTests`, and makes a signature as a fresh process's first act, for `T1/SignatureCodePageTests`. Never ships. |
 
 Design rules (binding — see the code comments for the reasoning):
 

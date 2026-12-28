@@ -315,6 +315,14 @@ published under the MIT License and stay under it.
   the RTF version the pictures are embedded, and they show as [[picture:1]] tokens: each token left
   in place becomes the same picture again, byte for byte, and [[picture-file:logo.png]] embeds a new
   one. A new signature can be made with pictures, and its RTF version then embeds them too.
+  Making a signature works as the very first thing a mail server does, too. In builds since
+  2026-11-17, none of them released, it did not on an Office that keeps no signatures in a mailbox,
+  such as Office LTSC 2021: the server answered "No data is available for encoding 1252", in 60 of 60
+  tries, because the code that writes the RTF version asked .NET for that encoding before anything
+  had made it known. Every such request now goes through the one class that makes them known, and a
+  test holds the mail server's code to that. Another test makes a signature in a process where
+  nothing has run before, and the live test of manage_signature shows the tool's answer when it is
+  not the one expected.
 
 - ✨ **A default signature can be set or cleared on its own, for a named profile and account.**
   manage_signature has two new actions, set_default and clear_default. A default could only be set
