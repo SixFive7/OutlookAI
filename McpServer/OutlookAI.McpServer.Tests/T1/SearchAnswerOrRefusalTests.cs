@@ -1,5 +1,6 @@
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
@@ -974,7 +975,7 @@ public sealed class SearchAnswerOrRefusalTests
     [Theory]
     [InlineData("the index alone")]
     [InlineData("attachments alone")]
-    [InlineData("Outlook gives no new mail")]
+    [InlineData("Outlook does not give the folder")]
     public void AMailInTheOutboxThatWasNotReadAtAll_IsCountedInTheAnswer(string why)
     {
         SearchWorld world = OneDataFile(out Folder inbox);
@@ -984,17 +985,55 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRequest request = Request();
         request.IndexOnly = why == "the index alone";
         request.AttachmentHitsOnly = why == "attachments alone";
-        world.Before = (step, _) =>
-        {
-            if (step == "sweep" && why == "Outlook gives no new mail")
-            {
-                throw new InvalidOperationException("Outlook gives no table of this folder.");
-            }
-        };
+        outbox.NotGiven = why == "Outlook does not give the folder";
         using MailService service = world.Service();
         SearchOutcome answer = service.Search(request);
         Assert.Empty(answer.Hits);
         Assert.Contains("Of the mail waiting in the Outbox to be sent, 2 mails were not searched.", answer.Advice!);
+    }
+
+    [Fact]
+    public void AnOutboxOfWhichOutlookGivesNoNumber_IsSaidNotToHaveBeenSearched_UnlessItsMailWasRead()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
+        world.Put(outbox, "a mail that waits");
+        outbox.CountNotGiven = true;
+        using MailService service = world.Service();
+        Assert.Null(service.Search(Request()).Advice);
+
+        outbox.NotGiven = true;
+        Assert.Equal(
+            "Mail waiting in the Outbox to be sent may be missing from this answer: Outlook did not give all of that folder, nor how many mails it holds.",
+            Assert.Single(service.Search(Request()).Advice!));
+    }
+
+    [Fact]
+    public void DraftsThatOutlookDidNotGive_AreSearchedAsTheIndexHasThem_AndTheAnswerSaysSo()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-1), whole: "with an invoice");
+        world.Index(drafts, offer);
+        Edit(drafts, offer, "without it", Noon);
+        Folder others = world.DataFile("Archive").Holding(world, "Drafts", 1);
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+
+        // An edit changes no number, so nothing else would tell that this goes by an old text.
+        drafts.NotGiven = true;
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "An offer" }, Subjects(answer));
+        Assert.Equal(
+            "Outlook did not give the drafts in 'alice@example.com' for this search. They were searched as Windows Search last read them, so a change "
+                + "that was made in one after that is not found.",
+            Assert.Single(answer.Advice!));
+
+        // One sentence for all of them, and none for a mailbox that was not asked for.
+        others.NotGiven = true;
+        Assert.Contains("the drafts in 'alice@example.com' and 'Archive' for", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        drafts.NotGiven = false;
+        Assert.Null(service.Search(Request(inbox.Mailbox.Id)).Advice);
     }
 
     [Fact]
@@ -1090,6 +1129,28 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
+    public void AnotherFormOfTheWord_IsFoundInADraftTheIndexHoldsAsItIs()
+    {
+        // The index knows that "invoices" and "invoice" are one word, the check of new mail does not. No draft is in doubt here, so
+        // only the index's own hit finds this one, and it counts because the index holds the draft as it is now.
+        SearchRequest invoices = new() { Query = "invoices", Top = 25 };
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "Offer with an invoice", Noon.AddDays(-20));
+        world.Index(drafts, offer);
+        world.PutIndexed(drafts, "Another offer", Noon.AddDays(-21));
+        using MailService service = world.Service();
+        Assert.Equal(new[] { ("index", "Offer with an invoice") }, service.Search(invoices).Hits.Select(h => (h.Source, h.Subject!)));
+        Assert.Equal((1, 0), (world.Times("entries"), world.Times("open")));
+
+        // Since then the word was taken out, and Outlook's list shows all of the draft: what the index has of it is old.
+        drafts.InOutlook[0] = offer with { Subject = "Offer", ReceivedUtc = Noon };
+        Assert.Empty(service.Search(invoices).Hits);
+        Assert.Equal(new[] { "Offer", "Another offer" }, Subjects(service.Search(new SearchRequest { FolderId = drafts.Id, Top = 25 })));
+        Assert.Equal((2, 0), (world.Times("entries"), world.Times("open")));
+    }
+
+    [Fact]
     public void MoreDraftsThanASearchOpens_WaitForWindowsSearch_AndThenGoByWhatItHas()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
@@ -1181,22 +1242,57 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void WhereNewMailCouldNotBeRead_TheNumbersDecide()
+    public void AMailWithoutATimeThatWasNotReadWhole_IsRefusedFor_UntilTheIndexHasIt()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
-        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        Mail notice = world.Put(inbox, "a long notice", cut: true, noTime: true);
+
+        // An entry of the same subject and size that has a time is another mail's, and equal numbers do not say otherwise.
+        Mail gone = world.Leftover(inbox, "a long notice");
+        using MailService service = world.Service();
+        Assert.Equal(("newMailNotRead", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+
+        inbox.InIndex.Remove(gone);
+        world.Index(inbox, notice);
+        Assert.Empty(service.Search(Request()).Hits);
+    }
+
+    [Fact]
+    public void WhereNewMailCouldNotBeRead_EqualNumbersAreNoAnswer()
+    {
+        // The index holds a draft as it was before its last edit, and no number shows that.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-1), whole: "with an invoice");
+        world.Index(drafts, offer);
+        Edit(drafts, offer, "without it", Noon);
+        Exception? failure = new TimeoutException("Outlook took longer than 20 seconds.");
         world.Before = (step, _) =>
         {
-            if (step == "sweep")
+            if (step == "sweep" && failure != null)
             {
-                throw new InvalidOperationException("Outlook gives no table of this folder.");
+                throw failure;
             }
         };
         using MailService service = world.Service();
-        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal(("newMailNotRead", null, 20), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.AskAgainInSeconds));
+        Assert.StartsWith(
+            SearchRefusalTexts.Opening + "Outlook did not give the mail that came in or was changed just now. Outlook took longer than 20 seconds. "
+                + "Search again in 20 seconds. " + refused.Refusal.ByHand,
+            refused.Message, StringComparison.Ordinal);
+        Assert.Empty(world.Searched);
 
-        world.Put(inbox, "invoice that has just come in");
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        failure = new InvalidOperationException("Outlook gives no table of this folder.");
+        Assert.Equal(("newMailNotRead", null), (Refused(service).Refusal.Reason, Refused(service).Refusal.ByHand));
+
+        // A folder whose numbers do not come out is the better reason, and names itself.
+        Mail came = world.Put(inbox, "invoice that has just come in");
+        Assert.Equal(("behind", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+        inbox.InOutlook.Remove(came);
+
+        failure = null;
+        Assert.Empty(service.Search(Request()).Hits);
     }
 
     [Fact]
@@ -1325,11 +1421,55 @@ public sealed class SearchAnswerOrRefusalTests
         using MailService service = world.Service();
 
         Assert.Equal(
-            "The text inside the attachments of 1 mail that came in just now was not searched. Windows Search has it in about 20 seconds.",
+            "The text inside the attachments of 1 mail that came in or changed just now was not searched. Windows Search has it in about 20 seconds.",
             Assert.Single(service.Search(Request()).Advice!));
 
-        // A search without words is not about any text.
+        // A search without words is not about any text, and one of subjects not about this one.
         Assert.Null(service.Search(new SearchRequest { AfterUtc = Noon.AddDays(-1) }).Advice);
+        Assert.Null(service.Search(new SearchRequest { Query = Word, SearchIn = SearchIn.SubjectOnly }).Advice);
+    }
+
+    [Fact]
+    public void AMailThatSomethingElseAskedForRulesOut_IsNotCountedAmongThoseWhoseAttachmentWasNotSearched()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a mail with a document", attachments: true);
+        using MailService service = world.Service();
+        foreach (SearchRequest request in new[]
+        {
+            new SearchRequest { From = "carol" }, new SearchRequest { To = "carol" }, new SearchRequest { AfterUtc = Noon.AddHours(1) },
+            new SearchRequest { BeforeUtc = Noon }, new SearchRequest { UnreadOnly = true }, new SearchRequest { HasAttachments = false },
+        })
+        {
+            request.Query = Word;
+            Assert.Null(service.Search(request).Advice);
+        }
+
+        Assert.Single(service.Search(new SearchRequest { Query = Word, From = "bob", AfterUtc = Noon, HasAttachments = true }).Advice!);
+    }
+
+    [Fact]
+    public void AnAttachmentOfADraft_IsSaidNotToHaveBeenSearched_OnlyWhereTheDraftChangedSinceTheIndexReadIt()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "An offer", Noon.AddDays(-20), attachments: true);
+        world.Index(drafts, offer);
+        using MailService service = world.Service();
+        Assert.Null(service.Search(Request()).Advice);
+
+        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon };
+        Assert.StartsWith(
+            "The text inside the attachments of 1 mail that came in or changed just now was not searched.",
+            Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+
+        // To whom it is, Drafts shows by name alone. It is opened for that, and is to somebody else.
+        static ComSearchFields ToDave(bool known) => new(
+            null, null, new[] { "Dave" }, known ? new[] { "dave@example.com" } : null, null, senderAddressesKnown: true, recipientsComplete: true,
+            recipientAddressesKnown: known, attachmentsComplete: known, othersComplete: true);
+        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon, Fields = ToDave(known: false), WholeFields = ToDave(known: true) };
+        Assert.Null(service.Search(new SearchRequest { Query = Word, To = "erin@example.com" }).Advice);
+        Assert.Equal(new[] { "An offer" }, world.Opened);
     }
 
     [Fact]
@@ -1340,7 +1480,7 @@ public sealed class SearchAnswerOrRefusalTests
         Mail gone = world.Leftover(inbox, "a mail that was deleted just now", Noon.AddDays(-3));
         Mail document = world.Put(inbox, "a mail with a document", attachments: true);
         using MailService service = world.Service();
-        Assert.StartsWith("The text inside the attachments of 1 mail that came in just now", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
+        Assert.StartsWith("The text inside the attachments of 1 mail that came in or changed just now", Assert.Single(service.Search(Request()).Advice!), StringComparison.Ordinal);
 
         Mail alsoGone = world.Leftover(inbox, "another that was deleted", Noon.AddDays(-4));
         Mail cut = world.Put(inbox, "a very long newsletter", cut: true);

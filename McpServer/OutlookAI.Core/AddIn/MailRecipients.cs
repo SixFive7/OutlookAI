@@ -34,7 +34,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The same for the first <paramref name="most"/> recipients; a mail with more is not <paramref name="complete"/>.
-        /// <paramref name="addressesKnown"/>: each of those read has the address a person knows, or none at all.
+        /// <paramref name="addressesKnown"/>: each of those read has the address a person knows, or none at all. False where Outlook
+        /// gave no list to read that from, as of a bounce, which has none.
         /// </summary>
         internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown)
         {
@@ -89,6 +90,7 @@ namespace OutlookAI.Core.AddIn
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 complete = recipientsObject == null && IsNoMail(item);
+                addressesKnown = false;
             }
             finally
             {

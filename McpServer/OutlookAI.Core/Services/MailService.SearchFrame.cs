@@ -44,6 +44,12 @@ namespace OutlookAI.Core.Services
             /// <summary>What it read per folder, for the comparison; null when it read nothing.</summary>
             internal NewMailRead? Read { get; set; }
 
+            /// <summary>Why Outlook gave nothing at all; null when it did, and when it was not asked.</summary>
+            internal Exception? Failure { get; set; }
+
+            /// <summary>See <see cref="ComSweepResult.DraftsNotRead"/>.</summary>
+            internal HashSet<string> DraftsNotRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             /// <summary>Every mail it read in the search's scope.</summary>
             internal List<ComMailBrief> Seen { get; } = new List<ComMailBrief>();
 
@@ -57,12 +63,18 @@ namespace OutlookAI.Core.Services
             internal List<ComMailBrief> Doubtful { get; } = new List<ComMailBrief>();
 
             /// <summary>
+            /// Those with an attachment in which a word that was asked for may stand: of what else was asked for nothing rules them out.
+            /// Outlook reads no text of an attachment. Empty for a search that is about no such text.
+            /// </summary>
+            internal List<ComMailBrief> WithAttachments { get; } = new List<ComMailBrief>();
+
+            /// <summary>
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
             /// </summary>
             internal void LeaveOut(HashSet<string> syncIssues)
             {
-                foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, Seen })
+                foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, WithAttachments, Seen })
                 {
                     mails.RemoveAll(m => m.FolderEntryId != null && syncIssues.Contains(m.FolderEntryId));
                 }
@@ -120,7 +132,7 @@ namespace OutlookAI.Core.Services
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
 
-            /// <summary>How many mails with attachments were read from Outlook alone, which reads no attachment's text.</summary>
+            /// <summary>How many of <see cref="NewMailCheck.WithAttachments"/> the index has not read.</summary>
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
@@ -137,7 +149,7 @@ namespace OutlookAI.Core.Services
             internal List<ComMailBrief> WaitingInDoubt { get; set; } = new List<ComMailBrief>();
 
             /// <summary>See <see cref="MailService.WaitingMailNotRead"/>.</summary>
-            internal long WaitingNotRead { get; set; }
+            internal long? WaitingNotRead { get; set; }
 
             /// <summary>The folders <see cref="MailboxToJudge.SyncIssues"/> leaves out of a search, by Outlook's id.</summary>
             internal HashSet<string> SyncIssues { get; set; } = new HashSet<string>();
@@ -220,8 +232,14 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
+                if (newMail?.Failure != null)
+                {
+                    // The numbers come out, and they do not show a draft that was changed just now, nor a mail that came while another went.
+                    throw SearchRefusalTexts.NewMailCheckFailed(newMail.Failure);
+                }
+
                 newMail?.LeaveOut(SyncIssuesOf(asked));
-                DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut);
+                DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut, byWords: (query?.Words ?? query?.Sender ?? query?.Recipient) != null);
                 HashSet<string> alsoInTheIndex = AlsoInTheIndex(newMail, asked);
                 RefuseWhatIsInDoubt(newMail, alsoInTheIndex, drafts, leftOut);
                 if (query == null)
@@ -328,8 +346,8 @@ namespace OutlookAI.Core.Services
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
                 SyncIssues = SyncIssuesOf(asked),
-                NewMailWithAttachments = newMail?.Seen.Count(
-                    m => m.HasAttachments != false && !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
+                NewMailWithAttachments =
+                    newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
                     .Select(m => m.Compared.Mailbox)
                     .SelectMany(m => new[]
@@ -375,44 +393,63 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// How many mails wait in an Outbox that the check of new mail did not read, by Outlook's own number: all of them where it did
-        /// not read the folder, because the search asks the index alone or Outlook did not give it, and those past the most it reads.
+        /// not read the folder, because the search asks the index alone or Outlook did not give it, and those past the most it reads. Null
+        /// where Outlook gave no number either.
         /// </summary>
-        private static long WaitingMailNotRead(SearchStanding standing, NewMailCheck? newMail)
+        private static long? WaitingMailNotRead(SearchStanding standing, NewMailCheck? newMail)
         {
-            return standing.Mailboxes
+            var notWhole = standing.Mailboxes
                 .SelectMany(m => m.Compared.Mailbox.Folders)
                 .Where(f => f.IsOutbox && newMail?.Read?.CountReadWhole(f.EntryId) == null)
-                .Sum(f => Math.Max(0, (f.Items ?? 0)
+                .ToList();
+            return notWhole.Any(f => f.Items == null)
+                ? (long?)null
+                : notWhole.Sum(f => Math.Max(0, f.Items!.Value
                     - (newMail?.Seen.Count(m => string.Equals(m.FolderEntryId, f.EntryId, StringComparison.OrdinalIgnoreCase)) ?? 0)));
         }
 
         /// <summary>
-        /// Settles what the check could not tell of drafts. First by the index: a draft it holds exactly as it is, by subject, size
-        /// and last change, was searched there. Then by the draft itself, which is opened. What is left, a draft to more people than
+        /// Settles which drafts the index answers for. A draft it holds exactly as it is, by subject, size and last change, was searched
+        /// there, and the index finds more by a word than the check does: other forms of it, and the text of attachments. So every
+        /// Drafts folder is gone over when the search is <paramref name="byWords"/>, and without words only one with a draft in doubt. A
+        /// draft in doubt that the index does not hold so is opened. What is left, a draft to more people than
         /// are read among it, stays in doubt until Windows Search has been idle for longer than it takes to hear of a change. From
         /// then on the index has them as well as it ever will: the search goes for these drafts by what it has and says so, and
-        /// refuses for one it has nothing of. A mail in the Outbox is never opened, because that can stop it from being sent, and
-        /// never refused for: the answer says what of it was searched.
+        /// refuses for one it has nothing of. Where Outlook did not give Drafts, all of them go by what the index has, and the answer says
+        /// so. A mail in the Outbox is never opened, because that can stop it from being sent, and never refused for: the answer says what
+        /// of it was searched.
         /// </summary>
-        private DraftsSettled SettleDrafts(NewMailCheck? newMail, SearchStanding standing, LeftOutHere leftOut)
+        private DraftsSettled SettleDrafts(NewMailCheck? newMail, SearchStanding standing, LeftOutHere leftOut, bool byWords)
         {
             DraftsSettled settled = new DraftsSettled();
+            List<string> notRead = standing.Mailboxes
+                .Select(m => m.Compared.Mailbox)
+                .Where(m => m.StoreEntryId != null && newMail?.DraftsNotRead.Contains(m.StoreEntryId) == true)
+                .Select(m => m.Name)
+                .ToList();
+            if (notRead.Count > 0)
+            {
+                settled.AsTheyWere.Add(SearchRefusalTexts.DraftsNotRead(notRead));
+            }
+
             int mayOpen = MostDraftsOpened;
-            foreach (IGrouping<string?, ComMailBrief> doubtful in (newMail?.Doubtful ?? new List<ComMailBrief>())
+            foreach (IGrouping<string?, ComMailBrief> inFolder in (newMail?.Seen ?? new List<ComMailBrief>())
                 .Where(m => m.FolderKind == OutlookComSession.DraftsFolderKind && !leftOut.IsOut(m.StoreId))
                 .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase)
                 .ToList())
             {
-                MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, doubtful.Key) != null);
-                if (mailbox?.Compared.Mailbox.IndexStore == null)
+                List<ComMailBrief> doubtful = newMail!.Doubtful
+                    .Where(m => string.Equals(m.FolderEntryId, inFolder.Key, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
+                if ((doubtful.Count == 0 && !byWords) || mailbox?.Compared.Mailbox.IndexStore == null)
                 {
                     continue;
                 }
 
-                FolderVerdict folder = FolderWith(mailbox, doubtful.Key)!;
-                ComMailBrief first = doubtful.First();
-                List<ComFolderRow> mails = newMail!.Seen
-                    .Where(m => string.Equals(m.FolderEntryId, doubtful.Key, StringComparison.OrdinalIgnoreCase))
+                FolderVerdict folder = FolderWith(mailbox, inFolder.Key)!;
+                ComMailBrief first = inFolder.First();
+                List<ComFolderRow> mails = inFolder
                     .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, ToUtc(m.ReceivedTime)))
                     .ToList();
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
@@ -430,11 +467,13 @@ namespace OutlookAI.Core.Services
                 {
                     mayOpen -= left.Count;
                     IReadOnlyList<ComMailBrief> opened = OrRefuse("Outlook's text of the drafts in '" + first.StoreDisplayName + "'", () => _gateway.Run(s => s.ReadDrafts(
-                        doubtful.Key!, first.StoreId!, first.StoreDisplayName, first.FolderPath, left.Select(m => m.EntryId).ToList())));
+                        inFolder.Key!, first.StoreId!, first.StoreDisplayName, first.FolderPath, left.Select(m => m.EntryId).ToList())));
                     var ids = new HashSet<string>(opened.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                     NewMailCheck sifted = newMail.Sift!(opened);
                     newMail.Doubtful.RemoveAll(m => ids.Contains(m.EntryId));
                     newMail.Doubtful.AddRange(sifted.Doubtful);
+                    newMail.WithAttachments.RemoveAll(m => ids.Contains(m.EntryId));
+                    newMail.WithAttachments.AddRange(sifted.WithAttachments);
                     newMail.Matching.AddRange(sifted.Matching);
                     left = left.Where(m => !ids.Contains(m.EntryId)).Concat(sifted.Doubtful).ToList();
                 }
@@ -451,7 +490,7 @@ namespace OutlookAI.Core.Services
                 var missing = new HashSet<string>(pairs.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 if (left.Any(m => missing.Contains(m.EntryId)))
                 {
-                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, doubtful.Key!, pairs, mails.Count, entries.Count, stood) }));
+                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, inFolder.Key!, pairs, mails.Count, entries.Count, stood) }));
                 }
 
                 var gone = new HashSet<string>(pairs.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
@@ -467,9 +506,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The new mail of which the index has an entry as well, by entry id: it was searched there, whole and with the text of its
-        /// attachments. Looked up for the folders with a mail that matters for. Equal numbers do not say it, because a mail can have
-        /// come in while another went.
+        /// The new mail of which the index has an entry as well, by entry id: it was searched there, as far as Windows Search read it. An
+        /// entry can lack the words of the mail or of an attachment, and nothing in it says so. Looked up for the folders with a mail that
+        /// matters for. Equal numbers do not say it, because a mail can have come in while another went.
         /// </summary>
         private HashSet<string> AlsoInTheIndex(NewMailCheck? newMail, SearchStanding standing)
         {
@@ -480,10 +519,10 @@ namespace OutlookAI.Core.Services
             }
 
             var folders = new HashSet<string?>(
-                newMail.Doubtful.Concat(newMail.Seen.Where(m => m.HasAttachments != false)).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
+                newMail.Doubtful.Concat(newMail.WithAttachments).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
                 StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> inFolder in newMail.Seen
-                .Where(m => m.ReceivedTime != null && folders.Contains(m.FolderEntryId))
+                .Where(m => folders.Contains(m.FolderEntryId))
                 .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
                 MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
@@ -497,8 +536,9 @@ namespace OutlookAI.Core.Services
                     .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, ToUtc(m.ReceivedTime), null))
                     .ToList();
 
-                // The two sides round a fraction of a second their own way.
-                DateTime from = mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
+                // The two sides round a fraction of a second their own way. A mail without a time pairs with an entry without one, and
+                // that stands in no period: then the whole folder is asked for.
+                DateTime? from = mails.Any(m => m.ReceivedUtc == null) ? (DateTime?)null : mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the new mails in '" + folder.Path + "'",
                     () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, from));

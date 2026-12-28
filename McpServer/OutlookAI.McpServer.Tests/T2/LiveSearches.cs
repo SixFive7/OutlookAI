@@ -34,9 +34,10 @@ internal static class LiveSearches
     }
 
     /// <summary>What <paramref name="ask"/> answers, asked again while it is refused with a time to ask again.</summary>
-    internal static T WhenReady<T>(Func<T> ask, Action<TimeSpan> wait)
+    internal static T WhenReady<T>(Func<T> ask, Action<TimeSpan> wait, Action<string>? write = null)
     {
-        for (int asked = 1; ; asked++)
+        using Question question = new(write);
+        while (true)
         {
             try
             {
@@ -44,7 +45,8 @@ internal static class LiveSearches
             }
             catch (SearchRefusedException refused)
             {
-                wait(WaitOrFail(asked, refused.Refusal.AskAgainInSeconds, refused.Message, refused.Refusal.Mails?.Select(m => m.Subject)));
+                wait(question.WaitOrFail(
+                    refused.Refusal.Reason, refused.Refusal.AskAgainInSeconds, refused.Message, refused.Refusal.Mails?.Select(m => m.Subject)));
             }
         }
     }
@@ -52,7 +54,8 @@ internal static class LiveSearches
     /// <summary>The same for a tool of the real server. Any answer but a refusal of this kind comes back as it is, an error too.</summary>
     internal static async Task<JsonElement> CallWhenReadyAsync(this McpStdioClient client, string tool, object arguments)
     {
-        for (int asked = 1; ; asked++)
+        using Question question = new(write: null);
+        while (true)
         {
             JsonElement answer = await client.CallToolAsync(tool, arguments);
             if (!answer.TryGetProperty("refused", out JsonElement refused))
@@ -64,7 +67,8 @@ internal static class LiveSearches
             IEnumerable<string?>? subjects = refused.TryGetProperty("mails", out JsonElement mails)
                 ? mails.EnumerateArray().Select(m => m.TryGetProperty("subject", out JsonElement subject) ? subject.GetString() : null)
                 : null;
-            await Task.Delay(WaitOrFail(asked, again, answer.GetProperty("error").GetProperty("message").GetString()!, subjects));
+            await Task.Delay(question.WaitOrFail(
+                refused.GetProperty("reason").GetString()!, again, answer.GetProperty("error").GetProperty("message").GetString()!, subjects));
         }
     }
 
@@ -125,19 +129,48 @@ internal static class LiveSearches
         return refused.Refusal;
     }
 
-    private static TimeSpan WaitOrFail(int asked, int? againInSeconds, string refusal, IEnumerable<string?>? subjects)
+    /// <summary>
+    /// One question and the refusals it met. They go into the output of the run when it is over, answered or not: a run in
+    /// which every search was refused at first would look like a clean one. Reasons and numbers only, for the words of a
+    /// refusal can name a mail.
+    /// </summary>
+    private sealed class Question : IDisposable
     {
-        if (againInSeconds == null || asked >= MostAsks)
-        {
-            // A refusal names mails, and no test may print the subject of a mail that is not its own.
-            foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
-            {
-                refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
-            }
+        private readonly List<(string Reason, double Seconds)> _refusals = new();
+        private readonly Action<string> _write;
 
-            Assert.Fail($"asked {asked} time(s) and refused, the last time with: {refusal}");
+        internal Question(Action<string>? write)
+        {
+            _write = write ?? Console.WriteLine;
         }
 
-        return TimeSpan.FromSeconds(Math.Min(againInSeconds.Value, LongestWaitSeconds));
+        /// <summary>How long to wait after this refusal, or the end of the test where asking again does not help.</summary>
+        internal TimeSpan WaitOrFail(string reason, int? againInSeconds, string refusal, IEnumerable<string?>? subjects)
+        {
+            bool last = againInSeconds == null || _refusals.Count + 1 >= MostAsks;
+            double seconds = last ? 0 : Math.Min(againInSeconds!.Value, LongestWaitSeconds);
+            _refusals.Add((reason, seconds));
+            if (last)
+            {
+                // A refusal names mails, and no test may print the subject of a mail that is not its own.
+                foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
+                {
+                    refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
+                }
+
+                Assert.Fail($"asked {_refusals.Count} time(s) and refused, the last time with: {refusal}");
+            }
+
+            return TimeSpan.FromSeconds(seconds);
+        }
+
+        public void Dispose()
+        {
+            if (_refusals.Count > 0)
+            {
+                _write("[search] refused: " + string.Join(
+                    ", ", _refusals.GroupBy(r => r.Reason).Select(r => $"{r.Key} {r.Count()} time(s) and {r.Sum(one => one.Seconds):F0} s waited")));
+            }
+        }
     }
 }
