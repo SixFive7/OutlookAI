@@ -297,8 +297,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesItsPerStoreCountersAcrossTheWire()
     {
-        // The sweep runs in the CHILD and its counters decide degraded/freshness in the
-        // PARENT, so per-store attribution only exists if it survives this hop. Nothing
+        // The sweep runs in the CHILD and the PARENT goes by its counters: a folder that would not
+        // read refuses the search it belongs to. Per-store attribution only exists if it survives this hop. Nothing
         // hand-writes that: the proxy reflects over IOutlookSession and serializes whatever
         // the contract returns, so a shape the serializer cannot rebuild fails silently -
         // the counters would come back zeroed and every store-scoped search would report
@@ -336,7 +336,7 @@ public sealed class ComHostProtocolTests
     public void ComSweepResult_CarriesItsUnreadableRowCountAcrossTheWire()
     {
         // Same hop, same reason, one level finer: rows lost INSIDE a folder that was swept
-        // (gap H1) are counted in the child and decide degraded/freshness in the parent. A
+        // (gap H1) are counted in the child and told by the parent (sweep.rowsUnreadable). A
         // counter that does not survive the pipe reads as zero, which is exactly the silence
         // it was added to remove.
         ComSweepResult original = new ComSweepResult(
@@ -360,11 +360,10 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesTheUnsortedCappedFoldersAcrossTheWire()
     {
-        // The sort failure is observed in the CHILD, where the table lives, and it decides
-        // WHICH advice sentence the parent emits about the cap (gap H2). Lost on the hop, the
-        // list reads as empty, the folder falls back into the ordinary capped set, and the
-        // parent goes back to telling the caller the OLDEST mail is what is missing - which
-        // is the false statement this whole field exists to retire.
+        // The sort failure is observed in the CHILD, where the table lives, and it decides from
+        // when on the parent takes the folder for read (NewMailRead). Lost on the hop, the list
+        // reads as empty and the parent takes the oldest mail read for the border of a folder
+        // that was not sorted, so mail that is only missing here would count as compared.
         ComSweepResult original = new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,

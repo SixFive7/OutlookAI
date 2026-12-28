@@ -104,7 +104,7 @@ public sealed class DescriptionBudgetCiTests
     /// </para>
     /// <para>
     /// <c>internal</c>, not private: <c>SearchSchemaCiTests</c> asserts that the search
-    /// tool's degraded-results instruction lands inside this budget, and it used to do so
+    /// tool's rules on an answer and a refusal land inside this budget, and it used to do so
     /// against its own bare <c>2048</c> in another file of the same assembly. Two copies of
     /// one client's cap, and only one of them carried the explanation.
     /// </para>

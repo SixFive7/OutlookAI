@@ -1268,9 +1268,7 @@ namespace OutlookAI.Core.Services
             // so the branchable field and the prose describe the same breadth by construction.
             // Both stay paired with the sweep that was PLANNED - a refused or failed sweep
             // returns before this and carries neither, because "it covered the default
-            // folders" is a claim about coverage, and those paths covered nothing. That is
-            // the one way this differs from B2's attachmentTextCovered, which survives every
-            // early return precisely because it states a capability rather than a coverage.
+            // folders" is a claim about coverage, and those paths covered nothing.
             info.ScopeShape = ClassifySweepScope(folderKey != null, request.IncludeSubfolders);
             info.Scope = DescribeSweepScope(info.ScopeShape);
 

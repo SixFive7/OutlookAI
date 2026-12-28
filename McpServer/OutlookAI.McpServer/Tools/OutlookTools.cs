@@ -415,7 +415,7 @@ public static partial class OutlookTools
     // officeVersion follows that same rule and is why it is only NAMED here: the field costs
     // eight words in the coverage list plus four in the degradation list, and the sentence
     // explaining what an absent one implies lives in HealthReporting.NoOfficeVersionProblem,
-    // which the payload already carries whenever it applies. Measured 2026-12-28: 1658
+    // which the payload already carries whenever it applies. Measured 2026-12-28: 1776
     // units of the 2048 client cap.
     [McpServerTool(Name = "outlook_health")]
     [Description("One-call, read-only health report covering everything this server depends on: Outlook "
