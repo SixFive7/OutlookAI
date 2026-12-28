@@ -1200,10 +1200,9 @@ namespace OutlookAI.Core.Services
             // arrival was invisible until the index caught up.
             //
             // The mailbox goes by its entry id: two can carry one name, and the other one's mail is no answer. One without an id
-            // that reads is swept by nothing, and then the comparison of the numbers says what is missing. A folder stands in one
-            // mailbox, so everything that is read of it counts.
+            // that reads is swept by nothing, and then the comparison of the numbers says what is missing. Whatever comes back is
+            // of that mailbox, or of the folder, alone.
             SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
-            SweptStore? countedStore = request.ScopeFolderEntryId == null ? onlyStore : null;
 
             // The default folder set is shallow by construction (SweepFolder, not
             // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
@@ -1263,7 +1262,7 @@ namespace OutlookAI.Core.Services
             stopwatch.Stop();
             info.Performed = true;
             info.ElapsedMs = stopwatch.ElapsedMilliseconds;
-            ApplySweepCounters(info, sweepResult, countedStore);
+            ApplySweepCounters(info, sweepResult);
 
             check.Read = NewMailOf(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
 
@@ -1271,35 +1270,29 @@ namespace OutlookAI.Core.Services
             // known: the planned value has to assume the fallback window applies to someone,
             // and on a fully catalogued profile it applies to no one. Reporting the plan
             // would say "swept back 7 days" over a sweep that swept back eleven minutes.
-            info.GapStartUtc = WindowActuallyUsed(sweepResult, countedStore, baseGapStart, perStoreBase)
-                ?? plannedGapStart;
+            info.GapStartUtc = WindowActuallyUsed(sweepResult, baseGapStart, perStoreBase) ?? plannedGapStart;
 
-            SiftNewMail(request, words, sender, recipient, countedStore, sweepResult.Items, check, isMember);
+            SiftNewMail(request, words, sender, recipient, sweepResult.Items, check, isMember);
             check.Sift = opened =>
             {
                 NewMailCheck sifted = new NewMailCheck(new SweepInfo());
-                SiftNewMail(request, words, sender, recipient, countedStore, opened, sifted, isMember);
+                SiftNewMail(request, words, sender, recipient, opened, sifted, isMember);
                 return sifted;
             };
             return check;
         }
 
         /// <summary>
-        /// Says of each of these mails whether the search is after it. Those of a <paramref name="countedStore"/> alone.
-        /// <paramref name="isMember"/> decides for thread, which looks for no words; null is that it cannot be said.
+        /// Says of each of these mails whether the search is after it. <paramref name="isMember"/> decides for thread, which looks
+        /// for no words; null is that it cannot be said.
         /// </summary>
         private static void SiftNewMail(
-            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, SweptStore? countedStore,
+            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient,
             IReadOnlyList<ComMailBrief> sweptItems, NewMailCheck check, Func<ComMailBrief, bool?>? isMember)
         {
             SweepInfo info = check.Info;
             foreach (ComMailBrief item in sweptItems)
             {
-                if (countedStore != null && !countedStore.Is(item.StoreId))
-                {
-                    continue;
-                }
-
                 info.ItemsSeen++;
                 check.Seen.Add(item);
 
@@ -1463,7 +1456,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
-            SweptStore? requestedStore,
             DateTime fallbackUtc,
             IReadOnlyDictionary<string, DateTime>? perStoreUtc)
         {
@@ -1475,11 +1467,6 @@ namespace OutlookAI.Core.Services
             DateTime? widest = null;
             foreach (ComStoreSweepCounters counters in result.PerStore)
             {
-                if (requestedStore != null && !requestedStore.Is(counters.StoreEntryId))
-                {
-                    continue;
-                }
-
                 DateTime window = WindowOf(counters.StoreEntryId, perStoreUtc, fallbackUtc);
                 if (widest == null || window < widest.Value)
                 {
@@ -1953,19 +1940,10 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Copies what the check of new mail did onto the answer. Whether it cost the answer anything is not told by these
-        /// counters: the numbers of mails are compared for that, and a search that lacks one is refused (question 260).
-        /// <para>
-        /// EVERYTHING HERE IS SCOPED TO <paramref name="store"/>, a store's entry id: the counters describe COVERAGE, and
-        /// coverage of another store is no answer about this one. They are attributed per store in the COM layer
-        /// (<see cref="ComSweepResult.PerStore"/>) and picked out here.
-        /// </para>
-        /// <para>
-        /// Public and pure so T1 can exercise the store attribution over a hand-built
-        /// sweep result: reaching these states for real needs a multi-store profile with a
-        /// folder that will not open, which no CI runner has.
-        /// </para>
+        /// counters: the numbers of mails are compared for that, and a search that lacks one is refused (question 260). They are
+        /// the check's own, which covers what the search covers and nothing else. Public and pure for T1.
         /// </summary>
-        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result, SweptStore? store)
+        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result)
         {
             if (info == null)
             {
@@ -1977,34 +1955,17 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(result));
             }
 
-            // A store-scoped request reads that store's entry, and a MISSING entry means the sweep never reached the
-            // store, which is zero coverage and not the whole sweep's: totals would lend it another account's.
-            ComStoreSweepCounters? scoped = store == null ? null : FindStoreCounters(result, store);
-            bool perStore = store != null;
+            info.FoldersSwept = result.FoldersSwept;
+            info.FoldersSkipped = result.FoldersSkipped;
+            info.FoldersFailed = result.FoldersFailed;
+            info.RowsUnreadable = result.RowsUnreadable;
+            info.FoldersAbsent = result.FoldersAbsent > 0 ? result.FoldersAbsent : (int?)null;
 
-            info.FoldersSwept = perStore ? scoped?.FoldersSwept ?? 0 : result.FoldersSwept;
-            info.FoldersSkipped = perStore ? scoped?.FoldersSkipped ?? 0 : result.FoldersSkipped;
-            info.FoldersFailed = perStore ? scoped?.FoldersFailed ?? 0 : result.FoldersFailed;
-            info.RowsUnreadable = perStore ? scoped?.RowsUnreadable ?? 0 : result.RowsUnreadable;
-
-            int absent = perStore ? scoped?.FoldersAbsent ?? 0 : result.FoldersAbsent;
-            info.FoldersAbsent = absent > 0 ? absent : (int?)null;
-
-            IReadOnlyList<string> inScope = perStore ? scoped?.SweptFolders ?? Array.Empty<string>() : result.SweptFolders;
-            info.Folders = inScope.Count == 0 || inScope.Count > SweptFolderListCap ? null : inScope;
-            info.FolderListOmitted = inScope.Count > SweptFolderListCap ? true : (bool?)null;
-
-            IReadOnlyList<string> capped = perStore ? scoped?.ItemCappedFolders ?? Array.Empty<string>() : result.ItemCappedFolders;
-            info.ItemCappedFolders = capped.Count == 0 ? null : capped;
-
-            // Of the whole sweep: it says whether Table.Sort works at all, which is about the call and not about a store.
+            IReadOnlyList<string> swept = result.SweptFolders;
+            info.Folders = swept.Count == 0 || swept.Count > SweptFolderListCap ? null : swept;
+            info.FolderListOmitted = swept.Count > SweptFolderListCap ? true : (bool?)null;
+            info.ItemCappedFolders = result.ItemCappedFolders.Count == 0 ? null : result.ItemCappedFolders;
             info.SortRefusedFolders = result.SortRefusedFolders > 0 ? result.SortRefusedFolders : (int?)null;
-        }
-
-        /// <summary>This store's counters, by its entry id, or null when the sweep never reached it.</summary>
-        private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, SweptStore store)
-        {
-            return result.PerStore.FirstOrDefault(entry => store.Is(entry.StoreEntryId));
         }
 
         /// <summary>

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -9,10 +11,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The new-mail check of a search: what its <c>sweep</c> block says is about the mailbox searched, and how far back the check
-/// reads is decided per mailbox. Whether the search may answer is not decided by it but by the numbers of mails
-/// (<see cref="SearchAnswerOrRefusalTests"/>), so a folder that failed in another mailbox cannot refuse a search, and one
-/// that failed in this mailbox can only when mail is missing.
+/// The new-mail check of a search: what its <c>sweep</c> block says, and how far back the check reads, which is decided per
+/// mailbox. That a search of one mailbox reads and counts that one alone is held by <see cref="TwoMailboxesOfOneNameTests"/>.
+/// Whether the search may answer is not decided by the check but by the numbers of mails
+/// (<see cref="SearchAnswerOrRefusalTests"/>), so a folder that failed can refuse it only when mail is missing.
 /// </summary>
 public sealed class SweepScopeAndWindowTests
 {
@@ -22,7 +24,10 @@ public sealed class SweepScopeAndWindowTests
     /// <summary>An archive-only data file: a store with none of the four arrival-path folders.</summary>
     private const string StoreC = "Archive Old.pst";
 
-    // ============================================ (1) counters belong to ONE store
+    /// <summary>The entry id each of the three goes by.</summary>
+    private static string IdOf(string store) => "id of " + store;
+
+    // ============================================ (1) what the check tells of itself
 
     /// <summary>
     /// A has its four folders read. B lacks one, has one that did not open and one whose mails did not list, and six mails that
@@ -43,80 +48,49 @@ public sealed class SweepScopeAndWindowTests
             itemCappedFolders: new[] { StoreB + "/Inbox" },
             perStore: new[]
             {
-                new ComStoreSweepCounters(StoreA, foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0),
-                new ComStoreSweepCounters(StoreB, foldersSwept: 2, foldersSkipped: 1, foldersFailed: 1, foldersAbsent: 1, rowsUnreadable: 6),
-                new ComStoreSweepCounters(StoreC, foldersSwept: 0, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 4),
+                new ComStoreSweepCounters(StoreA, foldersSwept: 4, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 0, storeEntryId: IdOf(StoreA)),
+                new ComStoreSweepCounters(StoreB, foldersSwept: 2, foldersSkipped: 1, foldersFailed: 1, foldersAbsent: 1, rowsUnreadable: 6, storeEntryId: IdOf(StoreB)),
+                new ComStoreSweepCounters(StoreC, foldersSwept: 0, foldersSkipped: 0, foldersFailed: 0, foldersAbsent: 4, storeEntryId: IdOf(StoreC)),
             },
             rowsUnreadable: 6);
     }
 
-    private static SweepInfo Applied(ComSweepResult result, string? store)
+    private static SweepInfo Applied(ComSweepResult result)
     {
         SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, result.ById(), store == null ? null : new SweptStore(SweepResults.IdOf(store)));
+        MailService.ApplySweepCounters(info, result);
         return info;
     }
 
-    private static (int Swept, int Skipped, int Failed, int? Absent, int Unreadable, int? Listed, int? Capped) Tally(ComSweepResult result, string? store)
+    [Fact]
+    public void TheTally_IsWhatTheCheckCounted()
     {
-        SweepInfo info = Applied(result, store);
-        return (info.FoldersSwept, info.FoldersSkipped, info.FoldersFailed, info.FoldersAbsent, info.RowsUnreadable, info.Folders?.Count, info.ItemCappedFolders?.Count);
+        SweepInfo info = Applied(ThreeStores());
+
+        Assert.Equal((6, 1, 1, 5, 6), (info.FoldersSwept, info.FoldersSkipped, info.FoldersFailed, info.FoldersAbsent, info.RowsUnreadable));
+        Assert.Equal(6, info.Folders!.Count);
+        Assert.Equal(new[] { StoreB + "/Inbox" }, info.ItemCappedFolders);
+
+        // Nothing to tell is left out, and no zero or empty list stands in its place.
+        SweepInfo nothing = Applied(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0));
+        Assert.Null(nothing.FoldersAbsent);
+        Assert.Null(nothing.Folders);
+        Assert.Null(nothing.FolderListOmitted);
+        Assert.Null(nothing.ItemCappedFolders);
     }
 
-    [Fact]
-    public void TheTally_IsThatOfTheMailboxSearched_AndNeverAnotherOnes()
+    [Theory]
+    [InlineData(MailService.SweptFolderListCap, false)]
+    [InlineData(MailService.SweptFolderListCap + 1, true)]
+    public void TheListOfFolders_IsLeftOutPastItsLimit_AndTheAnswerSaysSo(int folders, bool omitted)
     {
-        ComSweepResult result = ThreeStores();
+        string[] swept = Enumerable.Range(0, folders).Select(i => StoreB + "/Folder " + i.ToString(CultureInfo.InvariantCulture)).ToArray();
 
-        Assert.Equal((4, 0, 0, null, 0, 4, null), Tally(result, StoreA));
-        Assert.Equal((2, 1, 1, 1, 6, 2, 1), Tally(result, StoreB));
-        Assert.Equal((0, 0, 0, 4, 0, null, null), Tally(result, StoreC));
-        Assert.Equal((6, 1, 1, 5, 6, 6, 1), Tally(result, store: null));
+        SweepInfo info = Applied(new ComSweepResult(Array.Empty<ComMailBrief>(), folders, 0, swept));
 
-        // A mailbox the check never reached has nothing, and does not borrow the totals.
-        Assert.Equal((0, 0, 0, null, 0, null, null), Tally(result, "carol@example.com"));
-    }
-
-    [Fact]
-    public void AResultWithoutATallyPerMailbox_GivesNoMailboxTheTotals()
-    {
-        ComSweepResult result = new ComSweepResult(
-            Array.Empty<ComMailBrief>(), foldersSwept: 8, foldersSkipped: 3, sweptFolders: new[] { StoreB + "/Inbox" }, foldersFailed: 2, rowsUnreadable: 9);
-
-        Assert.Equal((0, 0, 0, null, 0, null, null), Tally(result, StoreA));
-        Assert.Equal((8, 3, 2, null, 9, 1, null), Tally(result, store: null));
-    }
-
-    [Fact]
-    public void TheSweptFolderListCap_MeasuresWhatIsINSCOPE_NotTheWholeSweep()
-    {
-        // Same family, one layer down: folderListOmitted said "the cap dropped the list"
-        // whenever the WHOLE sweep exceeded the cap, including when the requested store
-        // contributed nothing at all - a cap reported over a list that was never long.
-        List<string> wide = new List<string>();
-        for (int i = 0; i < MailService.SweptFolderListCap + 2; i++)
-        {
-            wide.Add(StoreB + "/Folder " + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        ComSweepResult result = new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: wide.Count,
-            foldersSkipped: 0,
-            sweptFolders: wide,
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(StoreB, wide.Count, 0, 0, 0),
-            });
-
-        SweepInfo elsewhere = Applied(result, StoreA);
-        Assert.Null(elsewhere.Folders);
-        Assert.Null(elsewhere.FolderListOmitted);
-
-        // And the real omission still reports itself.
-        SweepInfo owner = Applied(result, StoreB);
-        Assert.Null(owner.Folders);
-        Assert.True(owner.FolderListOmitted);
+        Assert.Equal(omitted ? null : swept, info.Folders);
+        Assert.Equal(omitted ? true : null, info.FolderListOmitted);
+        Assert.Equal(folders, info.FoldersSwept);
     }
 
     // ====================================== (2) the frontier is measured over what is searched
@@ -248,20 +222,15 @@ public sealed class SweepScopeAndWindowTests
         // over a sweep that swept back eleven minutes.
         Dictionary<string, DateTime> windows = new(StringComparer.OrdinalIgnoreCase)
         {
-            [SweepResults.IdOf(StoreA)] = NowUtc.AddMinutes(-11),
-            [SweepResults.IdOf(StoreB)] = NowUtc.AddHours(-9),
-            [SweepResults.IdOf(StoreC)] = NowUtc.AddMinutes(-40),
+            [IdOf(StoreA)] = NowUtc.AddMinutes(-11),
+            [IdOf(StoreB)] = NowUtc.AddHours(-9),
+            [IdOf(StoreC)] = NowUtc.AddMinutes(-40),
         };
 
-        ComSweepResult visited = ThreeStores().ById();
+        ComSweepResult visited = ThreeStores();
         Assert.Equal(
             NowUtc.AddHours(-9),
-            MailService.WindowActuallyUsed(visited, requestedStore: null, NowUtc.AddDays(-7), windows));
-
-        // A store-scoped request reads ITS window out of a broad sweep, not the widest.
-        Assert.Equal(
-            NowUtc.AddMinutes(-11),
-            MailService.WindowActuallyUsed(visited, new SweptStore(SweepResults.IdOf(StoreA)), NowUtc.AddDays(-7), windows));
+            MailService.WindowActuallyUsed(visited, NowUtc.AddDays(-7), windows));
     }
 
     [Fact]
@@ -277,6 +246,6 @@ public sealed class SweepScopeAndWindowTests
 
         Assert.Equal(
             NowUtc.AddDays(-7),
-            MailService.WindowActuallyUsed(visited, requestedStore: null, NowUtc.AddDays(-7), null));
+            MailService.WindowActuallyUsed(visited, NowUtc.AddDays(-7), null));
     }
 }

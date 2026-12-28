@@ -184,7 +184,7 @@ public sealed class SweepSortMutationTests
     {
         SweepInfo info = new SweepInfo();
 
-        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 3), null);
+        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 3));
 
         Assert.Equal(3, info.SortRefusedFolders);
     }
@@ -198,7 +198,7 @@ public sealed class SweepSortMutationTests
     {
         SweepInfo info = new SweepInfo();
 
-        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 0), null);
+        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 0));
 
         Assert.Null(info.SortRefusedFolders);
     }
