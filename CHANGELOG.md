@@ -3252,6 +3252,13 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A new text leaves the quoted mail alone when you moved your signature below it.**
+  OutlookAI wrote its text from the top of the mail down to the signature, wherever that stood. In a
+  reply with the signature at the very bottom the new text therefore took the place of the quoted
+  mail too, from `update_draft` and from the AI pane. It now ends at whichever comes first, the
+  signature or the quoted mail. A write that Word or the disk refuses halfway leaves Outlook's marks
+  as they were, so a signature that is still there is still known to be one.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own

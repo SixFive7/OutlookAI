@@ -49,7 +49,7 @@ namespace OutlookAI.Core.AddIn
         // ------------------------------------------------------------------ reading the regions
 
         /// <summary>
-        /// Where the draft region ends: the start of the signature region, else of the quoted original,
+        /// Where the draft region ends: the start of the signature region or of the quoted original, whichever comes first,
         /// else the end of the document.
         /// </summary>
         public static int FindDraftEnd(object document)
@@ -63,12 +63,14 @@ namespace OutlookAI.Core.AddIn
 
                 // Both markers are HIDDEN bookmarks - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                foreach (string name in new[] { SignatureBookmark, OriginalBookmark })
+                if (SignatureEndsTheDraft(bookmarks!))
                 {
-                    if ((bool)bm.Exists(name))
-                    {
-                        return BookmarkSpan(bookmarks!, name).Start;
-                    }
+                    return BookmarkSpan(bookmarks!, SignatureBookmark).Start;
+                }
+
+                if ((bool)bm.Exists(OriginalBookmark))
+                {
+                    return BookmarkSpan(bookmarks!, OriginalBookmark).Start;
                 }
             }
             finally
@@ -77,6 +79,19 @@ namespace OutlookAI.Core.AddIn
             }
 
             return GetDocumentEnd(document);
+        }
+
+        /// <summary>
+        /// Whether the signature region is what ends the draft region: there is one, and it does not start below the start of
+        /// the quoted original. One that does - the person moved it there - ends nothing: until 2026-12-28 the draft ran
+        /// down to it, so a new text took the quoted mail's place.
+        /// </summary>
+        internal static bool SignatureEndsTheDraft(object bookmarks)
+        {
+            dynamic bm = (dynamic)bookmarks;
+            return (bool)bm.Exists(SignatureBookmark)
+                && (!(bool)bm.Exists(OriginalBookmark)
+                    || BookmarkSpan(bookmarks, SignatureBookmark).Start <= BookmarkSpan(bookmarks, OriginalBookmark).Start);
         }
 
         /// <summary>The draft region's text, without the line breaks around it.</summary>
@@ -168,7 +183,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static (int Start, int End) BookmarkSpan(object bookmarks, string name)
+        internal static (int Start, int End) BookmarkSpan(object bookmarks, string name)
         {
             object? bookmark = null;
             object? range = null;
@@ -215,22 +230,7 @@ namespace OutlookAI.Core.AddIn
                 int insertAt;
                 if ((bool)bm.Exists(SignatureBookmark))
                 {
-                    // Replace: drop the marker, then the signature content itself.
-                    object? sigBookmark = null;
-                    object? sigRange = null;
-                    try
-                    {
-                        sigBookmark = bm.Item(SignatureBookmark);
-                        sigRange = ((dynamic)sigBookmark!).Range;
-                        insertAt = (int)((dynamic)sigRange!).Start;
-                        ((dynamic)sigBookmark).Delete();
-                        ((dynamic)sigRange).Delete();
-                    }
-                    finally
-                    {
-                        ComObjects.Release(sigRange);
-                        ComObjects.Release(sigBookmark);
-                    }
+                    insertAt = DeleteSignatureRegion(bookmarks!);
                 }
                 else if ((bool)bm.Exists(OriginalBookmark))
                 {
@@ -293,6 +293,38 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Takes the marker and then the signature itself out, and says where it stood. The marker comes back when Word
+        /// refuses the second: the signature is still there then, and is one still.
+        /// </summary>
+        private static int DeleteSignatureRegion(object bookmarks)
+        {
+            object? mark = null;
+            object? range = null;
+            int start = -1;
+            int end = -1;
+            try
+            {
+                mark = ((dynamic)bookmarks).Item(SignatureBookmark);
+                range = ((dynamic)mark!).Range;
+                start = (int)((dynamic)range!).Start;
+                end = (int)((dynamic)range).End;
+                ((dynamic)mark).Delete();
+                ((dynamic)range).Delete();
+                return start;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                TryRestoreBookmark(bookmarks, SignatureBookmark, start, end);
+                throw;
+            }
+            finally
+            {
+                ComObjects.Release(range);
+                ComObjects.Release(mark);
+            }
+        }
+
+        /// <summary>
         /// Removes the signature region - the <c>_MailAutoSig</c> bookmark and its content. Ok with
         /// nothing removed when the draft has no such region.
         /// </summary>
@@ -300,8 +332,6 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             object? bookmarks = null;
-            object? sigBookmark = null;
-            object? sigRange = null;
             try
             {
                 bookmarks = doc.Bookmarks;
@@ -314,10 +344,7 @@ namespace OutlookAI.Core.AddIn
                     return (true, false, null);
                 }
 
-                sigBookmark = bm.Item(SignatureBookmark);
-                sigRange = ((dynamic)sigBookmark!).Range;
-                ((dynamic)sigBookmark).Delete();
-                ((dynamic)sigRange!).Delete();
+                _ = DeleteSignatureRegion(bookmarks!);
                 return (true, true, null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -326,8 +353,6 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                ComObjects.Release(sigRange);
-                ComObjects.Release(sigBookmark);
                 ComObjects.Release(bookmarks);
             }
         }
@@ -469,13 +494,13 @@ namespace OutlookAI.Core.AddIn
                 // Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
 
-                if ((bool)bm.Exists(SignatureBookmark))
+                if (SignatureEndsTheDraft(bookmarks!))
                 {
                     boundary = SignatureBookmark;
                 }
                 else if ((bool)bm.Exists(OriginalBookmark))
                 {
-                    // A reply or forward with no signature (Q209 (a)): the text goes into the empty paragraphs above
+                    // A reply or forward with no signature above its quote (Q209 (a)): the text goes into the empty paragraphs above
                     // the quoted message's header block. _MailOriginal itself is never touched: nothing is written at
                     // its start, so Word has nothing to absorb into it.
                     aboveQuote = true;
@@ -587,8 +612,9 @@ namespace OutlookAI.Core.AddIn
 
                 return (true, null);
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException)
             {
+                // The last two are for the temporary file of an HTML body, which could not be written.
                 // The marker was deleted up front; restore it over the ORIGINAL range so
                 // a failed write cannot silently strip the signature/quote anchor.
                 TryRestoreBookmark(bookmarks, boundary, boundaryStart, boundaryEnd);
