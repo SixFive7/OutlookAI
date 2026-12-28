@@ -4948,10 +4948,10 @@ until answered, and every later update put another. Its default is No.
   `HKCU\Software\Microsoft\SystemCertificates\Root\Certificates\<thumbprint>` - not when certutil's
   view of the user's Root, which also lists the computer's roots, shows it, because this user could
   not remove one of those - and no longer starts a certutil to find out;
-- an interactive install or uninstall first says, in one sentence, *"Windows will now ask, in a
-  window titled Root Certificate Store, whether to delete an old OutlookAI certificate (thumbprint
-  E2050606...) from your trusted root certificates: its private key has leaked, so please answer
-  Yes."*, then runs the same certutil and waits for the answer;
+- an interactive install or uninstall first says why - since 2026-12-28 as *"Windows now asks whether
+  to delete an old OutlookAI certificate (thumbprint E2050606...) from your trusted root
+  certificates. Please answer Yes: its private key has leaked. The window that asks is titled Root
+  Certificate Store."* - then runs the same certutil and waits for the answer;
 - a silent run - every auto-update is `/SILENT` - neither asks nor waits: it logs that the certificate
   is there and leaves it for the next interactive install or uninstall. Chosen over the registry route
   for the ProtectedRoots result above, and over the unexplained question for the reasons in the

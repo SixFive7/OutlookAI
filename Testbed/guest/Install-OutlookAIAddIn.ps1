@@ -886,7 +886,7 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpKeyPath = AppKeyPath + @"\Mcp";'; Why = 'the registration status is read here' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'the add-in''s second startup marker, Mcp\LastReconcileUtc' }
         @{ File = 'Services\McpRegistrationService.cs'; Needle = 'key.SetValue(AddInServerContract.McpLastReconcileUtcValueName, utc.ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);'; Why = 'written at every start, once the reconcile of the apps is done, failed or not, as a round-trip UTC time' }
-        @{ File = 'ThisAddIn.cs'; Needle = 'try { McpRegistrationService.ReconcileClients(OutlookAI.Core.AddIn.McpClientPass.Launch); }'; Why = 'and that reconcile runs at every startup' }
+        @{ File = 'ThisAddIn.cs'; Needle = 'Task.Run(() => McpRegistrationService.ReconcileClients(McpClientPass.Launch));'; Why = 'and that reconcile runs at every startup' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string DesiredKeyPath = TuningKeyPath + @"\Desired";'; Why = 'the tuning walk is read from Tuning\Desired' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string AppliedKeyPath = TuningKeyPath + @"\Applied";'; Why = 'and Tuning\Applied' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on (Q128)' }

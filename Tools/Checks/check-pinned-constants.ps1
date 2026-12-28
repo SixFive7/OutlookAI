@@ -127,18 +127,19 @@ if ($ExpectedSigningThumbprint) {
 
 # ---------------------------------------------------------------------------------------------
 # 2. Installer mutex.
-#    ThisAddIn.InstallerMutexName == Installer.iss SetupMutex. Rename one side and the add-in
-#    initialises during a silent auto-update, with the installer tearing its processes down
-#    mid-flight - no error, just the failure the mutex exists to prevent.
+#    InstallerRunning.MutexName == Installer.iss SetupMutex, and the name every other line of the
+#    script and the updater's launcher ask for. Rename one side and the add-in starts its work during
+#    a silent auto-update, with the installer tearing its processes down mid-flight - no error, just
+#    the failure the mutex exists to prevent.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$csMutex = Get-Pinned 'ThisAddIn.cs' `
-    'InstallerMutexName\s*=\s*"([^"]+)"' 'installer mutex (ThisAddIn.cs)'
+$csMutex = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs' `
+    'MutexName\s*=\s*"([^"]+)"' 'installer mutex (InstallerRunning.cs)'
 $issMutex = Get-Pinned 'Installer.iss' `
     '(?m)^\s*SetupMutex\s*=\s*(\S+)\s*$' 'installer mutex (Installer.iss)'
 if ($csMutex -and $issMutex) {
     if ($csMutex -cne $issMutex) {
-        Fail "installer mutex name" "ThisAddIn.InstallerMutexName is '$csMutex' but Installer.iss SetupMutex is '$issMutex'. The add-in would no longer detect a running installer."
+        Fail "installer mutex name" "InstallerRunning.MutexName is '$csMutex' but Installer.iss SetupMutex is '$issMutex'. The add-in and the mail server would no longer see a running installer."
     } else {
         Pass "installer mutex name" $csMutex
     }
