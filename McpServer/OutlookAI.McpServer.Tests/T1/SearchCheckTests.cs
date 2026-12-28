@@ -852,6 +852,32 @@ public sealed class SearchCheckTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
+    public void AnOnlineArchive_IsAskedForMailUntilOneIsFound_AndADataFileTheIndexDoesNotHoldEachTime()
+    {
+        (int Calls, string Verdicts) Checks(ComStoreDetail store, params long[] mails)
+        {
+            List<string?> counted = new();
+            Dictionary<string, StandInFolder[]> folders = new();
+            using MailService service = Service(Session(new[] { store }, folders, counted: counted), ExchangeIndex(), new FakeWindowsSearch(Idle()), Policy(0));
+            List<string> verdicts = new();
+            foreach (long inbox in mails)
+            {
+                folders[store.StoreId] = new[] { Folder(store.DisplayName, "Inbox", inbox) };
+                verdicts.Add(service.CheckSearch().Verdict);
+            }
+
+            return (counted.Count, string.Join(", ", verdicts));
+        }
+
+        // Its folders are read from the server, and that it holds mail does not change from one search to the next.
+        Assert.Equal((2, "cannotJudge, cannotJudge, cannotJudge, cannotJudge"), Checks(OnlineArchive, 0, 6, 6, 6));
+
+        // A data file is on this PC, so it is asked again, and emptying it helps at once.
+        Assert.Equal((3, "cannotJudge, cannotJudge, complete"), Checks(DataFile(Archive), 6, 6, 0));
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AnEmptyFolder_IsComplete_InAnExchangeMailboxThatHasMail_AndNotInOneWithoutAny()
     {
         foreach (long inInbox in new long[] { 3, 0 })

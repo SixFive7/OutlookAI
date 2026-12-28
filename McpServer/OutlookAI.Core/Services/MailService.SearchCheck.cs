@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -20,6 +21,13 @@ namespace OutlookAI.Core.Services
     {
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
         private readonly DifferenceWatch _differences = new DifferenceWatch();
+
+        /// <summary>
+        /// Where mail was found in a mailbox the index does not hold: the mailbox, and the folder when only that was asked
+        /// about. Looking for the first mail of an Online Archive asks its server, so it is done once in the life of this
+        /// process. One that is emptied after that stays unjudged until the next.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, ComFolderCounts> _mailFound = new ConcurrentDictionary<string, ComFolderCounts>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Windows Search, which a test replaces.</summary>
         internal IWindowsSearch WindowsSearch { get; set; } = new LiveWindowsSearch();
@@ -477,7 +485,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Counts the folders in scope as Outlook has them (PR_CONTENT_COUNT): no item is opened. Of a mailbox the index
-        /// does not hold only one thing is asked, whether there is any mail to miss. A count that fails or stops short
+        /// does not hold only one thing is asked, whether there is any mail to miss, and of an Exchange mailbox only until
+        /// a mail was found (<see cref="_mailFound"/>). A count that fails or stops short
         /// leaves the mailbox unjudged, with the reason.
         /// <para>
         /// One folder of a shared mailbox is counted with the whole mailbox, and so is one of a mailbox the profile lists
@@ -496,6 +505,23 @@ namespace OutlookAI.Core.Services
             ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
                 store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
                 timeLeftMs() is int left ? Math.Max(1, left) : 0));
+            ComFolderCounts LookForMail(bool whole)
+            {
+                string place = store.StoreId + (whole ? string.Empty : "/" + folder!.EntryId + "/" + scope.IncludeSubfolders);
+                if (facts.IsExchange != false && _mailFound.TryGetValue(place, out ComFolderCounts? before))
+                {
+                    return before;
+                }
+
+                ComFolderCounts looked = Read(whole, untilMail: true);
+                if (looked.MailFound)
+                {
+                    _mailFound[place] = looked;
+                }
+
+                return looked;
+            }
+
             static bool HoldsMail(IEnumerable<OutlookFolderCount> folders) => folders.Any(f => f.IsMailFolder && f.Items != 0);
             try
             {
@@ -527,7 +553,7 @@ namespace OutlookAI.Core.Services
                 facts.HoldsMail = HoldsMail(mailbox.Folders);
                 if (read == null)
                 {
-                    read = Read(mailbox.WholeMailbox, untilMail: true);
+                    read = LookForMail(mailbox.WholeMailbox);
                     facts.HoldsMail = read.MailFound;
                 }
 
@@ -536,7 +562,7 @@ namespace OutlookAI.Core.Services
                 if (facts.IsExchange != false && facts.FoldersAllRead && !facts.HoldsMail)
                 {
                     // An empty folder says nothing about its mailbox, and an empty mailbox can be one whose mail is still to come.
-                    ComFolderCounts? more = mailbox.WholeMailbox || wholeHoldsMail.HasValue ? null : Read(whole: true, untilMail: true);
+                    ComFolderCounts? more = mailbox.WholeMailbox || wholeHoldsMail.HasValue ? null : LookForMail(whole: true);
                     facts.IsEmpty = more == null ? wholeHoldsMail != true : more.AllRead && !more.MailFound;
                 }
             }
