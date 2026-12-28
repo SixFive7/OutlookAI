@@ -73,7 +73,7 @@ namespace OutlookAI.Core.Services
                 step = "the folder";
                 ComFolderDetail? folder = scope.FolderEntryId == null ? null : DescribeFolderToCheck(scope.FolderEntryId, outlookMs);
                 step = "the index's list of mailboxes";
-                StoreIndexMap map = TryGetStoreIndexMap(indexSeconds, outlookMs) ?? throw WhyNoStoreIndexMap(indexSeconds);
+                StoreIndexMap? map = ReadStoreIndexMap(indexSeconds, outlookMs);
                 IReadOnlyList<StoreScopeInfo> indexStores = IndexStoresOf(map);
                 step = "the index's count per folder";
                 IndexFolderCounts counts = IndexFolderCounts.Read(
@@ -115,18 +115,17 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>The map keeps no reason for its failing, so the index is asked for its list once more and gives it.</summary>
-        private Exception WhyNoStoreIndexMap(int indexSeconds)
+        /// <summary>
+        /// Every mailbox tied to its place in the index; null when the index holds no mailbox of this user. No map does
+        /// not say which of two it is, that or a list that did not come, so the index is then asked once more: a list
+        /// that does not come throws its own reason.
+        /// </summary>
+        private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
-            try
-            {
-                _ = _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds);
-                return new InvalidOperationException("Windows Search gave it only when it was asked a second time");
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                return ex;
-            }
+            StoreIndexMap? map = TryGetStoreIndexMap(indexSeconds, outlookMs);
+            return map != null || _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0
+                ? map
+                : throw new InvalidOperationException("Windows Search gave it only when it was asked a second time");
         }
 
         private T AskOutlook<T>(Func<IOutlookSession, T> ask, int? limitMs)
@@ -195,7 +194,7 @@ namespace OutlookAI.Core.Services
             ComFolderDetail folder = _gateway.Run(s => s.TryDescribeFolder(entryId, out error))
                 ?? throw new ArgumentException("No folder has this ID (" + (error ?? "no reason given") + ").", nameof(folderId));
             IReadOnlyList<ComStoreDetail> stores = _gateway.Run(s => GetStoreDetails(s));
-            StoreIndexMap map = TryGetStoreIndexMap(SearchIndexTimeoutSeconds) ?? throw WhyNoStoreIndexMap(SearchIndexTimeoutSeconds);
+            StoreIndexMap? map = ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
             IReadOnlyList<StoreScopeInfo> indexStores = IndexStoresOf(map);
             IndexFolderCounts counts = IndexFolderCounts.Read(
                 _index.Value, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, SearchIndexTimeoutSeconds);

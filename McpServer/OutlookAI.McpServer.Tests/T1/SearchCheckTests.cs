@@ -265,6 +265,21 @@ public sealed class SearchCheckTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
+    public void AnIndexWithoutAnyMailbox_IsSaidOfEveryMailboxThatHoldsMail()
+    {
+        // As on a PC whose Windows Search leaves Outlook out: the index answers, and lists no mailbox of this user.
+        using MailService service = Service(TwoDataFiles(), new CountedIndex(), new FakeWindowsSearch(Idle()));
+        SearchCheckView check = service.CheckSearch();
+
+        Assert.Null(check.Failure);
+        Assert.Equal("cannotJudge", check.Verdict);
+        Assert.Equal(new[] { Mail, Archive }, check.Mailboxes!.Select(m => m.Store));
+        Assert.All(check.Mailboxes!, m => Assert.Contains("'" + m.Store + "'", Assert.Single(m.Obstacles!), StringComparison.Ordinal));
+        Assert.Equal((9L, 0L), (check.Mailboxes![0].InOutlook, check.Mailboxes[0].InIndex));
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
     public void AnIndexThatFails_IsAVerdict_NotAnException()
     {
         using MailService service = Service(TwoDataFiles(), new FailingIndex(), new FakeWindowsSearch(Idle()));
