@@ -2707,9 +2707,8 @@ namespace OutlookAI.Core.Com
         /// A default folder the store does NOT HAVE is counted apart from that, in
         /// <see cref="ComSweepResult.FoldersAbsent"/>: it is not a skip and not a coverage
         /// gap, because no mail can be sitting in a folder that does not exist. The two
-        /// were one number until the coverage codes made <c>folders_skipped</c> degrade a
-        /// search, at which point every search on a profile holding one store without a
-        /// Junk Email or Deleted Items folder reported itself degraded. See
+        /// were one number once, and then every search on a profile holding one store without
+        /// a Junk Email or Deleted Items folder called itself incomplete. See
         /// <see cref="ClassifyDefaultFolder"/> for the signal that separates them.
         /// </para>
         /// <para>
@@ -9423,7 +9422,8 @@ namespace OutlookAI.Core.Com
                 bodyTruncated,
                 folderEntryId,
                 string.IsNullOrEmpty(folderPath) ? null : folderPath,
-                searchFields);
+                searchFields,
+                TryGetNonEmptyString(() => (string?)item.ConversationID));
         }
 
         /// <summary>

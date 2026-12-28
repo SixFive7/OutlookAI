@@ -686,15 +686,6 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>The advice for a folder whose path another folder shares. Pure.</summary>
-        public static string DescribeSharedFolderPath(string? folderPath)
-        {
-            return "Another folder of this store has the same path as '" + folderPath + "' (a folder of the same name "
-                + "beside it, or beside a folder above it). The search index files both under that one path, so the "
-                + "indexed results can include mail from the other folder. read gives a hit's folderId, which tells the "
-                + "two apart.";
-        }
-
         /// <summary>The store whose items carry <paramref name="providerUidHex"/>, when Outlook's list has exactly one.</summary>
         private ComStoreDetail? StoreForUid(string providerUidHex)
         {

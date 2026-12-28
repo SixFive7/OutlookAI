@@ -11,9 +11,13 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The folders a conversation is not complete for. Outlook's table "does not include items in the conversation that
         /// have been moved to the Deleted Items folder" (Microsoft, <c>Conversation.GetTable</c>), and of drafts Microsoft
-        /// says nothing, so they count as left out until a measurement shows them there.
+        /// says nothing, so they count as left out until a measurement shows them there. A mail in the Outbox is left out here:
+        /// a program that opens it can stop it from being sent, and the new-mail check reads that folder without opening one.
         /// </summary>
-        private static readonly int[] FoldersOutsideAConversation = { SpecialFolders.OlFolderDeletedItems, SpecialFolders.OlFolderDrafts };
+        private static readonly int[] FoldersOutsideAConversation =
+        {
+            SpecialFolders.OlFolderDeletedItems, SpecialFolders.OlFolderDrafts, SpecialFolders.OlFolderOutbox,
+        };
 
         /// <inheritdoc />
         public ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
@@ -35,7 +39,6 @@ namespace OutlookAI.Core.Com
                     itemObject = OpenItem(entryIdHex, storeId);
                     object asked = itemObject!;
                     ComMailBrief anchor = SnapshotBrief(_namespace!, asked, null, null, includeBody: false);
-                    string? conversationId = TryGetNonEmptyString(() => (string?)((dynamic)asked).ConversationID);
                     try
                     {
                         conversation = ((dynamic)asked).GetConversation();
@@ -52,7 +55,7 @@ namespace OutlookAI.Core.Com
                         // An unsent mail, a store without conversations, or conversations switched off (Microsoft,
                         // MailItem.GetConversation): Outlook knows this one mail, and says nothing of others.
                         return new ComConversation(
-                            new[] { anchor }, false, conversationId, anchor.StoreId, anchor.StoreDisplayName, ComConversation.NoConversation);
+                            new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, ComConversation.NoConversation);
                     }
 
                     table = ((dynamic)conversation!).GetTable();
@@ -63,9 +66,18 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    string? notWhole = null;
+                    HashSet<string> waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    IReadOnlyList<ComDefaultFolderInfo> apart = FoldersApartOf(anchor.StoreId, waiting, ref notWhole);
+                    if (notWhole != null)
+                    {
+                        // Which of them wait in the Outbox is not known either, so none is opened.
+                        return new ComConversation(new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
+                    }
+
                     // The newest are wanted, and the table comes in the order of the replies. Without dates every member is
                     // opened to find them; one without a date is opened as well, because it may be the newest.
-                    string? notWhole = null;
+                    rows.RemoveAll(r => waiting.Contains(r.EntryId));
                     bool all = !dated || rows.Count <= maxItems;
                     List<ComMailBrief> members = new List<ComMailBrief>();
                     foreach ((string memberId, _) in rows.OrderByDescending(r => r.Received ?? DateTime.MaxValue).Take(all ? rows.Count : maxItems))
@@ -87,9 +99,8 @@ namespace OutlookAI.Core.Com
                     }
 
                     List<ComMailBrief> newest = members.OrderByDescending(m => m.ReceivedTime ?? DateTime.MinValue).Take(maxItems).Reverse().ToList();
-                    IReadOnlyList<ComDefaultFolderInfo> apart = FoldersApartOf(anchor.StoreId, ref notWhole);
                     return new ComConversation(
-                        newest, !all || members.Count > newest.Count, conversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
+                        newest, !all || members.Count > newest.Count, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
                 }
                 catch (COMException ex)
                 {
@@ -169,8 +180,11 @@ namespace OutlookAI.Core.Com
             return null;
         }
 
-        /// <summary>STA-side: <see cref="FoldersOutsideAConversation"/> of one mailbox, looked up without making one (Q84).</summary>
-        private IReadOnlyList<ComDefaultFolderInfo> FoldersApartOf(string? storeId, ref string? notWhole)
+        /// <summary>
+        /// STA-side: <see cref="FoldersOutsideAConversation"/> of one mailbox, looked up without making one (Q84), and the ids of
+        /// what waits in its Outbox. <paramref name="notWhole"/> is set when one of these could not be read.
+        /// </summary>
+        private IReadOnlyList<ComDefaultFolderInfo> FoldersApartOf(string? storeId, HashSet<string> waiting, ref string? notWhole)
         {
             List<ComDefaultFolderInfo> found = new List<ComDefaultFolderInfo>();
             object? store = null;
@@ -195,6 +209,10 @@ namespace OutlookAI.Core.Com
                         {
                             object read = folder!;
                             found.Add(new ComDefaultFolderInfo(entryId, TryGetString(() => (string?)((dynamic)read).Name) ?? string.Empty));
+                            if (id == SpecialFolders.OlFolderOutbox)
+                            {
+                                ReadItemIds(read, waiting);
+                            }
                         }
                         else if (resolution != DefaultFolderResolution.Absent)
                         {
@@ -207,7 +225,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsComCallFailure(ex) || ex is InvalidOperationException)
             {
                 notWhole = notWhole ?? ComConversation.FolderNotRead;
             }
@@ -217,6 +235,34 @@ namespace OutlookAI.Core.Com
             }
 
             return found;
+        }
+
+        /// <summary>STA-side: the ids of a folder's items, from its table alone.</summary>
+        private static void ReadItemIds(object folder, HashSet<string> ids)
+        {
+            object? table = null;
+            try
+            {
+                table = ((dynamic)folder).GetTable();
+                dynamic t = table!;
+                SetTableColumns(table!, new[] { "EntryID" });
+                while (!(bool)t.EndOfTable)
+                {
+                    Array page = ReadTableRows(t, TableRowsPerCall);
+                    for (int r = page.GetLowerBound(0); r <= page.GetUpperBound(0); r++)
+                    {
+                        string? id = IdText(page.GetValue(r, page.GetLowerBound(1)));
+                        if (id != null)
+                        {
+                            ids.Add(id);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Release(table);
+            }
         }
     }
 }

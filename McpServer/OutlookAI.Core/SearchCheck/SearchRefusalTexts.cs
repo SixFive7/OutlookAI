@@ -49,7 +49,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Up to so many missing mails count as just come in, more as an index that is being built.</summary>
         private const int FewMails = 50;
 
-        private const string Opening = "No answer, because mail could be missing from it: ";
+        /// <summary>How every refusal begins.</summary>
+        internal const string Opening = "No answer, because mail could be missing from it: ";
 
         private const string OtherPlacesWork =
             "What still works: a search in another mailbox (store_id) or folder (folder_id), show_search_results, which searches with Outlook itself, "

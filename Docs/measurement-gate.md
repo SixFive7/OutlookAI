@@ -456,7 +456,7 @@ adding a metric means editing this section.
 | `index.frontierAgeMinutes.p90` | min | both | 0.5 | p90 of the same samples. StaleIndexNoticeMinutes (30) IS this number; if it has moved, the constant is stale. |
 | `index.frontierSampleCount` | samples | coverage | n/a | how many probes the two figures above are computed from. A p90 over 5 samples is not a p90; fewer samples than last time is a weaker statistic and fails. |
 | `search.indexQueryMs.median` | ms | both | default | median wall clock of the index query alone. Measured healthy at 60-550 ms, which is the whole justification for SearchIndexTimeoutSeconds = 60. |
-| `storeIndexProbe.delegateMissMs` | ms | both | default | per-store index probe, delegate-subtree miss. Measured 9-10 ms, which is why StoreIndexProbeBudgetMs is 1,500. Absolute floor of 5 ms so single-millisecond jitter cannot fail it. |
+| `storeIndexProbe.delegateMissMs` | ms | both | default | per-store index probe, delegate-subtree miss. Measured 9-10 ms. Absolute floor of 5 ms so single-millisecond jitter cannot fail it. |
 | `storeIndexProbe.discoveryMissMs` | ms | both | default | per-store index probe, @-discovery miss. Measured 27-30 ms. |
 
 #### source constants (36)
@@ -491,14 +491,12 @@ adding a metric means editing this section.
 | `source.StaRetryAfterMs` | ms | pinned | n/a | SERVERCALL_RETRYLATER retry interval. |
 | `source.StartBackoffMs` | ms | pinned | n/a | backoff after repeated start failures. |
 | `source.StartFailureBackoffThreshold` | failures | pinned | n/a | start failures before backing off. |
-| `source.StoreIndexProbeBudgetMs` | ms | pinned | n/a | per-store index probe budget on the search path. |
 | `source.SweepBodyBytesBudgetMiB` | MiB | pinned | n/a | accumulated body bytes one sweep may return. Load-bearing since the 10,734,599-byte corpus high-water. |
 | `source.SweepBodyCharsCap` | chars | pinned | n/a | per-body character cut in the sweep. |
 | `source.SweepBudgetMs` | ms | pinned | n/a | freshness sweep budget. The one that was derived from a measurement taken while the sort was failing; 600 s since 2026-08-24 is a CEILING awaiting that re-measurement, and it moved to ComOperationBudgets with the sweep's own deadline class. |
 | `source.SweepPerFolderCap` | items | pinned | n/a | items per folder the sweep will open. |
 | `source.UnresponsiveCooldownMs` | ms | pinned | n/a | how long the breaker stays open. |
 | `source.UnresponsiveTimeoutThreshold` | timeouts | pinned | n/a | consecutive timeouts before the breaker opens. |
-| `source.VeryStaleAdviceMinutes` | min | pinned | n/a | upper rung of the staleness ladder. |
 
 #### suite (5)
 

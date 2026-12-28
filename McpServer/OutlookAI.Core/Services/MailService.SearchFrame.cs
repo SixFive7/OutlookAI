@@ -48,9 +48,24 @@ namespace OutlookAI.Core.Services
             /// the index's to find, and the search refuses where the index does not hold them yet.
             /// </summary>
             internal List<ComMailBrief> Doubtful { get; } = new List<ComMailBrief>();
+        }
 
-            /// <summary>The oldest of the moments up to which the index had taken in a mailbox.</summary>
-            internal DateTime? OldestFrontierUtc { get; set; }
+        /// <summary>What Outlook itself gave of one mailbox, which the index then need not hold: a mail's own conversation, for thread.</summary>
+        private sealed class GivenByOutlook
+        {
+            internal GivenByOutlook(string? storeEntryId, Func<MailboxStanding, NewMailCheck?, IReadOnlyList<MailboxStanding>> whatIsLeft)
+            {
+                StoreEntryId = storeEntryId;
+                WhatIsLeft = whatIsLeft;
+            }
+
+            internal string? StoreEntryId { get; }
+
+            /// <summary>
+            /// What stays the index's to answer of that mailbox when it cannot answer for all of it: the folders Outlook did not
+            /// give, or the mailbox as it was.
+            /// </summary>
+            internal Func<MailboxStanding, NewMailCheck?, IReadOnlyList<MailboxStanding>> WhatIsLeft { get; }
         }
 
         /// <summary>What a search found that may answer.</summary>
@@ -60,7 +75,8 @@ namespace OutlookAI.Core.Services
 
             internal SweepInfo? Sweep { get; set; }
 
-            internal DateTime? OldestFrontierUtc { get; set; }
+            /// <summary>The folders, by Outlook's id, of which the index holds every mail by itself.</summary>
+            internal IReadOnlyCollection<string> HeldWhole { get; set; } = Array.Empty<string>();
 
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
@@ -80,10 +96,10 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Runs <paramref name="query"/> where every mail is accounted for, and refuses otherwise. A null query is a mailbox the
         /// index has no place for: that answers only when no mail is there. <paramref name="checkNewMail"/> is told whether it
-        /// has to look anew.
+        /// has to look anew, and <paramref name="given"/> is what Outlook already gave of one mailbox.
         /// </summary>
         private ProvenSearch Prove(
-            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<bool, NewMailCheck> checkNewMail)
+            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<bool, NewMailCheck> checkNewMail, GivenByOutlook? given = null)
         {
             SearchCheckScope scope = new SearchCheckScope
             {
@@ -93,7 +109,8 @@ namespace OutlookAI.Core.Services
             };
             LeftOutHere leftOut = LookAtLeftOut(scope);
             scope.LeavingOut = leftOut.Out.Select(m => m.StoreEntryId).ToList();
-            if (scope.StoreEntryId != null && leftOut.Out.Count > 0)
+            bool NothingToAnswerFrom() => leftOut.Out.Count > 0 && !leftOut.IsOut(given?.StoreEntryId);
+            if (scope.StoreEntryId != null && NothingToAnswerFrom())
             {
                 throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]));
             }
@@ -111,11 +128,15 @@ namespace OutlookAI.Core.Services
                 counts = null;
                 if (standing.Judgement.Failure == null && standing.Mailboxes.Count == 0 && leftOut.Out.Count > 0)
                 {
-                    throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]));
+                    return NothingToAnswerFrom()
+                        ? throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]))
+                        : Answer(request, IndexSearchResult.NotQueried(), newMail, standing, new HashSet<string>(), leftOut);
                 }
 
+                bool noMailbox = standing.Mailboxes.Count == 0;
+                standing = WithoutTheGiven(standing, given, newMail, leftOut);
                 List<MailboxStanding> cannot = standing.Mailboxes.Where(m => !m.CanAnswer).ToList();
-                if (standing.Judgement.Failure != null || standing.Mailboxes.Count == 0 || cannot.Count > 0)
+                if (standing.Judgement.Failure != null || noMailbox || cannot.Count > 0)
                 {
                     if (cannot.Count > 0 && cannot.All(m => leftOut.IsComingBack(m.Compared.Mailbox.StoreEntryId)))
                     {
@@ -183,6 +204,18 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>The standing with <see cref="GivenByOutlook.WhatIsLeft"/> in the place of the mailbox Outlook read, where that cannot answer.</summary>
+        private static SearchStanding WithoutTheGiven(SearchStanding standing, GivenByOutlook? given, NewMailCheck? newMail, LeftOutHere leftOut)
+        {
+            // A mailbox that may take part again has to be complete by itself, or it stays left out.
+            bool IsGiven(MailboxStanding m) => !m.CanAnswer && !leftOut.IsComingBack(m.Compared.Mailbox.StoreEntryId)
+                && string.Equals(m.Compared.Mailbox.StoreEntryId, given!.StoreEntryId, StringComparison.OrdinalIgnoreCase);
+            return given == null
+                ? standing
+                : new SearchStanding(
+                    standing.Judgement, standing.Mailboxes.SelectMany(m => IsGiven(m) ? given.WhatIsLeft(m, newMail) : new[] { m }).ToList());
+        }
+
         private ProvenSearch Answer(
             SearchRequest request, IndexSearchResult found, NewMailCheck? newMail, SearchStanding standing, HashSet<string> heldWhole, LeftOutHere leftOut)
         {
@@ -193,7 +226,7 @@ namespace OutlookAI.Core.Services
             {
                 Index = found,
                 Sweep = newMail?.Info,
-                OldestFrontierUtc = newMail?.OldestFrontierUtc,
+                HeldWhole = heldWhole,
                 NewMail = newMail?.Matching.Where(FromOutlook).ToList() ?? new List<ComMailBrief>(),
                 NewMailWithAttachments = newMail?.Seen.Count(m => m.HasAttachments != false && FromOutlook(m)
                     && (m.FolderEntryId == null || !heldWhole.Contains(m.FolderEntryId))) ?? 0,

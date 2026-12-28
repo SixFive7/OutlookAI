@@ -36,8 +36,10 @@
       * four freshness sweeps - one with a term, one filter-only, one immediate repeat to see the
         10 s cache, one with a term that matches nothing. The unindexed store has no index
         frontier, so the sweep takes the seven-day fallback window, which this corpus fills with
-        1,612 items across four folders - enough that the 200-per-folder cap engages and
-        `item_cap_unsorted` is raised. That is the shape a sweep budget has to survive.
+        1,612 items across four folders - enough that the 200-per-folder cap engages. That is
+        the shape a sweep budget has to survive. Since question 260 (2026-12-28) a search over a
+        store the index does not hold is refused after its sweep: the reply then has no `sweep`
+        block, the SWEEP line reads empty, and WALL and the frame high-water are the measurement.
       * the COM host's frame high-water, before and after, off outlook_health.
 
     WHAT IT PRODUCED, 2026-08-19, so a re-run can be compared rather than merely read:
@@ -77,9 +79,9 @@ function NoteSweep { param($Reply, [int]$Id)
     try {
         $d = $Reply.result.content[0].text | ConvertFrom-Json
         $s = $d.sweep
-        Add-Content -Path $OutFile -Value ("### SWEEP {0} : performed={1} elapsedMs={2} foldersSwept={3} itemsSeen={4} cached={5} gaps={6} bodiesCapped={7} err={8}" -f `
-            $Id, $s.performed, $s.elapsedMs, $s.foldersSwept, $s.itemsSeen, $s.cached, ($s.coverageGaps -join ','), $s.itemsBodyCapped, ($s.error -replace '\s+',' '))
-        Add-Content -Path $OutFile -Value ("### TOP   {0} : degraded={1} freshness={2} hits={3}" -f $Id, $d.degraded, $d.freshness, $d.hits.Count)
+        Add-Content -Path $OutFile -Value ("### SWEEP {0} : performed={1} elapsedMs={2} foldersSwept={3} itemsSeen={4} cached={5} bodiesCapped={6} err={7}" -f `
+            $Id, $s.performed, $s.elapsedMs, $s.foldersSwept, $s.itemsSeen, $s.cached, $s.itemsBodyCapped, ($s.error -replace '\s+',' '))
+        Add-Content -Path $OutFile -Value ("### TOP   {0} : error={1} reason={2} hits={3}" -f $Id, $d.error, $d.reason, $d.hits.Count)
     } catch { Add-Content -Path $OutFile -Value "### SWEEP $Id : unreadable" }
 }
 function NoteHealth { param($Reply, [string]$When)
