@@ -80,11 +80,9 @@ namespace OutlookAI.TaskPane
         private void BuildAiAppsControls()
         {
             lblAppsHelp = NewLabel(
-                "OutlookAI registers its mail server in the AI apps below, for your Windows user, so a new "
-                + "conversation there can search and read your mail. It checks the entries at every install, update and "
-                + "Outlook start and puts one back if need be. Switch an app off, and OutlookAI removes its own entry "
-                + "there and keeps it out. It never changes an entry it did not write. The program that does this is "
-                + "RegisterAI, which comes with OutlookAI.",
+                "Switched on, an AI app can search, read, draft and send your mail through OutlookAI, from the next "
+                + "conversation you start in it. OutlookAI checks this at every install, update and Outlook start. "
+                + "Switched off, OutlookAI takes itself out of that app and stays out.",
                 LabelRole.Secondary, wrap: true);
             lblAppsHelp.Name = "lblAppsHelp";
 

@@ -447,7 +447,8 @@ namespace OutlookAI.Core.AddIn
             switch (entry.State)
             {
                 case "ours":
-                    text = app + " has OutlookAI's mail server registered for this user: " + entry.Command + "." + (wanted ? "" : " The next check removes it, as the switch says.") + Lost(result);
+                    // Without its path: that is this install's, or the entry would not be ours. Setup's log and outlook_health have it.
+                    text = app + " has OutlookAI's mail server registered." + (wanted ? "" : " The next check removes it, as the switch says.") + Lost(result);
                     // A status does not say so, and a register does, in its own words.
                     if (entry.HasMore && result.Advice.All(a => a.Code != RegisterAiOptions.EntryDiffers))
                         text += " Somebody added arguments or variables to that entry, and OutlookAI leaves them there.";

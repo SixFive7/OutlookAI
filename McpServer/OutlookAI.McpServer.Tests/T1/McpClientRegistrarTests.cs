@@ -188,6 +188,8 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(found, text.Contains("Look at its settings.", StringComparison.Ordinal));
         Assert.Equal(problem, McpClientRegistrar.IsProblem(result, wanted));
         Assert.DoesNotContain("on PATH", text, StringComparison.Ordinal);
+        // Where all is well, the path says nothing to a person.
+        Assert.Equal(state is "ours-stale" or "foreign", text.Contains(Docs.Server, StringComparison.Ordinal));
     }
 
     /// <summary>OutlookAI gives no argument and no variable, so one on its entry is a person's. RegisterAI's register says so in an advice; a status does not.</summary>
