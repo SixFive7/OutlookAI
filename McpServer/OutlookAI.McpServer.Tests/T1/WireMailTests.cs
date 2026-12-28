@@ -113,6 +113,17 @@ public sealed class WireMailTests
         Assert.Contains("OutlookAI is named in " + place, wrong, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("new own one sender", null)]
+    [InlineData("new own sender", "one is not in it")]
+    [InlineData("new one own sender", "one stands too high")]
+    [InlineData("new own one own sender", "own is in it twice")]
+    [InlineData("own one", "new is not in it, sender is not in it")]
+    public void WhatEachOfAMailsWritersWrote_IsAskedForOnce_AndInItsPlace(string text, string? wrong)
+    {
+        Assert.Equal(wrong, DraftsOnTheWire.NotOnceInOrder(text, "new", "own", "one", "sender"));
+    }
+
     [Fact]
     public void ASectionThatIsCutOff_AndBase64ThatIsNone_AreReadAsFarAsTheyGo()
     {

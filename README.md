@@ -305,6 +305,8 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **What you may see.** In an Outlook with no window, Word lends a compose window its editor only after one compose window has been activated in that Outlook. So the first draft after each start of a window-less Outlook shows its compose window near the top left of the screen for a fraction of a second (80 to 650 ms on Office LTSC 2024). In ten such starts, five on Office LTSC 2024 and five on Office LTSC 2021, none of the 40 drafts after the first ones showed a window, and no draft activated one while Outlook had one open; should Outlook refuse a draft its editor, that draft shows its window too. On the test machines it took neither the foreground nor a single key from a person typing in another program while it showed. Where Windows' default foreground lock of 200 s is in effect, which the test machines do not have, it took the foreground once in 12 such drafts made after more than 200 s without input, and left it on a hidden Outlook window. `Docs/research/q149-draft-text` has the measurements.
 
+**What a recipient without Outlook gets.** A draft leaves as an ordinary mail, with its formatting and the picture of its signature in place (101 of 101 drafts read as they left on Office LTSC 2024, and the same on Office LTSC 2021). The exception is a reply to a mail that somebody sent as Outlook rich text, or a forward of one: it can leave as plain text with an attachment `winmail.dat`, exactly as it does when you make it by hand in Outlook.
+
 How the lifetime behaves:
 
 - **While any agent session is connected**, the window-less Outlook keeps running.

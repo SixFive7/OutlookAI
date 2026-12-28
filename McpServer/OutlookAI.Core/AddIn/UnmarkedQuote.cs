@@ -10,8 +10,12 @@ namespace OutlookAI.Core.AddIn
     /// plain text could not store one, so the whole document counted as the draft: the new text took the place of the
     /// quoted mail wherever no signature stood between the two. This finds where the quote begins and
     /// puts the bookmark there, in the open document; every member of <see cref="ComposeDocument"/> then treats that draft
-    /// as it treats an HTML one. Plain text stores none of it. Only for a plain-text or rich-text draft: in an HTML one
-    /// Outlook marks the quote itself, and a mark of ours would be stored with the mail.
+    /// as it treats an HTML one. Plain text stores none of it. In a saved draft only for plain text and rich text: in an HTML
+    /// one Outlook marks the quote itself, and a mark of ours would be stored with the mail.
+    /// </para>
+    /// <para>
+    /// The quoted mail may have been written in Outlook too, and Outlook sends both of its hidden marks along with an HTML
+    /// mail. In a reply Outlook has just made, <see cref="MarkWhatIsThere"/> takes neither for the draft's own.
     /// </para>
     /// </summary>
     public static class UnmarkedQuote
@@ -58,12 +62,17 @@ namespace OutlookAI.Core.AddIn
         /// For a draft Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>, before anything is written
         /// in it: what it holds is the quoted mail, whatever stands above that and in whatever language, so the bookmark goes
         /// over all of it from the first paragraph with text on. Never for a new mail, whose template is no quote. A signature
-        /// Outlook put in above the quote itself stays out of it. True when the bookmark was put; false when the document has
-        /// it already or holds no text.
+        /// Outlook put in above the quote itself stays out of it. In a draft of any format: where Outlook marked the quote
+        /// itself, that mark stays unless text of the quoted mail stands above it, for then it came along with that mail.
+        /// True when the bookmark was put; false when it was there already or the document holds no text.
         /// </summary>
         public static bool MarkWhatIsThere(object document)
         {
-            return Mark(document, bookmarks => FirstText(document, BelowOutlooksSignature(document, bookmarks)));
+            return Mark(document, (bookmarks, marked) =>
+            {
+                (int start, int end) = FirstText(document, BelowOutlooksSignature(document, bookmarks));
+                return marked >= 0 && marked < end ? -1 : start;
+            });
         }
 
         /// <summary>
@@ -72,7 +81,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static bool MarkFromItsHeader(object document)
         {
-            return Mark(document, _ => HeaderIn(document));
+            return Mark(document, (_, marked) => marked >= 0 ? -1 : HeaderIn(document));
         }
 
         /// <summary>
@@ -109,10 +118,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Where the first paragraph with text at or after <paramref name="from"/> begins, or -1. Asked of Word paragraph by
+        /// The first paragraph with text at or after <paramref name="from"/>, or (-1, -1). Asked of Word paragraph by
         /// paragraph: a link above it takes positions its text does not show, so a place in the text is not one in the document.
         /// </summary>
-        private static int FirstText(object document, int from)
+        private static (int Start, int End) FirstText(object document, int from)
         {
             dynamic doc = document;
             object? rest = null;
@@ -128,11 +137,11 @@ namespace OutlookAI.Core.AddIn
                     start = Math.Max(start, from);
                     if (start < end && !QuoteSlotRules.IsBlankParagraphText(TextBetween(document, start, end)))
                     {
-                        return start;
+                        return (start, end);
                     }
                 }
 
-                return -1;
+                return (-1, -1);
             }
             finally
             {
@@ -180,8 +189,11 @@ namespace OutlookAI.Core.AddIn
             return found < 0 ? found : PositionOf(document, text, found);
         }
 
-        /// <summary>Puts the bookmark from where <paramref name="findStart"/> says, given the document's bookmarks, to the end.</summary>
-        private static bool Mark(object document, Func<object, int> findStart)
+        /// <summary>
+        /// Puts the bookmark from where <paramref name="findStart"/> says to the end, unless that is below 0. It is given the
+        /// document's bookmarks and where the bookmark starts now, -1 when there is none.
+        /// </summary>
+        private static bool Mark(object document, Func<object, int, int> findStart)
         {
             dynamic doc = document;
             object? bookmarks = null;
@@ -194,12 +206,10 @@ namespace OutlookAI.Core.AddIn
 
                 // Outlook's marks are hidden bookmarks, invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
-                if ((bool)bm.Exists(ComposeDocument.OriginalBookmark))
-                {
-                    return false;
-                }
-
-                int start = findStart(bookmarks!);
+                int marked = (bool)bm.Exists(ComposeDocument.OriginalBookmark)
+                    ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.OriginalBookmark).Start
+                    : -1;
+                int start = findStart(bookmarks!, marked);
                 if (start < 0)
                 {
                     return false;

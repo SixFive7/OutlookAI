@@ -6974,11 +6974,53 @@ mail held the text and the signature, and nothing of the mail they answered. Out
 draft, so all of it counted as the text that is replaced. Since then a reply or forward Outlook has just made has all it
 holds marked as the quote before anything is written (`UnmarkedQuote.MarkWhatIsThere`), and a saved one from the line
 Outlook puts above it (`MarkFromItsHeader`). `LiveDraftOnTheWireTests.AReplyOrForwardOfAPlainTextOrRichTextMail_KeepsTheMailItQuotes`
-reads plain-text and rich-text replies, replies to all and forwards raw, with a signature and without, and writes down
-what Outlook itself puts above the quoted mail of each.
+read 46 drafts of the product raw in `20261228-105600-indexed-9904fcab100c` (`OutlookAI-Indexed`, Office LTSC 2024, no
+add-in), replies, replies to all and forwards, 41 from an Outlook with a window and 5 in two fresh starts without one:
 
-**Not measured:** an Exchange account, and what an edit that changes no text (a picture alone) looks like to the
-product's own look at the draft, which cannot see one.
+| Mail answered or forwarded | Text, signature and quoted mail, each in its place | `update_draft` keeps the quoted mail | and the signature |
+|---|---|---|---|
+| plain text | 23 of 23 | 8 of 8 | 0 of 6 (the known fault, question 223) |
+| rich text | 22 of 22 | 8 of 8 | 6 of 6 |
+| HTML, as a control | 1 of 1 | | |
+
+In a rich-text reply Outlook marks the quoted mail itself, and both its marks are still there when the saved draft is
+opened again. Above the quoted mail of a rich-text one stands one paragraph: 45 underscores, then the lines From, Sent,
+To and Subject with line breaks between them.
+
+That run ended with exit 1, because 19 of the 22 rich-text drafts left with a `winmail.dat`, without the page and without
+its flag (0x8542): every reply, and the forwards that held the signature's picture. Whose doing that is, the next run asked.
+
+**A rich-text mail is answered in rich text, and Outlook decides how that leaves.** `20261228-113826-indexed-b4fdd9d11a84`
+(`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS) made the same replies and forwards in three ways and read the 48
+raw: by hand, so opened, typed in and sent in Outlook's window by the test, with no code of OutlookAI's; by the steps of
+3.1.0.325, whose window was shown and whose draft was saved by its close; and by the product. Half of them answer a
+rich-text mail in Sent Items, half one that was received as rich text:
+
+| Left with a `winmail.dat` | by hand | by the steps of 3.1.0.325 | by the product |
+|---|---|---|---|
+| a reply, with a picture or without | 8 of 8 | 8 of 8 | 8 of 8 |
+| a forward with a picture: the signature's, one put in, or one in the forwarded mail | 6 of 6 | 6 of 6 | 6 of 6 |
+| a forward with no picture in it | 0 of 2 | 0 of 2 | 0 of 2 |
+
+The reply's recipient is in the draft as an address that can read rich text, which the forward's typed address is not (the
+one-off entry id has 0x8000 for the first and 0x8001 for the second, `MAPI_ONE_OFF_NO_RICH_INFO`); Outlook takes that from
+the mail it answers. A picture in a rich-text mail is an object of its own (attachment method 6) and not a file, which is
+the likely reason for the forwards; that was not looked into further. The test that holds the product to leaving as a
+person's own does is `AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes`.
+
+**A mail its sender signed in Outlook.** Outlook sends its hidden mark of the signature along with an HTML mail, and in
+an answer the mark of the quoted mail too. `AReplyOrForwardOfAMailSignedInOutlook_KeepsItsSendersTextAndSignature` asked
+whether a reply takes them over, in `20261228-104706-indexed-383751952956` (`OutlookAI-Indexed`, Office LTSC 2024, no
+add-in, PASS). Both mails arrived with their marks, and Outlook dropped them: 10 of 10 fresh replies and forwards, four
+of them made without a window, four in Outlook's own and two there with a default signature set, had one mark,
+`_MailOriginal` at the new From line. All 35 drafts left with the text, their own signature, and all that the senders
+wrote and signed, each once and in order; so did the AI pane's three steps in each of six windows (18 of 18). The rule
+that a signature's mark below the start of the quoted mail is never the draft's (`ComposeDocument.HasItsOwnSignature`)
+therefore guards against a case Outlook did not make; what it does repair is a signature a person moved down there. A
+default signature for replies, set while Outlook ran, did not go into a reply that Outlook then made in its window.
+
+**Not measured:** an Exchange account; rich-text mail and mail signed in Outlook on Office LTSC 2021; and what an edit
+that changes no text (a picture alone) looks like to the product's own look at the draft, which cannot see one.
 
 ## 5. Which tests are in which bucket, and how to find out
 
