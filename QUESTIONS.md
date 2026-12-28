@@ -356,6 +356,11 @@ the pause of 2026-12-27 with *"resume all work"*.
   refuses it, with each saved draft read back, the typed keys that landed in the To line and the replies to plain-text mail
   that lost their quote repaired - *"223\* also, expect no future outlook updates. this repo can count on that. the entire
   product line is end of life."* That last sentence is a rule for the whole repository, and stands in `AGENTS.md`.
+  **Added later that day:** the "Message" page cannot be used for a draft that is kept. It loads Word unseen, as measured,
+  and it stays in the draft as a form of its own, so Outlook sends the mail as plain text with a `winmail.dat`: 72 of 72,
+  read at the test machine's mail server. Both measurements for this question had read the arrived mails in Outlook, which
+  hides that. So the first draft after each start of an Outlook with no window shows its window, as before. The rest of
+  (a) needs no page: the read-back, the typed keys and the replies to plain-text mail.
 - **Q265 - what a tool does when its work takes longer than an app waits.** Options: (a) every call answers within 45 seconds,
   with the result or with "still running" and a number, and one new tool fetches the result - recommended; (b) the work is
   stopped at 45 seconds; (c) a start call and a result call per slow tool. **His answer: (a)** - *"265\* - should we expire the
@@ -1221,6 +1226,10 @@ depend on Q208.
   test-machine time; (E) judge HTML-only against what Outlook's own compose window produces instead
   of today's drafts, not measured. *"208 rec"*. **Decided: the recommendation, B**, together with
   Q209's fix. B carries Q118 (a)'s pin clean-up, approved 2026-10-11 and on hold until now.
+  **Added 2026-12-28:** the measurement under B was wrong on one point, which nobody knew when he chose. "No per-draft
+  activation" rested on adding Outlook's "Message" page to each draft, measured as leaving nothing behind. It leaves a form
+  in the draft, and Outlook sends such a mail as plain text with a `winmail.dat`. The check that should have shown it took a
+  property it could not read for one that is not there. B itself stands: one visible moment per Outlook start.
 - **Q209 - fixing replies and forwards.** A new reply starts with two empty paragraphs above the
   quoted message's header block; today's code writes into the header block itself, so the text and
   the signature end up inside the quoted header - 12 of 12 measured. *"209 rec"*. **Decided: the
@@ -1871,6 +1880,9 @@ Outlook up that `Application.Quit()` does not end.
   (b), keep Word, with pins only while drafting plus Q118's lifecycle work, and (c), write the
   draft's text as HTML through Outlook's object model, with no compose window and no pins. (c) is
   chosen only if its drafts are indistinguishable from today's.
+  **Added 2026-12-28:** what the measurement said of the drafts' form ("no form-definition property", 100 of 100) was not
+  shown: see the addition under Q208, and D3 in `Docs/research/q149-draft-text`. The comparison of HTML with today's drafts
+  does not rest on it.
 - **Q150 - after the user closes Outlook, 2026-11-17.** While an agent is still working, OutlookAI's
   next call that needs Outlook starts it again without a window (the v3 plan's D17), so the icon
   comes back within seconds. *"a"*. **Decided:** OutlookAI restarts it on the next call, as today.

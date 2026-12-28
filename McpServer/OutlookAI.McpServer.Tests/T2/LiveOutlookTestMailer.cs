@@ -4847,11 +4847,9 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A mail of this run's message class, the form-definition properties it carries and its body format (READ-ONLY, tag and
-    /// marker checked first, S3). Every compose since Q208 B (2026-11-18) that reads its editor without activating commits
-    /// through the inspector's "Message" form page and <c>Close(olSave)</c>; a form page could make the item a one-off
-    /// form, which is sent as a TNEF attachment. Q149's B3 and W7 found none (100 of 100), on drafts saved by the close
-    /// alone; the product's new drafts, replies and forwards are saved once more after it, which this reads.
+    /// A mail of this run's message class, what it carries of a custom form (<see cref="FormProperties"/>) and its body format
+    /// (READ-ONLY, tag and marker checked first, S3). A draft of the product's may carry no form: Outlook sends one that does
+    /// as a <c>winmail.dat</c>.
     /// </summary>
     public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -4884,7 +4882,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item), (int)item.BodyFormat);
+                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
             }
             finally
             {
@@ -5475,9 +5473,9 @@ public sealed record TestFolderChange(
 
 /// <summary>What <see cref="LiveOutlookTestMailer.ReadFormFacts"/> reads of a mail.</summary>
 /// <param name="MessageClass">Its message class.</param>
-/// <param name="FormPropertiesPresent">The form-definition properties it carries (<see cref="LiveComposeProbe.FormPropertiesPresent"/>).</param>
+/// <param name="Form">What it carries of a custom form.</param>
 /// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
-public sealed record MailFormFacts(string MessageClass, IReadOnlyList<string> FormPropertiesPresent, int BodyFormat);
+public sealed record MailFormFacts(string MessageClass, FormPropertyReading Form, int BodyFormat);
 
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(

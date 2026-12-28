@@ -314,6 +314,15 @@ not, since closing the last pin ends a window-less Outlook (Q118).
 **D3: B3 commits every draft with no side effect, so a windowed Outlook can drop the per-compose
 `Activate()`.**
 
+**Corrected on 2026-12-28: B3 has a side effect, and no draft here was shown to be free of a form.** The "Message" page
+stays in the saved draft as a form of its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72
+read at the test guest's mail server (run `20261228-072243-indexed-98f8b8545f01`). The check behind every "no
+form-definition property" in this file - W7, this table, and P1 to P5 below - counted a property that Outlook would not
+give as one that is not there. Copies of ten drafts made with the page, read outside Outlook on 2026-12-28, each hold
+`PidLidPageDirStream`, which is one of the four properties the check asked for. What it did show stands: the message class
+was `IPM.Note` throughout. So does the rest of D3: an inspector that was never activated gives its editor. Since that day
+the check says which properties it could not read (`T2/FormProperties.cs`), and asks for the flag that Outlook does give.
+
 ### Stage 3: the HTML-only draft against today's
 
 Two ways of styling the HTML-only draft were measured, each against the same draft of today's:

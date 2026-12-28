@@ -175,12 +175,12 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.DoesNotContain("<v:rect", after, StringComparison.OrdinalIgnoreCase);
         Assert.Null(updated.InlineImagesDropped);
 
-        // Q208 B: committed through the inspector's form page, then saved again with its subject and recipients - still an
-        // ordinary message, with no one-off form in it. Read once the product is done with the draft (question 8 (b)), so
-        // after the update too: an update that saved a one-off form into it fails here as well.
+        // An ordinary message, with no custom form in it: Outlook sends one that has one as a winmail.dat. Read once the
+        // product is done with the draft (question 8 (b)), so after the update too: an update that saved a form into it
+        // fails here as well.
         MailFormFacts facts = LiveOutlookTestMailer.ReadFormFacts(Hub, updated.EntryId, Marker);
         Assert.Equal("IPM.Note", facts.MessageClass, ignoreCase: true);
-        Assert.True(facts.FormPropertiesPresent.Count == 0, "the draft carries form-definition properties after new_draft and update_draft: " + string.Join(", ", facts.FormPropertiesPresent));
+        Assert.True(facts.Form.NoneThere, "the draft is not shown to be free of a custom form after new_draft and update_draft: " + facts.Form);
 
         // ---- 4. D33: composing must leave the user's screen exactly as it was ---------
         int visibleAfter = ComposeSurface.CountUserVisibleWindows();

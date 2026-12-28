@@ -3701,6 +3701,17 @@ published under the MIT License and stay under it.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **The check for a custom form in a draft says which properties it could not read.**
+  A mail that carries a custom form leaves Outlook as plain text with a `winmail.dat`. The live tests
+  ask every draft for the properties that make such a form, and until 2026-12-28 a property Outlook
+  would not give counted as one that is not there. That is why the check found no form in any of the
+  measured drafts that had one. Copies of ten of them, saved as files and read outside Outlook, each
+  hold one of the four properties it had asked for. Now only MAPI's own "not found" means absent, any
+  other failure is named and fails the draft tests, and two more properties are asked for, one of them
+  the flag that Outlook does give: set on 72 of 72 such drafts and 0 on 25 of 25 others.
+  `T1/FormPropertiesTests` holds the check to it. What rested on it is corrected with a date in
+  `QUESTIONS.md` (Q149, Q208 and Q223) and in `Docs/research/q149-draft-text`.
+
 - ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
   In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
   results were to come back over did not open ("State Broken"), the runner put the machine back, and the run

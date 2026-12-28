@@ -429,11 +429,10 @@ public sealed class LiveDraftTests
         QuotedDraftLayout.AssertTextAboveTheHeaderBlock(
             LiveOutlookTestMailer.ReadDraftLook(Hub, outcome.EntryId, Marker), agentText, signatureText: null, expectedKind, _output.WriteLine);
 
-        // Q208 B: the compose committed through the inspector's form page and the draft was saved again after it - still
-        // an ordinary message, with no one-off form in it.
+        // An ordinary message, with no custom form in it: Outlook sends one that has one as a winmail.dat.
         MailFormFacts facts = LiveOutlookTestMailer.ReadFormFacts(Hub, outcome.EntryId, Marker);
         Assert.Equal("IPM.Note", facts.MessageClass, ignoreCase: true);
-        Assert.True(facts.FormPropertiesPresent.Count == 0, expectedKind + ": the draft carries form-definition properties: " + string.Join(", ", facts.FormPropertiesPresent));
+        Assert.True(facts.Form.NoneThere, expectedKind + ": the draft is not shown to be free of a custom form: " + facts.Form);
 
         _output.WriteLine(
             $"{expectedKind}: conversationIndexExtends=true (len {seedInfo.ConversationIndex!.Length} -> {reopened.ConversationIndex!.Length}) "

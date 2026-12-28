@@ -58,50 +58,6 @@ public static class LiveComposeProbe
 
     internal const string PrAttachMimeTag = "http://schemas.microsoft.com/mapi/proptag/0x370E001F";
 
-    /// <summary>The form-definition properties B3 checks are absent (PSETID_Common).</summary>
-    internal static readonly IReadOnlyList<(string Name, string Tag)> FormProperties = new[]
-    {
-        ("PidLidFormPropStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/851B0102"),
-        ("PidLidPageDirStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85130102"),
-        ("PidLidPropertyDefinitionStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85400102"),
-        ("PidLidScriptStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85410102"),
-    };
-
-    /// <summary>
-    /// Which of <see cref="FormProperties"/> an item carries - none on an ordinary draft. The form-page commit (B3) adds
-    /// Outlook's "Message" page to the inspector's form, which could turn an item into a one-off form; these are the
-    /// properties such an item gains.
-    /// </summary>
-    internal static IReadOnlyList<string> FormPropertiesPresent(object item)
-    {
-        List<string> present = new();
-        dynamic accessor = ((dynamic)item).PropertyAccessor;
-        try
-        {
-            foreach ((string name, string tag) in FormProperties)
-            {
-                try
-                {
-                    object? value = accessor.GetProperty(tag);
-                    if (value != null)
-                    {
-                        present.Add(name);
-                    }
-                }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    // Absent: the property is not there to read.
-                }
-            }
-        }
-        finally
-        {
-            Q149Com.Release((object)accessor);
-        }
-
-        return present;
-    }
-
     /// <summary>Runs <paramref name="work"/> on its own thread and gives up after <paramref name="budget"/>, naming the step.</summary>
     internal static T Bounded<T>(string step, TimeSpan budget, Func<T> work)
     {
