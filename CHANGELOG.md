@@ -1905,6 +1905,18 @@ published under the MIT License and stay under it.
   the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
   `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
 
+- ⚡ **The build machine runs the suite in two halves at once, with the scripts' self-tests beside them.**
+  One after another they used about one of the machine's four processors: many tests wait on a server
+  they started, on a clock or on the disk. Of the 230 seconds the suite takes on a quiet PC, 110 are the
+  178 tests that drive a server over its own pipe, and the self-tests then add 71 to 80. By those
+  numbers a run holds the machine for about 3 minutes where it was 6, and about half as long on a full
+  PC; the first run shows whether it does. The halves are one filter and its opposite, so every test is
+  in exactly one, each writes its own TRX file, and a half without one fails the run, as does a file
+  that does not come back. The self-tests run in a second copy of the commit, below normal priority, so
+  neither they nor the tests see a file the other made. The one that measures how busy the machine is
+  waits until the suite has ended, and the pass in the other time zone comes last, alone. A run with a
+  filter of its own keeps the suite in one piece.
+
 - ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
   The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
   every whole run started twice: the first try named the three packages the feed lacks, the PC restored

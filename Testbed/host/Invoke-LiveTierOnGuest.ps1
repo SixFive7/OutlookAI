@@ -782,26 +782,6 @@ exit `$exit
 "@
 }
 
-# Every TRX file of a hunting run as one result: the counts summed, each failed or skipped test named with the file it
-# came from ("[live-r03-typed] <test>"), the files' own counters summed when every file has them. Pure.
-function Merge-TrxResults {
-    param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
-    $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
-    $declared = [ordered]@{ total = 0; passed = 0; failed = 0; notExecuted = 0 }
-    $allDeclared = @($Files).Count -gt 0
-    $failed = @()
-    $skipped = @()
-    foreach ($f in @($Files)) {
-        foreach ($k in @($counts.Keys)) { $counts[$k] += [int]$f.Result.Counts[$k] }
-        if ($null -eq $f.Result.Declared) { $allDeclared = $false }
-        else { foreach ($k in @($declared.Keys)) { $declared[$k] += [int]$f.Result.Declared[$k] } }
-        foreach ($x in @($f.Result.Failed)) { $failed += [pscustomobject]@{ name = "[$($f.Label)] $($x.name)"; message = $x.message } }
-        foreach ($s in @($f.Result.Skipped)) { $skipped += "[$($f.Label)] $s" }
-    }
-    if (-not $allDeclared) { $declared = $null }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
-}
-
 # The .NET exceptions every OUTLOOK.EXE of a hunting run threw, from the debugger's log: each process's last line
 # ("exceptions by code: ... 0xE0434352x<n>"), 0xE0434352 being how a .NET throw reaches a native debugger. On the
 # Outlook guests only OutlookAI's add-in runs .NET code inside Outlook, so it is the add-in's count: about two a compose

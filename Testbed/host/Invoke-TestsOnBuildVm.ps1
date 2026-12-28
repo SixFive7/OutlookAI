@@ -35,10 +35,11 @@
       5. Copies in the archive, Testbed/guest/Invoke-BuildVmRun.ps1 and a request file, starts the
          guest script detached, and follows its log until it writes done.txt. That script restores
          from the VM's offline feed, builds, runs `dotnet test --filter Category!=Live` (ANDed in
-         code with -Filter) into a TRX file, then THE ZONE PASS (Q144): it switches the VM to W. Europe
-         Standard Time ($ZonePassTimeZone), runs the tests marked `TimeZone=Machine` - those that can
-         read the machine's zone, which on a UTC machine is UTC itself - again into a second TRX
-         file, and switches it back; then it runs every -SelfTest it finds under Testbed\ and Tools\.
+         code with -Filter) into a TRX file - with no -Filter in two halves side by side, a TRX file
+         each (2026-12-28) - and beside it every -SelfTest it finds under Testbed\ and Tools\. Then THE
+         ZONE PASS (Q144): it switches the VM to W. Europe Standard Time ($ZonePassTimeZone), runs the
+         tests marked `TimeZone=Machine` - those that can read the machine's zone, which on a UTC
+         machine is UTC itself - again into a TRX file of their own, and switches it back.
       6. If the revision needs a NuGet package the VM's feed lacks all the same, stages that
          revision's packages here again, adds them to the VM's feed and runs step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
@@ -306,6 +307,14 @@ $MaxClockSkewSeconds = 2
 # Exit codes - see the banner.
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 
+# The suite's TRX files for a request's filter, under a run's trx folder: one, and one more for the half that runs
+# beside it when nothing narrows the suite (2026-12-28). The guest script's Get-SuiteHalves writes them; -SelfTest
+# holds the two to the same names.
+function Get-SuiteTrxFiles([string] $RequestFilter) {
+    if ($RequestFilter.Trim()) { return @('suite.trx') }
+    return @('suite.trx', 't3\suite-t3.trx')
+}
+
 # The zone pass's zone (Q144, decided by the maintainer 2026-10-11): the build VM stays in UTC, and the
 # tests that can read the machine's zone run a second time in the zone of the maintainer's workstation
 # and the two Outlook guests, which is not UTC and keeps daylight saving. Every run asks for it; the
@@ -526,7 +535,8 @@ function Get-HostVerdict {
         [int]    $SelfTestsFailed,
         [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass (Q144)
         [object] $ZonePass = $null,             # run.json's zonePass record, or $null
-        [object] $ZoneTrx = $null               # ConvertFrom-TrxText's result for the zone pass, or $null
+        [object] $ZoneTrx = $null,              # ConvertFrom-TrxText's result for the zone pass, or $null
+        [string[]] $TrxMissing = @()            # the suite's TRX files that did not come back
     )
     if (-not $GuestVerdict) {
         $why = 'the guest script left no verdict - no run.json came back'
@@ -558,6 +568,7 @@ function Get-HostVerdict {
     }
     if ($SuiteRequested) {
         if ($null -eq $Trx) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the suite ran and no TRX file came back' } }
+        if (@($TrxMissing).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "the suite ran and $(@($TrxMissing) -join ', ') did not come back, so what half of it did is not known" } }
         if ($Trx.Counts['total'] -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the filter selected no test - nothing was tested' } }
         $zoneWhy = ''
         if ($ZonePassRequested) { $zoneWhy = Get-ZonePassFailure -ZonePass $ZonePass -ZoneTrx $ZoneTrx }
@@ -928,6 +939,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'an outcome that is neither pass nor fail is listed with the failures' 'outcome Timeout' (@($trx.Failed | Where-Object { $_.name -eq 'T1.A.Times' })[0].message)
     Assert-SelfTestEqual 'the file''s own counters are kept beside the count' 4 $trx.Declared['total']
     Assert-SelfTestEqual 'the skipped test is named' 'T1.A.Skips' (@($trx.Skipped) -join ',')
+    $both = Merge-TrxResults @([pscustomobject]@{ Label = ''; Result = $trx }, [pscustomobject]@{ Label = ''; Result = $trx })
+    Assert-SelfTestEqual 'the suite''s two halves are one result: every count summed, every test under its own name' ('{0}|{1}|{2}|T1.A.Skips,T1.A.Skips|{3}' -f (2 * $trx.Counts['total']), (2 * $trx.Counts['passed']), (2 * $trx.Counts['failed']), (2 * @($trx.Failed).Count)) ('{0}|{1}|{2}|{3}|{4}' -f $both.Counts['total'], $both.Counts['passed'], $both.Counts['failed'], (@($both.Skipped) -join ','), @($both.Failed | Where-Object { $_.name -and -not $_.name.StartsWith('[') }).Count)
 
     Write-Host ''
     Write-Host '== the verdict =='
@@ -937,6 +950,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a failed test is FAIL even if the guest said PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL, not PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $empty -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a requested suite with no TRX is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
+    $half = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0 -TrxMissing @('t3\suite-t3.trx')
+    Assert-SelfTestEqual 'half a suite is FAIL, however green, and says which half is missing' 'FAIL|True' ('{0}|{1}' -f $half.Verdict, $half.Why.Contains('t3\suite-t3.trx'))
     Assert-SelfTestEqual 'a failed self-test is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'FAIL' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 1).Verdict
     Assert-SelfTestEqual 'self-tests only, none selected, is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'self-tests only, all green, is PASS' 'PASS' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $false -SelfTestsRun 3 -SelfTestsFailed 0).Verdict
@@ -1497,6 +1512,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'its offline feed is this one' $true ($guestText.Contains("[string]   `$OfflineFeed = '$GuestFeedRoot'"))
     Assert-SelfTestEqual 'its guard names this computer' $true ($guestText.Contains("[string]   `$ExpectedComputerName = '$BuildVmComputerName'"))
     Assert-SelfTestEqual 'and this account' $true ($guestText.Contains("[string[]] `$ExpectedUser = @('$BuildVmUser')"))
+    $guestAst = [System.Management.Automation.Language.Parser]::ParseInput($guestText, [ref] $null, [ref] $null)
+    $halvesText = @($guestAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-SuiteHalves' }, $true) | ForEach-Object { $_.Extent.Text }) -join ''
+    $written = @([regex]::Matches($halvesText, "Trx = '([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+    Assert-SelfTestEqual 'it writes the TRX files this file reads: one for a narrowed suite, then the whole suite''s two' (@(@(Get-SuiteTrxFiles 'FullyQualifiedName~X') + @(Get-SuiteTrxFiles '')) -join '|') ($written -join '|')
     Assert-SelfTestEqual 'it reads the zone pass''s zone from the request this file writes' $true ($guestText.Contains('zonePassTimeZone') -and $guestText.Contains('Set-TimeZone -Id $zone'))
 
     Write-Host ''
@@ -2254,7 +2273,7 @@ finally {
                 # what it left one file at a time, each read with sharing - the guest may still be
                 # writing - so that a run.json and a TRX file that exist still decide the verdict.
                 $fetched = @()
-                foreach ($rel in @('run.log', 'run.json', 'trx\suite.trx', 'trx\zone.trx', 'restore.out.txt', 'build.out.txt')) {
+                foreach ($rel in @('run.log', 'run.json') + @(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "trx\$_" }) + @('trx\zone.trx', 'restore.out.txt', 'build.out.txt')) {
                     $text = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot (Join-Path 'results' $rel))) -Block $ReadGuestLogBlock
                     if ($null -eq $text) { continue }
                     $target = Join-Path $vmDir $rel
@@ -2314,7 +2333,17 @@ function Read-TrxFile([string] $Path, [string] $What) {
         return $null
     }
 }
-$trx = Read-TrxFile (Join-Path $vmDir 'trx\suite.trx') 'the TRX file'
+# The suite's TRX file, or its two halves' as one result, with those that did not come back named.
+$trxRead = @()
+$trxMissing = @()
+if (-not $SkipSuite) {
+    foreach ($name in @(Get-SuiteTrxFiles $requestFilter)) {
+        $one = Read-TrxFile (Join-Path $vmDir "trx\$name") "the TRX file $name"
+        if ($null -eq $one) { $trxMissing += $name } else { $trxRead += [pscustomobject]@{ Label = ''; Result = $one } }
+    }
+}
+$trx = $null
+if ($trxRead.Count -gt 0) { $trx = Merge-TrxResults $trxRead }
 # The zone pass (Q144): its TRX file and its record in run.json.
 $zoneTrx = Read-TrxFile (Join-Path $vmDir 'trx\zone.trx') "the zone pass's TRX file"
 $zonePassRequested = -not $SkipSuite
@@ -2323,7 +2352,7 @@ $selfTests = @()
 $selfTestSkips = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
-$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx
+$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxMissing $trxMissing
 # The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit
 # can make again, and one that did not keeps them for whoever looks at it.
 $ownCopies = $null
@@ -2356,6 +2385,7 @@ if ($SkipSuite) { $lines.Add('suite      skipped') }
 elseif ($null -ne $trx) {
     $c = $trx.Counts
     $lines.Add(("suite      {0} total: {1} passed, {2} failed, {3} skipped{4} - filter {5}" -f $c['total'], $c['passed'], $c['failed'], $c['skipped'], $(if ($c['other'] -gt 0) { ", $($c['other']) other" } else { '' }), $filterShown))
+    if ($trxMissing.Count -gt 0) { $lines.Add("           NOT ALL OF IT: $($trxMissing -join ', ') did not come back") }
 }
 else { $lines.Add("suite      no TRX file - guest verdict '$guestVerdict'") }
 foreach ($l in @(Format-ZonePassLines -Requested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx)) { $lines.Add($l) }
@@ -2392,7 +2422,7 @@ if ($guestVerdict -eq 'BUILD-FAILED' -or $guestVerdict -eq 'RESTORE-FAILED') {
         if ($buildErrors.Count -gt 30) { $lines.Add("  ... and $($buildErrors.Count - 30) more - see $phaseLog") }
     }
 }
-if ($null -ne $trx) { Add-FailedTests -Lines $lines -Title 'FAILED TESTS' -Failed @($trx.Failed) -TrxFile 'vm\trx\suite.trx' }
+if ($null -ne $trx) { Add-FailedTests -Lines $lines -Title 'FAILED TESTS' -Failed @($trx.Failed) -TrxFile (@(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "vm\trx\$_" }) -join ' and ') }
 if ($null -ne $zoneTrx) { Add-FailedTests -Lines $lines -Title "FAILED IN THE ZONE PASS, IN $($ZonePassTimeZone.ToUpperInvariant())" -Failed @($zoneTrx.Failed) -TrxFile 'vm\trx\zone.trx' }
 if ($null -ne $trx -and @($trx.Skipped).Count -gt 0) {
     $lines.Add('')
@@ -2417,7 +2447,7 @@ if ($null -ne $guestRecord -and @($guestRecord.notes).Count -gt 0) {
 }
 $lines.Add('')
 $lines.Add("results    $runDir")
-$lines.Add('           summary.txt and summary.json here; vm\run.log, vm\trx\suite.trx, vm\trx\zone.trx and every build, test and self-test log under vm\')
+$lines.Add('           summary.txt and summary.json here; vm\run.log, the TRX files under vm\trx\ and every build, test and self-test log under vm\')
 
 Set-Content -LiteralPath (Join-Path $runDir 'summary.txt') -Value $lines -Encoding UTF8
 $summaryFilter = $filterShown
