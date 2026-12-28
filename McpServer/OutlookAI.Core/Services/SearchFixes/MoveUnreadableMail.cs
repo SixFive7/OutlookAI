@@ -124,26 +124,41 @@ namespace OutlookAI.Core.Services.SearchFixes
                 RefuseMailToSend(folder, where);
             }
 
+            string? own = OutlookIds.FolderIdFromEntryId(folder.EntryId);
+            bool StandsElsewhere(MissingMailView mail) => mail.FolderId != null && mail.FolderId != own && mail.FolderId != folderId;
             if (mailbox?.Remedy?.Fix != Name)
             {
-                if (standing.Judgement.Failure == null && mailbox != null && mailbox.CanAnswer && mailbox.Compared.Mailbox.IndexStore != null
-                    && _mail.FindMissingMails(folderId).Missing.Count > 0)
-                {
-                    throw new SearchFixRefusedException(
-                        "otherFolder",
-                        "Nothing was changed: the index holds every mail of " + where + ". What it lacks stands in another folder that the index files at the same place, "
-                        + "because it has the same name. find_folder lists the folders of that name, each with its folderId.");
-                }
-
-                throw SearchFixTexts.DoesNotFit(standing, where);
+                MissingMailView? elsewhere = standing.Judgement.Failure == null && mailbox != null && mailbox.CanAnswer && mailbox.Compared.Mailbox.IndexStore != null
+                    ? _mail.FindMissingMails(folderId).Missing.FirstOrDefault(StandsElsewhere)
+                    : null;
+                throw elsewhere != null ? OtherFolder(where, elsewhere.FolderId!) : SearchFixTexts.DoesNotFit(standing, where);
             }
 
             var known = new HashSet<string>(mailbox.Missing!.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
-            List<MissingMailView> mails = _mail.FindMissingMails(folderId).Missing.Where(m => known.Contains(m.EntryId)).ToList();
-            return mails.Count > 0
-                ? mails
-                : throw new SearchFixRefusedException(
+            ILookup<bool, MissingMailView> missing = _mail.FindMissingMails(folderId).Missing.Where(m => known.Contains(m.EntryId)).ToLookup(StandsElsewhere);
+            if (missing[false].Any())
+            {
+                return missing[false].ToList();
+            }
+
+            throw missing[true].Any()
+                ? OtherFolder(where, missing[true].First().FolderId!)
+                : new SearchFixRefusedException(
                     SearchFixTexts.NothingToRepair, "Nothing was changed: the mails that were missing from " + where + " are in the index now, or gone. Search again.");
+        }
+
+        /// <summary>The index files several folders of one name as one, and the mail stands in another of them than this repair was asked for.</summary>
+        private SearchFixRefusedException OtherFolder(string where, string folderId)
+        {
+            ComFolderDetail other = _mail.FolderToRepair(folderId);
+            SearchFixOffer? instead = other.HoldsMailToSend == false ? new SearchFixOffer(Name, folderId: folderId) : null;
+            return new SearchFixRefusedException(
+                "otherFolder",
+                SearchRefusalTexts.Join(
+                    "Nothing was changed: the index holds every mail of " + where + ". What it lacks stands in "
+                        + SearchRefusalTexts.Quote(FolderScopeResolver.JoinNames(other.PathSegments)) + ", which the index files as the same folder, because it has the same name.",
+                    instead == null ? null : SearchFixTexts.AskFirst),
+                instead);
         }
 
         private void RefuseMailToSend(ComFolderDetail folder, string where)

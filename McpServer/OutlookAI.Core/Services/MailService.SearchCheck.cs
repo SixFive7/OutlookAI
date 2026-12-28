@@ -384,12 +384,12 @@ namespace OutlookAI.Core.Services
             // Every Outlook folder the index files under the same path is read, or a namesake's mail would look like a leftover.
             string joined = FolderScopeResolver.JoinNames(folder.PathSegments);
             string indexPath = mailbox.IndexPathOf(new OutlookFolderCount(joined, folder.Name, folder.EntryId, folder.ItemCount));
-            List<string> together = _gateway.Run(s => s.CountFolders(
+            mailbox.Folders = _gateway.Run(s => s.CountFolders(
                     store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0)).Folders
-                .Where(f => f.EntryId != null && string.Equals(
-                    mailbox.IndexPathOf(new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items)), indexPath, StringComparison.OrdinalIgnoreCase))
-                .Select(f => f.EntryId!)
+                .Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items))
+                .Where(f => f.EntryId != null && string.Equals(mailbox.IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+            List<string> together = mailbox.Folders.Select(f => f.EntryId!).ToList();
             if (together.Count == 0)
             {
                 together.Add(folder.EntryId);
@@ -405,17 +405,28 @@ namespace OutlookAI.Core.Services
         private MissingMailsView FindMissingMails(
             MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action<TimeSpan>? rest = null)
         {
-            List<ComFolderRow> mails = folderEntryIds.SelectMany(id => ReadMails(id, storeEntryId, rest)).ToList();
+            List<ComFolderRow> mails = new List<ComFolderRow>();
+            var folderOf = new Dictionary<ComFolderRow, string>();
+            foreach (string folderEntryId in folderEntryIds)
+            {
+                foreach (ComFolderRow mail in ReadMails(folderEntryId, storeEntryId, rest))
+                {
+                    mails.Add(mail);
+                    folderOf[mail] = folderEntryId;
+                }
+            }
+
             IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath);
             MissingMailsResult pairs = MissingMails.Pair(mails, entries);
+            MissingMailView Describe(ComFolderRow mail) => DescribeMissing(mail, folderOf[mail], mailbox.PathOf(folderOf[mail], folderPath));
             return new MissingMailsView
             {
                 Folder = folderPath,
                 Store = mailbox.Name,
                 InOutlook = mails.Count,
                 InIndex = entries.Count,
-                Missing = pairs.Missing.Select(DescribeMissing).ToList(),
-                IndexedAsTheyWere = pairs.IndexedAsItWas.Select(DescribeMissing).ToList(),
+                Missing = pairs.Missing.Select(Describe).ToList(),
+                IndexedAsTheyWere = pairs.IndexedAsItWas.Select(Describe).ToList(),
                 Leftovers = pairs.Leftovers,
                 LeftoverEntries = pairs.LeftoverEntries,
             };
@@ -465,9 +476,13 @@ namespace OutlookAI.Core.Services
             return mails;
         }
 
-        private static MissingMailView DescribeMissing(ComFolderRow mail)
+        private static MissingMailView DescribeMissing(ComFolderRow mail, string folderEntryId, string folderPath)
         {
-            return new MissingMailView { EntryId = mail.EntryId, Subject = mail.Subject, ReceivedUtc = mail.ReceivedUtc, SizeBytes = mail.Size };
+            return new MissingMailView
+            {
+                EntryId = mail.EntryId, Subject = mail.Subject, ReceivedUtc = mail.ReceivedUtc, SizeBytes = mail.Size,
+                Folder = folderPath, FolderId = OutlookIds.FolderIdFromEntryId(folderEntryId) ?? folderEntryId,
+            };
         }
 
         /// <summary>Every store root the index lists, once: those tied to a mailbox, those claimed by two, and the rest.</summary>

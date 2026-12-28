@@ -398,7 +398,7 @@ namespace OutlookAI.Core.Services
                 var missing = new HashSet<string>(pairs.Missing.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 if (left.Any(m => missing.Contains(m.EntryId)))
                 {
-                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, pairs, mails.Count, entries.Count, stood) }));
+                    throw SearchRefusalTexts.Of(new SearchStanding(standing.Judgement, new[] { NotInTheIndex(mailbox, folder, doubtful.Key!, pairs, mails.Count, entries.Count, stood) }));
                 }
 
                 var gone = new HashSet<string>(pairs.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
@@ -420,14 +420,14 @@ namespace OutlookAI.Core.Services
 
         /// <summary>A mailbox that cannot answer because the index has nothing of a mail that waits to be sent, or of a draft.</summary>
         private static MailboxStanding NotInTheIndex(
-            MailboxStanding mailbox, FolderVerdict folder, MissingMailsResult pairs, int inOutlook, int inIndex, TimeSpan stood)
+            MailboxStanding mailbox, FolderVerdict folder, string folderEntryId, MissingMailsResult pairs, int inOutlook, int inIndex, TimeSpan stood)
         {
             return new MailboxStanding(
                 mailbox.Compared, SearchVerdict.UnreadableMails, folder,
                 new MissingMailsView
                 {
                     Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = inOutlook, InIndex = inIndex,
-                    Missing = pairs.Missing.Select(DescribeMissing).ToList(),
+                    Missing = pairs.Missing.Select(m => DescribeMissing(m, folderEntryId, mailbox.Compared.Mailbox.PathOf(folderEntryId, folder.Path))).ToList(),
                 },
                 SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done, mailToSend: true))
             {
