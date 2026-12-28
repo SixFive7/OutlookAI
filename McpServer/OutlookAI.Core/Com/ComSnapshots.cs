@@ -740,18 +740,20 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComSearchFields
     {
-        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the four has a default.</summary>
+        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the five has a default.</summary>
         public ComSearchFields(
             IReadOnlyList<string>? senderNames,
             IReadOnlyList<string>? senderAddresses,
             IReadOnlyList<string>? recipientNames,
             IReadOnlyList<string>? recipientAddresses,
             IReadOnlyList<string>? others,
+            bool senderAddressesKnown,
             bool recipientsComplete,
             bool recipientAddressesKnown,
             bool attachmentsComplete,
             bool othersComplete)
         {
+            SenderAddressesKnown = senderAddressesKnown;
             RecipientsComplete = recipientsComplete;
             RecipientAddressesKnown = recipientAddressesKnown;
             AttachmentsComplete = attachmentsComplete;
@@ -777,6 +779,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
         public IReadOnlyList<string> Others { get; }
+
+        /// <summary>
+        /// Whether everybody in <see cref="SenderNames"/> has an address in <see cref="SenderAddresses"/>: of somebody in Exchange
+        /// Outlook can give the name alone.
+        /// </summary>
+        public bool SenderAddressesKnown { get; }
 
         /// <summary>Whether these are all the names in To, Cc and Bcc.</summary>
         public bool RecipientsComplete { get; }

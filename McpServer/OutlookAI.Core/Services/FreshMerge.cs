@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
@@ -676,12 +675,12 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static bool MayMatch(ComMailBrief item, SearchWords? words, SearchIn searchIn, SearchWords? sender, SearchWords? recipient)
         {
-            return (MatchesWords(item, words, searchIn) || WordsMayBeUnread(item, words!, searchIn))
-                && (MatchesSender(item, sender) || SenderMayBeUnread(item, sender!))
-                && (MatchesRecipient(item, recipient) || RecipientMayBeUnread(item, recipient!));
+            return (MatchesWords(item, words, searchIn) || WordsMayBeUnread(item, searchIn))
+                && (MatchesSender(item, sender) || SenderMayBeUnread(item))
+                && (MatchesRecipient(item, recipient) || RecipientMayBeUnread(item));
         }
 
-        private static bool WordsMayBeUnread(ComMailBrief item, SearchWords words, SearchIn searchIn)
+        private static bool WordsMayBeUnread(ComMailBrief item, SearchIn searchIn)
         {
             if (searchIn != SearchIn.SubjectOnly && item.BodyTruncated == true)
             {
@@ -698,38 +697,19 @@ namespace OutlookAI.Core.Services
             {
                 SearchIn.SubjectOnly => !item.SearchFields.OthersComplete && item.Subject == null,
                 SearchIn.BodyOnly => !item.SearchFields.OthersComplete && item.Body == null,
-                _ => !item.SearchFields.OthersComplete || !item.SearchFields.RecipientsComplete || !item.SearchFields.AttachmentsComplete
-                    || (AskForAnAddress(words, orADomain: false) && (SenderAddressIsUnknown(item) || !item.SearchFields.RecipientAddressesKnown)),
+                _ => !item.SearchFields.AttachmentsComplete || SenderMayBeUnread(item) || RecipientMayBeUnread(item),
             };
         }
 
-        private static bool SenderMayBeUnread(ComMailBrief item, SearchWords sender)
+        /// <summary>Somebody known by name alone counts: any word can stand in the address behind the name.</summary>
+        private static bool SenderMayBeUnread(ComMailBrief item)
         {
-            return item.SearchFields != null
-                && (!item.SearchFields.OthersComplete || (AskForAnAddress(sender, orADomain: true) && SenderAddressIsUnknown(item)));
+            return item.SearchFields != null && !(item.SearchFields.OthersComplete && item.SearchFields.SenderAddressesKnown);
         }
 
-        private static bool RecipientMayBeUnread(ComMailBrief item, SearchWords recipient)
+        private static bool RecipientMayBeUnread(ComMailBrief item)
         {
-            return item.SearchFields != null
-                && (!item.SearchFields.RecipientsComplete || (AskForAnAddress(recipient, orADomain: true) && !item.SearchFields.RecipientAddressesKnown));
-        }
-
-        /// <summary>
-        /// Whether one of the words has the shape of an address, or of its domain. A name that is known answers a search for a
-        /// name, but not one for the address beside it.
-        /// </summary>
-        private static bool AskForAnAddress(SearchWords words, bool orADomain)
-        {
-            return words.Words.Any(word => word.InOnePlace.IndexOf('@') >= 0 || (orADomain && Domain.IsMatch(word.InOnePlace)));
-        }
-
-        private static readonly Regex Domain = new Regex(@"[^\W\d_]\.[^\W\d_]", RegexOptions.CultureInvariant);
-
-        /// <summary>More names than addresses: somebody is known by name alone, as in Exchange when Outlook gives no SMTP address.</summary>
-        private static bool SenderAddressIsUnknown(ComMailBrief item)
-        {
-            return Folded(SenderNames(item)).Distinct().Count() > Folded(SenderAddresses(item)).Distinct().Count();
+            return item.SearchFields != null && !(item.SearchFields.RecipientsComplete && item.SearchFields.RecipientAddressesKnown);
         }
 
         private static IEnumerable<string?> SenderNames(ComMailBrief item)

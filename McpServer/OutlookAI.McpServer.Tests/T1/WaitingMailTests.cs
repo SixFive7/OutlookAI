@@ -102,24 +102,24 @@ public sealed class WaitingMailTests
     }
 
     /// <summary>
-    /// The names of the people are in the table and their addresses are not. So a search for an address, or for its domain, is
-    /// not told that the mail is no match; one for a name is.
+    /// The names of the people are in the table and their addresses are not, and any word can stand in an address. So no search
+    /// of everything or of the people is told that the mail is no match.
     /// </summary>
     [Fact]
-    public void AMailInTheOutbox_IsInDoubt_OnlyWhereItsAddressesAreAskedFor()
+    public void AMailInTheOutbox_IsInDoubt_WhereItsPeopleAreKnownByNameAlone()
     {
         ComMailBrief? mail = Assert.Single(Page(Waiting("AB01")));
-        Assert.True(MayMatch(mail, to: "erin@example.com"));
-        Assert.True(MayMatch(mail, to: "example.org"));
-        Assert.True(MayMatch(mail, query: "erin@example.com"));
-        Assert.False(MayMatch(mail, to: "Erin"));
-        Assert.False(MayMatch(mail, query: "invoice"));
-        Assert.False(MayMatch(mail, from: "erin@example.com")); // Whoever sends it is known by the address too.
+        foreach (string asked in new[] { "erin@example.com", "example.org", "Erin" })
+        {
+            Assert.True(MayMatch(mail, to: asked), asked);
+            Assert.True(MayMatch(mail, query: asked), asked);
+            Assert.False(MayMatch(mail, from: asked), asked); // Whoever sends it is known by the address too.
+        }
 
         // Everyone it goes to is known by an address.
         ComMailBrief? known = Assert.Single(Page(Waiting("AB02", to: "carol@example.com")));
         Assert.False(MayMatch(known, to: "erin@example.com"));
-        Assert.False(MayMatch(known, query: "erin@example.com"));
+        Assert.False(MayMatch(known, query: "Erin"));
     }
 
     [Fact]

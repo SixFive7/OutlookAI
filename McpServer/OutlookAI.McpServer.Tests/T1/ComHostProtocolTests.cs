@@ -493,7 +493,7 @@ public sealed class ComHostProtocolTests
             null,
             searchFields: new ComSearchFields(
                 new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" },
-                recipientsComplete: true, recipientAddressesKnown: false, attachmentsComplete: false, othersComplete: true));
+                senderAddressesKnown: false, recipientsComplete: true, recipientAddressesKnown: false, attachmentsComplete: false, othersComplete: true));
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComSearchFields? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json)!.SearchFields;
@@ -505,7 +505,8 @@ public sealed class ComHostProtocolTests
         Assert.Equal(new[] { "dave@example.com" }, read.RecipientAddresses);
         Assert.Equal(new[] { "report.pdf", "Travel" }, read.Others);
         Assert.Equal(
-            (true, false, false, true), (read.RecipientsComplete, read.RecipientAddressesKnown, read.AttachmentsComplete, read.OthersComplete));
+            (false, true, false, false, true),
+            (read.SenderAddressesKnown, read.RecipientsComplete, read.RecipientAddressesKnown, read.AttachmentsComplete, read.OthersComplete));
     }
 
     /// <summary>Lost on the way it would read as every mailbox.</summary>

@@ -253,6 +253,7 @@ namespace OutlookAI.Core.Com
                     new ComSearchFields(
                         senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
                         recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
+                        AllHaveAnAddress((At(5) as string, At(6) as string, null), (At(11) as string, At(12) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead)));
             }
 

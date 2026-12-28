@@ -535,7 +535,7 @@ internal sealed class SearchWorld
         DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, "IPM.Note",
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.Path,
         mail.Fields ?? new ComSearchFields(
-            null, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
+            null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
 
     private static string? KindOf(Folder folder) => folder.Path switch
     {
