@@ -131,6 +131,8 @@ $ErrorActionPreference = 'Stop'
 # Get-FileHash, on the host copy of a file, is 5.1's Utility module's; Windows PowerShell 5.1
 # started from PowerShell 7 loads 7's copy of that module instead, which lacks it.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
+# The session to the guest is opened there, and opened again when that fails.
+. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 # A manifest is recognised by its NAME, here and nowhere else, so the two places that care - which
 # directory it lands in, and which refusal message it gets - cannot drift apart.
@@ -168,7 +170,7 @@ if ($legacyFlat.Count -gt 0) {
 }
 
 $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
-$session = New-PSSession -VMName $VMName -Credential $cred
+$session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Write-Host "  $line" }
 try {
     $files = Invoke-Command -Session $session -ScriptBlock {
         param($root, $patterns)

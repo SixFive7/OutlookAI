@@ -423,8 +423,12 @@ surviving is the **pin `Explorer` itself** (`explorers=1` against the live Outlo
 afterwards). What a pin left behind costs, and when one is left at all, was measured with the
 product on 2026-10-03 - next section. So the orderly exit buys the session's leave of the session
 registry - and with it a `Close()` on the pin when it is the last session out (next section) - and an
-`Unadvise` of the event sink — the one reference only we can retract, and the one nobody has managed to
-test.
+`Unadvise` of the event sink — the one reference only we can retract. What a killed COM host's sink leaves
+behind was seen on 2026-10-03, when the pin measurement below killed the product's own COM host: the next
+server's `list_folders` answered in 1.0 s and two at once in 1.5 s, as fast as in sessions with no kill
+before them, and with a window open Outlook was gone within 0.3 s of File > Exit or `Application.Quit()`.
+What does keep Outlook up after a kill is the hidden pin, as the table below shows, and it does so without a
+kill as well (`Docs/research/q118-pin-measure`).
 
 ### One pin, shared, closed by the last session out (Q118 (a), Q175 (b), Q208 B; 2026-11-18)
 
@@ -463,9 +467,10 @@ What the measurement below found left behind is now prevented by a **per-user se
 What it does not cover: a pin whose every session was killed, with no OutlookAI session after it, stays
 until the next session starts and later leaves - `outlook_health` names it as a problem, and File > Exit
 ends Outlook meanwhile; and Outlook's own "Exit Now" on the tray icon with a pin present is still
-unmeasured. The cross-process "Outlook is exiting" mark the 2026-10-11 research proposed, so a new
-server's first call waits for an exiting Outlook instead of starting another, belongs with when and how
-Outlook is started (Q175's other half) and is not here.
+unmeasured. Both are accepted: neither costs mail, a hang or a wrong answer (decided 2026-12-28). A new
+server's first call does wait for an Outlook that is on its way out instead of starting another: an Outlook
+that had finished starting and shows no window any more is answered as closing, with a time to come back
+(`OutlookStartPolicy.Decide`, 2026-11-18).
 
 ### Pins left behind, measured (Q118, 2026-10-03)
 
@@ -593,8 +598,13 @@ mark of the largest payload seen, in both directions, and a count of refusals;
 `frameLimitBytes` and `framesRefusedTooLarge`. The mark is per SERVER process and
 deliberately survives child restarts - the child is restartable and its own counters die
 with it, while the question ("is 64 MB the right number?") is about the product. Reading it
-matters because the limit is reachable by ordinary use, and by a specific path: see
-`TODO.md` for the sizing derivation and for the options still open on what to do about it.
+matters because ordinary use could come near the limit until mail text was bounded where it
+is read (2026-08-18: `OutlookComSession.SweepBodyCharsCap` and `SweepBodyBytesBudget`;
+`Docs/magic-numbers.md` has the sizes). The largest measured is 10,734,599 bytes, from one store
+of 20,000 mails outside the index. `read` is not bounded there on purpose: it counts
+`bodyTotalChars` over the whole body and `body_offset` pages through it, so a cut in the helper
+would make the total wrong and the end unreachable. One mail too big for a frame gets the refusal
+above.
 
 ## What this does not fix
 

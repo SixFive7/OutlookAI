@@ -405,6 +405,25 @@ Absent means this server is **not stating** an outcome, which is deliberately no
 
 Two consequences worth knowing. `ComSessionOperations` fails closed, so a contract method added without a classification produces an over-cautious `unknown` rather than a false `unchanged` - and T1 `SessionRetryClassificationTests` fails the build until it is classified. And T1 `AtomicityClaimsTests` asserts on `advice` as well as `message`: the defect that made this necessary was a correct message travelling beside an advice string that said the opposite, in one payload, with a test watching only the message.
 
+## What stays written twice, and why
+
+The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at in the refactor of November and December 2026 and stay:
+
+- **The draft tools' parameter lists** (`Tools/OutlookTools.cs`). The MCP SDK reads each tool's parameters from its own method, so they cannot be one list. Every description two tools share is a constant.
+- **`StressLines.cs` and `SearchCrawlScope.cs`** are one file each, compiled into a second project by a link in the `.csproj`. The guest also compiles `SearchCrawlScope.cs` itself, with `Add-Type`.
+- **Facts repeated in Pascal, Markdown, MSBuild and the guest installer** (Q171 (a)). Those languages cannot read a C# constant. `Tools/Checks/check-pinned-constants.ps1` fails when a copy differs, and so does the guest installer's own check of the text it looks for.
+- **The COM host's list of exception types** (`ComHostErrorMapper`), held to the server's by the same script, check 10.
+- **Starting a program in `ClaudeProcess` and in `RegisterAi`**: about 30 similar lines. They end the program differently on purpose, and each is a checked wrapper of its own for the build's rule on risky calls.
+- **The guards that a script which travels alone uses on a test machine** (`# travels-alone:`). `Tools/Checks/check-powershell-51.ps1`, check 4, holds the copies equal.
+- **The `Pass` and `Fail` of the guards in `Tools/Checks`**: a guard's own output, a few lines each.
+- **Script functions with the same name and a different job**: `Invoke-Execute`, `Invoke-Verify`, `Show-Plan`, `Invoke-SelfTest`, `Resolve-Dotnet` (one says where it looked, one throws), `Show-Tail` (each its own log), `Invoke-Git` (one feeds text in, one throws).
+- **`New-Object -ComObject Outlook.Application` in the scripts that start an Outlook on purpose**: a call of one line. `Restart-Guest.ps1` looks for a running Outlook without starting one, so that it never starts the Outlook it is to quit.
+- **Short registry reads and writes in the add-in** (`ClaudeServices`, `McpRegistrationService`, `PromptStore`, `OutlookTuningService`). What a refused read or write means differs for each caller.
+- **Event handlers of 4 to 7 lines** in the add-in's pane, settings window and tab control.
+- **`RunSta` in the live tests' mailer and in the corpus tool.** The mailer has one time limit per call; the corpus tool runs for hours and is watched for silence instead (`ComStaRunner`).
+- **What counts as a mail folder**: Outlook's own type nearly everywhere; the folder's class in the search check of question 260, because the class comes with the count.
+- **Test stand-ins with a rule of their own**: `ComposeOnReopenedDraftTests` and `ReadOnlyFolderLookupTests` cut a member out of source text by their own rule, `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
+
 ## Load-bearing facts (code comments, the runbook and `TODO.md` name them by number)
 
 A comment that says "Phase-2 fact 9" uses the numbers of the old build plan, which is not in this repository: Phase-1 facts 3 and 4 are facts 3 and 4 here, Phase-2 facts 2 and 9 are facts 5 and 12.
@@ -443,6 +462,7 @@ A comment that says "Phase-2 fact 9" uses the numbers of the old build plan, whi
 - **Only the live `audit.log` is read**, never a renamed or archived copy beside it: the one archived when the log was cleaned up is mostly test noise (Q86), and an agent reading it would report the tests' drafts as the user's.
 - **Paged by position (Q119).** `top` entries per page; when older ones match, `truncated` is true and `nextToken` is present, and passing it back as `resume_token` with the same filters returns the next older page, until `nextToken` is absent. The token is the shared stateless kind (`Core/Services/Paging.cs`) and names a byte offset in the live log, the file's identity (volume and file id, which a rename keeps and a new file under the old name does not - creation time would not do, NTFS tunnelling hands it to a file created under a just-renamed name) and a CRC of the line at that offset. So entries that share a millisecond are neither skipped nor repeated (paging by `before` skipped 122 lines over the archived log at page size 25), lines appended between pages do not shift the chain, a server restart loses nothing, a token used with other filters is refused naming what changed, and a token into a log archived, replaced, truncated or edited since is refused saying so - never followed into the archive (Q120).
 - **Verified (Q117).** A line whose checksum fails is never returned: it is counted in `malformedLines` and in `damagedLines`. Each writer's `seq` numbers are checked for gaps, so a line that never arrived is reported (`missingLines`, and `sequenceGaps` naming the writer and the numbers) instead of simply being absent - an absence in the answer is then no proof that nothing happened. Lines from before the trailer existed are returned and counted as `unverifiedLines`, lines written without the writers' lock as `linesWithoutWriterLock`.
+- **What a whole read costs** (measured 2026-12-28 on a busy workstation, 9 reads each, the median): 90 ms for 1.6 MB, 276 ms for 8.9 MB, 2.4 s for 88.8 MB. `send` reads the whole log each time, to see whether the draft went out before. About 1.6 MB came in 86 days on the one PC that was looked at, so that read stays unnoticed for years and no shorter one was built. Rotating the log would hide an earlier send from that check.
 
 The stdio tier pins only its advertised shape (`T3/AuditLogCiToolShapeTests`, from `tools/list`); `McpStdioClient` refuses to call it from an undeclared client, because a server the tier starts would read the machine's real log.
 
