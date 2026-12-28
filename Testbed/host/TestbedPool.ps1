@@ -99,6 +99,17 @@ function Get-TestbedPoolSource {
     return $TestbedPools[$pool][0]
 }
 
+# The checkpoint an Outlook guest rests on: its pool source's frozen checkpoint as testbed.json - parsed,
+# -Testbed - records it, which a clone carries under the same name (vmPools). '' when there is none.
+function Get-RestingCheckpoint {
+    param([string] $Name, [object] $Testbed)
+    $source = Get-TestbedPoolSource $Name
+    if (-not $source) { return '' }
+    $record = $Testbed.frozenClocks.$source
+    if ($null -eq $record -or -not $record.checkpoint) { return '' }
+    return [string]$record.checkpoint
+}
+
 # Every VM of every pool, sources first - what the idle-saver watches beside the Exchange VM.
 function Get-TestbedPoolMembers {
     $all = @()
@@ -405,24 +416,61 @@ function Get-TestbedCimSession {
     return $script:TestbedCimSession
 }
 
+# A QUESTION THAT FAILS IS NOT A "NO" (2026-12-28). That night a live run asked once whether its two guests exist,
+# with the host's processors all busy. Both were there and the question failed; its -ErrorAction SilentlyContinue made
+# "Hyper-V has no VM named ..." of that, and the run kept it: it could never take a guest, stood first in the queue,
+# and every run behind it waited too, until it was ended by hand. So nothing here silences a question: one that fails
+# is asked twice more, over a new CIM session, 2 and 4 s later, and then throws what Hyper-V said.
+$TestbedAskPauseSeconds = 2
+function Invoke-TestbedQuestion {
+    param([scriptblock] $Ask)
+    for ($attempt = 1; $true; $attempt++) {
+        try { return (& $Ask) }
+        catch {
+            if ($attempt -ge 3) { throw }
+            $script:TestbedCimSession = $null
+            Start-Sleep -Seconds ($TestbedAskPauseSeconds * $attempt)
+        }
+    }
+}
+
+# The rows of one narrow query. $Proof names a row every true answer holds, where there is one: an answer without it
+# is a question that failed, however empty it looks.
+function Get-TestbedHyperVRows {
+    param([string] $Query, [scriptblock] $Proof = $null)
+    return (Invoke-TestbedQuestion {
+            $rows = @(Get-CimInstance -CimSession (Get-TestbedCimSession) -Namespace 'root\virtualization\v2' -Query $Query -ErrorAction Stop)
+            if ($null -ne $Proof -and @($rows | Where-Object $Proof).Count -eq 0) { throw "Hyper-V's answer lacks the row every answer holds, so it is none ($Query)" }
+            $rows
+        })
+}
+
 # VMs by name, in ONE query for all of them: each one's Hyper-V id - Msvm_ComputerSystem.Name, which
 # the other narrow queries ask by - and its state. Asked once a run, before it waits: whether its VMs
 # exist. A name that is no plain VM name is refused before anything is asked. One row per VM found -
-# a name Hyper-V has twice gives two - with Name, Id and State.
+# a name Hyper-V has twice gives two - with Name, Id and State. A name with no row is looked for in the
+# whole list too, which always holds this PC itself, under its name where a VM has its id: only a list
+# that holds that row and not the name says that there is no such VM (2026-12-28).
 function Get-TestbedVms {
     param([string[]] $Name)
     $names = @($Name | Where-Object { $_ })
     foreach ($n in $names) { if ($n -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw "'$n' is not a plain VM name; refusing to ask Hyper-V about it." } }
     if ($names.Count -eq 0) { return @() }
     $where = (@($names | ForEach-Object { "ElementName='$_'" }) -join ' OR ')
-    $rows = @(Get-CimInstance -CimSession (Get-TestbedCimSession) -Namespace 'root\virtualization\v2' -Query "SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem WHERE $where" -ErrorAction Stop)
+    $columns = 'SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem'
+    $rows = @(Get-TestbedHyperVRows "$columns WHERE $where")
+    $found = @($rows | ForEach-Object { [string]$_.ElementName })
+    if (@($names | Where-Object { $found -notcontains $_ }).Count -gt 0) {
+        $rows = @(Get-TestbedHyperVRows $columns -Proof { [string]$_.Name -notmatch $TestbedVmIdPattern } | Where-Object { $names -contains [string]$_.ElementName -and [string]$_.Name -match $TestbedVmIdPattern })
+    }
     return @($rows | ForEach-Object { [pscustomobject]@{ Name = [string]$_.ElementName; Id = [string]$_.Name; State = (ConvertFrom-TestbedEnabledState ([int]$_.EnabledState)) } })
 }
 
 # A VM's Hyper-V id as these queries take it: a GUID and nothing else, so it can go into WQL as it is.
+$TestbedVmIdPattern = '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
 function Assert-TestbedVmId {
     param([string] $Id)
-    if ($Id -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') { throw "'$Id' is not a VM id; refusing to ask Hyper-V about it." }
+    if ($Id -notmatch $TestbedVmIdPattern) { throw "'$Id' is not a VM id; refusing to ask Hyper-V about it." }
 }
 
 # A VM's state by its id - Running, Saved, Off, Paused, or on its way to one: Msvm_ComputerSystem's
@@ -430,7 +478,7 @@ function Assert-TestbedVmId {
 function Get-TestbedVmStateById {
     param([string] $Id)
     Assert-TestbedVmId $Id
-    $rows = @(Get-CimInstance -CimSession (Get-TestbedCimSession) -Namespace 'root\virtualization\v2' -Query "SELECT EnabledState FROM Msvm_ComputerSystem WHERE Name='$Id'" -ErrorAction Stop)
+    $rows = @(Get-TestbedHyperVRows "SELECT EnabledState FROM Msvm_ComputerSystem WHERE Name='$Id'")
     if ($rows.Count -ne 1) { return '' }
     return (ConvertFrom-TestbedEnabledState ([int]$rows[0].EnabledState))
 }
@@ -440,10 +488,20 @@ function Get-TestbedVmStateById {
 function Test-TestbedHeartbeat {
     param([string] $Id)
     Assert-TestbedVmId $Id
-    $rows = @(Get-CimInstance -CimSession (Get-TestbedCimSession) -Namespace 'root\virtualization\v2' -Query "SELECT OperationalStatus FROM Msvm_HeartbeatComponent WHERE SystemName='$Id'" -ErrorAction Stop)
+    $rows = @(Get-TestbedHyperVRows "SELECT OperationalStatus FROM Msvm_HeartbeatComponent WHERE SystemName='$Id'")
     if ($rows.Count -lt 1) { return $false }
     $status = @($rows[0].OperationalStatus)
     return ($status.Count -gt 0 -and [int]$status[0] -eq 2)
+}
+
+# The names of a VM's checkpoints, by its id: the settings Hyper-V keeps for the VM and for each of its checkpoints.
+# The VM's own are in every answer. Measured on the full host, 2026-12-28: 0.1 s for a guest's 32 checkpoints, the
+# names Get-VMSnapshot gave in 1.3 to 5 s.
+function Get-TestbedCheckpointNames {
+    param([string] $Id)
+    Assert-TestbedVmId $Id
+    $rows = @(Get-TestbedHyperVRows "SELECT ElementName, VirtualSystemType FROM Msvm_VirtualSystemSettingData WHERE VirtualSystemIdentifier='$Id'" -Proof { [string]$_.VirtualSystemType -like 'Microsoft:Hyper-V:System:*' })
+    return @($rows | Where-Object { [string]$_.VirtualSystemType -like 'Microsoft:Hyper-V:Snapshot:*' } | ForEach-Object { [string]$_.ElementName })
 }
 
 # A VM's Hyper-V id by its name: Get-TestbedVms the first time a script asks, and the answer kept for

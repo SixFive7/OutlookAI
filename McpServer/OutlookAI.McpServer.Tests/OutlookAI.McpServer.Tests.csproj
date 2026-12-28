@@ -37,6 +37,12 @@
          referenced so T1 PrivateRuntimeTests can run its one class against packages built by the
          test. Its net11.0-windows build; the net48 one is what ships. -->
     <ProjectReference Include="..\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj" />
+    <!-- The same helper for build ORDER only, as an outer build like the stress writer below, which
+         builds the net48 one that ships: T1 RuntimeDownloadTests runs it on the .NET Framework,
+         where a cancelled token does not end a network read as it does on .NET 11. -->
+    <ProjectReference Include="..\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true" />
     <!-- The audit log's multi-process stress writer (Q117). Referenced for build ORDER only - the
          stress tests start its two executables, they do not load its assembly - and as an outer
          build (SkipGetTargetFrameworkProperties), which is what builds its net48 target as well as
@@ -75,13 +81,8 @@
     <!-- The build's risky-call scanner (Q173 (b)), so T1/RiskyCallScannerTests proves on controls the
          very code every build runs, and Support/IlReader walks method bodies with its IlWalk. -->
     <Compile Include="..\..\Tools\Build\RiskyCalls.cs" Link="Linked\RiskyCalls.cs" />
-    <!-- The testbed's hand-declared Windows Search Crawl Scope Manager interop. It ships as
-         SOURCE to the guests, where Windows PowerShell 5.1's Add-Type compiles it, so there is
-         no assembly to reference; linking the file is the only way to pin the exact code the
-         guest compiles. T1/SearchCrawlScopeInteropTests checks every IID and every vtable slot
-         by reflection against SearchAPI.h. Public types in their own namespace, compiled nowhere
-         else in this solution, so nothing can collide as CS0436. -->
-    <Compile Include="..\..\Testbed\guest\SearchCrawlScope.cs" Link="Linked\SearchCrawlScope.cs" />
+    <!-- The hand-declared Windows Search interop (Testbed/guest/SearchCrawlScope.cs) is compiled into
+         OutlookAI.Core since question 260, so T1/SearchCrawlScopeInteropTests pins it there. -->
   </ItemGroup>
 
   <ItemGroup>
@@ -98,6 +99,11 @@
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>AuditLogStressBinDir</_Parameter1>
       <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.AuditLogStress\bin\$(Configuration)'))</_Parameter2>
+    </AssemblyAttribute>
+    <!-- Where the runtime helper's builds land; the one that ships is <this>\net48. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RuntimeSetupBinDir</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.RuntimeSetup\bin\$(Configuration)'))</_Parameter2>
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>TestProjectDir</_Parameter1>

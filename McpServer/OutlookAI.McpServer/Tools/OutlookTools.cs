@@ -527,8 +527,8 @@ public static partial class OutlookTools
 
     [McpServerTool(Name = "list_accounts")]
     [Description("List the profile's mail accounts and ALL stores (accounts, delegate/shared caches, archives) with flags: "
-        + "isDelegate, onlineOnly/locallySearchable (server-only stores like Online Archives are invisible to local search), "
-        + "and inLocalIndex. Each store's storeId is what every store_id argument takes (search, thread, list_folders, "
+        + "isDelegate, onlineOnly (read from the server and not kept on this PC, like an Online Archive), locallySearchable "
+        + "(false: the index holds nothing of it, so local search cannot see it) and inLocalIndex. Each store's storeId is what every store_id argument takes (search, thread, list_folders, "
         + "find_folder, goto_folder, show_search_results), and its rootFolderId is the parent_id for a top-level "
         + "create_folder. Display names are for reading only: two stores may share one. A store Outlook cannot open is "
         + "listed under a placeholder label with openFailure, what it answered, and no storeId.")]
@@ -1392,8 +1392,11 @@ public static partial class OutlookTools
         catch (OutlookUnavailableException ex)
         {
             return Error("OutlookUnavailable", ex.Message,
-                "Retry after the add-in update finishes. search still works meanwhile (index results with a freshness "
-                + "warning), as does outlook_health.");
+                "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. search still "
+                + "works meanwhile (index results with a freshness warning), as does outlook_health.",
+                // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
+                // something by then answers per item instead (MailService.MoveBatch).
+                outcome: MutationOutcome.Unchanged);
         }
         catch (ArgumentException ex)
         {

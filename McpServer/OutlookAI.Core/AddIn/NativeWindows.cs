@@ -191,6 +191,11 @@ namespace OutlookAI.Core.AddIn
             return GetClassNameW(hWnd, className, className.Capacity) > 0 ? className.ToString() : string.Empty;
         }
 
+        /// <summary>Whether the window takes input. A window is switched off while a dialog of its own is open over it.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsWindowEnabled(IntPtr hWnd);
+
         /// <summary>
         /// Windows' own judgement: true when the window's thread has stopped servicing
         /// its message queue. This is the same signal Explorer uses to grey out a

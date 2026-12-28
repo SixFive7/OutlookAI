@@ -110,17 +110,6 @@ function Get-VmRefusal {
     return ''
 }
 
-# The checkpoint the guest rests on: its pool source's frozen checkpoint, which a clone carries under
-# the same name (testbed.json vmPools).
-function Get-RestingCheckpoint {
-    param([string] $Name, [object] $Testbed)
-    $source = Get-TestbedPoolSource $Name
-    if (-not $source) { return '' }
-    $record = $Testbed.frozenClocks.$source
-    if ($null -eq $record -or -not $record.checkpoint) { return '' }
-    return [string]$record.checkpoint
-}
-
 # The interactive task's script: the staged probe with this run's arguments. Every value is one this
 # script chose, never free text, so it is written into the task's script as it is.
 function Get-ProbeCommand {
@@ -241,7 +230,7 @@ try {
     finally { $claim.Dispose() }
     Say "leased $VMName"
 
-    if (-not (Get-VMSnapshot -VMName $VMName -Name $checkpoint -ErrorAction SilentlyContinue)) { throw "$VMName has no checkpoint named $checkpoint" }
+    if (@(Get-TestbedCheckpointNames (Get-TestbedVmId $VMName)) -notcontains $checkpoint) { throw "$VMName has no checkpoint named $checkpoint" }
     $touched = $true
     # TestbedPool.ps1's restore, as the live runner's: a guest that runs is saved first, and the
     # heartbeat is one narrow query on its id, every 2 s.

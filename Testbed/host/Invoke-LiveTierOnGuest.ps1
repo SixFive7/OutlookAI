@@ -28,7 +28,9 @@
                    (TestbedPool.ps1). Every turn of that wait looks at the gate again before it
                    tries a guest, and the lease is taken only under the gate's claim, the VMs other
                    runs took in the last two minutes counted at their size, and the processors the
-                   test VMs share given to whichever run queued first (TestbedLoad.ps1).
+                   test VMs share given to whichever run queued first (TestbedLoad.ps1). A run that
+                   none of its guests can ever take - no such VM, no such checkpoint - ends there with
+                   exit 4; a question Hyper-V does not answer is asked again (2026-12-28).
       3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
                    Testbed/guest scripts in, swaps the server, tools, source and feed, and proves the
                    suite TEST-READY (Install-DotnetSdk.ps1 -Execute, then -Verify).
@@ -135,7 +137,7 @@
 
     EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected
     nothing; 2 BUILD - the commit did not build, stage or become TEST-READY; 3 INFRA - not tested
-    (lease, VM, guest calls, time); 4 REFUSED - the request itself.
+    (lease, VM, guest calls, time); 4 REFUSED - the request itself, or no guest that can ever take it.
 
     Run it in the background or with a timeout of an hour or more: a full run of the indexed guest
     takes about 40 minutes. A caller stopped part-way leaves the guest leased until the lease
@@ -247,9 +249,9 @@
     round, T2.LiveHuntDerivedDraftTests, which makes derived drafts in a loop for -HuntLegMinutes or until Outlook ends,
     one attempt line a draft: ProductLoop, the control - the product's reply_draft and forward_draft in the windowed
     Outlook; OtherFolder - the same with the main window on the Calendar; NoWindow - the same in an Outlook COM started,
-    with no window; NoFormPage - the product's direct route made by the object model without the "Message" form page;
-    BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the product's drafts beside a
-    compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
+    with no window; NoFormPage - the direct route made by the object model, without the "Message" form page the product
+    added until 2026-12-28; BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the
+    product's drafts beside a compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
     again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
     Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
     makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the
@@ -984,6 +986,34 @@ function Get-RunLabel {
     return 'indexed'
 }
 
+# What Hyper-V said of a guest - '' or why the run cannot have it - kept for the run in $Kept, since neither the
+# guest nor its checkpoints change while a run waits. A question that failed said nothing: it is not kept, and the
+# next turn asks again (2026-12-28, TestbedPool.ps1's Invoke-TestbedQuestion says what happened).
+function Get-KeptRefusal {
+    param([System.Collections.IDictionary] $Kept, [string] $Name, [scriptblock] $Ask)
+    if (-not $Kept.Contains($Name)) {
+        try { $Kept[$Name] = [string](& $Ask) }
+        catch { return "Hyper-V did not answer about $Name, which is asked again on the next turn: $($_.Exception.Message)" }
+    }
+    return [string]$Kept[$Name]
+}
+# Why none of a run's guests can ever take it, once Hyper-V has said so of every one; '' while one still can, or was
+# not asked about yet - its lease is somebody else's, or the question failed.
+function Get-NoGuestLeft {
+    param([System.Collections.IDictionary] $Kept, [string[]] $Candidates)
+    foreach ($name in $Candidates) { if (-not $Kept[$name]) { return '' } }
+    return (@($Candidates | ForEach-Object { $Kept[$_] }) -join ' ')
+}
+# Whether a waiting run says what it waits for: when that changes - while the gate holds it back at most once a
+# minute, since its figures move on every turn - and every ten minutes when it does not, so that a run that waits for
+# something that cannot come shows in its log (2026-12-28).
+function Test-WaitLineDue {
+    param([string] $Text, [string] $LastText, [DateTime] $LastAt, [bool] $Gated, [DateTime] $Now = (Get-Date))
+    $seconds = ($Now - $LastAt).TotalSeconds
+    if ($seconds -ge 600) { return $true }
+    return ($Text -ne $LastText -and (-not $Gated -or $seconds -ge 60))
+}
+
 # How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is
 # named - restored, restarted and its data files set aside.
 function Get-ExchangeStartPlan {
@@ -1336,7 +1366,7 @@ function Get-ClockHoldVerdict {
 
 function Get-LiveVerdict {
     param(
-        [string] $Stage,        # 'BUILD' / 'INFRA' when the run stopped before the suite finished, else ''
+        [string] $Stage,        # 'BUILD' / 'INFRA' / 'REFUSED' when the run stopped before the suite finished, else ''
         [string] $StageWhy,
         [object] $Trx,          # ConvertFrom-TrxText's result, or $null
         [object] $Console,      # Read-ConsoleFacts's result, or $null
@@ -1346,6 +1376,7 @@ function Get-LiveVerdict {
         [bool]   $HasLedger = $false  # the commit under test has the artifact ledger (stream K2, question 9 (a))
     )
     if ($Stage -eq 'BUILD') { return [pscustomobject]@{ Verdict = 'BUILD'; Why = $StageWhy } }
+    if ($Stage -eq 'REFUSED') { return [pscustomobject]@{ Verdict = 'REFUSED'; Why = $StageWhy } }
     if ($Stage -eq 'INFRA') {
         if ($null -ne $Trx -and ($Trx.Counts['failed'] + $Trx.Counts['other']) -gt 0) {
             return [pscustomobject]@{ Verdict = 'FAIL'; Why = "$($Trx.Counts['failed'] + $Trx.Counts['other']) test(s) did not pass, by the TRX file - and the run did not finish: $StageWhy" }
@@ -1700,7 +1731,7 @@ function Invoke-SelfTest {
     $claimAt = $mainCode.IndexOf('$made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId $started $sha (Get-RunLabel $facts.Name))')
     Assert-SelfTestEqual 'the run claims its directory with New-RunDirectory (ScriptHelpers.ps1), from the run id New-RunId makes, and goes by the name it gives' $true ($claimAt -gt 0 -and $mainCode.IndexOf('$runId = $made.RunId') -gt $claimAt)
     Assert-SelfTestEqual 'before its log, its build tree or its folder on the guest is named after it, and never with New-Item -Force' $true ($claimAt -gt 0 -and $claimAt -lt $mainCode.IndexOf("`$script:LogPath = Join-Path `$runDir 'run.log'") -and $claimAt -lt $mainCode.IndexOf("`$tree = Join-Path `$runDir 'tree'") -and $claimAt -lt $mainCode.IndexOf('$guestRunDir = Join-Path $GuestRunsRoot $runId') -and -not $mainCode.Contains('New-Item -ItemType Directory -Force -Path $runDir'))
-    foreach ($mark in @('$gate = Wait-TestbedGate -Run $runId', "& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')", '$look = Test-TestbedGate', 'if ($gated) { $why += $look.Why }', '$ticket = Join-TestbedQueue -Run $runId', '$ahead = Get-TestbedQueueTurn', '$held = Get-TestbedLease -VMName $guest.Name', '$refusals[$guest.Name] = Get-GuestRunRefusal $guest', '$start = Enter-TestbedStart -Look $look -Run $runId', 'if (-not $start.Go) { $gated = $true', '$holder = Request-GuestLease $guest.Name 60', 'Register-TestbedStart -Start $start', 'finally { Exit-TestbedStart $start }', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }', '# ---- STAGE.')) { $at[$mark] = $runCode.IndexOf($mark) }
+    foreach ($mark in @('$gate = Wait-TestbedGate -Run $runId', "& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')", '$look = Test-TestbedGate', 'if ($gated) { $why += $look.Why }', '$ticket = Join-TestbedQueue -Run $runId', '$ahead = Get-TestbedQueueTurn', '$held = Get-TestbedLease -VMName $guest.Name', '-Ask { Get-GuestRunRefusal $guest }', '$start = Enter-TestbedStart -Look $look -Run $runId', 'if (-not $start.Go) { $gated = $true', '$holder = Request-GuestLease $guest.Name 60', 'Register-TestbedStart -Start $start', 'finally { Exit-TestbedStart $start }', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }', '# ---- STAGE.')) { $at[$mark] = $runCode.IndexOf($mark) }
     Assert-SelfTestEqual 'the gate is passed before the build - the run''s first load on this host' $true ($at['$gate = Wait-TestbedGate -Run $runId'] -gt 0 -and $at['$gate = Wait-TestbedGate -Run $runId'] -lt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"])
     Assert-SelfTestEqual 'every turn of the lease wait looks at it again before it tries a guest' $true ($at['$look = Test-TestbedGate'] -gt $at["& (Join-Path `$PSScriptRoot 'Publish-GuestPayload.ps1')"] -and $at['if ($gated) { $why += $look.Why }'] -gt $at['$look = Test-TestbedGate'] -and $at['if ($gated) { $why += $look.Why }'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
     Assert-SelfTestEqual 'the lease is taken only once the start is decided under the gate''s claim' $true ($at['$start = Enter-TestbedStart -Look $look -Run $runId'] -gt $at['$look = Test-TestbedGate'] -and $at['$start = Enter-TestbedStart -Look $look -Run $runId'] -lt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['if (-not $start.Go) { $gated = $true'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
@@ -1708,9 +1739,32 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and the guest is touched only after all of it' $true ($at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['finally { Exit-TestbedStart $start }'] -and $at['# ---- STAGE.'] -gt $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'])
     Assert-SelfTestEqual 'the gate comes before the turn''s place in the queue, so a turn it holds back keeps the ticket and tries no guest' $true ($at['$look = Test-TestbedGate'] -lt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$ahead = Get-TestbedQueueTurn'] -lt $at['$held = Get-TestbedLease -VMName $guest.Name'])
     Assert-SelfTestEqual 'a run waiting for a guest holds a ticket and reads its turn on every pass' $true ($at['$ticket = Join-TestbedQueue -Run $runId'] -gt 0 -and $at['$ahead = Get-TestbedQueueTurn'] -gt $at['$ticket = Join-TestbedQueue -Run $runId'])
-    Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['$refusals[$guest.Name] = Get-GuestRunRefusal $guest'])
-    Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('if (-not $refusals.ContainsKey($guest.Name))') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
+    Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['-Ask { Get-GuestRunRefusal $guest }'])
+    Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('$refusal = Get-KeptRefusal -Kept $refusals -Name $guest.Name') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
     Assert-SelfTestEqual 'between passes it sleeps on the testbed''s files, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
+    # A guest Hyper-V refuses, and a question it does not answer (2026-12-28).
+    $kept = @{}
+    $asked = @{ Count = 0; Fail = 1 }
+    $askGuest = { $asked.Count++; if ($asked.Count -le $asked.Fail) { throw 'the RPC server is unavailable' }; '' }
+    Assert-SelfTestEqual 'a question Hyper-V does not answer refuses no guest for good: it says so, and keeps nothing' 'Hyper-V did not answer about OutlookAI-Indexed, which is asked again on the next turn: the RPC server is unavailable|0' "$(Get-KeptRefusal -Kept $kept -Name 'OutlookAI-Indexed' -Ask $askGuest)|$($kept.Count)"
+    Assert-SelfTestEqual 'nor does it end the run' '' (Get-NoGuestLeft -Kept $kept -Candidates @('OutlookAI-Indexed'))
+    Assert-SelfTestEqual 'the next turn asks again, and the guest can be had' '|2' "$(Get-KeptRefusal -Kept $kept -Name 'OutlookAI-Indexed' -Ask $askGuest)|$($asked.Count)"
+    Assert-SelfTestEqual 'and that answer is kept: a third turn asks nothing' '|2' "$(Get-KeptRefusal -Kept $kept -Name 'OutlookAI-Indexed' -Ask $askGuest)|$($asked.Count)"
+    [void](Get-KeptRefusal -Kept $kept -Name 'OutlookAI-Indexed3' -Ask { 'OutlookAI-Indexed3 has no checkpoint named ''CP-X''.' })
+    Assert-SelfTestEqual 'one guest refused and one free: the run goes on, for the free one' '' (Get-NoGuestLeft -Kept $kept -Candidates @('OutlookAI-Indexed', 'OutlookAI-Indexed3'))
+    Assert-SelfTestEqual 'one refused and one not asked about yet, its lease somebody else''s: it goes on too' '' (Get-NoGuestLeft -Kept $kept -Candidates @('OutlookAI-Indexed3', 'OutlookAI-Unindexed'))
+    [void](Get-KeptRefusal -Kept $kept -Name 'OutlookAI-Unindexed' -Ask { 'Hyper-V has no VM named ''OutlookAI-Unindexed'' here.' })
+    Assert-SelfTestEqual 'all refused: it ends, and says why of each' 'OutlookAI-Indexed3 has no checkpoint named ''CP-X''. Hyper-V has no VM named ''OutlookAI-Unindexed'' here.' (Get-NoGuestLeft -Kept $kept -Candidates @('OutlookAI-Indexed3', 'OutlookAI-Unindexed'))
+    $refusedVerdict = Get-LiveVerdict 'REFUSED' 'no guest can ever take this run' $null $null -1 $null $false
+    Assert-SelfTestEqual 'with exit 4, a request that cannot be met' 'REFUSED|4|no guest can ever take this run' "$($refusedVerdict.Verdict)|$($ExitCodes[$refusedVerdict.Verdict])|$($refusedVerdict.Why)"
+    $neverAt = $runCode.IndexOf('$never = Get-NoGuestLeft -Kept $refusals -Candidates $candidates')
+    Assert-SelfTestTrue 'on the turn that finds it, before the run waits again' ($neverAt -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $neverAt -lt $at['[void](Wait-TestbedChange)'] -and $runCode.Contains('if ($never) { $stage = ''REFUSED'''))
+    $askText = $runCode.Substring($runCode.IndexOf('function Get-GuestRunRefusal'), $runCode.IndexOf('$startIsFrozen = $false') - $runCode.IndexOf('function Get-GuestRunRefusal'))
+    Assert-SelfTestTrue 'whether a guest exists, its checkpoints and its frozen clock are asked with nothing silenced' ($askText.Contains('Get-TestbedVms -Name @($Guest.Name)') -and $askText.Contains('Get-TestbedCheckpointNames $vm[0].Id') -and $askText.Contains('Invoke-TestbedQuestion { Get-VMSnapshot') -and -not $askText.Contains('SilentlyContinue'))
+    $noon = [DateTime]'2026-12-28T12:00:00'
+    $due = { param([string] $text, [int] $secondsAgo, [bool] $gated) Test-WaitLineDue -Text $text -LastText 'leased' -LastAt $noon.AddSeconds(-$secondsAgo) -Gated $gated -Now $noon }
+    Assert-SelfTestEqual 'a waiting run says it when what it waits for changes, under the gate once a minute' 'True|False|True' "$(& $due 'free' 5 $false)|$(& $due '91 % busy' 59 $true)|$(& $due '91 % busy' 60 $true)"
+    Assert-SelfTestEqual 'and every ten minutes when nothing changes' 'False|False|True' "$(& $due 'leased' 60 $false)|$(& $due 'leased' 599 $false)|$(& $due 'leased' 600 $false)"
     # What the guest holds once the tests are done, fetched again when a connection fails (2026-12-28).
     $fetchScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-fetch-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = $fetchScratch
@@ -1788,6 +1842,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a clean finish clears itself and the priors it swept' 0 @(Get-PriorRunMarkers ($ledger + $cleanLine) 'oair20261008130000').Count
     Assert-SelfTestEqual 'at most -Max priors' 1 @(Get-PriorRunMarkers $ledger 'x' -Max 1).Count
     Assert-SelfTestEqual 'an empty ledger has none' 0 @(Get-PriorRunMarkers @() 'x').Count
+    $lastRead = $runner.LastIndexOf('$priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker)')
+    Assert-SelfTestEqual 'and the run reads the ledger again before it hands the markers to the suite, for a run it waited behind' $true ($lastRead -gt 0 -and $lastRead -lt $runner.LastIndexOf('OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '))
     Assert-SelfTestEqual 'a ref that is not a commit id is refused' $true $threw
 
     Write-Host '== the TRX reader =='
@@ -2312,33 +2368,40 @@ $exchangeCarry = [bool]$facts.Exchange -and -not $Checkpoint
 $exchangeRestCarry = [bool]$facts.Exchange -and -not $RestingCheckpoint
 
 # Why a run cannot have this guest from Hyper-V - '' when it can: the VM, the start and resting
-# checkpoints, and no checkpoint already under the green name.
+# checkpoints, and no checkpoint already under the green name. Throws when Hyper-V does not answer.
 function Get-GuestRunRefusal([object] $Guest) {
-    if (-not (Get-VM -Name $Guest.Name -ErrorAction SilentlyContinue)) { return "Hyper-V has no VM named '$($Guest.Name)' here." }
+    $vm = @(Get-TestbedVms -Name @($Guest.Name))
+    if ($vm.Count -eq 0) { return "Hyper-V has no VM named '$($Guest.Name)' here." }
+    $checkpoints = @(Get-TestbedCheckpointNames $vm[0].Id)
     $start = $Checkpoint
     if (-not $start) { $start = $Guest.Checkpoint }
     $rest = $RestingCheckpoint
     if (-not $rest) { $rest = $Guest.Checkpoint }
     foreach ($cp in @($start, $rest)) {
-        if (-not (Get-VMSnapshot -VMName $Guest.Name -Name $cp -ErrorAction SilentlyContinue)) { return "$($Guest.Name) has no checkpoint named '$cp'." }
+        if ($checkpoints -notcontains $cp) { return "$($Guest.Name) has no checkpoint named '$cp'." }
     }
-    if ($GreenCheckpoint -and (Get-VMSnapshot -VMName $Guest.Name -Name $GreenCheckpoint -ErrorAction SilentlyContinue)) { return "$($Guest.Name) already has a checkpoint named '$GreenCheckpoint'." }
+    if ($GreenCheckpoint -and $checkpoints -contains $GreenCheckpoint) { return "$($Guest.Name) already has a checkpoint named '$GreenCheckpoint'." }
     return ''
 }
 # The guest this run uses from here on, its checkpoints, and whether its start is FROZEN: a
-# checkpoint whose time sync is off (Q130 (a)), the setting travelling with the checkpoint.
+# checkpoint whose time sync is off (Q130 (a)), the setting travelling with the checkpoint. A checkpoint
+# whose setting cannot be read stops the run: until 2026-12-28 it counted as not frozen.
 function Use-Guest([object] $Guest) {
     $script:facts = $Guest
     if (-not $script:Checkpoint) { $script:Checkpoint = $Guest.Checkpoint }
     if (-not $script:RestingCheckpoint) { $script:RestingCheckpoint = $Guest.Checkpoint }
-    $ts = @(Get-VMSnapshot -VMName $Guest.Name -Name $script:Checkpoint -ErrorAction SilentlyContinue | Get-VMIntegrationService -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
-    $script:startIsFrozen = ($ts.Count -gt 0 -and -not $ts[0].Enabled)
+    $ts = @(Invoke-TestbedQuestion { Get-VMSnapshot -VMName $Guest.Name -Name $script:Checkpoint -ErrorAction Stop | Get-VMIntegrationService -ErrorAction Stop } | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
+    if ($ts.Count -lt 1) { throw "Hyper-V does not say whether time synchronisation is on in '$($script:Checkpoint)' of $($Guest.Name), so whether its clock is frozen is not known" }
+    $script:startIsFrozen = -not $ts[0].Enabled
 }
 $startIsFrozen = $false
 if (-not $Kind) {
-    $refusal = Get-GuestRunRefusal $facts
+    try {
+        $refusal = Get-GuestRunRefusal $facts
+        if (-not $refusal) { Use-Guest $facts }
+    }
+    catch { Say "NOT TESTED: Hyper-V did not answer about $($facts.Name): $($_.Exception.Message)"; exit $ExitCodes['INFRA'] }
     if ($refusal) { Stop-Refused $refusal }
-    Use-Guest $facts
     if ($exchangeCarry) { $startIsFrozen = $false }
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
@@ -2707,7 +2770,9 @@ try {
     # A run that waits asks Hyper-V nothing (2026-11-18, TestbedPool.ps1's banner): it holds a ticket
     # in the testbed's queue and tries only the guests no earlier ticket wants; whether a guest is
     # free is its lease file; Hyper-V is asked about a guest only once its lease is free - and the facts
-    # that do not change in a run, its checkpoints and its startup memory, once a run. Every turn looks
+    # that do not change in a run, that it exists and its checkpoints, once a run: the answer is kept, a
+    # question that failed is asked again (Get-KeptRefusal, 2026-12-28), and a run that none of its guests
+    # can ever take ends there, refused, for it would hold up every run behind it. Every turn looks
     # at the gate first, before its place in the queue, and a lease is taken only under the gate's
     # claim, the VMs other runs took lately counted; a run told to wait lets the claim go
     # (TestbedLoad.ps1). Between turns it sleeps until a lease, a lock's owner file, a ticket or the
@@ -2741,8 +2806,8 @@ try {
                     $held = Get-TestbedLease -VMName $guest.Name
                     if ((Get-LeaseDecision $held "$LeaseReasonPrefix $runId" ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $why += "$($guest.Name) is leased until $($held.expiresUtc) - $($held.reason)"; continue }
                     if ($Kind) {
-                        if (-not $refusals.ContainsKey($guest.Name)) { $refusals[$guest.Name] = Get-GuestRunRefusal $guest }
-                        if ($refusals[$guest.Name]) { $why += $refusals[$guest.Name]; continue }
+                        $refusal = Get-KeptRefusal -Kept $refusals -Name $guest.Name -Ask { Get-GuestRunRefusal $guest }
+                        if ($refusal) { $why += $refusal; continue }
                     }
                     $start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket
                     if (-not $start.Go) { $gated = $true; $why = @($start.Why); break }
@@ -2762,13 +2827,13 @@ try {
                     if ($null -ne $takenGuest) { break }
                     $why += "$($guest.Name) is leased until $($holder.expiresUtc) - $($holder.reason)"
                 }
+                $never = Get-NoGuestLeft -Kept $refusals -Candidates $candidates
+                if ($never) { $stage = 'REFUSED'; $stageWhy = "no guest can ever take this run: $never"; throw $stageWhy }
             }
             if ($null -eq $takenGuest) {
                 $text = $why -join '; '
                 if ($null -eq $waitingSince) { $waitingSince = Get-Date }
-                # Said when what it waits for changes - while the gate holds it back, at most once a
-                # minute, since its figures move on every turn.
-                if ($text -ne $lastSaid -and (-not $gated -or ((Get-Date) - $lastSaidAt).TotalSeconds -ge 60)) {
+                if (Test-WaitLineDue -Text $text -LastText $lastSaid -LastAt $lastSaidAt -Gated $gated) {
                     Say (Format-TestbedWaitLine -Since $waitingSince -Why $text -First ($lastSaidAt -eq [DateTime]::MinValue))
                     Set-TestbedWaiting -What "Invoke-LiveTierOnGuest run $runId, for a guest" -Why $text -Since $waitingSince
                     $lastSaid = $text
@@ -2924,7 +2989,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             # Defender current and every account SIGNED-IN, or no run (Testbed/README.md section 4e).
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight.log')
-            if ($LASTEXITCODE -ne 0) { throw "Invoke-ExchangeSignIn.ps1 -Mode Preflight did not pass (exit $LASTEXITCODE) - preflight.log: Defender's signatures, or an account no longer signed in (-Mode Reauth -Account <address>)" }
+            if ($LASTEXITCODE -ne 0) { throw "Invoke-ExchangeSignIn.ps1 -Mode Preflight did not pass (exit $LASTEXITCODE) - preflight.log: no network, Defender's signatures, or an account no longer signed in (-Mode Reauth -Account <address>)" }
             # Office's licence (decision 220 (a)): the grace left goes into the summary, and past the grace the run
             # keeps to the tests that write nothing - Outlook there then creates no item, and every write test fails.
             $o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript $OfficeApplicationId) 300 -Session0
@@ -3008,6 +3073,8 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     $dialogLines = Get-SignatureDialogLines $SignatureSettings $GuestRoot $guestRunDir ([bool]$SignatureDialog)
     $markerLines += Get-ReleasedServerLines $ReleasedServer $GuestRoot
     if ($facts.Exchange) {
+        # The ledger read again: this run may have waited for the guest behind another, which wrote its marker since.
+        if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
         # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8

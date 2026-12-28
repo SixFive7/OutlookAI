@@ -442,4 +442,5 @@ usable delivery time, and it is then invisible to the freshness sweep on a real 
 machine while the payload still reports the folder as swept. Recorded as **H3** in
 `Docs/completeness-gaps.md`, with the evidence and, importantly, with the confound: the
 observation that motivated it was taken while every item was also in the wrong folder, so it
-does not yet prove the date half. A re-run with placement verified is what would settle it.
+does not prove the date half. It was settled since with the items in the right folder: the dates
+do drive the selection (the H3 row there).
