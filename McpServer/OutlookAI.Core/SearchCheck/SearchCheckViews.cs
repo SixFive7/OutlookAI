@@ -13,8 +13,8 @@ namespace OutlookAI.Core.SearchCheck
         public string Message { get; set; } = string.Empty;
 
         /// <summary>
-        /// Seconds after which a difference that still stands is final, while Windows Search is idle and may not have
-        /// heard of the latest changes yet. Absent when nothing is waited for.
+        /// Seconds after which to look again, while Windows Search is idle and may not have heard of the latest changes yet:
+        /// first when it has as a rule, then when a difference that still stands is final. Absent when nothing is waited for.
         /// </summary>
         public int? AskAgainInSeconds { get; set; }
 

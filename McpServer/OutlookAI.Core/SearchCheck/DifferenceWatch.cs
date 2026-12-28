@@ -20,6 +20,12 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(40);
 
+        /// <summary>
+        /// After how long it is worth looking again: the longest wait that was measured, 16.8 s, rounded up. A difference
+        /// that is only on its way is gone by then as a rule; one that is not is final after <see cref="AnnouncementTime"/>.
+        /// </summary>
+        public static readonly TimeSpan LongestAnnouncementSeen = TimeSpan.FromSeconds(20);
+
         private readonly object _lock = new object();
         private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);
 

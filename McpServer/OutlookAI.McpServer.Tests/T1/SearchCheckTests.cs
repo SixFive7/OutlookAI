@@ -261,12 +261,23 @@ public sealed class SearchCheckTests
         Assert.Null(check.Mailboxes![0].Folders);
         Assert.Null(check.AskAgainInSeconds);
 
-        // Idle at the first look: Windows Search may not have heard of the mail yet, and the answer says when to ask again.
+        // Idle at the first look: Windows Search may not have heard of the mail yet, and the answer says when to ask again:
+        // when it has as a rule, and only after that when a difference that still stands is final.
         using MailService idle = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+        DateTime now = Noon;
+        idle.SearchCheckClock = () => now;
         SearchCheckView first = idle.CheckSearch();
         Assert.Equal(("behind", "done"), (first.Verdict, first.WindowsSearch!.Condition));
-        Assert.Equal((int)DifferenceWatch.AnnouncementTime.TotalSeconds, first.AskAgainInSeconds);
         Assert.Equal("Inbox", Assert.Single(first.Mailboxes![0].Folders!).Folder);
+        Assert.Equal(20, first.AskAgainInSeconds);
+        Assert.Contains("Ask again in 20 seconds; by then it has heard of it as a rule.", first.Message, StringComparison.Ordinal);
+        foreach ((double after, int? askAgain) in new (double, int?)[] { (12.5, 8), (20, 20), (39.5, 1), (40, null) })
+        {
+            now = Noon.AddSeconds(after);
+            SearchCheckView later = idle.CheckSearch();
+            Assert.Equal((askAgain == null ? "unreadableMails" : "behind", askAgain), (later.Verdict, later.AskAgainInSeconds));
+            Assert.Equal(after is 20 or 39.5, later.Message.Contains("they stay so", StringComparison.Ordinal));
+        }
 
         // It worked at the first look, so the time it stood still starts at the second.
         using MailService justDone = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy(), Idle()));

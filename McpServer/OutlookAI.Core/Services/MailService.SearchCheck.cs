@@ -701,24 +701,31 @@ namespace OutlookAI.Core.Services
                 Verdict = NameOf(worst),
                 Message = verdicts.Count == 0 ? "Outlook has no mailbox open to check." : MessageFor(worst, verdicts, reading, windows),
                 WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
-                AskAgainInSeconds = SecondsUntilFinal(verdicts, windows),
+                AskAgainInSeconds = NextLook(verdicts, windows)?.Seconds,
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
                 ElapsedMs = elapsedMs,
             };
         }
 
         /// <summary>
-        /// While Windows Search is idle and a difference is too young to be final: how long until every one of them is
-        /// (<see cref="DifferenceWatch.AnnouncementTime"/>), if it still stands then. Null in every other case.
+        /// While Windows Search is idle and a difference is too young to be final: in how many seconds to look again, and
+        /// whether a difference that still stands then is final. The first time is when Windows Search has heard of the
+        /// change as a rule, because a search that waits for it need not wait for the last word. Null in every other case.
         /// </summary>
-        private static int? SecondsUntilFinal(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
+        private static (int Seconds, bool Final)? NextLook(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
         {
             List<FolderVerdict> young = windows != WindowsSearchCondition.Done
                 ? new List<FolderVerdict>()
                 : verdicts.SelectMany(v => v.Folders).Where(f => f.Verdict == SearchVerdict.Behind).ToList();
-            return young.Count == 0
-                ? (int?)null
-                : (int)Math.Ceiling((DifferenceWatch.AnnouncementTime - young.Min(f => f.Stood)).TotalSeconds);
+            if (young.Count == 0)
+            {
+                return null;
+            }
+
+            TimeSpan stood = young.Min(f => f.Stood);
+            bool final = stood >= DifferenceWatch.LongestAnnouncementSeen;
+            TimeSpan until = final ? DifferenceWatch.AnnouncementTime : DifferenceWatch.LongestAnnouncementSeen;
+            return ((int)Math.Ceiling((until - stood).TotalSeconds), final);
         }
 
         private static WindowsSearchView DescribeWindowsSearch(WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill)
@@ -805,9 +812,11 @@ namespace OutlookAI.Core.Services
                     return "Windows Search is done and " + missing + " mail(s) are not in the index, in " + names
                         + ": it cannot read them. Searches do not find them.";
                 case SearchVerdict.Behind when windows == WindowsSearchCondition.Done:
+                    (int seconds, bool final) = NextLook(verdicts, windows)!.Value;
                     return "Outlook and the index do not hold the same mails in " + names + ", and " + missing + " mail(s) are not in the index. "
-                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. If the numbers are still the same in "
-                        + SecondsUntilFinal(verdicts, windows)!.Value.ToString(CultureInfo.InvariantCulture) + " seconds, they stay so.";
+                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. Ask again in "
+                        + seconds.ToString(CultureInfo.InvariantCulture) + " seconds"
+                        + (final ? ": if the numbers are still the same then, they stay so." : "; by then it has heard of it as a rule.");
                 case SearchVerdict.Behind:
                     return "Windows Search is still working on " + names + ": " + missing + " mail(s) are not in the index yet, and "
                         + reading.Waiting.ToString(CultureInfo.InvariantCulture) + " item(s) wait"

@@ -72,7 +72,8 @@ published under the MIT License and stay under it.
   Only folders for mail are compared, and a data file without a single mail, one that
   holds only contacts say, is complete whether or not the index knows it. Windows Search calls
   itself idle until Outlook has told it of a change, so missing mail is final only once the numbers
-  have stood still for 40 seconds; until then the answer says when to ask again. No mail is opened
+  have stood still for 40 seconds; until then the answer says when to ask again, first after 20
+  seconds, by when every change that was measured had come through. No mail is opened
   for it: the index counts every folder in one query and Outlook reads each folder's own count. This
   is the first part of the maintainer's decision 260 of 2026-12-26, that a search either works or
   says that it does not. It only reports: searches answer as before, and `status` does not change
