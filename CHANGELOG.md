@@ -3232,9 +3232,8 @@ published under the MIT License and stay under it.
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
   30 seconds stood for all of them: a search gave up at half of its 60, and `outlook_health`, which
   allows 4, could wait 30. Each question now carries its own limit there too. Found by reading the
-  code. ADO's 30 seconds is what Microsoft documents, and a test reads the limit back from ADO. How
-  Windows Search acts on a limit set this way was not measured, because no index here needs this way
-  in.
+  code; ADO's 30 seconds is what Microsoft documents. A test reads the limit back from ADO, and on
+  the build VM, against its own index, a question with a limit of 1 second ended after 1.1.
 
 - 🐛 **A draft whose app gave up waiting is still registered and logged.**
   When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while Outlook
