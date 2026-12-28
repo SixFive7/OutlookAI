@@ -3232,6 +3232,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **An answer too long for Claude to finish no longer reaches your draft without its beginning.**
+  An answer can be 128,000 tokens long, Claude's thinking included. When the text runs into that limit,
+  Claude Code asks for the rest and then hands over only the last piece, marked as a success. The pane
+  put that piece in your draft as the whole answer. It now says that the answer came back incomplete
+  and leaves the draft as you have it. This takes a very long draft or a very long time of thinking.
+  Measured with Claude Code 2.1.358 against a stand-in for the API; v3.1.0.325 reads the same field and
+  so has the same fault. When the limit is reached while Claude is still thinking, no text is lost, and
+  the answer still goes in.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own

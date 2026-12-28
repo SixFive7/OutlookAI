@@ -113,6 +113,48 @@ public sealed class ClaudeRequestTests
         Assert.Contains(says, answer.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    private const string TextDelta = """{"type":"text_delta","text":"half a mail"}""";
+    private const string ThinkingDelta = """{"type":"thinking_delta","thinking":"hm"}""";
+
+    /// <summary>One message of Claude's, as its events come: what it holds, and why the API ended it.</summary>
+    private static void ReadMessage(ClaudeStream stream, string delta, string stopReason, string startedBy = "null")
+    {
+        foreach (string item in new[]
+        {
+            """{"type":"message_start"}""",
+            $$$"""{"type":"content_block_delta","delta":{{{delta}}}}""",
+            $$$"""{"type":"message_delta","delta":{"stop_reason":"{{{stopReason}}}"}}""",
+        })
+        {
+            stream.Read($$$"""{"type":"stream_event","event":{{{item}}},"parent_tool_use_id":{{{startedBy}}}}""");
+        }
+    }
+
+    [Fact]
+    public void AnAnswerCutOffAtTheOutputLimit_IsNotItsLastPiece()
+    {
+        var stream = new ClaudeStream();
+        ReadMessage(stream, TextDelta, "max_tokens");
+        ReadMessage(stream, TextDelta, "end_turn");
+        stream.Read(Success);
+
+        Assert.Null(stream.Answer("", 0).Text);
+        Assert.Contains("too long", stream.Answer("", 0).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThinkingOrASubagentThatReachesTheOutputLimit_TakesNothingFromTheAnswer()
+    {
+        var stream = new ClaudeStream();
+        ReadMessage(stream, TextDelta, "end_turn");
+        ReadMessage(stream, ThinkingDelta, "max_tokens");
+        ReadMessage(stream, TextDelta, "max_tokens", startedBy: "\"toolu_1\"");
+        ReadMessage(stream, TextDelta, "end_turn");
+        stream.Read(Success);
+
+        Assert.Equal("Dear all", stream.Answer("", 0).Text);
+    }
+
     [Fact]
     public void ARunWithoutAResult_SaysWhatStderrSaid_ThenTheExitCode()
     {

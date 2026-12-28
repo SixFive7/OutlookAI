@@ -17,6 +17,8 @@ namespace OutlookAI.Core.AddIn
 
         private readonly StringBuilder _raw = new StringBuilder();
         private object? _result;
+        private bool _wroteText;
+        private bool _cutOff;
 
         /// <summary>What Claude Code is doing, in a few words, or null.</summary>
         public string? Detail { get; private set; }
@@ -57,7 +59,7 @@ namespace OutlookAI.Core.AddIn
                     ReadSystem(document);
                     break;
                 case "stream_event":
-                    ReadEvent(JsonTree.Member(document, "event"));
+                    ReadEvent(document);
                     break;
             }
         }
@@ -83,6 +85,8 @@ namespace OutlookAI.Core.AddIn
                 failed = true;
             if (failed)
                 return ClaudeAnswer.Failed(ClaudeFailure.OfResult(subtype, text, stderr));
+            if (_cutOff)
+                return ClaudeAnswer.Failed("Claude's answer was too long and came back incomplete, so your draft stays as you have it. Please try again, or ask for a shorter text.");
             if (string.IsNullOrWhiteSpace(text))
                 return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft stays as you have it. Please try again.");
             return ClaudeAnswer.Of(text!);
@@ -112,17 +116,41 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private void ReadEvent(object? item)
+        private void ReadEvent(object? document)
         {
-            if (!string.Equals(JsonTree.Text(item, "type"), "content_block_start", StringComparison.Ordinal))
-                return;
-            switch (JsonTree.Text(JsonTree.Member(item, "content_block"), "type"))
+            object? item = JsonTree.Member(document, "event");
+            object? delta = JsonTree.Member(item, "delta");
+
+            // A subagent's events name the call that started it; only the answer's own messages can cut the answer off.
+            bool own = JsonTree.Member(document, "parent_tool_use_id") == null;
+            switch (JsonTree.Text(item, "type"))
             {
-                case "thinking":
-                    Detail = "thinking";
+                case "message_start":
+                    if (own)
+                        _wroteText = false;
                     break;
-                case "text":
-                    Detail = "writing";
+                case "content_block_start":
+                    switch (JsonTree.Text(JsonTree.Member(item, "content_block"), "type"))
+                    {
+                        case "thinking":
+                            Detail = "thinking";
+                            break;
+                        case "text":
+                            Detail = "writing";
+                            break;
+                    }
+
+                    break;
+                case "content_block_delta":
+                    if (own && !string.IsNullOrWhiteSpace(JsonTree.Text(delta, "text")))
+                        _wroteText = true;
+                    break;
+                case "message_delta":
+                    // The API stopped at the limit on one message. Claude Code then asks for the rest, and its result holds
+                    // only the last message, marked as a success (measured on 2.1.358, 2026-12-28). A message that was
+                    // still thinking loses nothing: the whole text comes in the next one.
+                    if (own && _wroteText && JsonTree.Text(delta, "stop_reason") == "max_tokens")
+                        _cutOff = true;
                     break;
             }
         }
