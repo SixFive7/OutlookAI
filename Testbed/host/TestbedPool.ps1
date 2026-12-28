@@ -499,3 +499,27 @@ function Restore-TestbedCheckpoint {
     }
     return $after
 }
+
+# WHAT A RUN BRINGS BACK FROM ITS VM, TRIED AGAIN OVER A NEW CONNECTION (2026-12-28). That night a live run's
+# tests had ended with exit 0, the connection their results were to come back over did not open - "Opening the
+# remote session failed with an unexpected state. State Broken." - and the runner put the guest back: a finished
+# run lost. The next connection, a second later, opened. So $Work, which opens its own connection, runs again
+# after a failure, each time after a longer pause, until the lease the run held on the VM when it began would
+# end - a renewal inside $Work does not move that - or is the run's no more. Then the last failure is thrown, and
+# the run is not tested, as before. $Say gets a line for every failure that is tried again; $Reason is the lease's.
+function Invoke-WhileLeased {
+    param([string] $VMName, [string] $Reason, [string] $What, [scriptblock] $Work, [scriptblock] $Say, [int] $PauseSeconds = 2)
+    $leaseEnds = 0L
+    $lease = Get-TestbedLease -VMName $VMName
+    if ($null -ne $lease) { $leaseEnds = [long]$lease.expiresUnix }
+    for ($attempt = 1; $true; $attempt++) {
+        try { return (& $Work) }
+        catch {
+            $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            $pause = $PauseSeconds * $attempt
+            if ($now + $pause -ge $leaseEnds -or (Get-LeaseDecision (Get-TestbedLease -VMName $VMName) $Reason $now) -ne 'ours') { throw }
+            & $Say "$What failed at try ${attempt}: $($_.Exception.Message) - again over a new connection in $pause s, while the lease lasts"
+            Start-Sleep -Seconds $pause
+        }
+    }
+}

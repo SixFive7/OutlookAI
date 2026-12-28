@@ -397,7 +397,9 @@ I will forget and lose performance the coming months."*
   The same goes for any background process a script starts on this workstation: hide it AT
   CREATION (`Start-Process -WindowStyle Hidden`, `-NoNewWindow`, `CREATE_NO_WINDOW`, or `SW_HIDE`
   in the startup info, as the build-VM runner's janitor does) - never `powershell.exe
-  -WindowStyle Hidden`, which hides a console window only after it has already taken focus.
+  -WindowStyle Hidden`, which hides a console window only after it has already taken focus. And run it
+  below normal priority (question 268, 2026-12-28): what an agent starts inherits that, what WMI or a
+  service starts does not.
 
 **A new run starts only while the host has room for it, and never while the testbed is paused.**
 Decided by the maintainer 2026-11-18 (Q195 (e)), after every VM running at once held the host's 32
