@@ -164,8 +164,10 @@ public sealed class HtmlBodyCiToolShapeTests
 
         Assert.Contains("include_html", description, StringComparison.Ordinal);
         Assert.Contains("HIDES layout", description, StringComparison.Ordinal);
-        // Drafts are not in the search index - the direct-EntryID path is the only way in.
-        Assert.Contains("not in the search index", description, StringComparison.Ordinal);
+        // A draft that was just made needs no search first. Until 2026-12-28 this said that drafts are not in the search
+        // index: they are, and a search reads Drafts from Outlook besides.
+        Assert.Contains("a draft you just created: pass the entryId", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("not in the search index", description, StringComparison.Ordinal);
     }
 
     private static object ArgumentsFor(string toolName, string? body, string? bodyHtml)

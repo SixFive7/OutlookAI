@@ -335,6 +335,28 @@ public sealed class SearchSchemaCiTests
         }
     }
 
+    /// <summary>
+    /// Question 260: an answer that calls itself complete has to say what it does not cover, before the call: words Windows
+    /// Search did not read, and Outlook's own logs. Inside what a client keeps of the description.
+    /// </summary>
+    [Fact]
+    public async Task SearchDescription_SaysWhatACompleteAnswerDoesNotCover()
+    {
+        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+
+        JsonElement list = await client.RoundTripAsync("tools/list", new { });
+        string description = list.GetProperty("result").GetProperty("tools").EnumerateArray()
+            .Single(t => t.GetProperty("name").GetString() == "search")
+            .GetProperty("description").GetString()!;
+
+        foreach (string rule in new[] { "does not check their words", "'Sync Issues' unless folder_id names it" })
+        {
+            int at = description.IndexOf(rule, StringComparison.Ordinal);
+            Assert.True(at >= 0, "the description no longer says: " + rule);
+            Assert.True(at + rule.Length <= DescriptionBudgetCiTests.ClientTruncationBudget, "a client's cut drops this rule: " + rule);
+        }
+    }
+
     private static string DescribeJsonType(JsonElement type)
     {
         if (type.ValueKind == JsonValueKind.Array)
