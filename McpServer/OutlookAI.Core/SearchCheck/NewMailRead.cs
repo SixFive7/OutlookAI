@@ -52,13 +52,17 @@ namespace OutlookAI.Core.SearchCheck
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             var stoppedInTime = new HashSet<string>(sweep.FoldersStoppedInTime, StringComparer.OrdinalIgnoreCase);
+            foreach (string folderEntryId in sweep.FoldersReadWhole)
+            {
+                readWhole[folderEntryId] = 0;
+            }
+
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
                 if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {
-                    // Read from its first item to its last, whenever each was written. At the cap, or when its time was up, it
-                    // was not, and then it goes by the index like a folder the check read nothing in.
-                    if (folder.Count() < OutlookComSession.WholeFolderCap && !stoppedInTime.Contains(folder.Key))
+                    // One that was not read to its end goes by the index, like a folder the check read nothing in.
+                    if (readWhole.ContainsKey(folder.Key))
                     {
                         readWhole[folder.Key] = folder.Count();
                     }

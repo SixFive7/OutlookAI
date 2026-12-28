@@ -154,7 +154,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public string? FolderId { get; set; }
 
-        /// <summary>"inbox", "sent" and so on for a live hit; of an index hit only "outbox" is known.</summary>
+        /// <summary>"inbox"/"sent" for live (gap-sweep) hits; absent for index hits.</summary>
         public string? FolderKind { get; set; }
 
         /// <summary>Index snippet (System.Search.AutoSummary), truncated for triage.</summary>

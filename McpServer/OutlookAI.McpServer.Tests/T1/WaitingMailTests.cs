@@ -123,24 +123,22 @@ public sealed class WaitingMailTests
     }
 
     [Fact]
-    public void AFolderReadWhole_CountsByWhatWasRead_AndNotAtItsLimit()
+    public void AFolderReadWhole_CountsByWhatWasRead_AnEmptyOneToo_AndNotOneThatWasNotReadToItsEnd()
     {
         foreach (string kind in new[] { OutlookComSession.WholeSweptFolderKind, OutlookComSession.DraftsFolderKind })
         {
             // The limit of new mail per folder, 2 here, is not this folder's: it has one of its own.
-            object?[][] rows = Enumerable.Range(0, OutlookComSession.WholeFolderCap).Select(i => Waiting("AB" + i.ToString("X4"))).ToArray();
-            List<ComMailBrief> waiting = PageOf(kind, OutlookComSession.WaitingMailTexts, rows).Select(m => m!).ToList();
-            ComSweepResult sweep = new(waiting.Skip(1).ToList(), 1, 0);
-            NewMailRead read = NewMailRead.Of(sweep, _ => Noon.AddDays(5), 2, time => time);
-            Assert.Equal(OutlookComSession.WholeFolderCap - 1, read.CountReadWhole(Outbox));
+            List<ComMailBrief> waiting = PageOf(kind, OutlookComSession.WaitingMailTexts, Waiting("AB01"), Waiting("AB02"), Waiting("AB03")).Select(m => m!).ToList();
+            NewMailRead Read(IReadOnlyList<ComMailBrief> mails, params string[] whole) =>
+                NewMailRead.Of(new ComSweepResult(mails, 1, 0, foldersReadWhole: whole), _ => Noon.AddDays(5), 2, time => time);
+            NewMailRead read = Read(waiting, Outbox);
+            Assert.Equal(3, read.CountReadWhole(Outbox));
             Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));
-            Assert.True(read.HasRead("ab0002"));
+            Assert.True(read.HasRead("ab02"));
+            Assert.Equal(0, Read(Array.Empty<ComMailBrief>(), Outbox).CountReadWhole(Outbox));
 
-            // Its time was up before the end: the same mails, and not all there are.
-            Assert.Null(NewMailRead.Of(new ComSweepResult(sweep.Items, 1, 0, foldersStoppedInTime: new[] { Outbox }), _ => Noon, 2, time => time).CountReadWhole(Outbox));
-
-            // It stopped at its limit, so there can be more: the folder goes by the index then.
-            Assert.Null(NewMailRead.Of(new ComSweepResult(waiting, 1, 0), _ => Noon, 2, time => time).CountReadWhole(Outbox));
+            // It stopped at its limit, when its time was up or at a row without an id, so there can be more: the folder goes by the index then.
+            Assert.Null(Read(waiting).CountReadWhole(Outbox));
         }
     }
 }

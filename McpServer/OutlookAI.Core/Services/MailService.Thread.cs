@@ -44,7 +44,7 @@ namespace OutlookAI.Core.Services
             Stopwatch stopwatch = Stopwatch.StartNew();
             CachedHit? referenced = null;
             bool waits = id != null && _hits.TryGetValue(id, out referenced)
-                && (referenced.Live?.FolderKind ?? referenced.IndexHit?.FolderKind) == OutlookComSession.WholeSweptFolderKind;
+                && referenced.Live != null && WaitsToBeSent(referenced.Live);
             conversationId ??= referenced?.IndexHit?.ConversationId ?? referenced?.Live?.ConversationId;
             if (waits && conversationId == null)
             {
@@ -115,10 +115,7 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
-            if (proven.HitsInTheOutbox)
-            {
-                advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
-            }
+            advice.AddRange(proven.Waiting);
 
             stopwatch.Stop();
             return new ThreadOutcome

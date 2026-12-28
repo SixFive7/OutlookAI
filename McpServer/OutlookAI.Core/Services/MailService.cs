@@ -740,11 +740,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(nonMailAdvice);
             }
 
-            if (proven.HitsInTheOutbox)
-            {
-                advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
-            }
-
+            advice.AddRange(proven.Waiting);
             return new SearchOutcome
             {
                 Hits = summaries,
@@ -6121,7 +6117,6 @@ namespace OutlookAI.Core.Services
                 Store = FreshMerge.ResolveHitStore(hit),
                 StoreId = OutlookIds.StoreIdOfEntryId(hit.EntryIdHex),
                 Folder = DescribeHitFolder(hit),
-                FolderKind = hit.FolderKind,
                 Snippet = snippet,
                 SizeBytes = hit.SizeBytes,
                 IsRead = hit.IsRead,

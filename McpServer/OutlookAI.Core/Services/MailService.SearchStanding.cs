@@ -23,6 +23,9 @@ namespace OutlookAI.Core.Services
         /// <summary>The looks beside the searches, which a test does itself.</summary>
         internal FolderLooker Looker => _looker;
 
+        /// <summary>For the tools: until this is disposed somebody waits for an answer, and a look beside the searches leaves Outlook to it.</summary>
+        public IDisposable SomebodyWaits() => _looker.StandAside();
+
         /// <summary>The mailboxes left out of searches after the user's yes, which a test replaces.</summary>
         internal ILeftOutMailboxes LeftOut { get; set; } = new LeftOutMailboxesRegistry();
 
@@ -218,7 +221,7 @@ namespace OutlookAI.Core.Services
                     {
                         Stood = stood,
                         Missing = Math.Max(0, folder.InOutlook.Value - found),
-                        LookedAtInSeconds = young ? (int?)null : _looker.Ask(key, mails, betweenSteps => TakeLook(key, mailbox, folder, null, null, betweenSteps)),
+                        LookedAtInSeconds = young ? (int?)null : _looker.Ask(key, mails, beforeStep => TakeLook(key, mailbox, folder, null, null, beforeStep)),
                     };
                 }
             }
@@ -242,9 +245,9 @@ namespace OutlookAI.Core.Services
         /// Looks at a folder mail by mail and remembers what that found, for these numbers or else for those the look itself found.
         /// </summary>
         private FolderLook TakeLook(
-            string key, MailboxToJudge mailbox, FolderVerdict folder, long? inOutlook, long? inIndex, Action? betweenSteps)
+            string key, MailboxToJudge mailbox, FolderVerdict folder, long? inOutlook, long? inIndex, Action? beforeStep)
         {
-            MissingMailsView found = FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds, betweenSteps);
+            MissingMailsView found = FindMissingMails(mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.FolderEntryIds, beforeStep);
             FolderLook look = new FolderLook(found, inOutlook ?? found.InOutlook, inIndex ?? found.InIndex);
             _looks.Remember(key, look, SearchCheckClock());
             return look;

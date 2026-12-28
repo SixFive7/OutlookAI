@@ -1912,8 +1912,10 @@ namespace OutlookAI.Core.Com
             bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
             IReadOnlyList<string>? storesUnopened = null,
-            IReadOnlyList<string>? foldersStoppedInTime = null)
+            IReadOnlyList<string>? foldersStoppedInTime = null,
+            IReadOnlyList<string>? foldersReadWhole = null)
         {
+            FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             FoldersStoppedInTime = foldersStoppedInTime ?? Array.Empty<string>();
             StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
@@ -1975,6 +1977,12 @@ namespace OutlookAI.Core.Com
         /// leaves such a store alone, as it leaves an unnamed one, and lists none.
         /// </summary>
         public IReadOnlyList<string> StoresUnopened { get; }
+
+        /// <summary>
+        /// The entry ids of the folders that were read from their first item to their last, whenever each was written - the Outbox and
+        /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
+        /// </summary>
+        public IReadOnlyList<string> FoldersReadWhole { get; }
 
         /// <summary>
         /// The folders whose reading stopped between two mails because the time was up, by entry id: read newest first, so

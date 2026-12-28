@@ -899,43 +899,94 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void AMailInTheOutboxThatWasNotReadWhole_IsNeverOpened_AndSearchedByTheIndexOnceThatHoldsItAsItIs()
+    public void AMailInTheOutboxThatWasNotReadWhole_NeverMakesASearchRefuse_AndTheAnswerSaysHowFarItWasSearched()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
-        Mail waiting = world.Put(outbox, "a long mail", whole: "a long text with the invoice at its end");
+        Mail waiting = world.Put(outbox, "a long mail with delayed delivery", whole: "a long text with the invoice at its end");
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         using MailService service = world.Service();
-        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
+        const string Said = "Of the mail waiting in the Outbox to be sent, 1 mail was searched by subject, names and the beginning of the text only.";
+        for (int look = 0; look < 2; look++)
+        {
+            SearchOutcome answer = service.Search(Request());
+            Assert.Equal(new[] { "invoice one" }, Subjects(answer));
+            Assert.Equal(Said, Assert.Single(answer.Advice!));
 
-        // The index holds it, and as it was before it was changed: as many mails, and another text.
-        world.Index(outbox, waiting with { ReceivedUtc = Noon.AddMinutes(-5), Whole = "a text without it" });
-        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
+            // Windows Search took it in: what the index holds of the Outbox is no hit, since it can be an older state of it.
+            world.Index(outbox, waiting);
+        }
 
-        outbox.InIndex[0] = waiting;
-        SearchOutcome answer = service.Search(Request());
-        Assert.Equal(new[] { ("index", "a long mail") }, answer.Hits.Select(h => (h.Source, h.Subject!)));
-        Assert.Equal(SearchRefusalTexts.WaitingInTheOutbox, Assert.Single(answer.Advice!));
-        Assert.Empty(world.Opened);
+        // A search that needs no text of it says nothing, and one of the folder itself answers as well.
+        Assert.Null(service.Search(new SearchRequest { StoreId = inbox.Mailbox.Id, Top = 25 }).Advice!.SingleOrDefault(a => a == Said));
+        Assert.Equal(Said, Assert.Single(service.Search(Request(folderId: outbox.Id)).Advice!));
+        Assert.Equal((0, 0, 0), (world.Times("entries"), world.Times("open"), world.Times("mails")));
+
+        // It is not among what is compared, so that outlook_health says what a search does.
+        Assert.Equal(("complete", 1, 6L, 6L), service.CheckSearch().Mailboxes!.Select(m => (m.Verdict, m.FoldersCompared, m.InOutlook, m.InIndex)).Single());
+    }
+
+    [Theory]
+    [InlineData("the index alone")]
+    [InlineData("attachments alone")]
+    [InlineData("Outlook gives no new mail")]
+    public void AMailInTheOutboxThatWasNotReadAtAll_IsCountedInTheAnswer(string why)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
+        world.Index(outbox, world.Put(outbox, "invoice one, waiting"));
+        world.Put(outbox, "invoice two, waiting");
+        SearchRequest request = Request();
+        request.IndexOnly = why == "the index alone";
+        request.AttachmentHitsOnly = why == "attachments alone";
+        world.Before = (step, _) =>
+        {
+            if (step == "sweep" && why == "Outlook gives no new mail")
+            {
+                throw new InvalidOperationException("Outlook gives no table of this folder.");
+            }
+        };
+        using MailService service = world.Service();
+        SearchOutcome answer = service.Search(request);
+        Assert.Empty(answer.Hits);
+        Assert.Contains("Of the mail waiting in the Outbox to be sent, 2 mails were not searched.", answer.Advice!);
     }
 
     [Fact]
-    public void AMailInTheOutboxThatWindowsSearchNeverTakesIn_IsNotAskedAboutForEver()
+    public void MoreMailInTheOutboxThanASearchReads_IsSearchedAsFarAsItWasRead_AndTheAnswerSaysHowManyWereNot()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
-        world.Put(outbox, "a long mail with delayed delivery", whole: "a long text");
-        using MailService service = world.Service();
-        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
-        world.Now += DifferenceWatch.AnnouncementTime - TimeSpan.FromSeconds(1);
-        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
-        world.Now += TimeSpan.FromSeconds(1);
+        for (int i = 0; i < OutlookComSession.WholeFolderCap + 2; i++)
+        {
+            world.Put(outbox, i == 0 ? "invoice of a mailing" : "a mailing", Noon.AddSeconds(-i));
+        }
 
-        SearchRefusedException refused = Refused(service);
-        Assert.Equal(("unreadableMails", "Outbox", null, null), (refused.Refusal.Reason, refused.Refusal.Folder, refused.Refusal.Repair, refused.Refusal.AskAgainInSeconds));
-        Assert.Equal("leave_mailbox_out", refused.Refusal.LeaveOut!.Arguments["fix"]);
-        Assert.Contains("'a long mail with delayed delivery'", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("the user can send or delete it", refused.Message, StringComparison.Ordinal);
-        Assert.Empty(world.Opened);
+        using MailService service = world.Service();
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice of a mailing" }, Subjects(answer));
+        Assert.Contains("Of the mail waiting in the Outbox to be sent, 2 mails were not searched.", answer.Advice!);
+    }
+
+    [Fact]
+    public void AMailThatLeavesTheOutboxWhileTheSearchLooks_IsNotCountedAsOneThatWasNotSearched()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
+        Folder sent = inbox.Mailbox.Holding(world, "Sent Items", 0);
+        Mail mail = world.Put(outbox, "invoice on its way");
+        world.Before = (step, nth) =>
+        {
+            if (step == "folders" && nth == 1)
+            {
+                outbox.InOutlook.Clear();
+                sent.InOutlook.Add(mail);
+            }
+        };
+        using MailService service = world.Service();
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { ("invoice on its way", "Sent Items") }, answer.Hits.Select(h => (h.Subject!, h.Folder!)));
+        Assert.Null(answer.Advice);
     }
 
     [Fact]
@@ -1041,21 +1092,22 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void WhatThisServerChanged_IsLookedForAnew_WhereACheckOfNewMailIsUsedAgainOtherwise()
+    public void ADraftThatComesRightAfterDraftsWasReadEmpty_IsFound_AlthoughAnOldEntryStandsForIt()
     {
+        // The index still holds a draft that was sent, so one draft and one entry: only what was read there tells them apart.
         SearchWorld world = OneDataFile(out Folder inbox);
-        Folder projects = inbox.Mailbox.Holding(world, "Projects", 0);
-        Mail mail = world.PutIndexed(inbox, "a mail", Noon.AddDays(-2));
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        world.Leftover(drafts, "a draft that was sent");
+        world.Before = (step, nth) =>
+        {
+            if (step == "folders" && nth == 1)
+            {
+                world.Put(drafts, "invoice that is just being written");
+            }
+        };
         using MailService service = world.Service();
-        service.Search(Request());
-        service.Search(Request());
-        Assert.Equal(1, world.Times("sweep"));
-
-        Assert.Equal(1, service.MoveMail(new[] { mail.EntryId }, projects.Id).Moved);
-
-        // Anew, and once more before it refuses: the index knows nothing of the move yet.
-        Assert.Equal("behind", Refused(service).Refusal.Reason);
-        Assert.Equal(3, world.Times("sweep"));
+        Assert.Equal(new[] { "invoice that is just being written" }, Subjects(service.Search(Request())));
+        Assert.Equal(2, world.Times("sweep"));
     }
 
     [Fact]
