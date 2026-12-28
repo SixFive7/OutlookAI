@@ -82,10 +82,10 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
-    /// Codex's limit per call stays above the longest single wait one OutlookAI call can have: a full scan's
-    /// deadline, a sweep's or a thread walk's budget, or an ordinary call's, after waiting behind a start of
-    /// the helper that talks to Outlook and starting it again. A change to one of those budgets - Q253's design
-    /// sets the scan's - fails this test until the limit is checked again. It does not cover a whole call whose
+    /// Codex's limit per call stays above the longest single wait one OutlookAI call can have: a sweep's
+    /// or a thread walk's budget, or an ordinary call's, after waiting behind a start of
+    /// the helper that talks to Outlook and starting it again. A change to one of those budgets
+    /// fails this test until the limit is checked again. It does not cover a whole call whose
     /// steps each run to their limit: nothing bounds one, which is TODO.md's item on one deadline per call.
     /// </summary>
     [Fact]
@@ -93,7 +93,6 @@ public sealed class McpClientSettingsTests
     {
         int longestWait = new[]
         {
-            ComOperationBudgets.ExhaustiveScanDeadlineMs,
             MailService.SweepBudgetMs,
             MailService.ThreadWalkBudgetMs,
             ComOperationBudgets.OperationDeadlineMs,

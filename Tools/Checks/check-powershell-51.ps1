@@ -84,6 +84,14 @@
        each with the step that folds it; they are reported, and an entry for a script that no
        longer restates anything fails, so the list only shrinks.
 
+    5. TWO TYPED catch CLAUSES BESIDE A GENERAL ONE, on one try. Windows PowerShell 5.1 takes the wrong
+       clause once it has compiled the function: measured 2026-12-28 on 5.1.26100, an IOException
+       went to the general clause for the first 46 calls and from then on to
+       catch [System.IO.DirectoryNotFoundException], a type it is not. So a run's clean-up left a
+       file in use without reporting it, and only the self-test on the build VM showed it. One clause
+       that names both types - catch [A], [B] { ... } - was right in 400 of 400 calls, as was one
+       typed clause beside a general one; PowerShell 7 never went wrong.
+
     AND A SCRIPT THAT DOES NOT PARSE FAILS. Under 5.1 that is what PowerShell 7-only syntax - a
     ternary, ??, && or || between pipelines - looks like, which is one reason the release runs this
     script under both shells.
@@ -462,6 +470,8 @@ $parseProblems = @()
 $paramProblems = @()
 $encodingProblems = @()
 $stderrProblems = @()
+$catchProblems = @()
+$tries = 0
 $parsed = 0
 $paramBlocks = 0
 $withBom = 0
@@ -526,6 +536,13 @@ foreach ($relative in $scripts) {
         foreach ($u in $uses) {
             $paramProblems += "${relative}:$($u.Extent.StartLineNumber) - $($u.Extent.Text) in the script's param() block"
         }
+    }
+
+    # --- 5. two typed catch clauses beside a general one ---------------------------------------
+    foreach ($t in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] }, $true)) {
+        $tries++
+        $typed = @($t.CatchClauses | Where-Object { -not $_.IsCatchAll })
+        if ($typed.Count -ge 2 -and $typed.Count -lt $t.CatchClauses.Count) { $catchProblems += "${relative}:$($typed[1].Extent.StartLineNumber) - a try with $($typed.Count) typed catch clauses beside a general one" }
     }
 
     # --- 3. redirected stderr under 'Stop' ---------------------------------------------------
@@ -639,6 +656,15 @@ else {
     $howText = ''
     if ($how.Count -gt 0) { $howText = ': ' + ($how -join ', ') }
     Pass "no native program's stderr redirected under 'Stop'" "$redirectedCalls redirected native call(s) in $stopFiles script(s) that set 'Stop', and $unredirectedProgramCalls unredirected program call(s) in the $noRedirectionNeededFiles of them under Testbed/ or Tools/$howText"
+}
+
+$script:Checks++
+if ($catchProblems.Count -gt 0) {
+    Fail 'no try with two typed catch clauses beside a general one' (($catchProblems -join "`n    ") +
+        "`n    Windows PowerShell 5.1 takes the wrong clause once the function has run some 46 times. Name the types in one clause, catch [A], [B] { ... }, or tell them apart inside the general one.")
+}
+else {
+    Pass 'no try with two typed catch clauses beside a general one' "$tries try statement(s)"
 }
 
 # ---------------------------------------------------------------------------------------------

@@ -17,13 +17,12 @@ namespace OutlookAI.Core.Services
     /// (<c>body_offset</c> / <c>bodyTruncated</c>).</item>
     /// <item><see cref="PagingFingerprint"/> - the canonical text of the arguments that decide WHICH
     /// results a chain pages through, so a continuation asked with different arguments is refused by
-    /// name instead of quietly answering another question: <c>search</c>'s exhaustive
-    /// <c>resume_token</c> and <c>audit_log</c>'s.</item>
+    /// name instead of quietly answering another question: <c>audit_log</c>'s
+    /// <c>resume_token</c>.</item>
     /// <item><see cref="IssueToken"/> / <see cref="ResolveToken"/> - a STATELESS continuation token:
     /// the position and that fingerprint, sealed with a checksum, so any server process can continue
     /// any chain and a restart loses nothing. <c>audit_log</c> uses it (its position is a byte offset
-    /// plus the file's identity). <c>search</c>'s exhaustive chain keeps its server-side session,
-    /// because what it continues is a live Outlook cursor that cannot be written into a string.</item>
+    /// plus the file's identity).</item>
     /// </list>
     /// </summary>
     public static class Paging
@@ -239,8 +238,7 @@ namespace OutlookAI.Core.Services
     /// given, <c>label=1|value</c> for one that was - so an ABSENT argument and an empty one never hash
     /// alike, and no sentinel a caller could type can stand in for absence. Arguments that only shape a
     /// page (<c>top</c>, snippet sizes) are left out on purpose: a caller may change them mid-chain.
-    /// Lifted out of <c>ExhaustiveScanCursors</c> (Q119) so <c>search</c> and <c>audit_log</c> refuse a
-    /// changed continuation the same way, naming what changed.
+    /// <c>audit_log</c> refuses a changed continuation by it, naming what changed.
     /// </summary>
     public sealed class PagingFingerprint
     {

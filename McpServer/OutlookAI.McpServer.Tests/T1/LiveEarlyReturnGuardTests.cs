@@ -7,24 +7,20 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the maintainer's decision Q76 (2026-09-27): three live test classes that could report
+/// Pins the maintainer's decision Q76 (2026-09-27): live test classes that could report
 /// GREEN having proved nothing now say so, and cannot quietly go back.
 /// <para>
 /// <b>The defect.</b> Every one of these printed a line and returned - on every machine, so a run
 /// that exercised nothing read exactly like one that exercised everything:
 /// </para>
 /// <list type="bullet">
-/// <item><c>T2/LiveResumableScanTests</c> - FOUR early returns across three tests (first counted as
-/// three: the superseded-token test has two), on a test hub whose exhaustive scan fits one page of
-/// two, plus the acceptance itself, which on such a hub "paged" through one page and compared two
-/// sets that agree by construction.</item>
 /// <item><c>T2/LiveStaleIndexRowTests</c> - the return taken when the delegate folder tree does not
 /// list the probe folder nested right now, so the locator assertion never ran.</item>
 /// <item><c>T2/LiveDisconnectRecoveryTests</c> - the <c>SKIP:</c> taken when the Outbox is not
 /// provably empty.</item>
 /// </list>
 /// <para>
-/// <b>The fix is the repository's own idiom, not a new one.</b> The first two obtain their
+/// <b>The fix is the repository's own idiom, not a new one.</b> The first obtains its
 /// population through <see cref="LivePopulationCoverage.Require"/> - a refusal on a Production
 /// profile, a <c>PROVED NOTHING:</c> line on a Portable one, the answer decision 57 settled. The
 /// Outbox branch FAILS on every profile instead, for the reason
@@ -58,11 +54,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class LiveEarlyReturnGuardTests
 {
     /// <summary>
-    /// A guard call, as it appears at the start of its own line: the resumable scan's wrapper, the
+    /// A guard call, as it appears at the start of its own line: the
     /// shared helper, its user-protection inverse, or the bare Production check the older guards call.
     /// </summary>
     private static readonly Regex GuardCall = new(
-        @"\bRequireResumeTokens\(|\bLivePopulationCoverage\.Require\(|\bLivePopulationCoverage\.StandAsideForAUser\(|\bRequireProductionPopulation\(",
+        @"\bLivePopulationCoverage\.Require\(|\bLivePopulationCoverage\.StandAsideForAUser\(|\bRequireProductionPopulation\(",
         RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -71,7 +67,6 @@ public sealed class LiveEarlyReturnGuardTests
     /// </summary>
     public static IEnumerable<object[]> GuardedFiles()
     {
-        yield return new object[] { "LiveResumableScanTests.cs" };
         yield return new object[] { "LiveStaleIndexRowTests.cs" };
         yield return new object[] { "LiveDisconnectRecoveryTests.cs" };
         yield return new object[] { "LiveUiSearchBackendTests.cs" };
@@ -108,65 +103,6 @@ public sealed class LiveEarlyReturnGuardTests
         // The reader every source-order check here rests on, held to the shapes it must and must
         // not match - a reader that stopped matching would turn those checks into vacuous passes.
         Assert.Equal(isReturn, IsEarlyReturn(line));
-    }
-
-    // =============================================== 1. the resumable scan, with its real strings
-
-    [Fact]
-    public void AScanThatHandsOutNoTokenSaysSoOnPortable_NamingThePageSizeAndTheRemedy()
-    {
-        List<string> lines = new();
-
-        IReadOnlyList<string> tokens = LivePopulationCoverage.Require(
-            HubOnlyLiveSettings.For(LiveMachineProfile.Portable), Array.Empty<string>(),
-            LiveResumableScanTests.ResumeTokenPopulation, "the changed-question refusal",
-            LiveResumableScanTests.ResumeTokenRemedy, lines.Add);
-
-        Assert.Empty(tokens);
-        string provedNothing = Assert.Single(lines, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
-        Assert.Contains("the changed-question refusal iterated nothing", provedNothing, StringComparison.Ordinal);
-        Assert.Contains("the test hub paged at top 2", provedNothing, StringComparison.Ordinal);
-
-        // The remedy is computed from the page size, and it has to be enough for the test that
-        // needs the most: three pages, so a second token exists to supersede the first.
-        Assert.Contains("at least 5 mail items", provedNothing, StringComparison.Ordinal);
-        Assert.Contains("Reset-HubPopulation.ps1", provedNothing, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [MemberData(nameof(ResumableScanPopulations))]
-    public void AScanThatHandsOutNoTokenRefusesOnProduction_BeforeAnnouncingAnything(string population)
-    {
-        List<string> lines = new();
-
-        InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(
-            () => LivePopulationCoverage.Require(
-                HubOnlyLiveSettings.For(LiveMachineProfile.Production), Array.Empty<string>(),
-                population, "the superseded-token refusal", LiveResumableScanTests.ResumeTokenRemedy, lines.Add));
-
-        Assert.Contains(population, refusal.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(lines, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void AScanThatHandsOutATokenIsCountedAndNotAnnounced()
-    {
-        List<string> lines = new();
-
-        IReadOnlyList<string> tokens = LivePopulationCoverage.Require(
-            HubOnlyLiveSettings.For(LiveMachineProfile.Production), new[] { "scan-0123456789abcdef0123456789abcdef" },
-            LiveResumableScanTests.ResumeTokenPopulation, "the resume-rung record",
-            LiveResumableScanTests.ResumeTokenRemedy, lines.Add);
-
-        Assert.Single(tokens);
-        string coverage = Assert.Single(lines);
-        Assert.StartsWith("coverage: 1 ", coverage, StringComparison.Ordinal);
-    }
-
-    public static IEnumerable<object[]> ResumableScanPopulations()
-    {
-        yield return new object[] { LiveResumableScanTests.ResumeTokenPopulation };
-        yield return new object[] { LiveResumableScanTests.SecondResumeTokenPopulation };
     }
 
     // ================================ 2. the delegate nested-folder probe, with its real decision
@@ -293,14 +229,9 @@ public sealed class LiveEarlyReturnGuardTests
 
     /// <summary>
     /// How many guards each of these test methods holds - EXACT, so removing any single one fails.
-    /// The superseded-token test has two because it needs a chain still open after its SECOND
-    /// page; the delegate test has two because its probe can be missing as well as unlisted.
+    /// The delegate test has two because its probe can be missing as well as unlisted.
     /// </summary>
     [Theory]
-    [InlineData("LiveResumableScanTests.cs", "APagedScan_ReturnsExactlyWhatOneUnpagedScanReturns_WithNoDuplicates", 1)]
-    [InlineData("LiveResumableScanTests.cs", "APagedScan_ReportsWhichRungItResumedOn_SoTheSortQuestionIsAnsweredInPassing", 1)]
-    [InlineData("LiveResumableScanTests.cs", "AResumeWithAChangedQuestion_IsRefused_AndTheRefusalNamesWhatChanged", 1)]
-    [InlineData("LiveResumableScanTests.cs", "ASupersededToken_IsRefusedWithThePositionNeededToCarryOnWithoutIt", 2)]
     [InlineData("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 2)]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "SearchAlwaysAnswers_AndSaysWhetherItIsComplete", 1)]
@@ -386,27 +317,16 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     [Fact]
-    public void TheResumableScanGuardIsTheSharedHelper_AndTheDelegateGuardIsFedTheNestedPaths()
+    public void TheDelegateGuardIsFedTheNestedPaths()
     {
-        // One wrapper, and it adds nothing to the decision: the lines and the refusal are the
-        // shared helper's, so this file's tests of that helper cover what the live run prints.
-        string helper = SourceText.MemberBody(SourceLines("LiveResumableScanTests.cs"), "private IReadOnlyList<string> RequireResumeTokens(", "    ", "LiveResumableScanTests.cs");
-        Assert.Contains("LivePopulationCoverage.Require(", helper, StringComparison.Ordinal);
-        Assert.Contains("_fixture.Settings", helper, StringComparison.Ordinal);
-        Assert.Contains("_output.WriteLine", helper, StringComparison.Ordinal);
-
-        // And the delegate test hands the helper the decision this file exercises above, not a
-        // second opinion about which leaf matches count.
+        // The delegate test hands the helper the decision this file exercises above, not a second
+        // opinion about which leaf matches count.
         string delegateTest = string.Join(
             "\n", TestMethodBody("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName"));
         Assert.Contains("NestedPaths(matches)", delegateTest, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("LiveResumableScanTests.cs", "no rung was exercised")]
-    [InlineData("LiveResumableScanTests.cs", "no token to refuse")]
-    [InlineData("LiveResumableScanTests.cs", "no chain to supersede")]
-    [InlineData("LiveResumableScanTests.cs", "- the chain finished")]
     [InlineData("LiveStaleIndexRowTests.cs", "the locator assertion is skipped this run")]
     [InlineData("LiveDisconnectRecoveryTests.cs", "Outbox item(s) (or count unavailable) - not closing anything")]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "Outlook was healthy here; nothing transient to assert")]

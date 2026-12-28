@@ -497,7 +497,7 @@ public sealed class WsSqlBuilderTests
     /// Gap B1: the index tier's <c>from</c> predicate names BOTH sender columns. It named
     /// the address alone while <c>System.Message.FromName</c> sat in the SELECT list unused,
     /// so a name-fragment filter - which the tool description promises and which the
-    /// freshness sweep and the exhaustive scan have always honoured - matched nothing in the
+    /// freshness sweep has always honoured - matched nothing in the
     /// index and the answer was whatever the sweep window caught, reported as complete.
     /// </summary>
     [Fact]

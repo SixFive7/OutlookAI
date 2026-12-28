@@ -310,6 +310,36 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-28 - Q264, Q265 and Q268, Q223 at last, and Outlook counted as finished
+
+**What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended
+the pause of 2026-12-27 with *"resume all work"*.
+
+- **Q268 - may test runs start while a low-priority program fills the PC.** Another chat's program, running below normal
+  priority, held the PC at 99 % for hours, and by the 70 % limit of Q195 (e) no run started. Options: (a) the load check no
+  longer counts programs that run at low priority, the limits on processors and memory stay - recommended; (b) that program
+  is paused; (c) the tests wait. **His answer: (a)** - *"268\* and run our load as low prio as well where possible"*.
+- **Q264 - what happens to what a person types in the draft while Claude works.** Options: (a) the pane holds the answer and
+  asks, replace or keep - recommended; (b) the draft is locked meanwhile; (c) the answer replaces it, as in the released
+  version. **His answer is a way of his own:** *"once the ai returns, can we give it the new version (if there are any changes)
+  and ask the ai to account for these if that matches what it is doing. Then show a message in line of "incorporating changes
+  since last AI call". Then repeat until the answer the ai gives is based on a version not touched since the last call?"*
+  Decided on his behalf: the number of rounds has no limit, and Stop works in each; a round that fails leaves the draft as
+  the person has it; "Draft new email" hands over only what was typed after the press, because by Q262 the earlier text must
+  not come along.
+- **Q223 - a draft without a flash and without taking the keyboard.** The trials on Office LTSC 2021, his own version, gave
+  Word unseen in 24 of 24 fresh Outlooks. **His answer: (a)**, the "Message" page first and today's flash only when Outlook
+  refuses it, with each saved draft read back, the typed keys that landed in the To line and the replies to plain-text mail
+  that lost their quote repaired - *"223\* also, expect no future outlook updates. this repo can count on that. the entire
+  product line is end of life."* That last sentence is a rule for the whole repository, and stands in `AGENTS.md`.
+- **Q265 - what a tool does when its work takes longer than an app waits.** Options: (a) every call answers within 45 seconds,
+  with the result or with "still running" and a number, and one new tool fetches the result - recommended; (b) the work is
+  stopped at 45 seconds; (c) a start call and a result call per slow tool. **His answer: (a)** - *"265\* - should we expire the
+  results to prevent them getting stored in memory forever. discuss with me. Also, can we set these limits using the latest
+  version of registerai? what are these limits? does the 45 sec. match these?"* And: *"coordinate with browserai on the slow
+  tool call strategy. It might have different or better ideas. And I would like both programs to work the same."* How long a
+  result is kept, and the names both programs use, are open until he has answered and BrowserAI has been heard.
+
 ### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
 
 **What this is.** The maintainer's words, typed in the RegisterAI chat between 14:04 and 14:35, checked in that chat's own

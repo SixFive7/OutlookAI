@@ -242,6 +242,14 @@ run either script's `-SelfTest` here.
 - The non-live suite (`dotnet test --filter "Category!=Live"`) runs only on the build VM - next section. Tests marked `Category=Live` need Outlook and a mailbox: they run on the test VMs - the ones that need Exchange on the Exchange VM, `OutlookAI-Exchange` - and never on this workstation (Q116 (a), Mailbox Safety below).
 - Developer documentation: `McpServer/README.md`.
 
+## Classic Outlook gets no more updates
+
+**Expect no future Outlook or Office updates; everything here may count on that.** Decided by the maintainer 2026-12-28
+(Q223), in his words: *"expect no future outlook updates. this repo can count on that. the entire product line is end of
+life."* So what was measured on the Office versions this repository names stays true: build no provision for a later
+version, test against none, and weigh no choice by what an update might change. Several versions are still in use, so what
+differs between those that exist still counts.
+
 ## Shared code (Q154)
 
 **As a rule, no code is duplicated.** Decided by the maintainer 2026-11-17 (Q154), in his words:
@@ -328,6 +336,17 @@ guest saved and the lease released. Exit 0 pass, 1 a test or a safety proof fail
 not build or stage, 3 not tested, 4 refused; `summary.txt` in `.work\guest-live-runs\<run>\` says
 why. Run it in the background or with a timeout of an hour or more; like a build run, it waits while
 the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
+
+**A run cleans up after itself, on both runners** (2026-12-26, after runs had filled the disk;
+`Testbed/host/RunCopies.ps1` says why each rule is as it is). One that passed removes its copies of what
+its commit can make again - archives, package feed, payloads, add-in build, build trees - and keeps every
+log, result, TRX file, summary, screenshot and crash dump. One that failed or was not tested keeps
+everything for an hour, so look at it within that hour: **the next run in any checkout of this repository,
+yours or another agent's, clears the copies of every run that ended 60 minutes ago or more** (all checkouts
+since 2026-12-28). It never touches a run that still goes, nor a build tree that holds uncommitted work.
+So never delete a run's files by hand after it, and copy out of a run's folder what you still need of its
+build. `Testbed/host/Clear-RunCopies.ps1` does the same without a run, and says what would go when it has
+no `-Execute`; `-RepoPath <worktree> -KeepMinutes 0` clears a worktree whose work is done at once.
 
 **What stays on this workstation - this, and nothing else:**
 

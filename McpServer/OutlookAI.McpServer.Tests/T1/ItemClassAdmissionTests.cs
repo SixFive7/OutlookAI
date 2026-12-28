@@ -11,23 +11,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Gap B3, answered 2026-08-18: <b>the three search tiers admit the same item set, and item
+/// Gap B3, answered 2026-08-18: <b>the search tiers admit the same item set, and item
 /// class is not part of what any of them asks.</b>
 /// <para>
 /// The defect it closes was a product decision rather than a bug, which is why it needed an
-/// answer: the index tier required <c>System.Kind</c> to contain <c>email</c>, the freshness
-/// sweep filtered nothing, and the exhaustive COM scan filtered
-/// <c>PR_MESSAGE_CLASS like 'IPM.Note%'</c>. So one query gave three different answers
-/// depending on which engine reached the mail first, a meeting request the sweep returned
-/// today vanished once it was indexed, and the mode that exists FOR completeness was the
-/// only one that could not find a bounce report.
+/// answer: the index tier required <c>System.Kind</c> to contain <c>email</c> and the freshness
+/// sweep filtered nothing. So one query gave different answers depending on which tier reached the
+/// mail first, and a meeting request the sweep returned today vanished once it was indexed.
 /// </para>
 /// <para>
 /// WHAT IS PROVEN HERE AND WHAT IS NOT. The rule and both of its payload renderings are pure
 /// and pinned below, as is each tier's expression of it that can be read without Outlook:
-/// the DASL the scan sends, the SQL the index statement carries, the row admission that runs
-/// after it. What needs a real profile is that a meeting request or an NDR then actually
-/// comes back from all three - that is T2's job, and this suite deliberately does not claim
+/// the SQL the index statement carries and the row admission that runs after it. What needs a real profile is that a meeting request or an NDR then actually
+/// comes back from both - that is T2's job, and this suite deliberately does not claim
 /// it.
 /// </para>
 /// </summary>
@@ -172,30 +168,7 @@ public sealed class ItemClassAdmissionTests
     }
 
     /// <summary>
-    /// TIER 3 (exhaustive scan). The DASL it sends carries no class predicate at all once it
-    /// has anything else to restrict on - and where it has nothing, the predicate it emits
-    /// matches every class rather than one.
-    /// </summary>
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ExhaustiveTier_SendsNoClassPredicate()
-    {
-        string bounded = ExhaustiveDaslFilter.Build(
-            new[] { "factuur" },
-            new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc),
-            null,
-            ExhaustiveEngine.CiPhraseMatch);
-
-        Assert.DoesNotContain("IPM.", bounded, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("REPORT.", bounded, StringComparison.OrdinalIgnoreCase);
-
-        string unbounded = ExhaustiveDaslFilter.Build(null, null, null, ExhaustiveEngine.Like);
-        Assert.Contains(ExhaustiveDaslFilter.AdmitEveryClassClause, unbounded, StringComparison.Ordinal);
-        Assert.EndsWith(" like '%'", ExhaustiveDaslFilter.AdmitEveryClassClause, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// TIER 2 (freshness sweep) is the tier the other two were unified UP to: it has never
+    /// TIER 2 (freshness sweep) is the tier the index was unified UP to: it has never
     /// filtered by class, so the pin that matters is that the snapshot it produces now
     /// CARRIES the class, which is what makes a widened result set legible.
     /// </summary>

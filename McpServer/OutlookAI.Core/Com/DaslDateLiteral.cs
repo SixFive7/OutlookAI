@@ -5,9 +5,9 @@ namespace OutlookAI.Core.Com
 {
     /// <summary>
     /// THE one place a <see cref="DateTime"/> becomes a DASL (<c>@SQL=</c>) date literal.
-    /// The exhaustive-scan filter and the freshness sweep both come through here; before
-    /// this class they each carried their own copy of the format string, which is how the
-    /// same defect could ship twice and be fixed once.
+    /// Every DASL date restriction comes through here - the freshness sweep's and the hit
+    /// locator's; before this class each filter carried its own copy of the format string,
+    /// which is how the same defect could ship twice and be fixed once.
     /// <para>
     /// WHY THE SHAPE MATTERS. Outlook does NOT parse a DASL date literal in a fixed
     /// culture: "Outlook evaluates date-time values according to the time format, short
@@ -17,7 +17,7 @@ namespace OutlookAI.Core.Com
     /// a day-first machine every date whose DAY is 12 or lower - roughly 40% of days - was
     /// read with day and month TRANSPOSED, and the query silently answered about a
     /// different window. Measured on this machine (nl-NL, short date <c>d-M-yyyy</c>),
-    /// 2026-08-18: an exhaustive search bounded to 1-5 August returned 160 items received
+    /// 2026-08-18: a DASL restriction bounded to 1-5 August returned 160 items received
     /// between 8 January and 7 June and ZERO inside the requested window, because
     /// <c>08/01/2026</c> read as 8 January and <c>08/06/2026</c> as 8 June. The same query
     /// for 13-15 August was exact, because a day above 12 cannot be a month.

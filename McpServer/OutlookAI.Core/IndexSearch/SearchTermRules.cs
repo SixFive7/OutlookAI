@@ -4,21 +4,13 @@ using System.Globalization;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// What a search TERM may be, for every mode that answers a query: the index search
-    /// (<see cref="WsSqlBuilder"/>) and the exhaustive COM scan (<c>ExhaustiveDaslFilter</c>) both
-    /// validate their terms here, so a term one mode accepts the other accepts too, with the same
-    /// words when it refuses one. Each tier kept its own copy of these rules until the code-sharing
-    /// refactor's stage S6 (Q154); the copies differed only in how they refused a bare '*'.
+    /// What a search TERM may be: the index search (<see cref="WsSqlBuilder"/>) validates its terms
+    /// here.
     /// </summary>
     public static class SearchTermRules
     {
         /// <summary>
-        /// Longest accepted search term, in characters, for every mode.
-        /// <para>
-        /// It was two private 128s, one per tier. Raising either alone would have made indexed and
-        /// exhaustive search disagree about which terms are valid - a term accepted by one mode and
-        /// rejected by the other, for the same query, with nothing to notice it.
-        /// </para>
+        /// Longest accepted search term, in characters.
         /// </summary>
         public const int MaxTermLength = 128;
 

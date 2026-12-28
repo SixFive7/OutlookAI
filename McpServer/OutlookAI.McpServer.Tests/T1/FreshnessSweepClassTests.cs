@@ -26,7 +26,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// minutes to discover a wedged Outlook, and twice that before failing fast.
 /// </para>
 /// <para>
-/// So the sweep got a class of its own, exactly as the exhaustive scan already had one. THE
+/// So the sweep got a class of its own. THE
 /// WHOLE VALUE OF THAT IS THE PART THAT DID NOT MOVE, and "did not move" is the hardest kind
 /// of behaviour to notice losing: stretching a quick tool's detector changes nothing any
 /// other test observes, produces no error, and is only visible on a machine whose Outlook
@@ -78,7 +78,6 @@ public sealed class FreshnessSweepClassTests
     {
         HashSet<string> longClasses = new HashSet<string>(
             ComOperationClasses.HealthProbeOperations
-                .Concat(ComOperationClasses.ExhaustiveScanOperations)
                 .Concat(ComOperationClasses.FreshnessSweepOperations),
             StringComparer.Ordinal);
 
@@ -104,11 +103,11 @@ public sealed class FreshnessSweepClassTests
             $"these operations no longer reclaim a wedged Outlook in {ComOperationBudgets.OperationDeadlineMs} ms: "
             + string.Join(", ", stretched)
             + ". Every tool a user waits on keeps the ordinary hang detector - that is the entire reason the sweep "
-            + "and the exhaustive scan have classes of their own instead of a bigger shared number.");
+            + "has a class of its own instead of a bigger shared number.");
 
         // The loop really ran over the contract. A classification that swallowed everything
         // into the long sets would otherwise satisfy the assertion above by iterating zero
-        // times, which is the way an exhaustive check quietly stops being one.
+        // times, which is the way a complete check quietly stops being one.
         Assert.True(
             ordinary >= ContractOperations().Count - longClasses.Count,
             "the ordinary-class count must account for every contract method outside the long classes");
@@ -143,9 +142,6 @@ public sealed class FreshnessSweepClassTests
             DetectorFor(operation) < ComOperationBudgets.FreshnessSweepDeadlineMs,
             $"{operation} must not wait the freshness class's {ComOperationBudgets.FreshnessSweepDeadlineMs} ms before a "
             + "wedged Outlook is reclaimed");
-        Assert.True(
-            DetectorFor(operation) < ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            $"{operation} must not wait the exhaustive class's {ComOperationBudgets.ExhaustiveScanDeadlineMs} ms either");
 
         // And its own budget-free expiry still counts as a hang, which is what the short
         // detector is FOR. A tool that stopped counting would fail fast never.
@@ -203,11 +199,8 @@ public sealed class FreshnessSweepClassTests
         Assert.NotEqual(
             ComHostPolicy.DeadlineFor(ComHostOperationClass.Operation, null),
             ComHostPolicy.DeadlineFor(ComHostOperationClass.FreshnessSweep, null));
-        Assert.NotEqual(
-            ComHostPolicy.DeadlineFor(ComHostOperationClass.ExhaustiveScan, null),
-            ComHostPolicy.DeadlineFor(ComHostOperationClass.FreshnessSweep, null));
 
-        // Five classes, five distinct deadlines - the mechanism is a table, not a synonym.
+        // Four classes, four distinct deadlines - the mechanism is a table, not a synonym.
         long[] deadlines = Enum.GetValues<ComHostOperationClass>()
             .Select(c => ComHostPolicy.DeadlineFor(c, null))
             .ToArray();
@@ -222,7 +215,7 @@ public sealed class FreshnessSweepClassTests
     /// one can never degrade gracefully - the walk stops only once elapsed has passed it and
     /// then still has to serialize its answer, while the watchdog fires at <c>&gt;=</c> -
     /// and a caller budget EQUAL to its class deadline is read as a hang detector, which is
-    /// the breaker outage. Both were real: the first cost the exhaustive scan its documented
+    /// the breaker outage. Both were real: the first once cost a long scan its documented
     /// partial-results answer, the second is what blocked this change for a day.
     /// </para>
     /// </summary>
@@ -246,7 +239,8 @@ public sealed class FreshnessSweepClassTests
             + "shorter means the class buys nothing and should not exist");
 
         // Derived, not written twice. The return trip is reserved out of the outer budget,
-        // exactly as it is for the exhaustive scan.
+        // and it has to be there at all.
+        Assert.True(ComOperationBudgets.ResultReturnHeadroomMs > 0);
         Assert.Equal(
             MailService.SweepBudgetMs - ComOperationBudgets.ResultReturnHeadroomMs,
             MailService.SweepWorkBudgetMs);
@@ -263,29 +257,6 @@ public sealed class FreshnessSweepClassTests
         Assert.Equal(
             MailService.SearchBudgetMs + ComOperationBudgets.ResultReturnHeadroomMs,
             ComOperationBudgets.FreshnessSweepDeadlineMs);
-    }
-
-    /// <summary>
-    /// The exhaustive scan is untouched by all of this - its class, its deadline and its
-    /// relationship to the ordinary one are exactly what they were.
-    /// <para>
-    /// Deliberate, and stated here as well as in <c>BudgetCompositionTests</c>: 615 s is the
-    /// subject of a measurement that has never been run on either machine, and moving it to
-    /// make room for the sweep would have destroyed what that measurement is meant to
-    /// inform. The freshness class is what made moving it unnecessary.
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void TheExhaustiveScanClass_IsUnchangedByTheFreshnessSplit()
-    {
-        Assert.Equal(615_000, ComOperationBudgets.ExhaustiveScanDeadlineMs);
-        Assert.Equal(
-            ComHostOperationClass.ExhaustiveScan,
-            ComOperationClasses.ClassOf(nameof(IOutlookSession.ExhaustiveScan)));
-        Assert.Equal(
-            ComOperationBudgets.ExhaustiveScanDeadlineMs,
-            (int)DetectorFor(nameof(IOutlookSession.ExhaustiveScan)));
-        Assert.True(ComOperationBudgets.ExhaustiveScanDeadlineMs > ComOperationBudgets.OperationDeadlineMs);
     }
 
     /// <summary>
@@ -322,7 +293,7 @@ public sealed class FreshnessSweepClassTests
     }
 
     /// <summary>
-    /// The three long-class sets are disjoint and every name in them is really on the
+    /// The two sets are disjoint and every name in them is really on the
     /// contract. Written with <c>nameof</c>, so a rename breaks the build there - but a
     /// DELETION would leave a set naming a method that no longer exists, and the fallback is
     /// silent, so the operation would quietly change class.
@@ -335,7 +306,6 @@ public sealed class FreshnessSweepClassTests
         string[][] sets =
         {
             ComOperationClasses.HealthProbeOperations.ToArray(),
-            ComOperationClasses.ExhaustiveScanOperations.ToArray(),
             ComOperationClasses.FreshnessSweepOperations.ToArray(),
         };
 

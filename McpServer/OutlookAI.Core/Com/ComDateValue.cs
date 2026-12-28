@@ -46,10 +46,8 @@ namespace OutlookAI.Core.Com
         /// <c>ReceivedTime</c> the raw value equalled the opened item's own local
         /// <c>ReceivedTime</c> (13:44:18 for an item received 11:44:18Z) on both stores read;
         /// under <c>urn:schemas:httpmail:datereceived</c> the same folder's rows read in UTC
-        /// (11:44:18). The exhaustive scan adds the explicit name first, so treating every table
-        /// value as UTC put its resume cursor one offset LATE east of UTC - which re-admitted a
-        /// row the cursor's tie set does not suppress, and produced a duplicate on that run - and
-        /// one offset EARLY west of it, which skips mail and calls the scan complete.
+        /// (11:44:18). Treating every table value as UTC therefore puts one read under the explicit
+        /// name an offset LATE east of UTC and an offset EARLY west of it.
         /// </para>
         /// </summary>
         public static DateTime? FromTableValue(object? value)

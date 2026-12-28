@@ -93,9 +93,7 @@ namespace OutlookAI.Core.IndexSearch
         /// excludes (<see cref="IndexQuery.ExcludedStorePrefixes"/>, Q113).
         /// <para>
         /// It no longer counts message rows dropped for their item class, because no search
-        /// drops any (gap B3). It is the index tier's half of the counter the exhaustive
-        /// scan reports as <c>exhaustive.rowsDropped</c> - one counter shape across tiers -
-        /// and since 2026-08-18 it reaches the payload as <c>index.rowsDropped</c> instead
+        /// drops any (gap B3). Since 2026-08-18 it reaches the payload as <c>index.rowsDropped</c> instead
         /// of dying here.
         /// </para>
         /// <para>

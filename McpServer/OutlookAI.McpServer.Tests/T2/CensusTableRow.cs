@@ -303,7 +303,7 @@ public static class CensusTableRow
     /// <para>
     /// The probe said it on 2026-10-03 (QUESTIONS.md Q11): the zone follows the spelling the
     /// column was added under - local wall time under <c>ReceivedTime</c>, the census's first
-    /// spelling, and UTC under <c>urn:schemas:httpmail:datereceived</c>. The exhaustive scan
+    /// spelling, and UTC under <c>urn:schemas:httpmail:datereceived</c>. The product
     /// passed its spelling from then on; the census kept the one-argument reading, which takes
     /// every value as UTC, until 2026-12-21. Every value at both ends of every comparison came
     /// through this one method, so two censuses still agreed with each other; what was off by

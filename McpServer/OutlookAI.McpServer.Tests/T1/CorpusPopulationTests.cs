@@ -915,22 +915,14 @@ public sealed class CorpusPopulationTests
         // appointment is a search hit exactly as a mail is.
         Assert.InRange(items + attachments, 2, HubSearchRowCeiling);
 
-        // LiveResumableScanTests: the unpaged control is top 100 and must be "complete"; the paged
-        // run is pages of 2 and the superseded-token test needs a THIRD page to exist.
+        // Room below one page of 100 for the drafts other tests leave in the hub mid-run.
         Assert.InRange(items, 5, 100 - 20);
-
-        // LiveExhaustiveSearchTests: ranked[0] - the most frequent clean term - is searched with
-        // top 100 and must not truncate.
-        List<ComWalkedItem> walk = Walk(hub);
-        string top = HubCorpus.RankedCleanTerms(walk)[0];
-        Assert.InRange(walk.Count(i => HubCorpus.WordRegex(top).IsMatch(HubCorpus.TextOf(i))), 1, 100);
     }
 
     [Fact]
-    public void TheHubOffersTheOracleAndTheExhaustiveTestsTheirTerms()
+    public void TheHubOffersTheOracleItsTerms()
     {
-        // LiveCompletenessOracleTests wants at least three clean terms; LiveExhaustiveSearchTests
-        // at least two, and a folder holding matches of the most frequent one.
+        // LiveCompletenessOracleTests wants at least three clean terms, the rarest of them in some mail.
         List<ComWalkedItem> walk = Walk(Hub());
         IReadOnlyList<string> ranked = HubCorpus.RankedCleanTerms(walk);
         Assert.True(ranked.Count >= 3, $"only {ranked.Count} clean terms");
@@ -982,8 +974,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheUndatedVocabulary_AndEverythingADatedItemCarries_NeverMeet()
     {
-        // The live tests that derive terms from the hub's MAIL - the oracle, the exhaustive known
-        // answer, the subject/body separation - compare against ground truth drawn from received
+        // The live tests that derive terms from the hub's MAIL - the oracle and the subject/body
+        // separation - compare against ground truth drawn from received
         // mail only. An undated row carrying one of those terms would be a hit that ground truth
         // cannot contain; a dated item carrying an undated word would be the reverse. So the two
         // vocabularies are disjoint as SUBSTRINGS, in both directions, against every text a dated

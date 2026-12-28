@@ -10,20 +10,13 @@
         dated roughly now. That was true of the run it was written for and is false of the corpus
         it actually measured;
       * the store display name, which was hard-coded twice, is now a parameter;
-      * the one-folder scan's folder, hard-coded 'Inbox', is now -ScanFolder (2026-10-03, D101
-        follow-up). A store with no Inbox of its own - Corpus A on OutlookAI-Indexed, whose mail
-        sits in the corpus builder's stand-ins (OutlookAI-Corpus-Folder-6 for the Inbox) - has
-        nothing for 'Inbox' to name, and the scan then measures a refusal, not a folder;
       * its stdio client, which is Testbed/guest/McpStdioClient.ps1 since 2026-11-18 (Q154), the
         one the guest scripts share and the shape this script proved: the same requests under the
         same ids, every line sent and read in -OutFile as before, and a server that has not exited
         20 s after its input closed still killed;
-      * the store and the one-folder scan's folder are addressed by ID (2026-11-20). list_folders and
-        search refuse 'store', and search 'folder', since stores and folders became addressed by ID,
-        so the folder inventory and both scans measured a refusal. -Store is now looked up through
-        list_accounts, by display name, and -ScanFolder through list_folders, by its path in that
-        store; the calls pass store_id and folder_id, and a name that matches no store or folder, or
-        more than one, is written down and leaves the scans that need it unrun.
+      * the store is addressed by ID (2026-11-20): -Store is looked up through list_accounts, by display
+        name, and a name that matches no store, or more than one, is written down;
+      * its two full scans are gone with the search mode they measured (question 260, 2026-12-26).
 
     WHERE IT MEANS WHAT IT SAYS (2026-10-03, D101 follow-up). Its sweeps are UNSCOPED freshness
     sweeps, and a sweep reads each store's default folders from that store's INDEX FRONTIER
@@ -46,15 +39,11 @@
         1,612 items across four folders - enough that the 200-per-folder cap engages and
         `item_cap_unsorted` is raised. That is the shape a sweep budget has to survive.
       * the COM host's frame high-water, before and after, off outlook_health.
-      * two exhaustive scans, both with a term matching nothing so the scan runs to its budget
-        rather than stopping early at the result cap: one folder, then the whole store over a
-        365-day window.
 
     WHAT IT PRODUCED, 2026-08-19, so a re-run can be compared rather than merely read:
       sweeps      13,624 / 11,818 / 10,652 / 11,889 ms, itemsSeen 758 on all four
       frame       572 bytes at start, 10,734,599 bytes after the sweeps (limit 67,108,864)
       index       perStore = Outlook Data File False   <- the store is OUT of the index, as intended
-      scans       Inbox-only 1 folder; whole-store 365d 10 folders; neither timed out
 
     Output is JSON Lines at -OutFile with `###` marker lines a human reads. It is measurement data
     about one machine: it belongs in the gitignored fixtures directory, never in this repository.
@@ -65,7 +54,6 @@ param(
     [string]$ServerExe = 'C:\OutlookAI-Q5\server\OutlookAI.McpServer.exe',
     [string]$OutFile   = 'C:\OutlookAI-Q5\measure.jsonl',
     [string]$Store     = 'Outlook Data File',
-    [string]$ScanFolder = 'Inbox',
     [int]$ReplyTimeoutSeconds = 600
 )
 
@@ -118,8 +106,7 @@ try {
     Add-Content -Path $OutFile -Value "### COM connected: $ok"
     NoteHealth (Call -Id 9 -Tool 'outlook_health' -CallArgs @{} -Label 'baseline') 'start'
 
-    # Stores and folders are addressed by ID: list_folders and search refuse a name. The store is the one
-    # list_accounts calls -Store, and the one-folder scan's folder the one at -ScanFolder's path in it.
+    # Stores are addressed by ID: list_folders refuses a name. The store is the one list_accounts calls -Store.
     $storeId = $null
     $acc = Call -Id 8 -Tool 'list_accounts' -CallArgs @{} -Label 'store inventory'
     try {
@@ -128,7 +115,6 @@ try {
         Add-Content -Path $OutFile -Value ("### STORE : '{0}' names {1} store(s)" -f $Store, $named.Count)
     } catch { Add-Content -Path $OutFile -Value '### STORE : unreadable' }
 
-    $folderId = $null
     if ($storeId) {
         $fl = Call -Id 10 -Tool 'list_folders' -CallArgs @{ store_id = $storeId } -Label 'folder inventory'
         try {
@@ -136,9 +122,6 @@ try {
             foreach ($f in ($d.stores[0].folders | Where-Object { $_.items -gt 0 })) {
                 Add-Content -Path $OutFile -Value ("### FOLDER : {0} items={1} unread={2}" -f $f.path, $f.items, $f.unread)
             }
-            $scanFolders = @($d.stores[0].folders | Where-Object { $_.path -eq $ScanFolder })
-            if ($scanFolders.Count -eq 1) { $folderId = $scanFolders[0].folderId }
-            Add-Content -Path $OutFile -Value ("### SCAN FOLDER : '{0}' is {1} folder(s) of the store" -f $ScanFolder, $scanFolders.Count)
         } catch { Add-Content -Path $OutFile -Value '### FOLDER : unreadable' }
     }
 
@@ -152,32 +135,6 @@ try {
     NoteSweep (Call -Id 23 -Tool 'search' -CallArgs @{ query = 'zzzznomatch'; top = 20 } -Label 'sweep, term matching nothing') 23
 
     NoteHealth (Call -Id 30 -Tool 'outlook_health' -CallArgs @{} -Label 'after sweeps') 'after-sweeps'
-
-    # Scan throughput: a term matching nothing, so the scan runs to its budget rather than
-    # stopping early at the result cap.
-    # An exhaustive search needs a bound: a folder, or a date. Both shapes are measured, because
-    # they stress different things - one folder's rows against the whole store's folder walk.
-    $scans = @(
-        @{ id = 40; label = "exhaustive, $ScanFolder only, no match"; scope = $folderId; args = @{ query = 'zzzznomatch'; folder_id = $folderId; include_subfolders = $false; exhaustive = $true; top = 100 } },
-        @{ id = 41; label = 'exhaustive, whole store, 365-day window'; scope = $storeId; args = @{ query = 'zzzznomatch'; store_id = $storeId; after = '2025-08-19'; exhaustive = $true; top = 100 } }
-    )
-    foreach ($sc in $scans) {
-        if (-not $sc.scope) {
-            Add-Content -Path $OutFile -Value ("### SCAN {0} : not run - no one store or folder for its scope (STORE and SCAN FOLDER above)" -f $sc.id)
-            continue
-        }
-        $r = Call -Id $sc.id -Tool 'search' -CallArgs $sc.args -Label $sc.label
-        try {
-            $d = $r.result.content[0].text | ConvertFrom-Json
-            $e = $d.exhaustive
-            if ($null -eq $e) {
-                Add-Content -Path $OutFile -Value ("### SCAN {0} : no exhaustive block - {1}" -f $sc.id, ($d.error.message))
-            } else {
-                Add-Content -Path $OutFile -Value ("### SCAN {0} : foldersScanned={1} foldersSkipped={2} rowsDropped={3} timedOut={4} truncated={5} gaps={6}" -f `
-                    $sc.id, $e.foldersScanned, $e.foldersSkipped, $e.rowsDropped, $e.timedOut, $e.truncated, ($e.coverageGaps -join ','))
-            }
-        } catch { Add-Content -Path $OutFile -Value ("### SCAN {0} : unreadable" -f $sc.id) }
-    }
 
     NoteHealth (Call -Id 50 -Tool 'outlook_health' -CallArgs @{} -Label 'final') 'final'
 }

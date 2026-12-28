@@ -27,7 +27,7 @@ public static class LiveCollections
     /// <summary>Search/read round trips, health, freshness and the sweep cache.</summary>
     public const string Phase2 = "LivePhase2";
 
-    /// <summary>Exhaustive and resumable scans, show-me, the UI search backend, the sort probe.</summary>
+    /// <summary>Search scope on subject and body, show-me, the UI search backend, the sort probe.</summary>
     public const string Phase3 = "LivePhase3";
 
     /// <summary>Draft creation, HTML drafts, signatures on drafts, update/discard.</summary>

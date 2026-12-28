@@ -223,10 +223,8 @@ public sealed class SweepSortMutationTests
 
     /// <summary>
     /// And a date that IS there is read through the ONE shared table helper, which takes an
-    /// unspecified kind as already-UTC. Reading it as local instead moves a resumed
-    /// exhaustive scan's inclusive "at or before" bound EARLIER by the machine's offset,
-    /// which skips the mail in that window and still reports the scan complete - in the one
-    /// mode a caller picks because completeness matters.
+    /// unspecified kind as already-UTC. Reading it as local instead is wrong by
+    /// the machine's whole offset, and nothing in the value says so.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]

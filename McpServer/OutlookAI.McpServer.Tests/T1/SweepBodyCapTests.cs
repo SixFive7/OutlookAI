@@ -303,11 +303,11 @@ public sealed class SweepBodyCapTests
         SearchOutcome perItem = itemService.Search(Request("needle"));
 
         Assert.True(budget.Sweep!.BodyBudgetExhausted);
-        Assert.Contains(budget.Advice!, a => a.Contains("narrow the search with store, folder or 'after'", StringComparison.Ordinal));
+        Assert.Contains(budget.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
 
         Assert.Null(perItem.Sweep!.BodyBudgetExhausted);
         Assert.Contains(perItem.Advice!, a => a.Contains("body_offset", StringComparison.Ordinal));
-        Assert.DoesNotContain(perItem.Advice!, a => a.Contains("narrow the search with store, folder or 'after'", StringComparison.Ordinal));
+        Assert.DoesNotContain(perItem.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -416,8 +416,8 @@ public sealed class SweepBodyCapTests
     [Trait("TimeZone", "Machine")]
     public void ALiveHitPrintsItsFolder_AsAnIndexHitDoes_TheWholePath_AndItsOwnNameOnlyWhenThePathIsUnknown()
     {
-        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep, the
-        // exhaustive scan or the conversation walk printed only its folder's own name - "Projects" for mail an
+        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep or
+        // the conversation walk printed only its folder's own name - "Projects" for mail an
         // index hit shows as "Inbox/Projects". The producer hands up the path its walk knows (or read's
         // reading of Outlook's FolderPath); a hit shows the folder's own name only when no path came with it.
         ComMailBrief withPath = new ComMailBrief(
