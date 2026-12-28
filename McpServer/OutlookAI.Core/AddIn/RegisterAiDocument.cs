@@ -96,11 +96,9 @@ namespace OutlookAI.Core.AddIn
             string harness,
             string name,
             string? path,
-            string? config,
             RegisterAiEntry before,
             string? action,
             RegisterAiEntry after,
-            string? said,
             IReadOnlyList<RegisterAiAdvice> advice,
             string? manual,
             string? error)
@@ -108,11 +106,9 @@ namespace OutlookAI.Core.AddIn
             Harness = harness;
             Name = name;
             Path = path;
-            Config = config;
             Before = before;
             Action = action;
             After = after;
-            Said = said;
             Advice = advice;
             Manual = manual;
             Error = error;
@@ -127,9 +123,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The app's program RegisterAI used, or null when it found none.</summary>
         public string? Path { get; }
 
-        /// <summary>The file the entry lives in, or would.</summary>
-        public string? Config { get; }
-
         /// <summary>The entry before anything ran; for <c>status</c>, the answer.</summary>
         public RegisterAiEntry Before { get; }
 
@@ -138,9 +131,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The entry as it was read back; for <c>status</c>, the same as <see cref="Before"/>.</summary>
         public RegisterAiEntry After { get; }
-
-        /// <summary>What the app printed while it wrote.</summary>
-        public string? Said { get; }
 
         /// <summary>What a person still has to do or know.</summary>
         public IReadOnlyList<RegisterAiAdvice> Advice { get; }
@@ -182,12 +172,6 @@ namespace OutlookAI.Core.AddIn
         {
             return new RegisterAiProblem(
                 "it did not understand what this OutlookAI asked, so the two do not belong together. Running the OutlookAI installer again puts the right RegisterAI there", log);
-        }
-
-        /// <summary>Put into a sentence, in both texts.</summary>
-        internal RegisterAiProblem Said(string before, string after = "")
-        {
-            return new RegisterAiProblem(before + Text + after, before + Log + after);
         }
 
         /// <summary>With what a run printed around it: in the log always, for a person only where the two texts are one.</summary>
@@ -422,11 +406,9 @@ namespace OutlookAI.Core.AddIn
                 harness,
                 string.IsNullOrEmpty(name) ? harness : name!,
                 JsonTree.Text(result, "harnessPath"),
-                JsonTree.Text(result, "config"),
                 before,
                 JsonTree.Text(result, "action"),
                 after,
-                JsonTree.Text(result, "said"),
                 advice,
                 JsonTree.Text(result, "manual"),
                 JsonTree.Text(result, "error"));

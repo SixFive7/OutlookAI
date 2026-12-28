@@ -186,23 +186,10 @@ if ($supportedRaw -and $issVersions) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 5. .NET runtime download page.
-#    McpRegistrationService.DotnetRuntimeDownloadUrl == Installer.iss ServerRuntimeManualUrl.
-#    Both send a user whose server has no runtime to the same page, one from setup and one from
-#    Settings, when setup could not put the private copy in place (Q172).
+# 5. Retired 2026-12-28. It held the address of the runtime's download page in the add-in to the one in
+#    Installer.iss. The add-in's was used by nothing: the texts that send a person there are setup's. #8
+#    still holds that one to the page of the server's .NET.
 # ---------------------------------------------------------------------------------------------
-$script:Checks++
-$csUrl = Get-Pinned 'Services/McpRegistrationService.cs' `
-    'DotnetRuntimeDownloadUrl\s*=\s*"([^"]+)"' 'runtime download URL (McpRegistrationService.cs)'
-$issUrl = Get-Pinned 'Installer.iss' `
-    '(?m)^\s*#define\s+ServerRuntimeManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
-if ($csUrl -and $issUrl) {
-    if ($csUrl -cne $issUrl) {
-        Fail "runtime download URL" "McpRegistrationService.DotnetRuntimeDownloadUrl is '$csUrl' but Installer.iss ServerRuntimeManualUrl is '$issUrl'. One of the two places that tell a user where to get the runtime is now pointing somewhere else."
-    } else {
-        Pass "runtime download URL" $csUrl
-    }
-}
 
 # ---------------------------------------------------------------------------------------------
 # 6. Retired 2026-12-28. It held the words of outlook_health's registration.status to the ones both
@@ -230,7 +217,7 @@ if ($csUrl -and $issUrl) {
 #        ServerDotnetRuntime.FolderName - the folder setup fills, seen from {app}\McpServer - and
 #        AppHostDotNetSearch must look there first;
 #      * Installer.iss's [UninstallDelete] must delete that folder, in {localappdata}\OutlookAI;
-#      * and the manual download page both #5's copies name must be that major's.
+#      * and the manual download page setup names must be that major's.
 #    And that search is the INSTALLED server's alone (2026-11-20). The group that sets it must also say
 #    '$(SelfContained)' != 'true', so that a self-contained publish - the test guests' copy, from
 #    Testbed/host/Publish-GuestPayload.ps1, whose runtime sits beside it - keeps the default search:
@@ -254,8 +241,10 @@ $relativeDotnet = Get-Pinned 'McpServer/Directory.Build.props' `
     '<AppHostRelativeDotNet>([^<]+)</AppHostRelativeDotNet>' 'apphost runtime folder (McpServer/Directory.Build.props)'
 $dotnetSearch = Get-Pinned 'McpServer/Directory.Build.props' `
     '<AppHostDotNetSearch>([^<]+)</AppHostDotNetSearch>' 'apphost runtime search (McpServer/Directory.Build.props)'
+$issUrl = Get-Pinned 'Installer.iss' `
+    '(?m)^\s*#define\s+ServerRuntimeManualUrl\s+"([^"]+)"' 'runtime download URL (Installer.iss)'
 $uninstallText = Read-Source 'Installer.iss'
-if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $relativeDotnet -and $dotnetSearch -and $null -ne $uninstallText -and $csUrl -and $issUrl) {
+if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $relativeDotnet -and $dotnetSearch -and $null -ne $uninstallText -and $issUrl) {
     $major = $runtimeVersion.Split('.')[0]
     $problems = @()
     if ($serverTfm -ne $major -or $comHostTfm -ne $major) {
@@ -272,8 +261,8 @@ if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $r
         $problems += "Installer.iss's [UninstallDelete] does not delete {localappdata}\OutlookAI\${runtimeFolder}: an uninstall would leave the private runtime behind."
     }
     $page = 'https://dotnet.microsoft.com/download/dotnet/' + $major + '.0'
-    if ($csUrl -cne $page) {
-        $problems += "the manual download page is '$csUrl', not '$page', the page of .NET $major."
+    if ($issUrl -cne $page) {
+        $problems += "the manual download page is '$issUrl', not '$page', the page of .NET $major."
     }
     # The one group that sets the search: the server's, and never a self-contained publish's.
     $propsText = Read-Source 'McpServer/Directory.Build.props'

@@ -426,16 +426,6 @@
   uninstaller can stand still for up to about 212 s without a text that says why, and the log's sentence for exit code 22 says
   something is not installed also when another pass did not finish in time.
 
-- [ ] **Texts and code around the AI apps that the review found needless or out of date.** `outlook_health`'s
-  `registration.status` is about Claude Code alone and reads `absent` for a server that Codex started. Setup does not
-  say at an install that the apps run every tool without asking; README and Settings do. Outdated comments:
-  `AddInServerContract`, `McpClientReconcileResult.Reading`, `McpRegistrationHealthView`, `_preferredCommand` and
-  `_resolvedServerPath`. No caller or no use: `SettingsDialog.RefreshIfOpen`, `TryWriteAtomically`'s `keepBackup`,
-  `RegisterAiProblem.Said(...)`, `RegisterAiResult.Said` and `.Config`. Twice: `Blank`, and `ReadAppString` beside
-  `McpClientRegistrar.InstalledDirectory`. Simpler: the two `usUninstall` blocks in `CurUninstallStepChanged`, the try
-  and catch around `ReconcileClients` in `ThisAddIn`, the two flags for a reading before the Settings window has a
-  handle, and `Reconcile`'s eleven arguments.
-
 - [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
   refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or
   Codex chat that is open across the update, and its next mail call; a server or chat that starts while setup copies;
