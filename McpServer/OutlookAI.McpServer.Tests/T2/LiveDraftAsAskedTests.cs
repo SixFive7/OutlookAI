@@ -13,8 +13,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// A saved draft is the draft that was asked for (question 223 (a), 2026-12-28): one that reads back differently is an error
-/// that names what differs (<see cref="DraftReadBack"/>); keys a person types in Outlook at that moment leave no trace in it
-/// (<see cref="DraftBefore"/>); a draft that is open is changed in its window, which stays open with what a person typed
+/// that names what differs (<see cref="DraftReadBack"/>); keys a person types in Outlook at that moment stay his; a draft that is open is changed in its window, which stays open with what a person typed
 /// there; and an update that fails leaves that window as it was. No draft shows a window that was not asked for, the first in
 /// an Outlook with no window included (<see cref="ComposeSurface.LoadWordUnseen"/>). T1 pins the comparisons and the order of
 /// the steps; only Outlook can show that it stores, types and shows as they expect.
@@ -208,7 +207,6 @@ public sealed class LiveDraftAsAskedTests
             Windowed();
             string source = AMailToMyself("typing-source");
             IntPtr window = OutlookWindowReadings.Take(_fixture.RunMarker).First(f => f.Visible && !f.Minimized && f.Kind == "main").Handle;
-            int logged = AuditLines.Count(AuditLog.EffectiveLogPath);
             for (int round = 1; round <= 3; round++)
             {
                 foreach (string kind in new[] { "new", "reply", "forward" })
@@ -225,10 +223,6 @@ public sealed class LiveDraftAsAskedTests
                     AssertInOrder(kind, LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft.EntryId), revised, SignatureWord);
                 }
             }
-
-            int restored = AuditLines.After(AuditLog.EffectiveLogPath, logged).Count(l => l.Contains(" recipientsRestored=\"", StringComparison.Ordinal));
-            _output.WriteLine("drafts whose recipients had to be put right: " + restored.ToString(CultureInfo.InvariantCulture) + " of 18 calls");
-            Assert.True(restored > 0, "no typed key reached a draft's To line, so nothing here shows that it is taken out");
         }
         finally
         {
@@ -297,9 +291,8 @@ public sealed class LiveDraftAsAskedTests
 
     /// <summary>
     /// A draft the person has open belongs to him: the recipient, the subject and the text he typed there and did not save
-    /// yet are no stray keys, so an update takes nothing of them out and does not call the draft wrong for them. The first
-    /// recipient is typed key by key into the To line of the window, as only a person's is: in a hidden draft the same keys
-    /// are the stray ones that are taken out.
+    /// yet stay, and the draft is not called wrong for them. The first
+    /// recipient is typed key by key into the To line of the window, as only a person's is.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -317,7 +310,6 @@ public sealed class LiveDraftAsAskedTests
             _ = Service.UpdateDraft(open, importance: "high", display: true);
             Assert.True(TypedInTheWindow(open, " typed once", "Zelf getypt. "), "no window shows the draft");
             TypeInTheToLine(open);
-            int logged = AuditLines.Count(AuditLog.EffectiveLogPath);
 
             // A new text takes the place of his, as it always did; his recipient and his subject stay.
             string revised = Token("new", "revised");
@@ -336,8 +328,6 @@ public sealed class LiveDraftAsAskedTests
             AssertInOrder("new", html, "zelfgetypt" + _fixture.RunMarker, signature: null);
             AssertInOrder("new", html, revised, signature: null);
             Assert.DoesNotContain(SignatureWord, html, StringComparison.Ordinal);
-            Assert.DoesNotContain(
-                AuditLines.After(AuditLog.EffectiveLogPath, logged), l => l.Contains(" recipientsRestored=\"", StringComparison.Ordinal));
         }
         finally
         {
@@ -412,7 +402,7 @@ public sealed class LiveDraftAsAskedTests
             Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker), "no window shows the draft");
             _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow(outlook) ? "ended with it" : "runs on"));
             Windowed();
-            MailMessage stored = Service.Read(open);
+            ReadOutcome stored = Service.Read(open);
             Assert.Equal(subject, stored.Subject);
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open);
             AssertInOrder("new", html, revised, SignatureWord);
@@ -593,6 +583,7 @@ public sealed class LiveDraftAsAskedTests
     private void Typing(Q149ForegroundHolder person, IntPtr window, string step, Action call)
     {
         Assert.True(Q149ForegroundHolder.BringForward(window), step + ": Outlook's window did not come to the foreground, so nobody could type in it");
+        int typed = 0;
         person.StartTyping(TypingIntervalMs, window);
         try
         {
@@ -605,7 +596,10 @@ public sealed class LiveDraftAsAskedTests
             (int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo)? keys = person.StopTyping();
             _output.WriteLine(step + ": " + (keys?.Sent ?? 0).ToString(CultureInfo.InvariantCulture) + " keys typed, "
                 + (keys?.Skipped ?? 0).ToString(CultureInfo.InvariantCulture) + " held back for " + (keys?.SkippedTo ?? "nobody"));
+            typed = keys?.Sent ?? 0;
         }
+
+        Assert.True(typed > 0, step + ": nobody typed while the call ran, so nothing here says where his keys go");
     }
 
     /// <summary>A draft through the product: tagged, in the hub, to nobody but the hub, and shown to nobody.</summary>

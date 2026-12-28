@@ -4634,7 +4634,6 @@ namespace OutlookAI.Core.Services
                     ("composeSurface", created.BodyPlacedViaWordEditor
                         ? (created.ComposeSurfacePromoted ? "wordEditorPromoted" : "wordEditor")
                         : "htmlFallback"),
-                    ("recipientsRestored", CountOrNothing(created.RecipientsRestored)),
                     ("composeSurfaceError", created.BodyPlacedViaWordEditor ? null : created.ComposeSurfaceError),
                     ("bodyFormat", body.FormatName),
                     ("displayed", created.Displayed ? "true" : "false"),
@@ -5412,7 +5411,6 @@ namespace OutlookAI.Core.Services
                     ("changed", updated.ChangedFields.Count > 0 ? string.Join("+", updated.ChangedFields) : "none"),
                     ("bodyFormat", body?.FormatName),
                     ("bodyPlacement", updated.BodyReplaced ? (updated.BodyPlacedViaWordEditor ? "wordEditor" : "html") : null),
-                    ("recipientsRestored", CountOrNothing(updated.RecipientsRestored)),
                     ("signature", updated.SignatureOverrideName),
                     ("signatureRemoved", updated.SignatureOutcome?.Removed?.ToString().ToLowerInvariant()),
                     ("attachmentsAdded", CountOrNothing(updated.AttachmentsAdded.Count)),

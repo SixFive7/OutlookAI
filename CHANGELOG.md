@@ -1785,25 +1785,26 @@ published under the MIT License and stay under it.
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
 - 🔧 **An assistant's draft that is not opened for you shows no window, also when Outlook has none.**
-  OutlookAI writes every draft in a compose window it does not show. An Outlook with no window of its
-  own, such as one OutlookAI started, lends that window no editor, because it has not loaded Word.
-  v3.1.0.325 gets it by activating the draft's window, which then stood on screen for 130 to 650 ms,
-  with every draft: 50 of 50 measured on Office LTSC 2024. The maintainer asked for a way that takes
-  no focus and does not flash (question 223). Outlook's own Message page loads Word with nothing
-  shown, so the first draft after each start of such an Outlook is opened once with that page, closed
-  without saving, and opened again to be written. Every later draft in that Outlook has its editor
-  straight away, from every chat, and while Outlook has a window open nothing of this is needed.
-  Measured on Office LTSC 2024 with the page on a mail that was thrown away: Word loaded in 8 of 8
-  fresh starts, after 0.4 to 8.1 seconds, no window showed, and a person's own program stayed in
-  front all the time, also where Windows let any program come forward; the activated window took his
-  keyboard for 1.3 and 1.5 seconds there. The page never stays in a draft that is kept: Outlook sends
-  such a mail as plain text with a `winmail.dat`, 72 of 72 read at the test machine's mail server, so
-  that everyone without Outlook would have missed the formatting, the links and the signature's
-  picture. Outlook does not notice an edit made in a window it never activated, so OutlookAI changes
-  the open mail before it saves and closes it: the mail's importance is set to another value and
-  back. When the page gives no editor, or Outlook refuses one later, that one draft's window is
-  activated after all. Which Outlook has loaded Word is recorded for all of a user's chats under a
-  shared lock, so those that draft at the same moment load it once.
+  OutlookAI writes every draft in a compose window it does not show. An Outlook with no window of
+  its own, such as one OutlookAI started, lends that window no editor, because it has not loaded
+  Word. v3.1.0.325 gets it by activating the draft's window, which then stood on screen for 130 to
+  650 ms, with every draft: 50 of 50 measured on Office LTSC 2024. The maintainer asked for a way
+  that takes no focus and does not flash (question 223). Outlook's own Message page loads Word with
+  nothing shown, so the first draft after each start of such an Outlook is opened once with that
+  page, closed without saving, and opened again to be written. Every later draft in that Outlook has
+  its editor straight away, from every chat, and while Outlook has a window open nothing of this is
+  needed. Measured on Office LTSC 2024 with the page on a mail that was thrown away: Word loaded in
+  8 of 8 fresh starts, after 0.4 to 8.1 seconds, no window showed, and a person's own program stayed
+  in front all the time, also where Windows let any program come forward; the activated window took
+  his keyboard for 1.3 and 1.5 seconds there. Somebody typing in Outlook's own window while drafts
+  were made lost no key to them, in 6 of 6. The page never stays in a draft that is kept: Outlook
+  sends such a mail as plain text with a `winmail.dat`, 72 of 72 read at the test machine's mail
+  server, so that everyone without Outlook would have missed the formatting, the links and the
+  signature's picture. Outlook does not notice an edit made in a window it never activated, so
+  OutlookAI changes the open mail before it saves and closes it: the mail's importance is set to
+  another value and back. When the page gives no editor, or Outlook refuses one later, that one
+  draft's window is activated after all. Which Outlook has loaded Word is recorded for all of a
+  user's chats under a shared lock, so those that draft at the same moment load it once.
 
 - 🔧 **Connecting to Outlook adds no hidden window; the first draft that needs one does.**
   A session that found Outlook with no window used to add a hidden Outlook window of its own, the
@@ -3131,23 +3132,14 @@ published under the MIT License and stay under it.
 ### Fixed
 
 - 🐛 **A change to a draft is refused when Word does not show where its quoted mail or signature begins.**
-  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail or
-  a signature and Word's editor shows no mark for it, the text would have taken its place and nobody
-  would have been told. `update_draft` now refuses before it writes, names the part and leaves the
-  draft as it was. No Outlook did this in the measurements of question 223. In a draft you have open
-  yourself nothing is refused for it: there you may have taken the part out yourself.
-
-- 🐛 **Keys you type in Outlook while an assistant makes a draft no longer become its recipients.**
-  While a draft is written, its hidden window has the keyboard inside Outlook for 0.1 to 0.9 seconds.
-  Nothing shows it, and it touches only somebody who is typing in Outlook itself at that moment: the
-  keys went into the draft's To line in 12 of 12 drafts measured, and Outlook made recipients of
-  them, or changed the one that was there. OutlookAI now gives the draft the recipients and the
-  subject it had before the text went in, and the audit log counts the recipients it put right in
-  `recipientsRestored`. What you were typing in Outlook still misses those keys, and a key that lands
-  in the middle of an address, where Outlook then reads another address, is not recognised. Keys that
-  end up in the text are found when the draft is read back. Your keys in any other program are not
-  touched. In a draft you have open yourself, the recipients and the
-  subject you typed there are yours and stay as they are.
+  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail
+  or a signature and Word's editor shows no mark for it, the text would have taken its place and
+  nobody would have been told. `update_draft` now refuses before it writes, names the part and
+  leaves the draft as it was. Outlook itself always marked them in the measurements of question 223.
+  A reply you started on your phone, in a browser or in another mail program has no such marks:
+  until now, v3.1.0.325 included, a new text replaced the mail it quotes too, and now that is
+  refused, by the marks those programs put on it. In a draft you have open a missing mark of
+  Outlook's own refuses nothing: there you may have taken the part out yourself.
 
 - 🐛 **Changing a draft you have open no longer closes its window.**
   `update_draft` wrote the new text in the window you had open and then closed it, and opened another

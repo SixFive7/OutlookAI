@@ -4666,7 +4666,7 @@ namespace OutlookAI.Core.Com
                         ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
-                    List<string> unresolved = before.NotFoundAgain.Select(r => r.Text).ToList();
+                    List<string> unresolved = new List<string>();
                     AddRecipients(draft, toRecipients, 1, unresolved);
                     AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
                     AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
@@ -4749,7 +4749,6 @@ namespace OutlookAI.Core.Com
                         conversationTopicPreserved: null,
                         attachments: SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
-                        recipientsRestored: before.RecipientsRestored,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
                         signatureOutcome: signatureOutcome);
                 }
@@ -4912,7 +4911,7 @@ namespace OutlookAI.Core.Com
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
                         ComposeReopened(ref mail, null, body, signature, justDerived: true, out DraftBefore before);
                     draft = mail!;
-                    List<string> unresolved = before.NotFoundAgain.Select(r => r.Text).ToList();
+                    List<string> unresolved = new List<string>();
                     if (kind == ComDerivedDraftKind.Forward)
                     {
                         AddRecipients(draft, toRecipients, 1, unresolved);
@@ -5051,7 +5050,6 @@ namespace OutlookAI.Core.Com
                         topicPreserved,
                         SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
-                        recipientsRestored: before.RecipientsRestored,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
                         signatureOutcome: signatureOutcome);
                 }
@@ -6774,8 +6772,7 @@ namespace OutlookAI.Core.Com
                         LoadWordUnseen(ref item, entryIdHex, storeId);
                     }
 
-                    // What the draft holds now: the recipients and the subject the writing must leave alone, and the text,
-                    // signature and quoted mail the read-back at the end looks for.
+                    // What the draft holds now, for the read-back at the end.
                     DraftBefore before = DraftBefore.Read(item!);
                     DraftExpectation expected = new DraftExpectation();
                     DraftAsOpened? opened = null;
@@ -6895,14 +6892,6 @@ namespace OutlookAI.Core.Com
                         }
 
                         before.TakeHeadOf(fresh!);
-                    }
-                    else
-                    {
-                        // One that could not be found again is named, unless this call replaces its whole kind below.
-                        before.RestoreRecipients(fresh!);
-                        unresolved.AddRange(before.NotFoundAgain
-                            .Where(r => (r.Type == 1 ? toRecipients : r.Type == 2 ? ccRecipients : bccRecipients) == null)
-                            .Select(r => r.Text));
                     }
 
                     // Attachments: ADDITIONS FIRST, then removals, and both from a plan
@@ -7089,8 +7078,7 @@ namespace OutlookAI.Core.Com
                         null,
                         topicPreserved,
                         imagesDropped,
-                        signatureOutcome,
-                        before.RecipientsRestored);
+                        signatureOutcome);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -7455,8 +7443,7 @@ namespace OutlookAI.Core.Com
                     return (false, "NoInspector");
                 }
 
-                // The window the person has the draft open in, when there is one (OpenDraftWindow). What was typed there is the
-                // person's own and stays; keys that strayed into a hidden window are not (DraftBefore). Only an update can meet
+                // The window the person has the draft open in, when there is one (OpenDraftWindow). Only an update can meet
                 // one: nobody has seen a draft its creator is still writing.
                 openOnScreen = stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
 
@@ -7517,9 +7504,8 @@ namespace OutlookAI.Core.Com
                     // an update that fails, which has to have left it all.
                     opened = DraftAsOpened.Read(document!, openOnScreen);
 
-                    // In his own window the person may have taken a part out; in a hidden one a part that is not marked is
-                    // still there, and the writing below would take its place.
-                    string? notShown = openOnScreen ? null : stored.NotShownIn(opened);
+                    // A part that is not marked is still there, and the writing below would take its place.
+                    string? notShown = stored.NotShownIn(opened);
                     error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
                 }
 
@@ -8279,7 +8265,6 @@ namespace OutlookAI.Core.Com
         /// promotion of the Outlook process, the signature and the body placed in Word, and the route's commit -
         /// the item changed and <c>Close(olSave)</c>, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
         /// the Word path cannot be had, the body goes in by the HTML splice instead, on the same re-opened item.
-        /// Either way the draft has the recipients afterwards that it had before (<see cref="DraftBefore.RestoreRecipients"/>).
         /// <para>
         /// ⚠ WHY: IT IS A CRASH (2026-10-04, from the test guests' first crash dumps - runbook section
         /// 4.6). The compose this replaced held an inspector on the creator's object and closed it with
@@ -8364,8 +8349,6 @@ namespace OutlookAI.Core.Com
                 // it was saved - and carries no signature, which the outcome says.
                 ComposeByHtmlSplice(draft, body);
             }
-
-            before.RestoreRecipients(mail!);
 
             // SurfacePromoted: the editor was had through the invisible promotion of an Outlook with no window on
             // screen. It used to read "placed", so every Word compose since 2026-10-04 audited as promoted.

@@ -8,14 +8,21 @@ namespace OutlookAI.Core.Com
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody
     {
-        private StoredBody(string before, string after, bool marked, bool signature, bool quote)
+        private StoredBody(string before, string after, bool marked, bool signature, bool quote, bool otherQuote)
         {
             Before = before;
             After = after;
             Marked = marked;
             Signature = signature;
             Quote = quote;
+            QuotedByAnotherProgram = !quote && otherQuote;
         }
+
+        /// <summary>
+        /// How other mail programs mark the mail they quote: Outlook on the web and on a phone, Gmail, and Thunderbird and
+        /// Apple Mail. Word shows none of these marks.
+        /// </summary>
+        private static readonly string[] MarksOfOtherPrograms = { "divRplyFwdMsg", "gmail_quote", "type=\"cite\"" };
 
         /// <summary>The characters above the first marker: the draft's own text. All of them when there is no marker.</summary>
         internal string Before { get; }
@@ -35,6 +42,9 @@ namespace OutlookAI.Core.Com
         /// <summary>True when it has the quoted mail's (<c>_MailOriginal</c>).</summary>
         internal bool Quote { get; }
 
+        /// <summary>True when the quoted mail has the mark of another mail program and none of Outlook's.</summary>
+        internal bool QuotedByAnotherProgram { get; }
+
         /// <summary>Every character.</summary>
         internal string All => Before + After;
 
@@ -50,6 +60,7 @@ namespace OutlookAI.Core.Com
             bool signature = false;
             bool ownSignature = false;
             bool quote = false;
+            bool otherQuote = false;
             int bodyTag = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase);
             int at = bodyTag < 0 ? 0 : bodyTag;
             while (at < html.Length)
@@ -106,10 +117,11 @@ namespace OutlookAI.Core.Com
                 }
 
                 quote |= html.IndexOf(ComposeDocument.OriginalBookmark, at, length, StringComparison.Ordinal) >= 0;
+                otherQuote |= Array.Exists(MarksOfOtherPrograms, mark => html.IndexOf(mark, at, length, StringComparison.OrdinalIgnoreCase) >= 0);
                 at = close;
             }
 
-            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote);
+            return new StoredBody(before.ToString(), after.ToString(), signature || quote, ownSignature, quote, otherQuote);
         }
 
         private static bool Is(string html, int at, string what) =>

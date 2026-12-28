@@ -6687,7 +6687,7 @@ makes, not a double-click. The guests have one monitor, 1024 x 768 at 100 %, and
   the process, and the tool answers `displayed: true`. Seen in 5 of 5 such calls: release 3.1.0.325 twice, the
   commit before the fix once and the fix twice (runs 6 and 8). With the commit's server no Outlook ran when the
   windows were read 2.5 s later, and the next call met an Outlook starting; with the release's, a new Outlook
-  already ran by then. Not changed here.
+  already ran by then. Repaired on 2026-12-28: the open window is not closed any more (section 4.21).
 
 **Ways back for a person, release 3.1.0.325.** On a draft that had opened at (-32000,-32000), with another
 program in front, as a person meets it:
@@ -6762,7 +6762,8 @@ Office version gap"):
 agent and a person do. In an Outlook with its window it moves Outlook's hidden windows where release 3.1.0.325 left
 them before each call, and once the draft's own open window; in an Outlook with no window it makes the promotion,
 opens the person's own mail right after it, lets the person's close of the last window end Outlook and the next
-draft start it again. A watch fails the test on any window of Outlook's shown on no monitor, also for a moment.
+draft start it again. A watch fails the test on any window of Outlook's shown on no monitor, also for a moment. Since
+2026-12-28 the first draft in an Outlook with no window loads Word unseen in place of the promotion (section 4.21).
 
 * Run 5, the fix without the promotion's second bring-back, which on LTSC 2024 finds nothing to move, so that T1
   pins only its order: every window the test had moved off came back to (128,100)-(896,619), the middle of the guest's
@@ -7092,7 +7093,8 @@ every named property was Outlook's own; none was OutlookAI's.
 **The repair, and the second run.** The page is out of the product. The editor is read directly, and before
 `Close(olSave)` the open mail's importance is set to another value and back (`DraftEdit.MarkChanged`), which is what
 makes Outlook keep the edit; the saved draft is then opened again and compared (`DraftEdit.WasKept`). The first draft of
-an Outlook without a window still activates its window once. `20261228-083605-indexed-50bc5e0d3bf8`
+an Outlook without a window activated its window once, as in the table; since then it shows none (section 4.21).
+`20261228-083605-indexed-50bc5e0d3bf8`
 (`OutlookAI-Indexed3`, Office LTSC 2024, no add-in) made 107 drafts, sent 105 and read each raw; the other two are the
 controls that were not kept:
 
@@ -7185,7 +7187,7 @@ never saved, so that the first draft after a start needs no window either. `2026
 it) did so in eight fresh starts without a window, a program of the test's in front as the person's own, four of them
 with the foreground lock run out:
 
-| | The page on a thrown-away mail | The window activated once, as now |
+| | The page on a thrown-away mail | The window activated once, as OutlookAI did then |
 |---|---|---|
 | the editor was there | 8 of 8, after 421 to 8,054 ms; a plain read before it gave none (4 of 4) | 4 of 4 |
 | a window was shown | 0 of 8 | 4 of 4 |
@@ -7210,30 +7212,48 @@ product's own look at the draft, which cannot see one.
 ### 4.21 Drafts that are what was asked - the Outlook guests, from 2026-12-28 (question 223 (a))
 
 **Why this section exists.** The measurements for question 223 found faults in the drafts OutlookAI makes that lose a
-person's text or change whom a mail goes to: a reply to a plain-text mail held the new text and the signature, and the
-quoted mail was gone, 4 of 4; keys a person typed in Outlook itself at that moment became recipients, 12 of 12. And a
-draft that Outlook had not kept as asked was reported as made. `McpServer/README.md` says how each repair works; this
-section says how it is proven.
+person's text or show him what he did not ask for: a reply to a plain-text mail held the new text and the signature, and
+the quoted mail was gone, 4 of 4; the first draft in an Outlook with no window put its window on the screen; a draft that
+was open lost its window to an update, and Outlook ended with it, 5 of 5 (section 4.17). And a draft that Outlook had not
+kept as asked was reported as made. `McpServer/README.md` says how each repair works; this section says how it is proven.
 
-**T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `RecipientRepairTests`,
-`DraftAsOpenedTests` and `DraftReadBackTests` hold the repairs and the comparison to made-up drafts, and
-`ComposeOnReopenedDraftTests` the order of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
+**Word is loaded unseen, on a draft and not on a new mail.** Section 4.20 has the page on a new mail that is thrown away:
+it loads Word, and nothing is seen. The product puts the page on the stored draft instead, opened by its EntryID for that
+alone, closed with `olDiscard`, and opened again to be written (`ComposeSurface.LoadWordUnseen`). The reason is section
+4.6: closing an inspector on an object that Outlook had just made crashed Outlook about once in 40, saved or thrown away,
+and closing one on an item opened by its EntryID never did. Eight closes would not show a fault that rare.
+
+**A draft that is open is changed in its window.** On a saved draft Outlook gives the window a mail object of its own, so a
+second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back.
+`update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`).
+
+**T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests` and
+`DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
+stand-ins for Outlook's objects, and the page to the one place that has it; `ComposeOnReopenedDraftTests` holds the order
+of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
 signature begins, though the stored draft has it, is refused before anything is written (`PartNotInEditor`), which no
 Outlook did in a measurement; and `update_draft`'s answer for a draft that reads back differently.
 
 **Live**, two classes, both for the PST guests alone (`Requires=LocalSignatures`), because they write signatures:
 
-* `T2/LiveDraftAsAskedTests`, in the lifecycle collection because it ends Outlook. The first draft of each kind - new,
-  reply, reply to all, forward - is the first in a fresh Outlook with no window, with a second one and an update after
-  it, while a program outside logs every window of Outlook's that shows: for the second and the update none may. A draft
-  made with a file whose far end the test holds locked, which OutlookAI can open and Outlook cannot copy, has to come
-  back as the error, and the remedies the error names have to work. An address asked for twice may not be called wrong.
-  A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
-  saved, stay where an update writes something else. An update that Word refuses - the document is protected, so that it
-  can be read and not changed - leaves that window open with what was typed there. A mail written in Outlook has
-  Outlook's marks in it, over its sender's signature and over what he quoted: replies to one and forwards of one, with a
-  signature and without, updated and given another, keep all of it. And 18 calls with a person typing in Outlook's own
-  window, a key every 40 ms: every draft goes to whom it was asked for, with none of the keys in its text.
+* `T2/LiveDraftAsAskedTests`, in the lifecycle collection because it ends Outlook:
+  * The first draft of each kind - new, reply, reply to all, forward - is the first in a fresh Outlook with no window, with
+    a second one and an update after it, twice with the foreground lock run out. A program outside logs every window of
+    Outlook's that shows, and none may.
+  * An Outlook that is told that it refused an editor makes one draft through its window, and the next without.
+  * A draft that is open is updated with its window staying, in an Outlook with a window of its own and in one without:
+    the same window holds the new text, Outlook runs on, a minimized window comes up only when the draft is to be shown,
+    and after the window is closed without saving the stored draft has the change.
+  * A draft made with a file whose far end the test holds locked, which OutlookAI can open and Outlook cannot copy, has to
+    come back as the error, and the remedies the error names have to work. An address asked for twice may not be called
+    wrong.
+  * A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
+    saved, stay where an update writes something else. An update that Word refuses - the document is protected, so that it
+    can be read and not changed - leaves that window open with what was typed there.
+  * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
+    one and forwards of one, with a signature and without, updated and given another, keep all of it.
+  * 18 calls with a person typing in Outlook's own window, a key every 40 ms: every draft goes to whom it was asked for,
+    with none of the keys in its text.
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
   mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a
   table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
@@ -7242,10 +7262,10 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
 
 **The runs.** Not yet.
 
-**What it does not do.** A key typed into the middle of an address, where Outlook then reads another address, is not
-seen as a typed key; the read-back counts recipients and does not compare them. A draft made elsewhere, in HTML and
-without Outlook's marks, still loses its quoted mail when its text is replaced. The read-back opens the saved draft in
-Outlook and says nothing about the form in which the mail leaves it.
+**What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
+program has that program's mark on the quoted mail and not Outlook's, so a new text is refused there; a draft whose
+quoted mail has neither still loses it. A draft the person writes in the reading pane, with no window of its own, is not
+found as open. The read-back opens the saved draft in Outlook and says nothing about the form in which the mail leaves it.
 
 ## 5. Which tests are in which bucket, and how to find out
 

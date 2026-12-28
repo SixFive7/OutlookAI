@@ -185,7 +185,7 @@ public sealed class ComposeOnReopenedDraftTests
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
         int marked = body.IndexOf("UnmarkedSignature.Mark(", StringComparison.Ordinal);
         int read = body.IndexOf("opened = DraftAsOpened.Read(document!, openOnScreen);", StringComparison.Ordinal);
-        int refused = body.IndexOf("openOnScreen ? null : stored.NotShownIn(opened)", StringComparison.Ordinal);
+        int refused = body.IndexOf("stored.NotShownIn(opened)", StringComparison.Ordinal);
         Assert.True(marked >= 0 && read > marked && refused > read && refused < FirstWrite(body), "a part the editor does not show must be missed before anything is written over it");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         Assert.True(
@@ -236,28 +236,22 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("displayed = OpenedWindows.Open(", update, StringComparison.Ordinal);
     }
 
+    /// <summary>The read-back holds a draft against what it held before its text was written.</summary>
     [Fact]
-    public void EveryDraft_HasItsOwnRecipientsBack_BeforeAnyAreAdded()
+    public void EveryDraft_IsReadBeforeItsTextIsWritten()
     {
-        // Keys a person types in Outlook while a draft is written land in its To line: they go before the asked ones come.
         string reopened = CodeOnly(MemberBody("ComposeReopened"));
-        int revise = reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
         Assert.True(
-            reopened.IndexOf("before = DraftBefore.Read(mail!);", StringComparison.Ordinal) is int read && read >= 0 && read < revise
-            && reopened.IndexOf("before.RestoreRecipients(mail!)", StringComparison.Ordinal) > revise,
-            "ComposeReopened must read the recipients before the revision and put them back after it");
+            reopened.LastIndexOf("before = DraftBefore.Read(mail!);", StringComparison.Ordinal) is int read && read >= 0
+            && read < reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
+            "ComposeReopened must read the draft before the revision");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         int written = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
-        int restored = update.IndexOf("before.RestoreRecipients(fresh!)", StringComparison.Ordinal);
-        Assert.True(
-            update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int first && first >= 0 && first < written
-            && restored > written && update.IndexOf("ReplaceRecipients(", StringComparison.Ordinal) > restored,
-            "TryUpdateDraft must read the recipients before the revision and put them back before it changes any");
 
-        // In a window of the person's own nothing is a stray key: what the draft holds after its save is his.
+        // What he typed in his window's To line and subject is his, and the draft's from its save on.
         int own = update.IndexOf("if (inWindow != null || opened?.OnScreen == true)", StringComparison.Ordinal);
         int taken = update.IndexOf("before.TakeHeadOf(fresh!)", StringComparison.Ordinal);
-        Assert.True(own > written && taken > own && restored > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
+        Assert.True(own > written && taken > own && update.IndexOf("ReplaceRecipients(", StringComparison.Ordinal) > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
     }
 
     [Theory]

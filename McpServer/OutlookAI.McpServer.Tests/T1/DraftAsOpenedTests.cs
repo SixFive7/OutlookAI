@@ -60,10 +60,30 @@ public sealed class DraftAsOpenedTests
         // The mark of a signature inside the quoted mail is its sender's.
         Assert.Null(Stored(quoted + signature).NotShownIn(noSignature));
 
+        // In a window of his own the person may have taken a part out himself.
+        DraftAsOpened hisOwn = Opened("Mine\r\n", onScreen: true);
+        Assert.Null(Stored(signature + quoted).NotShownIn(hisOwn));
+
         DraftBefore plain = new(null, "S", html: null, "Mine\r\nJ. Voorbeeld\r\n" + Quote, format: 1, Signatures);
         Assert.Null(plain.NotShownIn(all));
         Assert.Equal("signature", plain.NotShownIn(noSignature));
         Assert.Equal("quoted mail", plain.NotShownIn(nothing));
+    }
+
+    /// <summary>A reply started on a phone or in a browser: Word shows nothing of the mark its program put on the quoted mail.</summary>
+    [Theory]
+    [InlineData("<hr><div id=\"divRplyFwdMsg\" dir=\"ltr\">Quoted</div>")]
+    [InlineData("<div class=\"gmail_quote gmail_quote_container\">Quoted</div>")]
+    [InlineData("<blockquote type=\"cite\" cite=\"mid:1@example.com\">Quoted</blockquote>")]
+    public void AQuotedMailAnotherProgramMarked_IsNamed_AlsoInAWindowOfThePersons(string quoted)
+    {
+        DraftBefore Stored(string html) => new(null, "S", "<body><p>Mine</p>" + html + "</body>", plainText: null, format: 2, Signatures);
+
+        Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: false)));
+        Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
+
+        // Inside a mail that Outlook quotes itself it is that mail's own.
+        Assert.Null(Stored("<p><a name=\"_MailOriginal\">From</a></p>" + quoted).NotShownIn(Opened("Mine\r\n" + Quote, onScreen: false)));
     }
 
     [Fact]
@@ -96,7 +116,7 @@ public sealed class DraftAsOpenedTests
     public void WhatAnHtmlDraftHeldBefore_IsToldApartByOutlooksMarkers()
     {
         const string html = "<body><p>Mine</p><p><a name=\"_MailAutoSig\">Sig</a></p><p><a name=\"_MailOriginal\">Quoted</a></p></body>";
-        DraftBefore before = new(new[] { new RecipientKey(1, "Anna", "anna@example.com") }, "S", html, plainText: null, format: 2, Signatures);
+        DraftBefore before = new(new[] { 1, 0, 0 }, "S", html, plainText: null, format: 2, Signatures);
 
         Assert.Equal("MINE", before.OwnText);
         Assert.Equal("MINESIGQUOTED", before.Everything);
