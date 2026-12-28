@@ -924,7 +924,12 @@ function Test-AfterUpdate {
             Add-Check "Claude Code $(if ($on) { 'has the new version''s entry, by its full path, and its rule' } else { 'is left alone, as the person had told the released version' })" (Test-ClaudeEntry $e.Claude $on) $e.Text
             Add-Check 'Codex has the new version''s entry, and runs its tools without asking' ($e.Codex.command -eq $ServerExe -and $e.Codex.approval -eq 'approve') $e.Text
         }
-        else { Note "the AI apps without the runtime: $($e.Text)" }
+        else {
+            # Nothing is written while the server could not start: the start that gets the runtime writes the entries.
+            $was = ''
+            if ($config.claudeCode -eq 'on') { $was = $ReleasedClaudeCommand }
+            Add-Check 'the AI apps'' entries are as they were, while the server could not start' ($e.Claude.command -eq $was -and $e.Codex.command -eq '') $e.Text
+        }
         Add-Check 'the other server and the person''s own rule are as they were' $e.Others "$($e.Others)"
     }
     $f = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet-setup.log'
@@ -1327,8 +1332,8 @@ try {
             $e = Add-PaneCheck $mail "at $scale %"
             if ($scale -eq 150) {
                 Note "a click in its box: $((Set-CursorInBox (Find-Control $mail '' 'WindowsForms10.EDIT*')).Text)"
-                # A small screen, where the pane has to scroll.
-                $small = [OaiRehearsalDesk]::SetScreen(1280, 720)
+                # A small screen, where the pane has to scroll. Windows keeps a scale for each size, so it is set again.
+                $small = "$([OaiRehearsalDesk]::SetScreen(1280, 720)), $([OaiRehearsalDesk]::SetScale(150)) %"
                 Start-Sleep -Seconds 5
                 Move-PointerAway
                 Save-Picture 'pane-on-a-small-screen'
@@ -1463,6 +1468,15 @@ try {
         if ($config.aiApps) { $e = Get-AppEntries 'without-the-runtime'; Note $e.Text; $script:facts.appsWithout = $e.Text }
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        if ($config.runtime -eq 'stalls') {
+            # Outlook asks for the runtime itself at this start, and the download stops half-way again: a person sees nothing
+            # of that, and can close Outlook meanwhile.
+            $stalls = @(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' }).Count
+            $o = Start-OutlookAsAPerson
+            $asking = Wait-Until 90 { @(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' }).Count -gt $stalls }
+            $c = Close-OutlookAsAPerson
+            Add-Check 'Outlook opens and ends while its own download of the runtime hangs' ($null -ne $o.Window -and [bool]$asking -and $c.Closed) "window after $($o.Seconds) s; it asked for the runtime: $([bool]$asking); ended in $($c.Seconds) s $($c.Left); the runtime's helper still runs: $(@(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count)"
+        }
         # From now on the runtime can be had, and nobody does anything but start Outlook, once more.
         $asked = @(Read-ServerLog | Where-Object { $_.host -eq 'builds.dotnet.microsoft.com' }).Count
         [System.IO.File]::WriteAllText($runtimeSwitch, 'served')

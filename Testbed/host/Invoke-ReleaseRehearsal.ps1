@@ -63,7 +63,7 @@
       BrokenUninstall  an uninstall ended half-way, made good by the next setup
       FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
-      RuntimeStalls    the update while its download stops half-way: as long as setup's own limit, 20 minutes
+      RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
 
 .PARAMETER Execute
     Without it the script checks and gathers, says what it would do and touches no guest.
@@ -171,10 +171,12 @@ function Get-RuntimePin([string] $RuntimeClass, [string] $PackageClass) {
     $sha = [regex]::Match($PackageClass, 'const string PinnedSha512 = "([0-9a-f]{128})"').Groups[1].Value
     $length = [regex]::Match($PackageClass, 'const long PinnedLength = (\d+)').Groups[1].Value
     if (-not $version -or -not $sha -or -not $length) { throw 'the pins of the .NET runtime package are not where this script reads them (ServerDotnetRuntime.cs, PrivateRuntime.cs).' }
-    # How long setup's helper gives the whole of it; 20 minutes when it says so in another way than this.
+    # How long setup's helper waits when nothing comes: its limit on silence, else the one on the whole of it, else 20 minutes.
     $limit = 1200
-    $m = [regex]::Match($PackageClass, 'RunTimeout = TimeSpan\.From(Minutes|Seconds)\((\d+)\)')
-    if ($m.Success) { $limit = [int]$m.Groups[2].Value; if ($m.Groups[1].Value -eq 'Minutes') { $limit *= 60 } }
+    foreach ($name in @('RunTimeout', 'SilenceLimit')) {
+        $m = [regex]::Match($PackageClass, "$name = TimeSpan\.From(Minutes|Seconds)\((\d+)\)")
+        if ($m.Success) { $limit = [int]$m.Groups[2].Value; if ($m.Groups[1].Value -eq 'Minutes') { $limit *= 60 } }
+    }
     return [pscustomobject]@{ LimitSeconds = $limit; Version = $version; Sha512 = $sha; Length = [long]$length; File = "dotnet-runtime-$version-win-x64.zip"; Path = "/dotnet/Runtime/$version/dotnet-runtime-$version-win-x64.zip" }
 }
 
@@ -206,6 +208,9 @@ function Invoke-SelfTest {
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     $runCode = $own.Substring($own.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
     Assert-SelfTestTrue 'a run waits for the gate and its turn before it takes a lease' ($runCode.IndexOf('Test-TestbedGate') -gt 0 -and $runCode.IndexOf('Test-TestbedGate') -lt $runCode.IndexOf('Get-TestbedQueueTurn') -and $runCode.IndexOf('Get-TestbedQueueTurn') -lt $runCode.IndexOf('Enter-TestbedLeaseClaim'))
+    Assert-SelfTestTrue 'its start names the guest and its ticket, so it takes its place in the order' $runCode.Contains('Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket')
+    $pin = Get-RuntimePin 'const string Version = "1.2.3"' "const string PinnedSha512 = `"$('ab' * 64)`"; const long PinnedLength = 7; RunTimeout = TimeSpan.FromMinutes(20); SilenceLimit = TimeSpan.FromSeconds(90)"
+    Assert-SelfTestEqual 'the limit on silence goes before the one on the whole' 90 $pin.LimitSeconds
     Assert-SelfTestTrue 'the guest is restored before each case, and at rest' (([regex]::Matches($runCode, 'Restore-TestbedCheckpoint -Name \$guest -Checkpoint \$checkpoint')).Count -eq 2 -and $runCode.IndexOf('foreach ($case in $Cases)') -lt $runCode.IndexOf('Restore-TestbedCheckpoint'))
     exit (Complete-SelfTest)
 }
@@ -332,7 +337,7 @@ try {
                 foreach ($name in $candidates) {
                     if ($ahead.ContainsKey($name)) { $wait += "$name is wanted first by run $($ahead[$name])"; continue }
                     if ((Get-LeaseDecision (Get-TestbedLease -VMName $name) $reason ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -eq 'theirs') { $wait += "$name is leased by somebody else"; continue }
-                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name
+                    $start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket
                     if (-not $start.Go) { $wait += $start.Why; break }
                     try {
                         $claim = Enter-TestbedLeaseClaim -VMName $name
