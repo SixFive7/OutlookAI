@@ -3257,7 +3257,9 @@ published under the MIT License and stay under it.
   cancel ends the wait of a call that only reads, and of any call Outlook does not have yet, which
   then never happens. A change Outlook has is waited for to its answer or its time limit. A `send`
   cancelled before Outlook had it is written down as not sent, where the log used to say the outcome
-  was unknown. v3.1.0.325 does not have this fault: it did not stop at a cancelled call. The tests
+  was unknown. A cancel while the helper process is still starting lets the start finish for the next
+  call; it used to count as a failed start, which the same call made again was told of without a
+  try. v3.1.0.325 does not have this fault: it did not stop at a cancelled call. The tests
   cancel a new draft, a reply and a forward half way, with a stand-in for Outlook behind the real
   helper, and one closes the server while a draft hangs.
 

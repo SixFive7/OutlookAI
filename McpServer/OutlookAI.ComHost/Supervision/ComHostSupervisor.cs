@@ -470,9 +470,13 @@ namespace OutlookAI.ComHost.Supervision
                 // the floor gives way to a budget the CALLER declared, on the same terms as the
                 // connect floor above. Without that, outlook_health's explicit 5 s could spend
                 // 10 s in handshake before its own clock even started.
+                //
+                // It takes no notice of a cancel, which the next line answers. A caller that left used to end the start
+                // half way, and that counted as a host that would not start: the repeat of its draft was given
+                // "the COM host did not connect", and three of them paused every start. A host that is up
+                // within a second or two serves whoever comes next.
                 bool callerDeclaredBudget = deadlineOverrideMilliseconds is > 0 && !allowConnectFloor;
-                await EnsureStartedAsync(
-                        ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget), cancellationToken)
+                await EnsureStartedAsync(ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget))
                     .ConfigureAwait(false);
 
                 // The last point where a cancel means it never happened. After it, a request that changes something
@@ -693,7 +697,7 @@ namespace OutlookAI.ComHost.Supervision
                     TaskScheduler.Default);
         }
 
-        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds)
         {
             DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
                 _state,
@@ -721,7 +725,7 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             // Only the request that holds the turn comes here, so nobody else is starting a child.
-            await StartChildAsync(handshakeBudgetMilliseconds, cancellationToken).ConfigureAwait(false);
+            await StartChildAsync(handshakeBudgetMilliseconds).ConfigureAwait(false);
         }
 
         private int CurrentGeneration()
@@ -732,7 +736,7 @@ namespace OutlookAI.ComHost.Supervision
             }
         }
 
-        private async Task StartChildAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task StartChildAsync(long handshakeBudgetMilliseconds)
         {
             TearDownChild();
             Volatile.Write(ref _childHasServed, false);
@@ -816,7 +820,7 @@ namespace OutlookAI.ComHost.Supervision
             try
             {
                 using CancellationTokenSource connectCts =
-                    CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, childCts.Token);
+                    CancellationTokenSource.CreateLinkedTokenSource(childCts.Token);
                 connectCts.CancelAfter(TimeSpan.FromMilliseconds(handshakeBudgetMilliseconds));
                 await pipe.WaitForConnectionAsync(connectCts.Token).ConfigureAwait(false);
             }
@@ -843,8 +847,7 @@ namespace OutlookAI.ComHost.Supervision
 
             try
             {
-                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget), cancellationToken)
-                    .ConfigureAwait(false);
+                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

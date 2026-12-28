@@ -135,6 +135,25 @@ public sealed class ComHostTurnTests
         Assert.Equal(host, supervisor.ChildProcessId);
     }
 
+    [Fact]
+    public async Task ARequestCancelledWhileTheHostStarts_IsNeverSent_AndTheNextOneFindsTheHostReady()
+    {
+        // Until 2026-12-28 this was a start that had failed, and the repeat of the call was told so.
+        using ComHostSupervisor supervisor = Supervisor("crash:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        using CancellationTokenSource gaveUp = new();
+        Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.TryCreateNewDraft), Ample, gaveUp.Token);
+        Assert.Equal(ComHostState.Starting, supervisor.State);
+        await gaveUp.CancelAsync();
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        Assert.Null(supervisor.LastFailureMessage);
+        int? host = supervisor.ChildProcessId;
+        Assert.NotNull(host);
+        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
     /// <summary>
     /// A draft whose app gave up while Outlook was making it is still this server's: registered, so
     /// discard_draft can reach it, and in the audit log. Until 2026-12-28 the cancel ended the service's own
