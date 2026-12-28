@@ -921,11 +921,11 @@ is superseded and one is still open.)*
       the three-store design rests on this.**
       *(Superseded 2026-09-15, not done: there are two GUESTS, one indexed and one not, so index
       state is a property of the machine and no design rests on excluding one PST -
-      `Docs/live-tier-on-the-vm.md` section 1.1a; `Testbed/README.md` section 6 item 9.)*
+      `Docs/live-tier-on-the-vm.md` section 1.1a.)*
 - [x] Name the hub PST as the dummy account's SMTP address, and confirm Outlook accepts it.
       *(Measured twice 2026-09-15 on Office LTSC 2024: a store named `tier@vm.invalid` reads back
-      over COM through a `.prf` import and through a root-folder rename - `Testbed/README.md`
-      section 6 item 10; the runbook's section 8 item 2.)*
+      over COM through a `.prf` import and through a root-folder rename - the runbook's section 8
+      item 2.)*
 - [x] Point the dummy account's delivery store at a fourth throwaway PST, not at the corpus.
       *(Met another way: the dummy POP3 account delivers into a store Outlook mints for it, and that
       store IS the hub - `tier@vm.invalid`, whose population is rebuilt before every run - so the

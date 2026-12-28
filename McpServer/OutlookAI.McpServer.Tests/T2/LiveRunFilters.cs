@@ -96,9 +96,9 @@ public static class LiveRunFilters
     /// Signatures written on the machine stay on it: no Outlook there can carry a signature, or an
     /// account's default signature, into a mailbox. A test that creates, changes or deletes a signature, or
     /// sets or reads an account's default one, declares it. The PST guests have it - nothing there can roam.
-    /// The Exchange VM LACKS it until it is measured whether its Office LTSC 2024 roams signatures (Q147,
-    /// measurement R1, decided by the maintainer 2026-11-17): a default set on the test account could leave a
-    /// test signature in the mailbox that no sweep removes.
+    /// The Exchange VM LACKS it: its Office LTSC 2024 does roam signatures wherever the testbed's
+    /// connected-experience policies are not set (measured 2026-11-18, decision 194 (b)), and a default set on
+    /// the test account could then leave a test signature in the mailbox that no sweep removes.
     /// </summary>
     public const string LocalSignatures = "LocalSignatures";
 
@@ -144,8 +144,8 @@ public static class LiveRunFilters
 
     /// <summary>
     /// What the Exchange VM does NOT have since its test account became the hub (2026-10-08), in the
-    /// order its filter names them: signatures that are known to stay local (<see cref="LocalSignatures"/>,
-    /// until the roaming measurement); no delegate store until the shared test mailbox exists (Q109); no
+    /// order its filter names them: signatures that are known to stay local (<see cref="LocalSignatures"/>);
+    /// no delegate store until the shared test mailbox exists (Q109); no
     /// generated population - a test there seeds what it needs and the sweep removes it; no identity
     /// account - the other mailbox, the real one, is a bystander no test writes to; no hand-curated probe
     /// population; and no data file. The add-in it has since 2026-11-17 (Q140 (b)). And it never selects the

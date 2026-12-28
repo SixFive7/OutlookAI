@@ -5,12 +5,13 @@
     ============================================================================================
 
     The maintainer moved OutlookAI to .NET 11 on 2026-11-18 (Q172), so the default installer is
-    dotnet-sdk-11.0.100-win-x64.exe and the default prefix '11.'. The new base checkpoints hold
-    SDK 11.0.100 BESIDE a .NET 10 SDK - 10.0.404, whose .NET 10.0.15 targeting packs are the
-    ones SDK 11.0.100 builds a net10.0 project with (Testbed/MEDIA.md, "The .NET SDK") - so a
-    branch still on .NET 10 keeps building on them. Run this once per SDK, with that SDK's
-    installer, hash and an exact prefix: -ExpectedSdkVersionPrefix '10.0.404' installs 10.0.404
-    on a guest whose 10.0.401 would satisfy '10.'.
+    dotnet-sdk-11.0.100-win-x64.exe and the default prefix '11.'. That is the only SDK a machine
+    needs. The base checkpoints of today hold SDK 11.0.100 BESIDE a .NET 10 SDK, from the weeks in
+    which branches still on .NET 10 had to build on them as well (Testbed/MEDIA.md, "The .NET
+    SDK"); a machine built again leaves the .NET 10 SDK out. For a second SDK beside the first, run
+    this once per SDK, with that SDK's installer, hash and an exact prefix:
+    -ExpectedSdkVersionPrefix '10.0.404' installed 10.0.404 on a guest whose 10.0.401 would have
+    satisfied '10.'.
 
     Rung 2 now builds its probe for the major the prefix names - net11.0-windows for '11.',
     net10.0-windows for '10.0.404' - and pins that SDK with a global.json in the probe folder,

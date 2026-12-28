@@ -90,7 +90,7 @@
 
     The probe created a throwaway profile, added a PST called `test@vm.invalid`, reported
     ACCEPTED / REJECTED / TRANSFORMED, and deleted the profile again. It was pointed at
-    Testbed/README.md section 6 item 10 and Docs/live-tier-on-the-vm.md section 8 item 2: DOES
+    Docs/live-tier-on-the-vm.md section 8 item 2: DOES
     OUTLOOK ACCEPT '@' IN A STORE DISPLAY NAME? It gates a whole draft family, because several
     tests hand a store's display name straight to NewDraft as an address.
 

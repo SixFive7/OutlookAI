@@ -99,8 +99,8 @@
         `[Service1] Name=` carried, `@` and all;
       * no first-run dialog, after Set-OfficeFirstRunSuppressed.ps1.
 
-    THAT LAST ONE ALSO CLOSES A QUESTION THIS SCRIPT USED TO POINT AT. Testbed/README.md section
-    6 item 10 and Docs/live-tier-on-the-vm.md section 8 item 2 asked whether Outlook accepts `@`
+    THAT LAST ONE ALSO CLOSES A QUESTION THIS SCRIPT USED TO POINT AT.
+    Docs/live-tier-on-the-vm.md section 8 item 2 asked whether Outlook accepts `@`
     in a store display name, and `Add-OutlookPstStore.ps1 -NameProbe` existed to settle it. It is
     settled, twice and independently: through the .prf above, and through the root-folder rename
     in Rename-OutlookStore.ps1 ('Outlook Data File' -> 'tier@vm.invalid', measured 2026-09-15).

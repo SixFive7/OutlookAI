@@ -134,21 +134,6 @@
   policy values above, both need this. Done when a period picked in the window is the one Outlook's Account Settings
   shows after a restart.
 
-- [ ] **Remove the testbed's .NET 10 checkpoints and the two old clones (Q172).** No branch in use names them any more
-  (checked on 2026-12-28). When the release's test runs are over, under each machine's lease: remove
-  `CP-03-SDK-TEST-READY-UTC` on the three build machines, `CP-22C-FROZEN-CLOCK` and `CP-16B-FROZEN-CLOCK` (Hyper-V
-  merges their disks), and the clones `OutlookAI-Indexed2` and `OutlookAI-Unindexed2` with their folders (67 GB). This
-  cannot be undone. Then take them out of `Testbed/testbed.json`, AGENTS.md and the runbook, whose section 2.11 still
-  forbids removing `CP-03`, and correct `Testbed/MEDIA.md`, which calls a .NET 10 installer staged that is gone. Done
-  when a build run and a live run of each kind pass afterwards. The Exchange VM's older checkpoints are its rebuild
-  points and stay.
-
-- [ ] **At the next refreeze of the Outlook guests, take the leftover data file `throwaway@vm.invalid` out of the tier
-  profile (question 239).** It holds nothing and no run has failed on it, so it is no reason for a refreeze of its
-  own. How: a small tested script made again from the detach step of `Reset-ThrowawayStore.ps1` (`git show 9614189^`);
-  the runbook's section 4.5b has the rest. Done when the new frozen checkpoint's profile mounts the declared stores
-  and no other.
-
 - [ ] **See what Outlook does in a mailbox that is not one of the user's own accounts, and do the same (Q109, Q160,
   Q203 (d)).** A reply from a shared mailbox gets no default signature from OutlookAI, and a named one goes in; what
   Outlook itself does there nobody has seen, so a user may miss a signature Outlook would have placed. The shared test
@@ -221,15 +206,6 @@
   with the refusals of question 260 (`stream/s4-search-refusals`). Done when a T1 test with another profile's store,
   under a name of its own, gets no hit from it.
 
-- [ ] **Bring the two rebuild documents, `Docs/live-tier-on-the-vm.md` and `Testbed/README.md`, up to date.** Who
-  rebuilds a test machine from them today meets commands that end in a file nothing collects (sections 2.9, 2.10 and 3
-  name the manifest `vm1.jsonl`, where only `corpus-<id>.jsonl` is copied off the guest), a checkpoint rule that no
-  longer holds (2.11), two Windows accounts where there are two machines (1.1, 2.9), and lists of open questions that
-  are nearly all answered (runbook section 8, README section 6). Correct the first three, and cut both lists down to
-  what is still open; one that stays is section 8 item 10's check on a guest, that a one-line job's failing exit code
-  comes back. Done when every command in sections 2.9 and 3 uses the ids of `Testbed/testbed.json` and no answered
-  question stands as open.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
@@ -272,18 +248,5 @@
     index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
     sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
     1 MB; that a server that ends lets a change finish.
-  - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
-    (section 0) and `Docs/live-tier-on-the-vm.md` (sections 8 and 9). It holds for reading only: past its grace Outlook makes
-    no item, as `Testbed/MEDIA.md` itself says further down.
-  - **`Docs/live-tier-on-the-vm.md` section 4.5** calls the cause of the moving guest clock open; section 4.5c has it.
-  - **`Testbed/MEDIA.md`** says that nothing outside the project prunes `.work/`; the PC clears what was not touched for 31 days
-    (`Testbed/host/RunCopies.ps1`), and the installation media stand there: check that they are spared. It also says that
-    the add-in is not on the Exchange VM, where it has been since 2026-11-17.
-  - **Comments:** `Testbed/guest/OutlookMapiInterop.ps1` (the cause it calls unknown is settled further down),
-    `Testbed/host/New-TestbedVm.ps1` and step 3a of `Testbed/README.md` (`-CompleteInstall` has run),
-    `Testbed/host/New-TestbedClone.ps1` (the memory rule from before 236 (d)), and `T2/LiveRunFilters.cs` (the signature tests
-    are out "until it is measured" whether the Exchange VM's Office roams signatures; it does).
   - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
     running time, "Select the best signature" and the version line.
-  - **Windows 10.** Microsoft supports .NET 11 there only for the LTSC and Enterprise editions, and all test machines run
-    Windows 11. `README.md` says so. Whether to go on naming Windows 10 is the maintainer's choice; setup does not check it.
