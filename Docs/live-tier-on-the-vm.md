@@ -7145,7 +7145,8 @@ its flag (0x8542): every reply, and the forwards that held the signature's pictu
 **A rich-text mail is answered in rich text, and Outlook decides how that leaves.** `20261228-113826-indexed-b4fdd9d11a84`
 (`OutlookAI-Indexed`, Office LTSC 2024, no add-in, PASS) made the same replies and forwards in three ways and read the 48
 raw: by hand, so opened, typed in and sent in Outlook's window by the test, with no code of OutlookAI's; by the steps of
-3.1.0.325, whose window was shown and whose draft was saved by its close; and by the product. Half of them answer a
+3.1.0.325, whose window was shown and whose draft was saved by its close (the code for that is commit e832b196, taken out
+again after the run); and by the product. Half of them answer a
 rich-text mail in Sent Items, half one that was received as rich text:
 
 | Left with a `winmail.dat` | by hand | by the steps of 3.1.0.325 | by the product |
@@ -7171,8 +7172,40 @@ that a signature's mark below the start of the quoted mail is never the draft's 
 therefore guards against a case Outlook did not make; what it does repair is a signature a person moved down there. A
 default signature for replies, set while Outlook ran, did not go into a reply that Outlook then made in its window.
 
-**Not measured:** an Exchange account; rich-text mail and mail signed in Outlook on Office LTSC 2021; and what an edit
-that changes no text (a picture alone) looks like to the product's own look at the draft, which cannot see one.
+**The whole class on the release's tree, on both Office versions.** `20261228-124445-indexed-743035226a09`
+(`OutlookAI-Indexed`, Office LTSC 2024) and `20261228-124456-unindexed-743035226a09` (`OutlookAI-Unindexed3` from
+`CP-18B-OFFICE2021`), both PASS without the add-in, 220 of 220 mails right on each. Office LTSC 2021 gave the same numbers
+in every row: Outlook dropped the senders' marks there too, 10 of 10, and the same rich-text mails left with a
+`winmail.dat`, made by hand or by the product.
+
+**The page on a mail that is thrown away: Word loads, and nothing is seen.** The page may never be on a draft that is
+kept, but it does load Word in an Outlook without a window. Question 223 asked whether it can do that on a mail that is
+never saved, so that the first draft after a start needs no window either. `20261228-145731-indexed-b363a408ed6b`
+(`OutlookAI-Indexed3`, Office LTSC 2024, no add-in, PASS; the measuring code is commit 4d43598d, taken out again after
+it) did so in eight fresh starts without a window, a program of the test's in front as the person's own, four of them
+with the foreground lock run out:
+
+| | The page on a thrown-away mail | The window activated once, as now |
+|---|---|---|
+| the editor was there | 8 of 8, after 421 to 8,054 ms; a plain read before it gave none (4 of 4) | 4 of 4 |
+| a window was shown | 0 of 8 | 4 of 4 |
+| the person's program was not in front | 0 ms, 8 of 8 | 1,474 and 1,328 ms with the lock run out, 0 ms in the two others |
+| the drafts after it: editor by the plain read, no window, left as normal mail | 42 of 42 | 4 of 4 |
+
+Nothing stayed behind: no top folder of any store had an item more or fewer (8 of 8). The editor still came by a plain
+read 180 s later (2 of 2). The lifetime pin has to be there first: without it the close of the thrown-away mail ended
+Outlook (`20261228-131105-indexed-929534fa3c15`, 1 of 1). That run was red for it, and because the test asked every
+store for its Drafts with `GetDefaultFolder`, which makes the folder where there is none; the tripwire saw it, and the
+checkpoint took it back. An earlier measurement for question 223 saw the page on a draft that is kept take the
+foreground for 188 to 634 ms on the first load with the lock run out; why it did not here is not known.
+
+**What a draft costs a person who types in Outlook's own window.** In the same run a key was typed into that window
+every 40 ms while twelve drafts were made. With the plain read, which the product does now, the keyboard never left his
+window and no key went into a draft (6 of 6). With the page the hidden compose window took the keyboard for 777 to
+1,221 ms, and what he typed became a recipient of the draft (6 of 6).
+
+**Not measured:** an Exchange account; the thrown-away mail and the typing on Office LTSC 2021; and what an edit that changes no text (a picture alone) looks like to the
+product's own look at the draft, which cannot see one.
 
 ## 5. Which tests are in which bucket, and how to find out
 
