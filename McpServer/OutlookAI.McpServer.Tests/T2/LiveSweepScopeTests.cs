@@ -317,6 +317,30 @@ public sealed class LiveSweepScopeTests
             $"the always-on default sweep took {clock.ElapsedMilliseconds} ms - far outside its measured budget");
     }
 
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    public void DefaultSweep_InHalfItsTime_SaysItStoppedAndCoversFewerFolders()
+    {
+        DateTime since = DateTime.UtcNow.AddMinutes(-15);
+
+        // Once untimed: the first look at a folder is the slowest, and the limit below is half of what a later one takes.
+        _fixture.VerifySession.SweepFoldersNewerThan(since, 50, false, null);
+
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        ComSweepResult whole = _fixture.VerifySession.SweepFoldersNewerThan(since, 50, false, null);
+        int half = (int)Math.Max(1, clock.ElapsedMilliseconds / 2);
+
+        ComSweepResult stopped = _fixture.VerifySession.SweepFoldersNewerThan(since, 50, false, null, timeBudgetMs: half);
+
+        _output.WriteLine($"a whole sweep: {whole.FoldersSwept} folders in {half * 2} ms; given {half} ms: {stopped.FoldersSwept} folders");
+        Assert.False(whole.SweepBudgetExpired);
+        Assert.True(stopped.SweepBudgetExpired, "the sweep did not say that it reached its limit");
+        Assert.True(stopped.FoldersSwept < whole.FoldersSwept, "the sweep reached its limit and still covered every folder");
+
+        // It keeps what it has: the folders it did reach are the first ones of the whole sweep.
+        Assert.Equal(whole.SweptFolders.Take(stopped.FoldersSwept), stopped.SweptFolders);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private IReadOnlyList<HitSummary> SearchHits(string query, SearchIn searchIn)

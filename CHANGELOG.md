@@ -434,6 +434,13 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
+  `update_draft` promises that attaching a file and naming one of the same name in
+  `remove_attachments` replaces it. The code adds first and then removes the copies with the lowest
+  numbers, so it counts on Outlook putting a new file last, and until now the live test used
+  different names only. The other test gives the check for new mail half the time a whole one just
+  took, and asks that it says it stopped and covers fewer folders.
+
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
   a picture, and two drafts that `update_draft` rewrote, are made and sent by OutlookAI to the test
