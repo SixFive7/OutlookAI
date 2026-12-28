@@ -5019,6 +5019,14 @@ published under the MIT License and stay under it.
 
 ### Security
 
+- 🔒 **A mail cannot have the AI pane send a file of your PC to Claude.**
+  Claude Code replaces `@` with a path behind it, as in `@C:/Users/<user>/Documents/notes.txt`, by
+  what that file holds, and it does so in a run without tools too. A pane request holds the quoted
+  mail, so a mail with such a path in it had that file sent along to Anthropic, and could ask for its
+  text in your reply. Measured on Claude Code 2.1.358 against a stand-in for Anthropic's service.
+  Every request now starts Claude Code with `CLAUDE_CODE_DISABLE_ATTACHMENTS`, its own documented
+  switch, and a path in a mail stays the words it is.
+
 - 🔒 **AI pane requests run without tools, servers or a transcript, in an empty folder.**
   A request holds the text of mail that others wrote, and Claude Code ran it with the tools, the
   registered servers and the folder settings it would have for you. It now gets no tool and no

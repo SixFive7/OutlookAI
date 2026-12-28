@@ -12,6 +12,12 @@ namespace OutlookAI.Core.AddIn
     /// transcript.
     /// </para>
     /// <para>
+    /// <b>No file that the text names.</b> Claude Code replaces <c>@C:/Users/.../notes.txt</c> in a prompt by what that
+    /// file holds, also in a run without tools, so a mail could have had any file of this PC sent along (measured on
+    /// 2.1.358, 2026-12-28). CLAUDE_CODE_DISABLE_ATTACHMENTS leaves such words as they are; pictures and documents that
+    /// a message brings itself still go.
+    /// </para>
+    /// <para>
     /// <b>The effort goes in twice.</b> CLAUDE_CODE_EFFORT_LEVEL outranks <c>--effort</c>, and the <c>env</c> block
     /// of the person's settings.json outranks the environment a process is started with (measured on Claude Code
     /// 2.1.358, 2026-12-26). What outranks both is the same variable in <c>--settings</c>, so it goes there too.
@@ -34,6 +40,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The effort of every request.</summary>
         public const string Effort = "max";
+
+        /// <summary>The settings of a run, which outrank the person's own.</summary>
+        private const string Settings = "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\"}}";
 
         /// <summary>
         /// The options a request can do without, each with its value. The effort is asked for in <c>--settings</c> too,
@@ -73,7 +82,7 @@ namespace OutlookAI.Core.AddIn
                 "--tools", "",
                 "--strict-mcp-config",
                 "--no-session-persistence",
-                "--settings", "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\"}}",
+                "--settings", Settings,
             };
             foreach (string[] option in Dispensable)
             {

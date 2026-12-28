@@ -45,7 +45,7 @@ public sealed class ClaudeRequestTests
     }
 
     /// <summary>
-    /// The whole line, spelled out: no tools, no servers, no transcript, the highest effort twice, and the events. The
+    /// The whole line, spelled out: no tools, no servers, no transcript, no file that the text names, the highest effort twice, and the events. The
     /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeProcessTests</c> and the live
     /// pane tests read it back from the program that was started with it.
     /// </summary>
@@ -53,7 +53,7 @@ public sealed class ClaudeRequestTests
     {
         "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}""",
+        "--settings", """{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}""",
         "--max-turns", "1", "--effort", "max",
     };
 
