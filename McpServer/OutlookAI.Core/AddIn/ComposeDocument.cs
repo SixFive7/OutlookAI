@@ -168,7 +168,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static (int Start, int End) BookmarkSpan(object bookmarks, string name)
+        internal static (int Start, int End) BookmarkSpan(object bookmarks, string name)
         {
             object? bookmark = null;
             object? range = null;

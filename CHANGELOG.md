@@ -3232,6 +3232,18 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **An AI edit in a reply to a plain-text mail keeps the quoted mail.**
+  Outlook marks where the quoted mail begins, and the AI pane writes above that mark. In a reply to or
+  a forward of a plain-text mail Outlook puts no such mark. So when there was no signature between
+  your text and the quoted mail, the pane took all of it for your draft, and the answer replaced it.
+  v3.1.0.325 has this fault too. The pane now finds the quoted mail by the line Outlook puts above it,
+  "-----Original Message-----" in the language of your Outlook, with the lines "From:" and "Sent:"
+  under it, and marks it before it reads or writes. Claude also gets it as the quoted mail, where it
+  was given as a part of your draft. A mail from which you took that line out reads as before. That
+  the quoted mail was lost was measured on 2026-12-26 in drafts the mail server made; in the pane it
+  was read in the code, and this has not been run in Outlook yet. The mail server's replies to
+  plain-text mail still have the fault.
+
 - 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
   An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
   style and a few for the signature's marker, so taking it back took as many presses. Now it is one
