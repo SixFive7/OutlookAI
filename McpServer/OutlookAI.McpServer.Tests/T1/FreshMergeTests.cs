@@ -268,6 +268,33 @@ public sealed class FreshMergeTests
         Assert.Equal(1, duplicates);
     }
 
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectFreshOnly_OfTwoMailsAlike_KeepsTheOneTheIndexLacks(bool newestFirst)
+    {
+        // The same mail sent twice within seconds, as programs do: the index has the first one, found by its own words and
+        // by those of its attachment. The second used to be taken for it as well, and nothing said that it was there.
+        ComMailBrief first = Brief();
+        ComMailBrief second = Brief(receivedLocal: BaseUtc.AddSeconds(5).ToLocalTime());
+        IndexHit mail = Hit();
+        IndexHit attachment = Hit();
+        attachment.ParentItemUrl = mail.ItemUrl;
+        attachment.ItemUrl = mail.ItemUrl + "/at=1";
+
+        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(
+            newestFirst ? new[] { second, first } : new[] { first, second }, new[] { attachment, mail }, 15, out int duplicates);
+
+        Assert.Same(second, Assert.Single(fresh));
+        Assert.Equal(1, duplicates);
+
+        // And with both in the index neither is new.
+        IndexHit other = Hit(receivedUtc: BaseUtc.AddSeconds(5));
+        other.ItemUrl = mail.ItemUrl + "-second";
+        Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, 15, out _));
+    }
+
     // ---------------------------------------------------------------- ResolveHitStore
 
     [Fact]

@@ -1094,7 +1094,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Filters swept items down to the ones NOT already present among the index
-        /// hits. <paramref name="duplicateCount"/> reports how many were dropped.
+        /// hits. <paramref name="duplicateCount"/> reports how many were dropped. A mail in the index stands for one mail
+        /// and no more: a program that sends the same mail twice in a few seconds makes two, and when the index has one of
+        /// them the other is new. The two closest in time belong together.
         /// </summary>
         public static IReadOnlyList<ComMailBrief> SelectFreshOnly(
             IReadOnlyList<ComMailBrief> sweptItems,
@@ -1112,38 +1114,30 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(indexHits));
             }
 
-            List<ComMailBrief> fresh = new List<ComMailBrief>();
-            int duplicates = 0;
             HashSet<string> seenEntryIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ComMailBrief item in sweptItems)
+            List<ComMailBrief> items = sweptItems.Where(item => seenEntryIds.Add(item.EntryId)).ToList();
+
+            // The rows of a mail's attachments are that mail's.
+            var pairs = items
+                .SelectMany(item => indexHits
+                    .Where(hit => IsDuplicate(item, hit, toleranceSeconds))
+                    .Select(hit => (
+                        Item: item,
+                        Mail: hit.ParentItemUrl ?? hit.ItemUrl,
+                        Apart: hit.DateReceivedUtc.HasValue ? HitLocator.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc.Value) ?? 0 : 0)))
+                .OrderBy(pair => pair.Apart);
+            HashSet<ComMailBrief> indexed = new HashSet<ComMailBrief>();
+            HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach ((ComMailBrief item, string mail, _) in pairs)
             {
-                if (!seenEntryIds.Add(item.EntryId))
+                if (!indexed.Contains(item) && taken.Add(mail))
                 {
-                    duplicates++;
-                    continue;
-                }
-
-                bool isDuplicate = false;
-                foreach (IndexHit hit in indexHits)
-                {
-                    if (IsDuplicate(item, hit, toleranceSeconds))
-                    {
-                        isDuplicate = true;
-                        break;
-                    }
-                }
-
-                if (isDuplicate)
-                {
-                    duplicates++;
-                }
-                else
-                {
-                    fresh.Add(item);
+                    indexed.Add(item);
                 }
             }
 
-            duplicateCount = duplicates;
+            List<ComMailBrief> fresh = items.Where(item => !indexed.Contains(item)).ToList();
+            duplicateCount = sweptItems.Count - fresh.Count;
             return fresh;
         }
 
