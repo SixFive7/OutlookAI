@@ -24,7 +24,7 @@ public sealed class ServerMetadataTests
     /// <para>
     /// 800, raised from 480 on 2026-12-21 for the sending rule (Q257): the maintainer asked that the
     /// instructions "cleary state that the user needs to be asked as a strong steering instruction", and
-    /// OutlookAI's registration makes ChatGPT run every tool without asking, so in that app the text is all
+    /// OutlookAI's registration makes the AI apps run every tool without asking, so there the text is all
     /// that stands before a mail goes out. 754 with it; still well under the 2,048 at which the T3 budget
     /// cuts.
     /// </para>

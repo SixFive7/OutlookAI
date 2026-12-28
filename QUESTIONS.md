@@ -310,6 +310,30 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-27 and 28 - questions 16 and 17 of the RegisterAI chat: OutlookAI takes its own entry out, and carries RegisterAI 1.0.1
+
+**What this is.** The maintainer's choice of 2026-12-27, 00:02, typed in the RegisterAI chat: *"16b"* and *"17\*"*, checked in that
+chat's own record together with the two questions. The numbers are that chat's, not this file's.
+
+- **Its question 16 - how does an app leave one harness out.** A harness is an AI program RegisterAI registers a mail server
+  in. In all three options RegisterAI's answers name every harness it knows, so the app draws its switches from the
+  answer to the call it makes at its start and keeps only the ids that are off. Options: (a) `register --except-harness codex`
+  registers everywhere else and also takes the app's own entry out of Codex, one call that repairs itself -
+  recommended; (b) `register` never removes anything: the same option only skips Codex, and the app takes its entry
+  out itself with `unregister --harness codex` when the switch goes off, at the price that each app builds that second call and
+  repeats it when it failed; (c) RegisterAI stays as it was, and the app names the harnesses that are on, after a `status`
+  at every start. **(b).** So OutlookAI no longer names the others, as the entry of 2026-12-26 below left it until then.
+- **Its question 17 does not concern OutlookAI:** whether that chat may take a folder it had made by mistake out of his
+  DeepSeek home. (a), the option with the asterisk.
+- **RegisterAI 1.0.1 is the one OutlookAI carries.** On 2026-12-27 he wrote *"release"* there at 17:04 and, about a fault found
+  after 1.0.0, *"fix it now and publish 1.0.1"* at 19:14.
+- **Decided on his behalf, 2026-12-28.** OutlookAI Settings have one switch per app of RegisterAI's own list, and only what
+  is off is saved, so an app a later RegisterAI adds is on from its first start. The switches he already had carry over.
+  Switching an app off runs its `unregister` once, whatever is there, and a start of Outlook runs it again only while our
+  entry is still there or cannot be read, or the last try failed. A start shows no window about an app: what it met stands
+  in the AI apps tab and in `outlook_health`. While an app is off and RegisterAI cannot list the apps it knows, nothing is
+  registered at all: a call without the switch would put back the entry that the switch took out.
+
 ### 2026-12-28 - Q264, Q265 and Q268 to Q270, Q223 at last, and Outlook counted as finished
 
 **What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended

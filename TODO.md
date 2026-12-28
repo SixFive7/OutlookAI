@@ -18,12 +18,8 @@
   Settings button, right after an install. Done when a test machine with 3.1.0.325 updates itself to the release
   candidate and shows (2) and (3).
 
-- [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
-  RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
-  pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
-  With it land, from a branch of their own, the calls that name no app and pass no time limit (decided by the maintainer
-  2026-12-26; `QUESTIONS.md` decision log), and never without the tools that answer within 45 seconds (question 265), which
-  land together with them: without the 700 seconds Codex gives up after 300, and the strictest app after 60.
+- [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
+  `mcp__outlookai__*` into his own Claude Code settings.**
 
 - [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
   the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
@@ -31,47 +27,9 @@
   can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
   go with the drafts that keep their objects, (3) and (4) with question 223.
 
-- [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
-  and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
-  2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
-  answer to BrowserAI's question 232 (b), 2026-12-21, wants every tool of every server RegisterAI registers
-  run without asking in every app: *"again, for every tool from every mcp on every harness for every llm
-  registerd by RegisterAI."* What the next release is meant to add, and OutlookAI then takes up:
-  1. Claude Code's approval, `mcp__outlookai__*` in the person's own Claude Code settings: OutlookAI
-     already passes `--tool-approval` on every register while a person has used the switch, and reads the
-     `toolApproval` member, so a release that sets it there needs the pin in
-     `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md`, the texts that say Claude Code follows
-     its own permission settings (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`, the AI apps tab),
-     and the measurement of 2026-12-21 again. That release writes the line into the person's own Claude
-     Code settings itself, for which Claude Code has no command (BrowserAI's question 232 (b), in
-     `AGENTS.md`'s RegisterAI exception), so the texts that say RegisterAI never edits an app's
-     configuration file itself change with it: the registration entry in `CHANGELOG.md` while it is
-     unreleased, and a new entry once it is, `README.md`'s "Registered for you" paragraph, the first
-     paragraph of "Registration follows OutlookAI Settings" in `McpServer/README.md`, and
-     `Testbed/MEDIA.md`'s RegisterAI section.
-  2. Approvals at project scope, and then the project button: **Add to a specific project...** writes
-     `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`); it goes through RegisterAI once
-     RegisterAI sets the approval there.
-  3. A person's rule for one tool kept across a rewrite, with an advice that names what it could not keep.
-     Until then: a rule set by hand in Codex for one OutlookAI tool - `approval_mode = "prompt"` under
-     `[mcp_servers.outlookai.tools.send]`, say - and a `disabled_tools` list stay through every
-     registration while the entry names the installed server. RegisterAI 0.4.0 writes the entry anew
-     only when the command it names changed, that is when a release moves the server inside the install
-     folder (`{localappdata}\OutlookAI\Setup`, which itself does not move); the new entry then has neither,
-     and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
-     nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
-  4. What OutlookAI's own code changes with it, read from the code at `edb31a07` against the contract of
-     that release's candidate `5125db9` on 2026-12-21, nothing run: `NewSessionNote` adds "a session
-     already open does not see the change" to Claude Code's `updated` text, where under that release a
-     running session takes the new rule at its next turn; `SettingsNotSet` reads only
-     `codex-settings-not-set`, so Claude Code's `claude-settings-not-set` never reaches the report;
-     `ApprovalWords` shows Claude Code's `deny` as "It asks as set by hand"; and the AI apps tab's
-     sentence that a rule set for one tool lasts only until the server moves
-     (`TaskPane/SettingsDialog.ChatGpt.cs`) stops being true with the rewrite in place, as do point 3 and
-     the security entry in `CHANGELOG.md`. The tab's Claude Code note already switches once `toolApproval`
-     carries a word.
-  5. Before a build with it runs on the maintainer's workstation, tell him that its registration writes
-     `mcp__outlookai__*` into his own Claude Code settings.
+- [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
+  writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
+  RegisterAI 1.0.1 registers for the user alone.
 
 - [ ] **A RegisterAI.exe still running at uninstall stays behind with its folders, and nothing removes it
   later.** Measured on the build VM on 2026-12-21, with the installer that carries RegisterAI 0.4.0: while
@@ -117,7 +75,9 @@
   RegisterAI. At uninstall and at update it waits, up to 60 s, for every `RegisterAI.exe` from
   `{app}\RegisterAI` to end before it removes or replaces a file, in place of Restart Manager ending it;
   past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
-  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
+  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty. RegisterAI 1.0.0
+  takes what it started along when it is ended from outside (its own measurement of 2026-12-25, 25 of 25), so with it
+  a client no longer outlives its RegisterAI, and what stays of the reason is a write cut off half way.
 
 - [ ] **Two leftovers of our live tests still stand in the test account, and no sweep took them away.** Seen read-only on
   2026-12-28: one tagged mail in its Outbox, made on 2026-11-18 at 03:35, and an empty folder `OutlookAI-McpTest-Folder-Nested`
