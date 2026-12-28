@@ -273,6 +273,16 @@ public sealed class ClaudeRequestTests
         Assert.True(asking.Press(TimeSpan.FromSeconds(1.6), draft));
     }
 
+    [Fact]
+    public void TheQuestionAboutASignature_StandsAsLongAsItIsShown()
+    {
+        var asking = new DraftReplacement(DoubleClick, stands: TimeSpan.MaxValue);
+        var typedInIt = new DraftContent("See you then.\rKind regards", 0, 0);
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1), typedInIt));
+        Assert.False(asking.Press(TimeSpan.FromSeconds(1.4), typedInIt));
+        Assert.True(asking.Press(TimeSpan.FromHours(1), typedInIt));
+    }
+
     [Theory]
     [InlineData("", 1, 0)]
     [InlineData("", 0, 1)]

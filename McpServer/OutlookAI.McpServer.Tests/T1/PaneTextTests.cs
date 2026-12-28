@@ -53,6 +53,7 @@ public sealed class PaneTextTests : IDisposable
         ClaudeFailure.WithoutResult(null, null, (LongAnswer + " " + LongAnswer).Substring(0, 500)),
         ClaudeProgressText.WaitsForOutlook,
         ClaudeProgressText.LeftWithItsReply,
+        DraftReplacement.SignatureQuestion,
     };
 
     /// <summary>Names with a space: a name of one long word fits no button, and there the pane shows three dots.</summary>

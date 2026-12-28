@@ -61,6 +61,10 @@ namespace OutlookAI.TaskPane
         private readonly DraftReplacement _draftReplacement =
             new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
         private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+
+        /// <summary>"Select the best signature" on a signature with something of the person's own: asked in the status line, as long as it says so.</summary>
+        private readonly DraftReplacement _signatureReplacement =
+            new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime), stands: TimeSpan.MaxValue);
         private readonly System.Windows.Forms.Timer _draftQuestionTimer;
         private readonly string _draftButtonText;
         private ToolTip _toolTip;
@@ -720,13 +724,15 @@ namespace OutlookAI.TaskPane
         /// and applies it through the SAME _MailAutoSig bookmark machinery that
         /// anchors every other pane action - draft text and quoted thread are never
         /// touched, only the signature region is replaced (or inserted above the
-        /// quote / at the end when none exists yet).
+        /// quote / at the end when none exists yet). A region that holds something of
+        /// the person's own is replaced on a second press only.
         /// </summary>
         private async Task ProcessSelectSignature()
         {
             IReadOnlyList<SignatureInfo> signatures = null;
             string draftText = null;
             string threadText = null;
+            string region = null;
             await RunDocumentActionAsync(
                 "SelectSignature",
                 ready: () =>
@@ -740,6 +746,9 @@ namespace OutlookAI.TaskPane
                 },
                 read: doc =>
                 {
+                    region = ComposeDocument.ReadSignatureText(doc);
+                    if (!MayReplaceSignature(region, signatures))
+                        return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
                     threadText = ComposeDocument.ReadThreadText(doc);
                     return true;
@@ -776,6 +785,9 @@ namespace OutlookAI.TaskPane
                             {
                                 // From here the status line says how it ended.
                                 _requestTimer.Stop();
+                                string now = ComposeDocument.ReadSignatureText(doc);
+                                if (SignatureAutoChoice.ChangedByPerson(now, region) && !MayReplaceSignature(now, signatures))
+                                    return;
                                 if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                                     return;
 
@@ -789,6 +801,24 @@ namespace OutlookAI.TaskPane
                         return applied;
                     });
                 });
+        }
+
+        /// <summary>
+        /// Whether the signature may go: at once when it is a signature and nothing else, whoever chose it (Q248), else on
+        /// a second press. Word takes what is typed right in front of the signature into it, so it can hold a paragraph of
+        /// the mail.
+        /// </summary>
+        private bool MayReplaceSignature(string region, IReadOnlyList<SignatureInfo> signatures)
+        {
+            // Only a question that can still be read is answered.
+            if (!lblStatus.Visible || lblStatus.Text != DraftReplacement.SignatureQuestion)
+                _signatureReplacement.Reset();
+            bool nothingElse = SignatureAutoChoice.IsNothingButASignature(region, _signatureRegionWhenPut, _signatureNamePut, signatures);
+            if (_signatureReplacement.Press(_draftClock.Elapsed, new DraftContent(nothingElse ? null : region, 0, 0)))
+                return true;
+
+            ShowStatus(DraftReplacement.SignatureQuestion, true);
+            return false;
         }
 
         /// <summary>

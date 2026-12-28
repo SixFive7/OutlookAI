@@ -207,11 +207,11 @@ published under the MIT License and stay under it.
   (Q248), "the signature may be changed. Even if the current version was chosen by an agent
   before" - or adds one where the mail has none, and chooses for that one mail also while a policy
   or a deployed setting names a default, as Outlook lets a person do; it changes no stored signature
-  or default. It replaces a signature only when that holds a signature's words and nothing else: the
+  or default. It replaces a signature only when that holds a signature and nothing else: the
   one the pane put in itself and nobody touched since, or one that reads, word for word, as one of
-  your signature files. Any other word leaves it as it is, and then the AI is not asked either. So a
-  signature you changed by hand stays, and so does a paragraph you typed right in front of one,
-  which Word counts as part of it. It checks this again after the AI answered. It puts no signature
+  your signature files and has no more pictures. Anything else leaves it as it is, and then the AI is
+  not asked either. So a signature you changed by hand stays, and so does a paragraph you typed or a
+  picture you pasted right in front of one, which Word counts as part of it. It checks this again after the AI answered. It puts no signature
   in over itself: not the one the pane put in, nor one that reads, word for word, as the chosen
   signature and as no other. With replies open in two main windows, it goes into the reply the pane
   stands beside. With one signature to add it asks the AI nothing. Nothing happens to a signature as
@@ -3074,6 +3074,14 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **"Select the best signature" asks before it replaces something of your own in the signature.**
+  Word counts what you type right in front of a signature as part of it, and the button replaced all of
+  that without a word. Now it looks first. A signature that holds the words and pictures of one of your
+  signature files and nothing else is replaced at once, whoever chose it. When it holds anything else,
+  such as a line you typed or a picture you pasted, the first press leaves it alone and says so under the
+  buttons, before Claude is asked anything, and a second press replaces all of it. The same goes for what
+  you add while Claude chooses. v3.1.0.325 replaces it without asking.
 
 - 🐛 **The AI pane shows an `&` where there is one.**
   A signature named "R&D" was "RD" in the text under the buttons, because Windows takes that sign for a
