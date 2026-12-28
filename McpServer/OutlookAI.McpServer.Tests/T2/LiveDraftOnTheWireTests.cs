@@ -56,6 +56,10 @@ public sealed class LiveDraftOnTheWireTests
     private const string WithThePage = "control: with the Message page";
     private const string NotMarked = "control: the open mail not changed before the close";
 
+    /// <summary>A reply or forward a person makes in Outlook's window and sends from it, without OutlookAI: how Outlook itself sends one.</summary>
+    private const string Alone = "by hand, without OutlookAI";
+    private const string AloneWithPicture = "by hand, without OutlookAI, a picture put in";
+
     /// <summary>A rich-text draft a person made, sent as it is and after update_draft: looked at, held to nothing.</summary>
     private const string Rich = "a person's rich-text draft";
     private const string RichRevised = "a person's rich-text draft, revised by update_draft";
@@ -79,6 +83,9 @@ public sealed class LiveDraftOnTheWireTests
     /// <summary>What the mails to answer hold besides the shared words, from the top down: each sender's text and signature.</summary>
     private string[] _senders = Array.Empty<string>();
     private string _about = string.Empty;
+
+    /// <summary>By the mail answered, the kind, and whether it holds a picture: whether Outlook sent a person's own one with a winmail.dat.</summary>
+    private readonly Dictionary<(string Source, string Kind, bool Picture), bool> _alone = new();
     private int _mails;
     private int _failures;
 
@@ -167,6 +174,42 @@ public sealed class LiveDraftOnTheWireTests
                 Mail(place, 2, DraftsOnTheWire.PlainReplyAll, Sent);
             });
         });
+    }
+
+    /// <summary>
+    /// A reply to a mail somebody wrote as Outlook rich text, and a forward of one, leave Outlook in the form in which a
+    /// person's own do that OutlookAI had no hand in, and hold the text, the signature and the quoted mail. Of 22 drafts of
+    /// the product 19 left with a winmail.dat (run 20261228-105600, commit 9904fcab), which Outlook decides; so the same ones
+    /// made and sent by hand come first here. They answer a rich-text mail among the sent mails, and one that was received.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "Transport")]
+    public void AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes()
+    {
+        Measure("rich-", () =>
+        {
+            _richSource = RichSource();
+            AsAPersonsOwn(" of a sent mail");
+            string? received = ReceivedRichSource();
+            Assert.True(received != null, "wire: Outlook received no rich-text mail, so a reply to a received one was not looked at");
+            _richSource = received!;
+            AsAPersonsOwn(" of a received mail");
+        });
+    }
+
+    private void AsAPersonsOwn(string about)
+    {
+        _about = about;
+        foreach (string how in new[] { Alone, AloneWithPicture, Sent, Unsigned })
+        {
+            for (int round = 1; round <= 2; round++)
+            {
+                Mail("window", round, DraftsOnTheWire.RichReply, how);
+                Mail("window", round, DraftsOnTheWire.RichForward, how);
+            }
+        }
     }
 
     /// <summary>
@@ -380,7 +423,7 @@ public sealed class LiveDraftOnTheWireTests
             SortedDictionary<string, string> made = Facts(entryId, export: round == 1 && how is Sent or WithThePage && !windowless ? "draft-" + n + "-" + kind : null);
             attempt.Set("draft", made);
             string? customForm = made.TryGetValue(CustomForm, out string? flag) && flag != "0" ? "the draft carries a form of its own (" + flag + ")" : null;
-            (string subject, SinkMail? mail) = Leave(attempt, entryId, fromTheWindow: how == Typed);
+            (string subject, SinkMail? mail) = Leave(attempt, entryId, fromTheWindow: how is Typed or Alone or AloneWithPicture);
             WireMail? left = mail == null ? null : WireMail.Parse(mail.Raw);
             if (left != null)
             {
@@ -395,7 +438,8 @@ public sealed class LiveDraftOnTheWireTests
                 {
                     WithThePage => left.HasTnef ? null : "the control left without a winmail.dat: the reader proves nothing",
                     Rich or RichRevised => null,
-                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token), LacksOfTheSenders(left, how, token) }.Where(w => w != null)),
+                    Alone or AloneWithPicture => AsAPersonsOwn(left, kind, how == AloneWithPicture, first: true),
+                    _ => string.Join("; ", new[] { unlike, customForm, WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token), LacksOfTheSenders(left, how, token), AsAPersonsOwn(left, kind, IsSigned(how), first: false) }.Where(w => w != null)),
                 };
             wrong = string.IsNullOrEmpty(wrong) ? null : wrong;
             string? arrived = Arrival(subject);
@@ -437,12 +481,68 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// The case that has <see cref="DraftsOnTheWire.KnownFault"/>: it is held to everything but the signature (3 of 3 lost it
-    /// on 2026-12-28). A rich-text draft is looked at the same way: whether it keeps Outlook's mark was not known.
+    /// The case that has <see cref="DraftsOnTheWire.KnownFault"/>: it is held to everything but the signature (9 of 9 lost it
+    /// on 2026-12-28). A rich-text draft keeps Outlook's marks when it is saved, and with them its signature (6 of 6).
     /// </summary>
     private static bool LosesItsSignature(string kind, string how)
     {
-        return how == Revised && (DraftsOnTheWire.IsPlain(kind) || DraftsOnTheWire.IsRich(kind));
+        return how == Revised && DraftsOnTheWire.IsPlain(kind);
+    }
+
+    /// <summary>
+    /// Whether a draft left as a person's own of the same kind did, with a winmail.dat or without: the
+    /// <paramref name="first"/> one made by hand says how, and a run without one asks nothing.
+    /// </summary>
+    private string? AsAPersonsOwn(WireMail left, string kind, bool picture, bool first)
+    {
+        if (!_alone.TryGetValue((_about, kind, picture), out bool tnef))
+        {
+            if (first)
+            {
+                _alone[(_about, kind, picture)] = left.HasTnef;
+            }
+
+            return null;
+        }
+
+        return tnef == left.HasTnef ? null : left.HasTnef ? "it left with a winmail.dat, and the one made by hand without" : "it left without a winmail.dat, and the one made by hand with one";
+    }
+
+    /// <summary>
+    /// The rule every draft is held to (<see cref="DraftsOnTheWire.WhatIsWrong"/>), and for a rich-text one what is ours of it:
+    /// the text, the signature and the quoted mail, each once and in that order, and no word of OutlookAI's own. That it left
+    /// with a winmail.dat, as 19 of 22 did, is Outlook's doing (<see cref="AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes"/>).
+    /// </summary>
+    private static string? WhatIsWrong(WireMail left, string kind, string token, bool signed)
+    {
+        if (!DraftsOnTheWire.IsRich(kind))
+        {
+            return DraftsOnTheWire.WhatIsWrong(left, kind, token, signed);
+        }
+
+        string sender = Regex.Match(left.Header("from") ?? string.Empty, "^\\s*\"?([^\"<]*?)\"?\\s*<").Groups[1].Value;
+        IEnumerable<string> named = left.Root.All().Where(p => p.Parts.Count == 0 && NamesOutlookAi(p, sender)).Select(p => "OutlookAI is named in the part " + p.Describe());
+        string? words = DraftsOnTheWire.NotOnceInOrder(
+            DraftsOnTheWire.PlainTextOf(left),
+            (signed ? new[] { token, DraftsOnTheWire.SignatureWord } : new[] { token }).Append(DraftsOnTheWire.QuotedWords).ToArray());
+        string wrong = string.Join("; ", named.Prepend(words).Where(w => w != null));
+        return wrong.Length == 0 ? null : wrong;
+    }
+
+    /// <summary>
+    /// Whether a part names OutlookAI beside the tag, the signature's text and the sender's name, which the test wrote. A
+    /// winmail.dat has its texts in one byte a letter and in two, and the first words of the mail once more without spaces
+    /// (Outlook's mark for a rich-text body), so only the letters are looked at.
+    /// </summary>
+    private static bool NamesOutlookAi(WireMailPart part, string sender)
+    {
+        string letters = string.Concat(part.Bytes.Where(b => b is > 32 and < 127).Select(b => (char)b));
+        foreach (string own in new[] { sender.Replace(" ", string.Empty, StringComparison.Ordinal), "OutlookAI-McpTest", "OutlookAIMCP" }.Where(o => o.Length > 0))
+        {
+            letters = letters.Replace(own, string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return letters.Contains("OutlookAI", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsSigned(string how) => how is not (Unsigned or UnsignedRevised);
@@ -534,6 +634,11 @@ public sealed class LiveDraftOnTheWireTests
             UpdateDraftOutcome update = Service.UpdateDraft(draft, bodyHtml: DraftsOnTheWire.Body(kind, token).Html, signature: _wire!.Signature.Name, display: false);
             Run.Allow(update.EntryId);
             return (update.EntryId, "placed by " + update.BodyPlacement, null);
+        }
+
+        if (how is Alone or AloneWithPicture)
+        {
+            return (StartedByHand(source!, "Van een mens " + token + " ", kind.EndsWith(DraftsOnTheWire.Forward, StringComparison.Ordinal), how == AloneWithPicture ? SignaturePicture : null), "by hand", null);
         }
 
         int shows = _windows?.Shows ?? 0;
@@ -1068,6 +1173,23 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
+    /// A rich-text mail that was received: a person's own reply to the first one with a picture, sent to the hub. Null when it
+    /// arrived in another format.
+    /// </summary>
+    private string? ReceivedRichSource()
+    {
+        string draft = StartedByHand(_richSource, "Van een mens. ", forward: false, SignaturePicture);
+        (string subject, _) = Leave(new Q149Attempt("WIRE", 0), draft, fromTheWindow: true);
+        string arrived = Arrival(subject) ?? throw new TimeoutException("wire: the rich-text mail to answer did not arrive");
+        string format = Facts(arrived, export: null)["bodyFormat"];
+        Say("SOURCE a person's own reply to a rich-text mail, received: format " + format);
+        return format == "3" ? arrived : null;
+    }
+
+    /// <summary>The picture of the run's signature.</summary>
+    private string SignaturePicture => Path.Combine(Path.GetDirectoryName(_wire!.Signature.FilePath)!, _wire.Signature.Name + "_files", "sigimg.png");
+
+    /// <summary>
     /// A mail to answer that was written and signed as OutlookAI and Outlook do it - Word's own HTML, with its picture and
     /// Outlook's hidden marks - then sent to the hub and received: a new mail, or an answer to <paramref name="answers"/>.
     /// </summary>
@@ -1156,16 +1278,23 @@ public sealed class LiveDraftOnTheWireTests
         });
     }
 
-    /// <summary>A reply a person started in Outlook's window and typed in, saved as a draft.</summary>
-    private string StartedByHand(string source, string typed)
+    /// <summary>A reply or forward a person started in Outlook's window, typed in and maybe put a picture in, saved as a draft.</summary>
+    private string StartedByHand(string source, string typed, bool forward = false, string? picture = null)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
-        string entryId = (string)InAFreshWindow(source, forward: false, document =>
+        string entryId = (string)InAFreshWindow(source, forward, document =>
         {
             dynamic windows = ((dynamic)document).Windows;
             dynamic window = windows.Item(1);
             dynamic selection = window.Selection;
             selection.TypeText(typed);
+            if (picture != null)
+            {
+                dynamic shapes = selection.InlineShapes;
+                Q149Com.Release((object)shapes.AddPicture(picture, false, true));
+                Q149Com.Release((object)shapes);
+            }
+
             Q149Com.Release((object)selection);
             Q149Com.Release((object)window);
             Q149Com.Release((object)windows);
@@ -1203,6 +1332,14 @@ public sealed class LiveDraftOnTheWireTests
                 object? made = work(document);
                 if (made is "save")
                 {
+                    if (forward)
+                    {
+                        dynamic recipients = derived.Recipients;
+                        Q149Com.Release((object)recipients.Add(Run.HubAddress));
+                        _ = recipients.ResolveAll();
+                        Q149Com.Release((object)recipients);
+                    }
+
                     derived.Save();
                     made = (string)derived.EntryID;
                 }
