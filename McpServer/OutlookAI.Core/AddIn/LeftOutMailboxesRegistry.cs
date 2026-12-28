@@ -74,18 +74,12 @@ namespace OutlookAI.Core.AddIn
 
             string id = NameOf(mailbox.StoreEntryId);
             DateTime since = DateTime.SpecifyKind(Read().Of(id)?.SinceUtc ?? mailbox.SinceUtc, DateTimeKind.Utc);
-            List<string> lines = new List<string>
+            _values.Write(id, new[]
             {
                 Line(AddInServerContract.LeftOutNameField, mailbox.Name),
                 Line(AddInServerContract.LeftOutReasonField, mailbox.Reason),
                 Line(AddInServerContract.LeftOutSinceField, since.ToString("o", CultureInfo.InvariantCulture)),
-            };
-            if (!string.IsNullOrWhiteSpace(mailbox.UserDirection))
-            {
-                lines.Add(Line(AddInServerContract.LeftOutUserDirectionField, mailbox.UserDirection!));
-            }
-
-            _values.Write(id, lines.ToArray());
+            });
         }
 
         /// <inheritdoc/>
@@ -130,7 +124,6 @@ namespace OutlookAI.Core.AddIn
                     Name = name!,
                     Reason = reason!,
                     SinceUtc = since,
-                    UserDirection = Field(lines, AddInServerContract.LeftOutUserDirectionField),
                 }
                 : null;
         }

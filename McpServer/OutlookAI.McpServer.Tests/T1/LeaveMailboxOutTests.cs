@@ -213,10 +213,10 @@ public sealed class LeaveMailboxOutTests
     {
         using MailService service = Scene(wrong, out SearchWorld world, out Mailbox mailbox);
         LeaveMailboxOut fix = new(service);
-        SearchFixRequest request = Asked(mailbox, otherFixRefused, direction: "  Leave the archive out. ");
+        SearchFixRequest request = Asked(mailbox, otherFixRefused);
 
         SearchFixPlan plan = fix.Plan(request);
-        Assert.Equal((mailbox.Id, reason, true), (plan.Target, plan.State, plan.NeedsYes));
+        Assert.Equal((mailbox.Id, reason + "|" + (wrong == "an unreadable mail" ? "1" : string.Empty), true), (plan.Target, plan.State, plan.NeedsYes));
         Assert.StartsWith("'" + mailbox.Name + "' would be left out of searches, because " + LeftOutTexts.Why(reason) + ". ", plan.WhatHappens, StringComparison.Ordinal);
         string mails = wrong switch { "an unreadable mail" => "6", "an account that was just added" => "0", _ => "5" };
         Assert.Contains("Outlook counts " + mails + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
@@ -232,8 +232,7 @@ public sealed class LeaveMailboxOutTests
         Reads(done.Message);
         Assert.All(done.Advice!, Reads);
         LeftOutMailbox mark = Assert.Single(service.LeftOut.Read());
-        Assert.Equal(
-            (mailbox.StoreEntryId, mailbox.Name, reason, "Leave the archive out."), (mark.StoreEntryId, mark.Name, mark.Reason, mark.UserDirection));
+        Assert.Equal((mailbox.StoreEntryId, mailbox.Name, reason), (mark.StoreEntryId, mark.Name, mark.Reason));
         Assert.Equal(DateTimeKind.Utc, mark.SinceUtc.Kind);
         Assert.InRange(mark.SinceUtc, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow);
 
@@ -332,7 +331,7 @@ public sealed class LeaveMailboxOutTests
 
         LeaveMailboxOut fix = new(service);
         SearchFixPlan plan = fix.Plan(ByPlace());
-        Assert.Equal((UnopenedId, "notOpened"), (plan.Target, plan.State));
+        Assert.Equal((UnopenedId, "notOpened|"), (plan.Target, plan.State));
         Assert.Contains("How many mails it holds could not be read", plan.WhatHappens, StringComparison.Ordinal);
         fix.Apply(ByPlace(), plan);
         LeftOutMailbox mark = Assert.Single(service.LeftOut.Read());
@@ -517,7 +516,7 @@ public sealed class LeaveMailboxOutTests
         Assert.All(before, s => Assert.Null(s.LeftOutOfSearches));
 
         SearchFixPlan plan = fix.Plan(Asked(own));
-        Assert.Equal((own.Id, "leftOutOfWindowsSearch"), (plan.Target, plan.State));
+        Assert.Equal((own.Id, "leftOutOfWindowsSearch|"), (plan.Target, plan.State));
         Assert.StartsWith("'info@example.com' would be left out", plan.WhatHappens, StringComparison.Ordinal);
         fix.Apply(Asked(own), plan);
         Assert.Equal("info@example.com", Assert.Single(service.LeftOut.Read()).Name);
