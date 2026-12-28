@@ -1094,15 +1094,15 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
-    $sessionAt = $mainCode.IndexOf('function Get-VmSession {')
+    $sessionAt = $mainCode.IndexOf('function Get-VmSession(')
     $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
-    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession)') -and ([regex]::Matches($mainCode, 'New-PSSession')).Count -eq 1 -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
 
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $forbidden = @('Stop-VM', 'Restart-VM', 'Remove-VM', 'Remove-VMSnapshot', 'Remove-VMCheckpoint', 'Checkpoint-VM', 'Suspend-VM', 'Set-VM', 'Set-VMProcessor', 'Set-VMMemory', 'Export-VM', 'Import-VM', 'Rename-VM', 'Stop-Process')
-    $vmCommands = @('Get-VM', 'Start-VM', 'Restore-VMSnapshot', 'Get-VMSnapshot', 'Get-VMIntegrationService', 'New-PSSession', 'Save-VM')
+    $vmCommands = @('Get-VM', 'Start-VM', 'Restore-VMSnapshot', 'Get-VMSnapshot', 'Get-VMIntegrationService', 'Open-TestbedSession', 'Save-VM')
     $used = @()
     $loose = @()
     foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
@@ -1946,16 +1946,17 @@ $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
 # The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
 # broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
-# included. One try to open it: whoever calls tries again, each as long as it did.
-function Get-VmSession {
+# included. TestbedPool.ps1's Open-TestbedSession opens it: with one try for the polls, which ask twelve times
+# themselves, and for as long as -Minutes says where nobody asks again.
+function Get-VmSession([double] $Minutes = 0) {
     if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
     if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
-    $script:session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop
+    $script:session = Open-TestbedSession -VMName $BuildVmName -Credential $credential -Minutes $Minutes -Say { param($line) Say $line }
     return $script:session
 }
-function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @(), [double] $Minutes = 0) {
+    Invoke-Command -Session (Get-VmSession $Minutes) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -2028,8 +2029,8 @@ function Invoke-GuestRun([int] $Attempt) {
 
 # After a run ends for a reason on THIS side, with the guest script perhaps still going: wait for
 # its done.txt while its process lives, a few minutes at most, so its results can still be fetched
-# and decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not over a
-# PowerShell Direct session that has broken - nothing would come back through it.
+# and decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not once a new
+# PowerShell Direct session does not open either, tried for three minutes - nothing would come back.
 function Wait-GuestDone([int] $Minutes) {
     if ($null -eq $session -or $null -eq $script:guestPid -or $script:guestTimedOut) { return }
     $donePath = Join-Path $GuestRunRoot 'done.txt'
@@ -2037,7 +2038,7 @@ function Wait-GuestDone([int] $Minutes) {
     $said = $false
     while ((Get-Date) -lt $until) {
         $state = $null
-        try { $state = Invoke-InGuest -ArgumentList @($script:guestPid, $donePath) -Block $GuestStateBlock }
+        try { $state = Invoke-InGuest -Minutes $TestbedConnectMinutes -ArgumentList @($script:guestPid, $donePath) -Block $GuestStateBlock }
         catch { if ([string]$session.State -ne 'Opened') { return } }
         if ($null -ne $state) {
             if ($state.Done -or -not $state.Alive) { return }
@@ -2066,16 +2067,7 @@ try {
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
-    $psDeadline = (Get-Date).AddMinutes(3)
-    $lastError = ''
-    while ($null -eq $session) {
-        try { [void](Get-VmSession) }
-        catch {
-            $lastError = $_.Exception.Message
-            if ((Get-Date) -ge $psDeadline) { throw "PowerShell Direct did not answer within 3 minutes: $lastError" }
-            Start-Sleep -Seconds 2
-        }
-    }
+    [void](Get-VmSession $TestbedConnectMinutes)
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
@@ -2175,7 +2167,8 @@ finally {
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
             # Tried again, over a new session when the one there was has broken: neither a connection that fails
-            # once nor a file the guest still holds for a moment is a missing result.
+            # once nor a file the guest still holds for a moment is a missing result. A session to try with first.
+            [void](Get-VmSession $TestbedConnectMinutes)
             for ($attempt = 1; $true; $attempt++) {
                 try {
                     $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {

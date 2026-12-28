@@ -3685,9 +3685,11 @@ published under the MIT License and stay under it.
   machine" counts as an answer only when Hyper-V's list holds this PC itself, which every true list does. A
   run whose machines are all refused ends at once with exit 4. A run that waits says why again every ten
   minutes when nothing changes. The runner of the build machines, the restart of a guest, the frozen-clock
-  check and the trust probe ask the same way; they had read a failed question as "none" too.
+  check and the trust probe ask the same way; they had read a failed question as "none" too. The script that
+  makes a new test machine stops when it cannot learn whether the name is taken, where it could have made a
+  second machine of that name.
 
-- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
+- ✅ **A test run is no longer lost when one connection to its test machine fails to open.**
   In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
   results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
   counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
@@ -3696,7 +3698,13 @@ published under the MIT License and stay under it.
   fetches the results and the crash events again over a new connection, with a growing pause, for as long
   as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
   The build machines' runner tried five times but every time over the same connection; it opens a new one
-  now when the old one has broken, for every call it makes.
+  now when the old one has broken, for every call it makes. An hour later the same failure struck another
+  live run half an hour in, when the check of the machine's frozen clock could not open its own connection.
+  So every script of the test host now opens its connections in one place (`Testbed/host/TestbedPool.ps1`),
+  which tries again for three minutes, the time the build machines' runner already gave its first one. Only
+  the opening is repeated, never a command, because one that was sent may have run. A machine that is not
+  running ends it at once, and so does a password refused three times, since every refusal counts towards
+  locking the account.
 
 - ✅ **The live test that closes Outlook waits until Outlook says it quits.**
   It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the

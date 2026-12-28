@@ -473,7 +473,9 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
    shell's Start or search host, and takes the foreground by attaching to the holder's input.
 3. **Two PowerShell Direct connections opened at once fail as a bad credential** - "The credential
    is invalid" - and each counts as a failed logon, against Windows 11's default lockout of 10 in 10
-   minutes (five were counted in one afternoon). A host script that needs a second channel into the
+   minutes (five were counted in one afternoon). `Open-TestbedSession` (`host/TestbedPool.ps1`), through
+   which every host script opens its session, tries a refused password twice more, 30 s apart, and then
+   stops (2026-12-28). A host script that needs a second channel into the
    guest opens one session and runs the second thing as a job inside the guest.
 4. **Outlook's Object Model Guard comes back whenever Defender's signatures go stale - online or not.**
    The image's signatures were a year old; Windows Update had not replaced them in the VM's first
@@ -1207,7 +1209,8 @@ fetches every full crash dump Windows Error Reporting wrote into `dumps\<guest>\
 by `guest/Set-OutlookCrashDumps.ps1`; `-ProveCrashDumps` proves them first; runbook section 4.6) - and, since
 2026-11-18, WER's own report of each OUTLOOK.EXE crash: its event 1001 in `guest\crash-events.log` and the
 files of its report folder in `wer\<guest>\` (runbook section 4.15); a fetch that fails is tried again over a
-new connection while the run's lease lasts, half an hour (2026-12-28); with `-HuntFirstChance`, and only then, a
+new connection while the run's lease lasts, half an hour, and every session to a guest whose opening fails is
+opened again for up to three minutes (`Open-TestbedSession` in `host/TestbedPool.ps1`; 2026-12-28); with `-HuntFirstChance`, and only then, a
 debugger on every OUTLOOK.EXE (`guest/Watch-OutlookFirstChance.ps1`) while the suite repeats the tests the
 crashes of 2026-11-18 struck in, up to `-HuntRounds` rounds in `-HuntMinutes` minutes (runbook section 4.15); and then, on
 every path, restores the resting checkpoint, stages the settings on it, SAVES the guest and releases

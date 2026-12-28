@@ -1755,6 +1755,47 @@ function Invoke-SelfTest {
     $due = { param([string] $text, [int] $secondsAgo, [bool] $gated) Test-WaitLineDue -Text $text -LastText 'leased' -LastAt $noon.AddSeconds(-$secondsAgo) -Gated $gated -Now $noon }
     Assert-SelfTestEqual 'a waiting run says it when what it waits for changes, under the gate once a minute' 'True|False|True' "$(& $due 'free' 5 $false)|$(& $due '91 % busy' 59 $true)|$(& $due '91 % busy' 60 $true)"
     Assert-SelfTestEqual 'and every ten minutes when nothing changes' 'False|False|True' "$(& $due 'leased' 60 $false)|$(& $due 'leased' 599 $false)|$(& $due 'leased' 600 $false)"
+    # A session whose opening fails is opened again, and no command is ever repeated (2026-12-28): the guest stood in for.
+    & {
+        $TestbedConnectPauseSeconds = 0
+        $TestbedRefusedPauseSeconds = 0
+        $opening = @{ Tries = 0; Fail = 0; Why = ''; Id = ''; Said = @() }
+        function New-PSSession {
+            param([string] $VMName, [string] $VMId, $Credential, $ErrorAction)
+            $opening.Tries++
+            if ($opening.Tries -le $opening.Fail) { throw (New-Object System.Management.Automation.ErrorRecord((New-Object System.InvalidOperationException($opening.Why)), $opening.Id, 'OpenError', $null)) }
+            return "session $($opening.Tries) to $VMName$VMId"
+        }
+        $openIt = {
+            param([int] $fail, [string] $why, [string] $id, [double] $minutes)
+            $opening.Tries = 0; $opening.Fail = $fail; $opening.Why = $why; $opening.Id = $id; $opening.Said = @()
+            $got = ''
+            try { $got = Open-TestbedSession -VMName 'OutlookAI-Indexed' -Credential ([System.Management.Automation.PSCredential]::Empty) -Minutes $minutes -Say { param($line) $opening.Said += $line } }
+            catch { $got = "threw $($_.Exception.Message)" }
+            return "$got|$($opening.Tries)|$($opening.Said.Count)"
+        }
+        $broken = 'Opening the remote session failed with an unexpected state. State Broken.'
+        Assert-SelfTestEqual 'a session that opens is opened once' 'session 1 to OutlookAI-Indexed|1|0' (& $openIt 0 '' '' 3)
+        Assert-SelfTestEqual 'one whose opening fails twice opens at the third try' 'session 3 to OutlookAI-Indexed|3|2' (& $openIt 2 $broken 'PSSessionOpenFailed' 3)
+        Assert-SelfTestEqual 'and says why, and that it tries again' "PowerShell Direct to OutlookAI-Indexed did not open at try 1: $broken - again over a new connection in 0 s" ([string]$opening.Said[0])
+        Assert-SelfTestTrue 'a guest that never answers ends it once the minutes have passed, as "not tested"' ((& $openIt ([int]::MaxValue) $broken 'PSSessionOpenFailed' 0.002) -like "threw PowerShell Direct did not answer within * minutes: $broken|*")
+        Assert-SelfTestEqual 'no minutes are one try, for a caller that asks again itself' "threw $broken|1|0" (& $openIt 9 $broken 'PSSessionOpenFailed' 0)
+        Assert-SelfTestEqual 'a VM that does not run is not waited for' 'threw The virtual machine is not in running state.|1|0' (& $openIt 9 'The virtual machine is not in running state.' 'InvalidVMState' 3)
+        Assert-SelfTestEqual 'a password refused once, as beside another opening, is tried again' 'session 2 to OutlookAI-Indexed|2|1' (& $openIt 1 'The credential is invalid.' 'PSSessionOpenFailed' 3)
+        Assert-SelfTestEqual 'and refused a third time ends it, before the account locks' 'threw The credential is invalid.|3|2' (& $openIt 9 'The credential is invalid.' 'PSSessionOpenFailed' 3)
+    }
+    $openers = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File)) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -notmatch 'PSSession|Invoke-Command') { continue }
+        $fileAst = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref] $null, [ref] $null)
+        foreach ($c in $fileAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            $name = $c.GetCommandName()
+            $byVm = ($name -eq 'Invoke-Command' -and @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -like 'VM*' }).Count -gt 0)
+            if ($byVm -or $name -eq 'New-PSSession' -or $name -eq 'Enter-PSSession') { $openers += "$($file.Name) $name" }
+        }
+    }
+    Assert-SelfTestEqual 'every session opens there: no other script of the host opens one, but the maker of a VM, which asks every 20 s until Windows is installed' 'New-TestbedVm.ps1 Invoke-Command, TestbedPool.ps1 New-PSSession' (@($openers | Sort-Object) -join ', ')
     # What the guest holds once the tests are done, fetched again when a connection fails (2026-12-28).
     $fetchScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-fetch-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = $fetchScratch
@@ -1797,7 +1838,7 @@ function Invoke-SelfTest {
     $poolWait = [string]$poolBody['Wait-TestbedHeartbeat']
     $poolRestore = [string]$poolBody['Restore-TestbedCheckpoint']
     Assert-SelfTestEqual 'the heartbeat is one narrow query on the guest''s id, every 2 s' $true ($runCode.Contains('Wait-TestbedHeartbeat -Id (Get-TestbedVmId $facts.Name)') -and $poolRestore.Contains('Wait-TestbedHeartbeat -Id (Get-TestbedVmId $Name)') -and $poolWait.Contains('Test-TestbedHeartbeat $Id') -and $poolWait.Contains('Start-Sleep -Seconds $TestbedHeartbeatSeconds') -and -not $runCode.Contains("Get-VMIntegrationService -VMName `$facts.Name -Name 'Heartbeat'"))
-    Assert-SelfTestEqual 'the run''s guest calls share one PowerShell Direct session, opened by the guest''s id' $true ($runCode.Contains('New-PSSession -VMId (Get-TestbedVmId $facts.Name)') -and -not $runCode.Contains('Invoke-Command -VMName') -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 2 -and $runCode.Contains('$out = Invoke-Command -Session $session -ScriptBlock'))
+    Assert-SelfTestEqual 'the run''s guest calls share one PowerShell Direct session, opened by the guest''s id' $true ($runCode.Contains('Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name)') -and -not $runCode.Contains('Invoke-Command -VMName') -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 2 -and $runCode.Contains('$out = Invoke-Command -Session $session -ScriptBlock'))
     Assert-SelfTestEqual 'and each guest call starts as a session of its own did: no exit code from the call before, the folder it started in' $true ($runCode.Contains('$global:LASTEXITCODE = $null') -and $runCode.Contains('Set-Location -LiteralPath $global:OutlookAIGuestStart') -and $runCode.IndexOf('$global:LASTEXITCODE = $null') -lt $runCode.IndexOf('"RUN-REGISTER-EXIT: $LASTEXITCODE"'))
     $restoreAt = $runCode.IndexOf('function Restore-Guest')
     $restoreText = ''
@@ -2549,7 +2590,8 @@ function Request-GuestLease([string] $Name, [int] $Minutes) {
 # opened a session of its own, by the VM's name - nine in a run of one test class that morning.
 # Opened by the guest's id at the first call that needs it, and closed wherever the guest is restored
 # or restarted, which ends it. The scripts this runner starts - Copy-ToGuest.ps1 and the others - still
-# open their own.
+# open their own. Every one of them opens through TestbedPool.ps1's Open-TestbedSession, again when an
+# opening fails (2026-12-28).
 $guestSession = $null
 function Close-GuestSession {
     if ($null -ne $script:guestSession) { try { Remove-PSSession -Session $script:guestSession -ErrorAction SilentlyContinue } catch { } }
@@ -2558,7 +2600,7 @@ function Close-GuestSession {
 function Get-GuestSession {
     if ($null -ne $script:guestSession -and [string]$script:guestSession.State -eq 'Opened') { return $script:guestSession }
     Close-GuestSession
-    $script:guestSession = New-PSSession -VMId (Get-TestbedVmId $facts.Name) -Credential $credential -ErrorAction Stop
+    $script:guestSession = Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name) -Credential $credential -Say { param($line) Say $line }
     return $script:guestSession
 }
 # Every guest call's clock record - Call and Shift (Get-GuestClockShift) - in call order, for the

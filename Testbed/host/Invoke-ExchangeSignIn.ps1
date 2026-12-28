@@ -274,6 +274,8 @@ function Get-NotSignedInAdvice {
 # Say, and the shared assertions the self-test makes (Q232 (1)), are among the helpers the scripts share,
 # dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+# The session to the guest is opened there, and opened again when that fails.
+. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 if ($SelfTest) {
     Write-Host "Invoke-ExchangeSignIn.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No VM, no credential."
@@ -407,7 +409,7 @@ function Send-Enter {
     if ($r.ReturnValue -ne 0) { throw "the synthetic keyboard refused Enter (TypeKey returned $($r.ReturnValue))" }
 }
 
-$session = New-PSSession -VMName $VMName -Credential $guestCred
+$session = Open-TestbedSession -VMName $VMName -Credential $guestCred -Say { param($line) Say $line }
 
 # A step that only reads or invokes: run it in session 1 and wait for it.
 function Invoke-GuestStep([string] $Arguments, [int] $Timeout = 300) {
