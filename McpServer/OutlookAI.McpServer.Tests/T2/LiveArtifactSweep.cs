@@ -33,9 +33,10 @@ public static class LiveArtifactSweep
     /// <summary>
     /// The folders counted and swept on the Exchange VM: the hub's set with its archive folder, and Junk
     /// Email (23) - Exchange Online may file a self-sent test mail there, where no PST guest ever puts one -
-    /// before Deleted Items, which stays last so the final pass purges what the others moved there.
+    /// before Deleted Items, which stays last so the final pass purges what the others moved there. Contacts (10)
+    /// and the Calendar (9), in that order, are the hub's alone (<see cref="LiveOutlookTestMailer.FoldersToSweep"/>).
     /// </summary>
-    public static readonly int[] ExchangeFolders = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 3 };
+    public static readonly int[] ExchangeFolders = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>True on the machine whose hub is a real Exchange account (the Exchange VM's test account).</summary>
     public static bool SweepsByRecordedMarkers(LiveTestSettings settings)
@@ -251,10 +252,72 @@ public static class LiveArtifactSweep
             }
         }
 
+        Collect(refusals, () => ProveNoContactOutsideTheHub(settings, output));
         if (refusals.Count > 0)
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
         }
+    }
+
+    /// <summary>The words a refusal starts with when a tagged contact or appointment stands outside the hub.</summary>
+    public const string ContactOutsideTheHub = "TAGGED CONTACT OR APPOINTMENT OUTSIDE THE HUB";
+
+    /// <summary>
+    /// No store but the hub holds a tagged contact, contact group or appointment: Outlook may put the birthday of a
+    /// contact in another store's calendar than the contact's own. Read-only. One that is found fails the run and is left
+    /// where it is; no test deletes outside the hub.
+    /// </summary>
+    private static void ProveNoContactOutsideTheHub(LiveTestSettings settings, Action<string> output)
+    {
+        IReadOnlyList<string> refusals = JudgeContactsOutsideTheHub(
+            LiveOutlookTestMailer.ReadContactsOutsideTheHub(settings.TestHubStoreDisplayName), output);
+        if (refusals.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
+        }
+    }
+
+    /// <summary>
+    /// One line a store, in the form the guest runner reads, and the refusals: a tagged item, or a store or folder that
+    /// did not read, which is not proven and never zero. Pure.
+    /// </summary>
+    internal static IReadOnlyList<string> JudgeContactsOutsideTheHub(IReadOnlyList<ContactsElsewhere> stores, Action<string> output)
+    {
+        ArgumentNullException.ThrowIfNull(stores);
+        ArgumentNullException.ThrowIfNull(output);
+        List<string> refusals = new();
+        foreach (ContactsElsewhere store in stores)
+        {
+            if (store.PassedOver != null)
+            {
+                output("contacts and calendars of '" + store.Store + "': not looked in - " + store.PassedOver);
+                continue;
+            }
+
+            string tagged = store.Tagged.ToString(CultureInfo.InvariantCulture);
+            if (store.NotRead == null || store.Tagged > 0)
+            {
+                output("sweep[" + store.Store + "]: taggedArtifacts=" + tagged + " - contacts and calendars, COUNTED, NOT SWEPT (not the hub)");
+            }
+
+            if (store.Tagged > 0)
+            {
+                refusals.Add(ContactOutsideTheHub + ": " + tagged + " in '" + store.Store + "', left where it is. A test's contact, or the "
+                    + "birthday Outlook made of it, is in a mailbox no test may write to. Take it out by hand before running again.");
+            }
+
+            if (store.NotRead != null)
+            {
+                refusals.Add("CONTACTS NOT PROVEN: '" + store.Store + "' - " + store.NotRead + " - so nothing says it holds no tagged contact or appointment");
+            }
+        }
+
+        foreach (string refusal in refusals)
+        {
+            output(refusal);
+        }
+
+        return refusals;
     }
 
     /// <summary>"OUTLOOK ENDED UNEXPECTEDLY in the collection 'X': pid 6068 with exit code 0xC0000005 - ...", for the run's log. Pure.</summary>

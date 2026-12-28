@@ -17,6 +17,9 @@ public enum StoreWriteKind
 
     /// <summary>Creating or removing a folder in that store.</summary>
     Folder = 4,
+
+    /// <summary>Creating, changing, moving or deleting a contact, a contact group or the appointment of a birthday: the hub alone.</summary>
+    Contact = 5,
 }
 
 /// <summary>
