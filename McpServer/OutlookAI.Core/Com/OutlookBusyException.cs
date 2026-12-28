@@ -17,10 +17,16 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class OutlookBusyException : TimeoutException
     {
-        /// <summary>What the agent is told to do with it.</summary>
+        /// <summary>
+        /// What the agent is told to do with it. It does not send the agent to search, which answers an unresponsive
+        /// Outlook from the index at once, but asks a busy one for the newest mail and waits for its turn to.
+        /// </summary>
         public const string AgentAdvice =
             "Nothing was changed. Outlook is working on an earlier call of this server, which goes on: repeat this call "
-            + "when that one has answered. search returns indexed mail meanwhile.";
+            + "when that one has answered. " + SearchWaitsToo;
+
+        /// <summary>What search does meanwhile, for every text that says that Outlook is busy with an earlier call.</summary>
+        public const string SearchWaitsToo = "search answers too, but waits for its turn as well.";
 
         /// <summary>Creates the exception.</summary>
         /// <param name="operation">The request that gave up.</param>

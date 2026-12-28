@@ -8220,8 +8220,8 @@ namespace OutlookAI.Core.Services
         {
             if (ex is Com.OutlookBusyException busy)
             {
-                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; search still "
-                    + "returns indexed results meanwhile.";
+                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; "
+                    + Com.OutlookBusyException.SearchWaitsToo;
             }
 
             switch (SortStoreListFailure(ex, out string cause))

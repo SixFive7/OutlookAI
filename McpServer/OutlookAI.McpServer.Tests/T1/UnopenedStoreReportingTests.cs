@@ -193,6 +193,10 @@ public sealed class UnopenedStoreReportingTests
         Assert.DoesNotContain("did not answer", busy, StringComparison.Ordinal);
         Assert.Contains("'TryCreateNewDraft'", busy, StringComparison.Ordinal);
 
+        // Nor does it send the agent to search for an answer at once: that waits for its turn behind the same request.
+        Assert.EndsWith("search answers too, but waits for its turn as well.", busy, StringComparison.Ordinal);
+        Assert.EndsWith("search answers too, but waits for its turn as well.", OutlookBusyException.AgentAdvice, StringComparison.Ordinal);
+
         // What master said for everything, a failure that answered at once included.
         string failed = MailService.DescribeStoreProbeFailure(new COMException("logon failed", unchecked((int)0x80040111)), 5000);
         Assert.DoesNotContain("did not answer", failed, StringComparison.Ordinal);
