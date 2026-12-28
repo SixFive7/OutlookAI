@@ -80,7 +80,7 @@ namespace OutlookAI.TaskPane
         private void BuildAiAppsControls()
         {
             lblAppsHelp = NewLabel(
-                "OutlookAI registers its mail server in every AI app on this PC, for your Windows user, so a new "
+                "OutlookAI registers its mail server in the AI apps below, for your Windows user, so a new "
                 + "conversation there can search and read your mail. It checks the entries at every install, update and "
                 + "Outlook start and puts one back if need be. Switch an app off, and OutlookAI removes its own entry "
                 + "there and keeps it out. It never changes an entry it did not write. The program that does this is "
@@ -211,7 +211,7 @@ namespace OutlookAI.TaskPane
                     ? "The AI apps run every OutlookAI tool without asking first, sending mail included. A rule you set in an app yourself for one tool stays. "
                       + (_toolsWithoutAskingChosen ? "" : "Ticked as installed: where somebody set an app by hand to ask, that stays until you use this box. ")
                       + "Clear the box to leave it to each app whether it asks. "
-                    : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. An app that cannot ask says so in its own line above. ")
+                    : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. At every Outlook start it also takes out an approval of all its tools that you gave in an app yourself; one for a single tool stays. An app that cannot ask says so in its own line above. ")
                 + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail.";
         }
 

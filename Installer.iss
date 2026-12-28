@@ -208,10 +208,12 @@ end;
 // running the previous build. CloseApplications=yes alone does not reliably
 // deal with them (Restart Manager has no window to ask), so stop them explicitly, BEFORE
 // any file is replaced. Matching is by executable path under {app} - never by image name
-// alone, so a developer build running from a source tree is left alone. Sessions whose
-// server is stopped this way simply spawn a fresh one on their next mail call; nothing is
-// persisted in the server process, so no state is lost. Best effort throughout: a machine
-// where this fails still gets the normal in-use handling from CloseApplications.
+// alone, so a developer build running from a source tree is left alone. A Claude Code chat
+// that was open does not get its mail tools back by itself, by Claude Code's documentation:
+// the person chooses Reconnect for outlookai in /mcp or starts a new chat, and only claude -p
+// and the Agent SDK start a server again at the next call. Nothing is persisted in the server
+// process, so no state is lost. Best effort throughout: a machine where this fails still gets
+// the normal in-use handling from CloseApplications.
 //
 // The third name is the helper that sets up the server's .NET runtime, which the add-in starts
 // itself when setup could not: it can still be downloading after Outlook has closed. Stopped
