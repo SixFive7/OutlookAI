@@ -19,8 +19,8 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         private const string AfterTheRestart =
             "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook downloads the older mail from the server, which can take hours "
-            + "and a lot of disk space. " + NotMeasured + " Outlook does not say when it is done, so for three days after the restart every answer says that older mail can "
-            + "still be missing from it.";
+            + "and a lot of disk space. " + NotMeasured + " As long as the server holds mail that is not here yet, a search of this mailbox says how many mails that are. Where the "
+            + "server cannot be asked, every answer says for three days after the restart that older mail can still be missing from it.";
 
         private readonly MailService _mail;
         private readonly Func<string, IProfileSectionRegistry> _profileOf;

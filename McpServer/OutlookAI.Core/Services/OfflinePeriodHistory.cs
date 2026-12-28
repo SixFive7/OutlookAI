@@ -41,7 +41,8 @@ namespace OutlookAI.Core.Services
     /// <summary>
     /// What became of the accounts' offline periods. The profile says "All" from the moment that is set, by hand or by
     /// <c>keep_all_mail</c>; Outlook reads it when it starts, and from then on fetches the older mail without a word on when it is
-    /// done. So every look that sees a shorter period notes the Outlook that runs, and a later look that sees "All" knows by that
+    /// done. The server's own number of mails says that (<see cref="OutlookAI.Core.SearchCheck.ServerCounts"/>), and where it cannot be
+    /// asked this history is all there is. So every look that sees a shorter period notes the Outlook that runs, and a later look that sees "All" knows by that
     /// whether Outlook was restarted since. A mailbox that is All from its first day, on a new PC, no look ever saw shorter: there
     /// the age of its data file says that mail can still be coming (<see cref="IsNew"/>). Not known is a period that was changed under
     /// an Outlook no look has seen it shorter in, and a mailbox that was added to a data file that is older.
