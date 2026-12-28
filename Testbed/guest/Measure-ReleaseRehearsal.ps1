@@ -36,7 +36,7 @@
       SecondStart  the new version: nothing asked, the group on the Home tab, its Settings button, the poll
                    that finds nothing newer, what the update kept, a switch for each AI app, the mail server.
       Pane         a new mail, one instruction, the answer of a stand-in for Claude Code in the draft; how the
-                   pane's parts stand in it, also dragged wider and narrower.
+                   pane's parts stand in it, also dragged wider and narrower, and with a button of the person's own.
       QuickPane    a request at once after Outlook's start, with the real Claude Code, not logged in.
       Scaled       the pane at 125, 150 and 200 %, where the guest's screen offers that, with an error in
                    it that has to be on screen to its last words, and in a window so low that the pane scrolls.
@@ -1348,6 +1348,33 @@ try {
             }
         }
         Close-WithoutSaving $mail
+        # A quick button of the person's own with a longer name, stored as OutlookAI Settings stores it, and taken out again.
+        $own = 'Translate to English'
+        foreach ($k in @("$AppKey\Prompts", "$AppKey\Prompts\ButtonPrompts")) { if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null } }
+        New-ItemProperty -LiteralPath "$AppKey\Prompts\ButtonPrompts" -Name $own -PropertyType String -Value 'Translate the mail to English.' -Force | Out-Null
+        New-ItemProperty -LiteralPath "$AppKey\Prompts" -Name 'Buttons' -PropertyType String -Value (@('Proofread', 'Revise', 'Shorten', 'Lengthen', 'Formal', 'Friendly', $own) -join "`n") -Force | Out-Null
+        $mail = Open-NewMail
+        if ($mail) {
+            foreach ($wide in @(264, 204)) {
+                $e = Get-PaneEdges $mail
+                $by = $e.Pane.Right - $e.Pane.Left - $wide
+                if ([math]::Abs($by) -gt 3) { [OaiRehearsalDesk]::Drag(($e.Pane.Left - 5), 700, ($e.Pane.Left - 5 + $by)); Start-Sleep -Seconds 2 }
+                Move-PointerAway
+                Start-Sleep -Seconds 1
+                Save-Picture "own-button-at-$wide"
+                $e = Add-PaneCheck $mail "with a button '$own' in it, about $wide wide"
+                $button = Find-Control $mail $own
+                $read = ''
+                if ($button) { $read = Read-Screen ([OaiRehearsalDesk]::Box($button)) }
+                Add-Check "a button '$own' shows its whole name in a pane about $wide wide" (($read -replace '\W', '') -eq ($own -replace '\W', '')) "on screen: '$read'"
+                $line = @([OaiRehearsalDesk]::Controls($mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match '^v\d+\.\d+\.\d+' }) | Select-Object -First 1
+                if ($line) { Note "the version line at ${wide}: '$([OaiRehearsalDesk]::TextOf($line))', on screen '$(Read-Screen ([OaiRehearsalDesk]::Box($line)))'" }
+            }
+            Close-WithoutSaving $mail
+        }
+        else { Add-Check "a new mail opens with a button '$own'" $false 'no compose window within 90 s' }
+        Remove-ItemProperty -LiteralPath "$AppKey\Prompts" -Name 'Buttons'
+        Remove-Item -LiteralPath "$AppKey\Prompts\ButtonPrompts" -Recurse
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends with the new version too, so the next update can come' $c.Closed "$($c.Seconds) s $($c.Left)"
         if ($config.aiApps) { Remove-Item -LiteralPath $ClaudeExe -Force; Move-Item -LiteralPath "$ClaudeExe.kept" -Destination $ClaudeExe }
