@@ -38,6 +38,11 @@ namespace OutlookAI.Core.Com
     /// stay short.
     /// </para>
     /// <para>
+    /// AND NO CALL ANSWERS THAT LATE (question 265 (a), decided by the maintainer 2026-12-28: "make everything
+    /// either fast or async for slow calls so they become fast as well"). These budgets bound the WORK. The answer
+    /// comes within <see cref="AnswerWithinMs"/>: the result, or a value to ask for it by while the work goes on.
+    /// </para>
+    /// <para>
     /// Nothing here is a tuning knob to be edited casually: every value is either measured
     /// (see <c>ComHostPolicy</c> for the measurements) or derived from one that is.
     /// </para>
@@ -210,5 +215,18 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public const int FreshnessSweepDeadlineMs = 675_000;
+
+        /// <summary>
+        /// The shortest time an app waits for one tool call: DeepSeek Harness's default, by RegisterAI 1.0.1's
+        /// documentation, where progress messages do not extend it either. Codex waits 300 s, and Claude Code 30
+        /// minutes without an answer.
+        /// </summary>
+        public const int StrictestClientLimitMs = 60_000;
+
+        /// <summary>
+        /// How long a tool call may take to answer, whatever its work still needs: <c>RunningCalls</c> in the mail
+        /// server. One number for every app, since a table of apps would go stale.
+        /// </summary>
+        public const int AnswerWithinMs = StrictestClientLimitMs - ResultReturnHeadroomMs;
     }
 }

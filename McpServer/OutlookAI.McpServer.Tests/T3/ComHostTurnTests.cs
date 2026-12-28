@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using ModelContextProtocol.Protocol;
+using OutlookAI.ComHost.Client;
+using OutlookAI.ComHost.Host;
+using OutlookAI.ComHost.Supervision;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T3;
+
+/// <summary>
+/// The COM host serves one request at a time, and the others wait for their turn in the server.
+/// <para>
+/// THE DEFECT THIS PINS. Requests used to be sent at once and wait in the pipe with their deadlines
+/// running. A short one, sent behind a long one, came to its deadline while the long one was still being
+/// served, and at a deadline the host is ended: outlook_health's 5 s probe could end a move or a draft in
+/// the middle.
+/// </para>
+/// <para>
+/// No Outlook is involved. The real host process is started, and an injected stand-in answers in the
+/// session's place (<see cref="ComHostFaultInjection"/>), for every operation these tests send.
+/// </para>
+/// </summary>
+public sealed class ComHostTurnTests
+{
+    private const string AnswersTheRest = ";" + ComHostFaultInjection.SessionAnswerKind + ":0:*";
+    private const int Ample = 60_000;
+
+    private static ComHostSupervisor Supervisor(string faults)
+    {
+        return new ComHostSupervisor(
+            allowStartingOutlook: true,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = faults },
+            OutlookLivenessState.Responsive);
+    }
+
+    private static Task<ComHostInvocationResult> Ask(
+        ComHostSupervisor supervisor, string operation, int budgetMilliseconds, CancellationToken cancellationToken = default)
+    {
+        return supervisor.InvokeAsync(
+            operation, null, ComOperationClasses.ClassOf(operation), budgetMilliseconds, allowConnectFloor: false, cancellationToken);
+    }
+
+    [Fact]
+    public async Task AShortRequest_GivesUpOnItsOwnWait_AndTheLongerOneAnswers()
+    {
+        using ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":6000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+
+        Task<ComHostInvocationResult> longer = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Stopwatch waited = Stopwatch.StartNew();
+        OutlookBusyException busy = await Assert.ThrowsAsync<OutlookBusyException>(
+            () => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 1_000));
+
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(5), $"it may wait 1 s and took {waited.Elapsed.TotalSeconds:F1} s");
+        Assert.Contains(nameof(IOutlookSession.GetAccounts), busy.Message, StringComparison.Ordinal);
+        Assert.False(longer.IsCompleted, "the longer request should still be running; without that this test proves nothing");
+
+        Assert.NotNull((await longer).Result);
+        Assert.Equal(0, supervisor.RestartCount);
+        Assert.Equal(0, supervisor.ConsecutiveTimeouts);
+    }
+
+    [Fact]
+    public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
+    {
+        // "Not connected" was the answer here, over an Outlook that was at work for this very server.
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        Assert.True(gateway.ProbeConnected());
+
+        Task<ComHostInvocationResult> longer = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Assert.Null(gateway.ProbeConnected());
+        Assert.False(longer.IsCompleted, "the longer request should still be running; without that this test proves nothing");
+
+        _ = await longer;
+        Assert.True(gateway.ProbeConnected());
+    }
+
+    [Fact]
+    public async Task ARequestThatHangs_IsEndedAtItsOwnDeadline_AndTheOneBehindItGetsANewHost()
+    {
+        using ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+
+        Task<ComHostInvocationResult> hung = Ask(supervisor, nameof(IOutlookSession.GetAccounts), 4_000);
+        Task<ComHostInvocationResult> behind = Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+
+        ComHostTimeoutException timeout = await Assert.ThrowsAsync<ComHostTimeoutException>(() => hung);
+        Assert.Equal(nameof(IOutlookSession.GetAccounts), timeout.Operation);
+        Assert.Equal("InjectedProfile", (await behind).Result?.GetString());
+        Assert.Equal(1, supervisor.RestartCount);
+    }
+
+    [Fact]
+    public async Task AReadThatGetsItsTurnLate_GivesUpWithinItsBudget_AndLeavesTheHostRunning()
+    {
+        using ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":3000:*");
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        int? host = supervisor.ChildProcessId;
+
+        // Its turn comes after 3 s of its 5, and it needs 3 more: it leaves at 5, and what it asked ends by itself.
+        Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Stopwatch waited = Stopwatch.StartNew();
+        _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
+        Assert.True(waited.Elapsed < TimeSpan.FromMilliseconds(5_900), $"it may take 5 s and took {waited.Elapsed.TotalSeconds:F1} s");
+        _ = await first;
+
+        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    [Fact]
+    public async Task ARequestCancelledBeforeItsTurn_IsNeverSent()
+    {
+        // The host would crash on it, so the same host answering afterwards proves it never arrived.
+        using ComHostSupervisor supervisor = Supervisor(
+            "crash:" + nameof(IOutlookSession.TryCreateNewDraft) + ";" + ComHostFaultInjection.SessionAnswerKind + ":3000:"
+            + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        int? host = supervisor.ChildProcessId;
+
+        Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        using CancellationTokenSource gaveUp = new(500);
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Ask(supervisor, nameof(IOutlookSession.TryCreateNewDraft), Ample, gaveUp.Token));
+        Assert.False(first.IsCompleted, "the request in front should still be running; without that this test proves nothing");
+        _ = await first;
+
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        Assert.Equal(host, supervisor.ChildProcessId);
+    }
+
+    /// <summary>
+    /// A draft whose app gave up while Outlook was making it is still this server's: registered, so
+    /// discard_draft can reach it, and in the audit log. Until 2026-12-28 the cancel ended the service's own
+    /// wait, and the draft stood in Drafts with nobody knowing it.
+    /// </summary>
+    [Theory]
+    [InlineData("new_draft", nameof(IOutlookSession.TryCreateNewDraft))]
+    [InlineData("reply_draft", nameof(IOutlookSession.TryCreateDerivedDraft))]
+    [InlineData("forward_draft", nameof(IOutlookSession.TryCreateDerivedDraft))]
+    public async Task ADraftTheAppGaveUpOn_IsStillRegisteredAndLogged(string tool, string operation)
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":4000:" + operation + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        using MailService service = new(new RemoteComGateway(supervisor));
+        string source = new('A', 96);
+        int before = DraftLines(tool);
+
+        using CancellationTokenSource gaveUp = new(1_500);
+        Stopwatch took = Stopwatch.StartNew();
+        _ = await OutlookTools.GuardAsync(gaveUp.Token, () => tool switch
+        {
+            "new_draft" => service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body"),
+            "reply_draft" => service.ReplyDraft(source, "A body"),
+            _ => service.ForwardDraft(source, "A body", "you@example.com"),
+        });
+        Assert.True(took.Elapsed > TimeSpan.FromSeconds(3), "the draft was made before the app gave up; this proves nothing");
+
+        Assert.Equal(before + 1, DraftLines(tool));
+
+        // Not this server's draft would be refused by name; this one is asked of the stand-in, which has none.
+        DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
+            () => service.DiscardDraft(ComHostFaultInjection.AnsweredDraftEntryId));
+        Assert.NotEqual("not_created_by_this_server", refusal.Reason);
+    }
+
+    /// <summary>And the same call again gets that draft, instead of making a second one (question 265).</summary>
+    [Fact]
+    public async Task TheSameCallAfterTheAppGaveUp_GetsTheDraftThatWasMade()
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        using MailService service = new(new RemoteComGateway(supervisor));
+        RunningCalls calls = new(TimeSpan.FromSeconds(45), RunningCalls.KeptFor, TimeProvider.System);
+        int made = 0;
+        int before = DraftLines("new_draft");
+        ValueTask<CallToolResult> NewDraft(CancellationToken cancellationToken) => calls.AnswerAsync(
+            "new_draft",
+            null,
+            async stop => await OutlookTools.GuardAsync(stop, () =>
+            {
+                Interlocked.Increment(ref made);
+                return service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body");
+            }),
+            cancellationToken);
+
+        using CancellationTokenSource gaveUp = new(1_500);
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await NewDraft(gaveUp.Token));
+
+        CallToolResult repeated = await NewDraft(CancellationToken.None);
+        Assert.NotEqual(true, repeated.IsError);
+        Assert.Contains(
+            ComHostFaultInjection.AnsweredDraftEntryId,
+            Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text,
+            StringComparison.Ordinal);
+        Assert.Equal(1, made);
+        Assert.Equal(before + 1, DraftLines("new_draft"));
+    }
+
+    private static int DraftLines(string tool)
+    {
+        string log = Path.Combine(AuditIsolation.ThrowawayDirectory, "audit.log");
+        return File.Exists(log)
+            ? File.ReadAllLines(log).Count(line => line.Contains(" op=" + tool + " ", StringComparison.Ordinal)
+                && line.Contains(ComHostFaultInjection.AnsweredDraftEntryId, StringComparison.Ordinal))
+            : 0;
+    }
+}

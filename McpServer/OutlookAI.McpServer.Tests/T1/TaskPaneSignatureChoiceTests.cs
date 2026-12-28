@@ -20,6 +20,7 @@ public sealed class TaskPaneSignatureChoiceTests
     private static readonly string[] PaneActionMethods =
     {
         "ProcessAction",                        // the edit buttons: reads the region, then the choice after the body
+        "ReadDraftVersion",                     // what an edit's request is given from the draft, read for every call
         "ProcessSelectSignature",               // "Select the best signature"
         "ChooseSignatureAutomaticallyAsync",    // the AI's choice, asked by ProcessAction alone
         "ApplySignatureToDocument",             // puts the chosen signature in
@@ -44,13 +45,23 @@ public sealed class TaskPaneSignatureChoiceTests
     {
         string source = PaneSource();
 
-        // The opening check and its timer are gone, and the one timer left is the version line's.
+        // The opening check and its timer are gone. The timers there are - found however "new Timer" is written, with its
+        // namespace or without and with parentheses or braces - are the running time's, the draft question's and the version
+        // line's, and the version line's is the only one that runs as the window opens.
         Assert.DoesNotContain("OpeningSignature", source, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("IsNewItem", source, StringComparison.Ordinal);
-        Assert.Equal(new[] { "_versionTimer" }, Regex.Matches(source, @"(\w+)\s*=\s*new\s+Timer\s*\(").Select(m => m.Groups[1].Value));
+        string[] timers = Regex.Matches(source, @"(\w+)\s*=\s*new\s+(?:\w+\s*\.\s*)*Timer\s*[({]").Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(new[] { "_requestTimer", "_draftQuestionTimer", "_versionTimer" }, timers);
+        Assert.Equal(
+            new[] { "_versionTimer.Start(" },
+            Regex.Matches(MethodText(source, "AITaskPane"), @"\w+\s*\.\s*(?:Start\s*\(|Enabled\s*=)").Select(m => m.Value));
 
-        // Neither the constructor nor the reset for another mail calls anything that reads, chooses or puts one.
-        foreach (string method in new[] { "AITaskPane", "ResetForNewEmail" })
+        // Neither the constructor, nor the reset for another mail, nor a tick of a timer calls anything that reads, chooses
+        // or puts one.
+        string[] ticks = Regex.Matches(source, @"(\w+)\.Tick \+= \(s, ev\) => (\w+)\(\);").Select(m => m.Groups[2].Value).ToArray();
+        Assert.Equal(new[] { "ShowProgress", "ResetDraftQuestion", "UpdateVersionLabel" }, ticks);
+        Assert.Equal(timers.Length, IndexesOf(source, ".Tick +=").Count);
+        foreach (string method in ticks.Concat(new[] { "AITaskPane", "ResetForNewEmail" }))
         {
             string body = MethodText(source, method);
             Assert.DoesNotContain(body.Split('\n'), line => SignatureCalls.Any(call => line.Contains(call, StringComparison.Ordinal))

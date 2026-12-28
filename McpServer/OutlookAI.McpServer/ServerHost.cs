@@ -76,8 +76,12 @@ internal static class ServerHost
             .WithStdioServerTransport()
             .WithToolsFromAssembly()
 
-            // Retired arguments (Q135 (i), 260) are refused, never ignored: see Tools.RetiredArguments.
-            .WithRequestFilters(filters => filters.AddCallToolFilter(Tools.RetiredArguments.Filter));
+            // Retired arguments (Q135 (i), 260) are refused, never ignored: see Tools.RetiredArguments. And every
+            // tool answers within 45 s, its work going on behind the answer when that takes longer (265): see
+            // Tools.RunningCalls.
+            .WithRequestFilters(filters => filters
+                .AddCallToolFilter(Tools.RetiredArguments.Filter)
+                .AddCallToolFilter(Tools.RunningCalls.Shared.Filter));
 
         return builder;
     }

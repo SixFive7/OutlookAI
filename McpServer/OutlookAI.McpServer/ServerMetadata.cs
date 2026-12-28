@@ -14,8 +14,8 @@ namespace OutlookAI.McpServer;
 /// <para>
 /// THE SENDING RULE IS THE STEERING (Q257, decided by the maintainer 2026-12-21): the instructions say
 /// clearly that the user is asked before a mail goes out, and nothing mechanical stands in the way once the
-/// user has told the model to send by itself. OutlookAI's registration makes ChatGPT run every tool without
-/// asking, so in that app this text and the <c>send</c> tool's own are all there is. It stands inside the first
+/// user has told the model to send by itself. OutlookAI's registration makes the AI apps run every tool without
+/// asking, so there this text and the <c>send</c> tool's own are all there is. It stands inside the first
 /// <see cref="LeadCharacters"/> characters, because OpenAI asks a server's author to keep those
 /// self-contained; T1 pins that too.
 /// </para>

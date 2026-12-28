@@ -167,10 +167,31 @@ function Invoke-McpRequest {
     return (Read-McpReply -Session $Session -Id $Id)
 }
 
+# The 'call' value in a still_running answer - what the server says of a call that takes longer than 45 s (question 265) -
+# or $null for any other reply. Pure.
+function Get-McpStillRunningCall {
+    param($Reply)
+    if (-not ($Reply.PSObject.Properties.Name -contains 'result')) { return $null }
+    $text = [string]@($Reply.result.content)[0].text
+    if (-not $text.StartsWith('{"status":"still_running"')) { return $null }
+    return [string]($text | ConvertFrom-Json).call
+}
+
+# One tool call and the reply that carries its own result: a call that answers still_running is waited for with
+# wait_for_result, as the answer says.
+function Invoke-McpToolCall {
+    param([hashtable] $Session, [string] $Tool, $Arguments = @{}, $Id)
+    $reply = Invoke-McpRequest -Session $Session -Method 'tools/call' -Params @{ name = $Tool; arguments = $Arguments } -Id $Id
+    while ($null -ne ($call = Get-McpStillRunningCall $reply)) {
+        $reply = Invoke-McpRequest -Session $Session -Method 'tools/call' -Params @{ name = 'wait_for_result'; arguments = @{ call = $call } }
+    }
+    return $reply
+}
+
 # One tool call, its answer parsed (Get-McpToolResult).
 function Invoke-McpTool {
     param([hashtable] $Session, [string] $Tool, [hashtable] $Arguments = @{}, $Id)
-    $reply = Invoke-McpRequest -Session $Session -Method 'tools/call' -Params @{ name = $Tool; arguments = $Arguments } -Id $Id
+    $reply = Invoke-McpToolCall -Session $Session -Tool $Tool -Arguments $Arguments -Id $Id
     return (Get-McpToolResult -Reply $reply -Tool $Tool)
 }
 

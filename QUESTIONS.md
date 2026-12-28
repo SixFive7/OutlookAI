@@ -310,6 +310,82 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-27 and 28 - questions 16 and 17 of the RegisterAI chat: OutlookAI takes its own entry out, and carries RegisterAI 1.0.1
+
+**What this is.** The maintainer's choice of 2026-12-27, 00:02, typed in the RegisterAI chat: *"16b"* and *"17\*"*, checked in that
+chat's own record together with the two questions. The numbers are that chat's, not this file's.
+
+- **Its question 16 - how does an app leave one harness out.** A harness is an AI program RegisterAI registers a mail server
+  in. In all three options RegisterAI's answers name every harness it knows, so the app draws its switches from the
+  answer to the call it makes at its start and keeps only the ids that are off. Options: (a) `register --except-harness codex`
+  registers everywhere else and also takes the app's own entry out of Codex, one call that repairs itself -
+  recommended; (b) `register` never removes anything: the same option only skips Codex, and the app takes its entry
+  out itself with `unregister --harness codex` when the switch goes off, at the price that each app builds that second call and
+  repeats it when it failed; (c) RegisterAI stays as it was, and the app names the harnesses that are on, after a `status`
+  at every start. **(b).** So OutlookAI no longer names the others, as the entry of 2026-12-26 below left it until then.
+- **Its question 17 does not concern OutlookAI:** whether that chat may take a folder it had made by mistake out of his
+  DeepSeek home. (a), the option with the asterisk.
+- **RegisterAI 1.0.1 is the one OutlookAI carries.** On 2026-12-27 he wrote *"release"* there at 17:04 and, about a fault found
+  after 1.0.0, *"fix it now and publish 1.0.1"* at 19:14.
+- **Decided on his behalf, 2026-12-28.** OutlookAI Settings have one switch per app of RegisterAI's own list, and only what
+  is off is saved, so an app a later RegisterAI adds is on from its first start. The switches he already had carry over.
+  Switching an app off runs its `unregister` once, whatever is there, and a start of Outlook runs it again only while our
+  entry is still there or cannot be read, or the last try failed. A start shows no window about an app: what it met stands
+  in the AI apps tab and in `outlook_health`. While an app is off and RegisterAI cannot list the apps it knows, nothing is
+  registered at all: a call without the switch would put back the entry that the switch took out.
+
+### 2026-12-28 - Q264, Q265 and Q268 to Q270, Q223 at last, and Outlook counted as finished
+
+**What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended
+the pause of 2026-12-27 with *"resume all work"*.
+
+- **Q268 - may test runs start while a low-priority program fills the PC.** Another chat's program, running below normal
+  priority, held the PC at 99 % for hours, and by the 70 % limit of Q195 (e) no run started. Options: (a) the load check no
+  longer counts programs that run at low priority, the limits on processors and memory stay - recommended; (b) that program
+  is paused; (c) the tests wait. **His answer: (a)** - *"268\* and run our load as low prio as well where possible"*.
+- **Q264 - what happens to what a person types in the draft while Claude works.** Options: (a) the pane holds the answer and
+  asks, replace or keep - recommended; (b) the draft is locked meanwhile; (c) the answer replaces it, as in the released
+  version. **His answer is a way of his own:** *"once the ai returns, can we give it the new version (if there are any changes)
+  and ask the ai to account for these if that matches what it is doing. Then show a message in line of "incorporating changes
+  since last AI call". Then repeat until the answer the ai gives is based on a version not touched since the last call?"*
+  Decided on his behalf: the number of rounds has no limit, and Stop works in each; a round that fails leaves the draft as
+  the person has it; "Draft new email" hands over only what was typed after the press, because by Q262 the earlier text must
+  not come along.
+- **Q223 - a draft without a flash and without taking the keyboard.** The trials on Office LTSC 2021, his own version, gave
+  Word unseen in 24 of 24 fresh Outlooks. **His answer: (a)**, the "Message" page first and today's flash only when Outlook
+  refuses it, with each saved draft read back, the typed keys that landed in the To line and the replies to plain-text mail
+  that lost their quote repaired - *"223\* also, expect no future outlook updates. this repo can count on that. the entire
+  product line is end of life."* That last sentence is a rule for the whole repository, and stands in `AGENTS.md`.
+- **Q265 - what a tool does when its work takes longer than an app waits.** Options: (a) every call answers within 45 seconds,
+  with the result or with "still running" and a number, and one new tool fetches the result - recommended; (b) the work is
+  stopped at 45 seconds; (c) a start call and a result call per slow tool. **His answer: (a)** - *"265\* - should we expire the
+  results to prevent them getting stored in memory forever. discuss with me. Also, can we set these limits using the latest
+  version of registerai? what are these limits? does the 45 sec. match these?"* And: *"coordinate with browserai on the slow
+  tool call strategy. It might have different or better ideas. And I would like both programs to work the same."* BrowserAI
+  takes over the same design: the same limit, words and waiting tool. Joining a repeated call is OutlookAI's alone, because
+  two equal clicks are two clicks. RegisterAI sets no limit: DeepSeek Harness gives up after 60 seconds, Codex and the ChatGPT
+  app after 300, Claude Code after 30 minutes without an answer, so 45 fits all of them.
+- **Q269 - how long a finished result stays in memory.** Options: (a) one hour, fetched or not - recommended; (b) until it is
+  fetched, and an hour at most; (c) until the program closes. **His answer: (b)** - *"269 the result stay in mem for max 1 hour.
+  And can only be fetched once. Once fetched the mem is released. I see no reason why it should be able to fetch twice. Make
+  sure the number is long random and long enough to not be guessable by other chats to prevent stealing data. Though that treat
+  model is not very important."* So the number is 128 random bits, and it stands in no log and no error text.
+- **Q270 - what a search over all mail does when one mailbox cannot be searched.** An Online Archive never stands in the
+  Windows index, so a search over everything would refuse for ever. Options: (a) one refusal that names the mailbox and asks
+  the person; after their yes OutlookAI leaves it out from then on, every answer names it, and OutlookAI Settings can undo it
+  - recommended; (b) the agent leaves it out itself, in every chat again; (c) the rest is searched and the answer says what is
+  missing. **His answer: (a)** - *"270\* - but re-include it after a fix ofc. Also, figure out why the mailboxes on my pc can be
+  repaired. Tell me what you find. It could help improve our fix code."* So a mailbox left out is looked at again at every
+  search, and takes part again as soon as the index holds it. The four mailboxes on his PC that 3.1.0.325 calls "not in the
+  index" turned out whole: two are one mailbox that Outlook lists twice, two are data files that hold only contacts.
+
+- **What Claude gets of a draft's pictures and attachments** (Q262's "full copy", worked out). Told what a second press with a
+  100-page PDF costs, he wrote: *"Maybe only re-send the attachements if they change?"* and *"And a short text message for
+  unchanged attachements instead?"* So a draft that is open is one conversation with Claude: the first press sends
+  everything, a later one the text as it stands, only the files that are new or changed, and one line that names the
+  unchanged ones. Decided on his behalf: OutlookAI sets no limit of its own on their size, because his answer to Q262 was "a
+  full copy"; a file Anthropic does not take stays out and is named with its size.
+
 ### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
 
 **What this is.** The maintainer's words, typed in the RegisterAI chat between 14:04 and 14:35, checked in that chat's own

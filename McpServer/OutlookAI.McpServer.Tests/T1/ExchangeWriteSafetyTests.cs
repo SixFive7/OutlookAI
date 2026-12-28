@@ -256,7 +256,7 @@ public sealed class StdioHubOnlyGateTests
     public void ReadsAndToolsThatAddressNoMailPass_AndAToolNobodyJudgedIsRefused()
     {
         StdioHubOnlyGate gate = new(Check, (_, _, _) => "never asked");
-        foreach (string tool in new[] { "search", "read", "thread", "list_accounts", "list_folders", "list_signatures", "outlook_health", "audit_log", "goto_folder", "show_search_results", "save_attachment", "find_folder" })
+        foreach (string tool in new[] { "search", "read", "thread", "list_accounts", "list_folders", "list_signatures", "outlook_health", "audit_log", "goto_folder", "show_search_results", "save_attachment", "find_folder", "wait_for_result" })
         {
             Assert.Null(gate.RefusalFor(tool, Args(new { })));
         }

@@ -78,6 +78,8 @@ public static class McpToolWriteClassification
                 "reads store and index state; may start Outlook, never changes it"),
             ["audit_log"] = new(McpToolEffect.ReadOnly,
                 "reads the server's own audit log, changes nothing; never touches Outlook (Q93)"),
+            ["wait_for_result"] = new(McpToolEffect.ReadOnly,
+                "waits for a call that was let through itself, and gives its result; it starts nothing (265)"),
 
             ["save_attachment"] = new(McpToolEffect.Writes,
                 "writes the attachment to a file on disk"),

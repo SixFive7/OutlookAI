@@ -47,7 +47,8 @@ public static partial class OutlookTools
             + "case-insensitively and as given - a space at either end is part of the name, as Outlook keeps it; "
             + "nothing is created or changed.")]
         string name,
-        [Description("storeId (from list_accounts) to look in one store only. Omit to look in every store. " + StoreIdRule)]
+        [Description("storeId (from list_accounts) to look in one store only, which is quicker: pass it when you know the "
+            + "mailbox. Omit to look in every store. " + StoreIdRule)]
         string? store_id = null,
         CancellationToken cancellationToken = default)
     {
