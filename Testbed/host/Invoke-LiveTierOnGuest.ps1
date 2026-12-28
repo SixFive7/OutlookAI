@@ -1735,7 +1735,7 @@ function Invoke-SelfTest {
         Remove-Item -LiteralPath $fetchScratch -Recurse -Force -ErrorAction SilentlyContinue
     }
     $fetchPart = $runCode.Substring($runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'), $runCode.IndexOf('$trxFile = Get-ChildItem') - $runCode.IndexOf('# ---- FETCH: results, console, logs, crash events'))
-    Assert-SelfTestTrue 'the results and VSTest''s logs come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
+    Assert-SelfTestTrue 'the results and VSTest''s logs come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf("'Copy-FromGuest.ps1'") -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
     # TestbedPool.ps1's functions, which the run asks Hyper-V through, by name.
     $poolAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'TestbedPool.ps1'), [ref] $null, [ref] $null)
     $poolBody = @{}
