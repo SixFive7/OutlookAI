@@ -95,6 +95,28 @@ public sealed class LivePaneTests
     public void WhatIsTypedWhileClaudeWorks_IsInTheDraftWithTheAnswer_AndStopKeepsItWithoutOne() =>
         OnTheTestedAddIn(DriveTypingWhileClaudeWorks);
 
+    /// <summary>
+    /// "Draft new email" on a draft with a picture, a table and formatting: the new text takes the place of all of it and
+    /// none of its look, the pane says what went, and one undo brings it back. What a person puts in after the press stays.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void ANewDraft_TakesThePlaceOfTheOldOneWithItsPictures_ButNotOfWhatWasPutInAfterThePress() =>
+        OnTheTestedAddIn(DriveANewDraftOverObjects);
+
+    /// <summary>
+    /// "Edit selection only" while a person works in the selected text: Claude is asked again with what the text has become,
+    /// and when it is gone the answer stays out and the pane says so.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void ASelectionTypedInWhileClaudeWorks_IsAskedAboutAgain_AndADeletedOneGetsNoAnswer() =>
+        OnTheTestedAddIn(DriveTypingInTheSelection);
+
     private void OnTheTestedAddIn(Action drive)
     {
         // A test machine's checkpoint holds the add-in of the day it was made; only a run that installed the tested
@@ -323,12 +345,8 @@ public sealed class LivePaneTests
             IntPtr selection = WaitForWindow("the pane's Edit selection only button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit selection only"));
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             string before = string.Empty;
-            InTheDraft(draft, document =>
-            {
-                before = OpenDraftDocument.Whole(document);
-                (int start, int end) = OpenDraftDocument.Find(document, "two");
-                OpenDraftDocument.Select(document, start, end);
-            });
+            InTheDraft(draft, document => before = OpenDraftDocument.Whole(document));
+            Select(draft, "two");
             _output.WriteLine("before:    " + before);
 
             PaneControls.SetText(prompt, "Say how many. " + Marker);
@@ -817,6 +835,191 @@ public sealed class LivePaneTests
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
+
+    private void DriveANewDraftOverObjects()
+    {
+        using TestSignature signature = TestSignature.Create(Marker, "N");
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: signature.Name, bodyAnswer: "New opening\nNew end");
+        const string gone = "Done. The old draft is gone, with 1 picture and 1 table in it; Ctrl+Z brings it back.";
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-new-draft"),
+            body: null, display: true, signature: signature.Name,
+            bodyHtml: "<p>Dear <b>all</b></p><ul><li>milk</li></ul><table border=\"1\"><tr><td>Item</td><td>Cost</td></tr></table><p>Old end</p>");
+        try
+        {
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window with its signature",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr fresh = WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
+            string old = string.Empty;
+            InTheDraft(draft, document =>
+            {
+                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddPicture(signature.PicturePath, false, true, at));
+                old = OpenDraftDocument.Whole(document);
+                _output.WriteLine("old:       " + old + ", first line " + LookOfTheFirstLine(document));
+                Assert.NotEqual(PlainLine, LookOfTheFirstLine(document));
+            });
+            Assert.Contains("tables 1 ", old, StringComparison.Ordinal);
+
+            // 1. Nothing but the new text is left of the draft, in the mail's own font, and one undo brings all of it back.
+            PaneControls.SetText(prompt, "Write it again. " + Marker);
+            PressDraftNewEmailTwice(standIn, opened.Window, fresh);
+            WaitForThePanesWord(opened.Window, standIn, gone);
+            string after = string.Empty;
+            InTheDraft(draft, document =>
+            {
+                after = OpenDraftDocument.Whole(document);
+                _output.WriteLine("new:       " + after + ", first line " + LookOfTheFirstLine(document));
+                Assert.Equal(PlainLine, LookOfTheFirstLine(document));
+            });
+            Assert.Contains("tables 0 ", after, StringComparison.Ordinal);
+            Assert.Contains("text \"New opening\\x0DNew end\\x0D", after, StringComparison.Ordinal);
+            Assert.DoesNotContain("Old end", after, StringComparison.Ordinal);
+            Assert.DoesNotContain("milk", after, StringComparison.Ordinal);
+            Assert.All(BodyPrompts(standIn), asked => Assert.DoesNotContain("Old end", asked, StringComparison.Ordinal));
+            InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
+            InTheDraft(draft, document => Assert.Equal(old, OpenDraftDocument.Whole(document)));
+
+            // 2. A picture put in after the press is the person's: Claude is told of it, and it is in the new draft.
+            standIn.Behave(StandInBehaviour.Holding);
+            int before = BodyPrompts(standIn).Count;
+            PressDraftNewEmailTwice(standIn, opened.Window, fresh);
+            _ = WaitForCall(standIn, before + 1);
+            TypeAtTheStart(draft, "Look at this");
+            InTheDraft(draft, document =>
+            {
+                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) =>
+                {
+                    dynamic picture = shapes.AddPicture(signature.PicturePath, false, true, at);
+                    picture.LockAspectRatio = 0;
+                    picture.Width = 60;
+                    picture.Height = 30;
+                    return (object)picture;
+                });
+                old = OpenDraftDocument.Whole(document);
+            });
+            standIn.Release("Answer without it");
+            string again = WaitForCall(standIn, before + 2);
+            AssertHolds(again, "Answer without it", "[[picture:1 80x40]]Look at this", DraftRound.TypedIntoANewEmail);
+            foreach (string left in new[] { "Old end", "milk", "Item | Cost" })
+            {
+                Assert.DoesNotContain(left, again, StringComparison.Ordinal);
+            }
+
+            standIn.Release("New opening\n[[picture:1]]Look at this");
+            WaitForThePanesWord(opened.Window, standIn, gone);
+            InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
+            _output.WriteLine("kept:      " + after);
+            Assert.Equal(ShapesIn(old) - 1, ShapesIn(after));
+            Assert.Contains("tables 0 ", after, StringComparison.Ordinal);
+            Assert.Contains("text \"New opening\\x0D/Look at this\\x0D", after, StringComparison.Ordinal);
+            Assert.DoesNotContain("Old end", after, StringComparison.Ordinal);
+            InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
+            InTheDraft(draft, document => Assert.Equal(old, OpenDraftDocument.Whole(document)));
+        }
+        finally
+        {
+            CloseAndDelete(draft, "after the pane test of a new draft over objects");
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    /// <summary>A line without a list and without bold, as <see cref="LookOfTheFirstLine"/> says it.</summary>
+    private const string PlainLine = "bold 0 list 0";
+
+    private static string LookOfTheFirstLine(object document)
+    {
+        object line = ((dynamic)document).Paragraphs.Item(1).Range;
+        try
+        {
+            return $"bold {(int)((dynamic)line).Bold} list {(int)((dynamic)line).ListFormat.ListType}";
+        }
+        finally
+        {
+            _ = Marshal.FinalReleaseComObject(line);
+        }
+    }
+
+    /// <summary>The number of pictures in <see cref="OpenDraftDocument.Whole"/>.</summary>
+    private static int ShapesIn(string whole) => int.Parse(whole.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
+
+    private void DriveTypingInTheSelection()
+    {
+        using TestSignature signature = TestSignature.Create(Marker, "T");
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: signature.Name, bodyAnswer: "No answer was chosen");
+        const string changed = "The user has also changed the text they had selected";
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-selection-typing"),
+            body: null, display: true, signature: "none", bodyHtml: "<p>Line one</p><p>Line two of it</p>");
+        try
+        {
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.DraftText.Contains("Line two of it", StringComparison.Ordinal));
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr selection = WaitForWindow("the pane's Edit selection only button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit selection only"));
+            PaneControls.SetText(prompt, "Say how many. " + Marker);
+            standIn.Behave(StandInBehaviour.Holding);
+            Select(draft, "two of");
+
+            // 1. Typed inside the selected text: the answer to what it was stays out, the one to what it is goes over all of it.
+            ClickOnceEnabled(selection);
+            _ = WaitForCall(standIn, 1);
+            InTheDraft(draft, document =>
+            {
+                object typed = ((dynamic)document).Range(OpenDraftDocument.Find(document, "two of").Start + 3, OpenDraftDocument.Find(document, "two of").Start + 3);
+                ((dynamic)typed).InsertAfter(" or three");
+                _ = Marshal.FinalReleaseComObject(typed);
+            });
+            standIn.Release("an answer to the old words");
+            string again = WaitForCall(standIn, 2);
+            AssertHolds(again, "two or three of", "an answer to the old words", changed);
+            Assert.Contains("Line two or three of it", AssertDraft(draft, holds: new[] { "Line one" }, not: new[] { "an answer" }), StringComparison.Ordinal);
+            standIn.Release("four of");
+            WaitForThePanesWord(opened.Window, standIn, "Done!");
+            Assert.Contains("Line four of it", AssertDraft(draft, holds: new[] { "Line one" }, not: new[] { "three" }), StringComparison.Ordinal);
+            InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
+            string typedIn = AssertDraft(draft, holds: new[] { "Line one", "Line two or three of it" }, not: Array.Empty<string>());
+            _output.WriteLine("typed in the selection: the answer went over all of it, and one undo gave back \"" + Escaped(typedIn) + "\"");
+
+            // 2. Deleted while Claude works: there is nothing left for the answer to replace.
+            Select(draft, "three of");
+            ClickOnceEnabled(selection);
+            _ = WaitForCall(standIn, 3);
+            InTheDraft(draft, document =>
+            {
+                (int start, int end) = OpenDraftDocument.Find(document, "three of");
+                object deleted = ((dynamic)document).Range(start, end);
+                ((dynamic)deleted).Delete();
+                _ = Marshal.FinalReleaseComObject(deleted);
+            });
+            string left = AssertDraft(draft, holds: new[] { "Line one", "Line two or" }, not: new[] { "three" });
+            standIn.Release("nowhere to go");
+            WaitForThePanesWord(opened.Window, standIn, "The text you selected is no longer in the draft. Claude's answer was not put in, and the draft is as you have it.");
+            Assert.Equal(left, AssertDraft(draft, holds: Array.Empty<string>(), not: new[] { "nowhere to go" }));
+            Assert.Equal(3, standIn.Prompts().Count);
+        }
+        finally
+        {
+            CloseAndDelete(draft, "after the pane test of typing in the selection");
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    private void Select(DraftOutcome draft, string words) => InTheDraft(draft, document =>
+    {
+        (int start, int end) = OpenDraftDocument.Find(document, words);
+        OpenDraftDocument.Select(document, start, end);
+    });
 
     /// <summary>The prompts for a draft's text, oldest first: the requests for a signature that follow one left out.</summary>
     private static IReadOnlyList<string> BodyPrompts(ClaudeCliStandIn standIn) =>

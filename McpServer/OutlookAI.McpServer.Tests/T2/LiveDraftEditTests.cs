@@ -48,7 +48,7 @@ public sealed class LiveDraftEditTests
     public void AnEditInTheComposeWindow_KeepsWhatIsInTheDraft_AndOneCtrlZBringsAllOfItBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        string picture = PictureOf(signature);
+        string picture = signature.PicturePath;
         WithDraft("edit", signature.Name, Drafted, draft =>
         {
             In(draft, document => OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at)));
@@ -102,7 +102,7 @@ public sealed class LiveDraftEditTests
     public void AnEditThatFailsHalfway_IsTakenBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        string picture = PictureOf(signature);
+        string picture = signature.PicturePath;
         WithDraft("halfway", signature.Name, Drafted, draft => In(draft, document =>
         {
             OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at));
@@ -134,7 +134,7 @@ public sealed class LiveDraftEditTests
     public void AnEditOfTheSelection_TouchesNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        string picture = PictureOf(signature);
+        string picture = signature.PicturePath;
         WithDraft("selection", signature.Name, Drafted, draft =>
         {
             In(draft, document => OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at)));
@@ -292,7 +292,7 @@ public sealed class LiveDraftEditTests
     public void UpdateDraft_TakesOutItsOwnTableAndWhatItIsTold_AndNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        string picture = PictureOf(signature);
+        string picture = signature.PicturePath;
         WithDraft("update", signature.Name, OwnTable, draft =>
         {
             In(
@@ -672,9 +672,6 @@ public sealed class LiveDraftEditTests
     private static int Cells(string html, string text) =>
         System.Text.RegularExpressions.Regex.Matches(html, "<td.*?</td>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             .Count(cell => HtmlToText.Convert(cell.Value).Trim() == text);
-
-    private static string PictureOf(TestSignature signature) => Path.Combine(
-        Path.GetDirectoryName(signature.FilePath)!, Path.GetFileNameWithoutExtension(signature.FilePath) + "_files", "sigimg.png");
 
     private void Check(bool right, string what)
     {
