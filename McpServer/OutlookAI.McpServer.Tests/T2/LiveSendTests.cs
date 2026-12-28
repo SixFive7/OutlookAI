@@ -77,7 +77,7 @@ public sealed class LiveSendTests
             Assert.Equal("confirmation_required", previewA.Status);
             Assert.False(previewA.Sent);
             Assert.Equal(MailService.SendPreviewWarning, previewA.Warning);
-            Assert.StartsWith(SendApproval.CodePrefix, previewA.ConfirmToken!, StringComparison.Ordinal);
+            Assert.StartsWith(UserApproval.CodePrefix, previewA.ConfirmToken!, StringComparison.Ordinal);
             Assert.Equal(draftA.EntryId, previewA.EntryId, ignoreCase: true);
             Assert.Equal(Hub, previewA.Store, ignoreCase: true);
             Assert.Equal(Hub, previewA.Account, ignoreCase: true);

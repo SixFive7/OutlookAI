@@ -23,13 +23,13 @@ public sealed class SendConfirmationTests
     [Fact]
     public void TheCode_IsTheDraftsFingerprint_SameEveryTime_AndShapedAsAConfirmCode()
     {
-        string first = SendApproval.CodeFor(DraftA, HashA);
+        string first = UserApproval.CodeFor(DraftA, HashA);
 
         Assert.Matches("^confirm-[0-9a-f]{8}-[0-9a-f]{16}$", first);
-        Assert.Equal(first, SendApproval.CodeFor(DraftA, HashA));
-        Assert.Equal(first, SendApproval.CodeFor(" " + DraftA.ToLowerInvariant() + " ", HashA));
-        Assert.NotEqual(first, SendApproval.CodeFor(DraftB, HashA));
-        Assert.NotEqual(first, SendApproval.CodeFor(DraftA, HashB));
+        Assert.Equal(first, UserApproval.CodeFor(DraftA, HashA));
+        Assert.Equal(first, UserApproval.CodeFor(" " + DraftA.ToLowerInvariant() + " ", HashA));
+        Assert.NotEqual(first, UserApproval.CodeFor(DraftB, HashA));
+        Assert.NotEqual(first, UserApproval.CodeFor(DraftA, HashB));
     }
 
     [Fact]
@@ -39,29 +39,29 @@ public sealed class SendConfirmationTests
         // upper case), "-", and the first 16 hex of SHA-256("content|" + that EntryID + "|" + the content
         // hash). A code a preview gave must still fit after the server is updated or restarted, so the
         // recipe may not drift.
-        Assert.Equal("confirm-2e451b45-6ec72730904916dd", SendApproval.CodeFor(DraftA, HashA));
+        Assert.Equal("confirm-2e451b45-6ec72730904916dd", UserApproval.CodeFor(DraftA, HashA));
     }
 
     [Fact]
     public void TheCode_FitsTheDraftItWasGivenFor_AsItIs_InAnyCase()
     {
-        string code = SendApproval.CodeFor(DraftA, HashA);
+        string code = UserApproval.CodeFor(DraftA, HashA);
 
-        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(code, DraftA, HashA));
-        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(" " + code.ToUpperInvariant() + " ", DraftA.ToLowerInvariant(), HashA));
+        Assert.Equal(ApprovalCodeFit.Fits, UserApproval.Check(code, DraftA, HashA));
+        Assert.Equal(ApprovalCodeFit.Fits, UserApproval.Check(" " + code.ToUpperInvariant() + " ", DraftA.ToLowerInvariant(), HashA));
 
         // No clock and nothing used up: it fits as often as it is checked, until the draft changes or is sent.
-        Assert.Equal(SendCodeFit.Fits, SendApproval.Check(code, DraftA, HashA));
+        Assert.Equal(ApprovalCodeFit.Fits, UserApproval.Check(code, DraftA, HashA));
     }
 
     [Fact]
     public void TheCode_OfADraftThatChangedSince_IsToldApartFromAnotherDraftsCode()
     {
-        string code = SendApproval.CodeFor(DraftA, HashA);
+        string code = UserApproval.CodeFor(DraftA, HashA);
 
-        Assert.Equal(SendCodeFit.DraftChanged, SendApproval.Check(code, DraftA, HashB));
-        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftB, HashA));
-        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftB, HashB));
+        Assert.Equal(ApprovalCodeFit.Changed, UserApproval.Check(code, DraftA, HashB));
+        Assert.Equal(ApprovalCodeFit.NotForThis, UserApproval.Check(code, DraftB, HashA));
+        Assert.Equal(ApprovalCodeFit.NotForThis, UserApproval.Check(code, DraftB, HashB));
     }
 
     [Theory]
@@ -74,14 +74,14 @@ public sealed class SendConfirmationTests
     [InlineData("yes")]
     public void AnythingElse_IsNotACodeForThisDraft(string? code)
     {
-        Assert.Equal(SendCodeFit.NotForThisDraft, SendApproval.Check(code, DraftA, HashA));
+        Assert.Equal(ApprovalCodeFit.NotForThis, UserApproval.Check(code, DraftA, HashA));
     }
 
     [Fact]
     public void TheCode_NeedsADraftAndItsContent()
     {
-        Assert.Throws<ArgumentException>(() => SendApproval.CodeFor(" ", HashA));
-        Assert.Throws<ArgumentException>(() => SendApproval.CodeFor(DraftA, " "));
+        Assert.Throws<ArgumentException>(() => UserApproval.CodeFor(" ", HashA));
+        Assert.Throws<ArgumentException>(() => UserApproval.CodeFor(DraftA, " "));
     }
 
     // ------------------------------------------------------------------ the user's own words (Q257)
@@ -93,7 +93,7 @@ public sealed class SendConfirmationTests
     [InlineData("\u0007\u200B")]
     public void BlankWords_AreNoDirection(string? words)
     {
-        Assert.Null(SendApproval.NormaliseUserDirection(words));
+        Assert.Null(UserApproval.NormaliseUserDirection(words));
     }
 
     [Fact]
@@ -101,15 +101,15 @@ public sealed class SendConfirmationTests
     {
         Assert.Equal(
             "Send it yourself when it is done, don't ask me.",
-            SendApproval.NormaliseUserDirection("  Send it yourself when it is done, don't ask me.\r\n"));
+            UserApproval.NormaliseUserDirection("  Send it yourself when it is done, don't ask me.\r\n"));
 
         // A quote of several lines, as a model passes it on, becomes one line the audit log can hold.
         Assert.Equal(
             "\"Write to the supplier and send it. Do not ask me first.\" - the user, this morning",
-            SendApproval.NormaliseUserDirection("\"Write to the supplier and send it.\r\nDo not ask me first.\"\n\t- the user, this morning"));
+            UserApproval.NormaliseUserDirection("\"Write to the supplier and send it.\r\nDo not ask me first.\"\n\t- the user, this morning"));
 
         // Words in another language stay as they are.
-        Assert.Equal("Stuur hem zelf, vraag het me niet.", SendApproval.NormaliseUserDirection("Stuur hem zelf, vraag het me niet."));
+        Assert.Equal("Stuur hem zelf, vraag het me niet.", UserApproval.NormaliseUserDirection("Stuur hem zelf, vraag het me niet."));
     }
 
     [Fact]
@@ -119,19 +119,19 @@ public sealed class SendConfirmationTests
         // is something the user wrote, and each could make the audit log show the words differently.
         Assert.Equal(
             "send it yourself",
-            SendApproval.NormaliseUserDirection("\u001bsend\u0007 it\u200B \uFEFFyour\u202Eself"));
+            UserApproval.NormaliseUserDirection("\u001bsend\u0007 it\u200B \uFEFFyour\u202Eself"));
     }
 
     [Fact]
     public void LongWords_AreCut_AtTheCap_WithAMark()
     {
-        string words = new string('a', SendApproval.UserDirectionMaxChars + 100);
+        string words = new string('a', UserApproval.UserDirectionMaxChars + 100);
 
-        string kept = SendApproval.NormaliseUserDirection(words)!;
+        string kept = UserApproval.NormaliseUserDirection(words)!;
 
-        Assert.Equal(SendApproval.UserDirectionMaxChars, kept.Length);
+        Assert.Equal(UserApproval.UserDirectionMaxChars, kept.Length);
         Assert.EndsWith("...", kept, StringComparison.Ordinal);
-        Assert.Equal(500, SendApproval.UserDirectionMaxChars);
+        Assert.Equal(500, UserApproval.UserDirectionMaxChars);
     }
 
     [Fact]
@@ -139,11 +139,11 @@ public sealed class SendConfirmationTests
     {
         // A character outside the Basic Multilingual Plane is two UTF-16 units; cutting between them would
         // leave half a character in the log.
-        string words = new string('a', SendApproval.UserDirectionMaxChars - 4) + "\U0001F600" + new string('b', 50);
+        string words = new string('a', UserApproval.UserDirectionMaxChars - 4) + "\U0001F600" + new string('b', 50);
 
-        string kept = SendApproval.NormaliseUserDirection(words)!;
+        string kept = UserApproval.NormaliseUserDirection(words)!;
 
-        Assert.True(kept.Length <= SendApproval.UserDirectionMaxChars);
+        Assert.True(kept.Length <= UserApproval.UserDirectionMaxChars);
         Assert.EndsWith("a...", kept, StringComparison.Ordinal);
         Assert.False(kept.Any(char.IsSurrogate), "The cut left half a character: " + kept);
     }

@@ -51,7 +51,7 @@ public sealed class SendWaysTests
 
         Assert.Equal("confirmation_required", preview.Status);
         Assert.False(preview.Sent);
-        Assert.Equal(SendApproval.CodeFor(draft.EntryId, draft.Hash()), preview.ConfirmToken);
+        Assert.Equal(UserApproval.CodeFor(draft.EntryId, draft.Hash()), preview.ConfirmToken);
         Assert.Equal(draft.Subject, preview.Subject);
         Assert.Equal("supplier@example.com", Assert.Single(preview.Recipients!).Address);
         Assert.Equal(draft.Body, preview.Body);
@@ -166,7 +166,7 @@ public sealed class SendWaysTests
         using MailService service = draft.Service();
 
         SendRefusedException refusal = Assert.Throws<SendRefusedException>(
-            () => service.Send(draft.EntryId, SendApproval.CodeFor(other.EntryId, other.Hash())));
+            () => service.Send(draft.EntryId, UserApproval.CodeFor(other.EntryId, other.Hash())));
 
         Assert.Equal("wrong_confirm_token", refusal.Reason);
         Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
@@ -232,7 +232,7 @@ public sealed class SendWaysTests
 
         // Another draft's code is not a code for this one either.
         using MailService forOther = other.Service();
-        SendOutcome othersCode = forOther.Send(other.EntryId, SendApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
+        SendOutcome othersCode = forOther.Send(other.EntryId, UserApproval.CodeFor(draft.EntryId, draft.Hash()), userDirection: UserWords);
         Assert.Equal("sent", othersCode.Status);
         Assert.Equal("wrong_confirm_token", othersCode.ConfirmTokenIgnored);
         AssertBothLinesSayTheWordsApproved(other.EntryId, "wrong_confirm_token");
