@@ -307,7 +307,7 @@ first come first served, tells a free VM from its lock and lease files, and slee
 or a ticket changes, or 30 s pass - on 2026-11-18 eighteen runners asked `Get-VM` every 5 s, 32 WMI
 operations a second served by vmms and the WMI service (runbook section 4.10). It also waits,
 holding nothing, while the testbed's pause switch is on or the host's processors are 70 % busy or
-more (section 5b), and every run's first look at the load takes 30 s. The runbook's §4.3 records each
+more with work at normal priority or above (section 5b), and every run's first look at the load takes 30 s. The runbook's §4.3 records each
 verdict proved on it: a failing test, a compile error, a missing package, two callers at once, a
 lease held by hand, a caller killed part-way, whose VM its janitor saved 22 s later - and a run
 whose log, and one whose results, something else held: FAIL, as the tests said, where the runner
@@ -1711,7 +1711,7 @@ taken its lease yet is not immediately put back to sleep.
 | `host/TestbedLeasePath.ps1` | Where leases live, and how one is read. Dot-sourced by both sides so they cannot disagree. |
 | `host/Invoke-TestbedIdleSave.ps1` | The saver. `-WhatIf` reports without changing anything. The one script here that keeps a VM-name default, because its `-VMName` is an allowlist rather than a target (§4a) - since 2026-11-17 every member of every pool in `host/TestbedPool.ps1` and `OutlookAI-Exchange`, so a clone is watched from the day it joins its pool. |
 | `host/Register-IdleSaveTask.ps1` | Registers it as the invoking user at ordinary privilege, every 15 minutes. Needs local `Hyper-V Administrators` membership, **not** elevation - `Save-VM` does not require it, and a standing elevated task would outlive the reason it was created. |
-| `host/TestbedLoad.ps1` | **The gate** (Q195 (e), 2026-11-18): the pause switch, the load limit - under 70 % busy over the last 30 s, the VMs other runs took in the last 120 s counted at their size - and the files that hold them, `%SystemDrive%\OutlookAI-Testbed\gate\`. Dot-sourced by both runners, `host/New-TestbedClone.ps1` and `host/Set-TestbedPause.ps1`, so they cannot disagree. Reads the host's processor times with `GetSystemTimes`, compiled by `Add-Type`, and sleeps between looks with `host/TestbedPool.ps1`'s wait on the testbed's files, 30 s at most. |
+| `host/TestbedLoad.ps1` | **The gate** (Q195 (e), 2026-11-18): the pause switch, the load limit - under 70 % busy over the last 30 s with work at normal priority or above, the VMs other runs took in the last 120 s counted at their size - and the files that hold them, `%SystemDrive%\OutlookAI-Testbed\gate\`. Dot-sourced by both runners, `host/New-TestbedClone.ps1` and `host/Set-TestbedPause.ps1`, so they cannot disagree. Reads Windows' processor counters `% Processor Time` and `% Priority Time` through `pdh.dll`, compiled by `Add-Type`, and sleeps between looks with `host/TestbedPool.ps1`'s wait on the testbed's files, 30 s at most. |
 | `host/Set-TestbedPause.ps1` | **The pause switch** (Q195 (e)): `-On [-Reason <text>]` holds every new run back, `-Off` lets them start, neither prints the switch, the load, the runs that wait and the testbed VMs that run. Runs already going finish. `-SelfTest` covers the gate's decisions and files on a scratch directory and reads this machine's processor times once. |
 | `host/Invoke-TestbedIdleSave.vbs` | The task's action: `wscript.exe` starts the saver with its window hidden from creation and waits for it. The task started `powershell.exe` directly until 2026-10-03, and every run opened a console window that took the maintainer's focus for 1-2 s. |
 
@@ -1731,13 +1731,17 @@ work slowed down, and every run took about twice as long. So a run starts only t
   current message. A file, `%SystemDrive%\OutlookAI-Testbed\gate\paused.json`, holds it - when it was
   turned on and the reason, not who - and one there that cannot be read counts as on.
 - **The load limit.** A run starts only while the host's processors were less than 70 % busy over the
-  last 30 seconds. Every VM another run took in the last 120 seconds counts on top, at its virtual
-  processors' share of the host (a build VM 12.5 %, an Outlook guest 18.75 %), because a new run's load
-  takes that long to show: without it, every run that waited would start in the second the load
-  dipped, and the host would be back at 100 %. The measurement is kernel32's `GetSystemTimes`: it reads
-  what `\Processor(_Total)\% Processor Time` reads, in any language, and it includes the VMs because
-  this host runs the hypervisor's root scheduler (runbook section 4.13 has the measurements). Task
-  Manager shows a higher figure, % Processor Utility, which weighs frequency boost in.
+  last 30 seconds with work at normal priority or above. Work at low priority - a below-normal or idle
+  program, a background thread of any other - does not count (question 268, decided by the maintainer
+  2026-12-28): Windows takes a processor away from it as soon as anything else wants one. Every VM
+  another run took in the last 120 seconds counts on top, at its virtual processors' share of the host
+  (a build VM 12.5 %, an Outlook guest 18.75 %), because a new run's load takes that long to show:
+  without it, every run that waited would start in the second the load dipped, and the host would be
+  back at 100 %. The measurement is Windows' own `% Priority Time`, the
+  share of time the processors ran threads that are not low priority; every line about the load gives
+  `% Processor Time`, busy in all, beside it. Both include the VMs because this host runs the
+  hypervisor's root scheduler (runbook section 4.13 has the measurements). Task Manager shows a higher
+  figure, % Processor Utility, which weighs frequency boost in.
 - **The processor budget** (237 (a), decided by the maintainer 2026-11-30). The test VMs in use may hold
   at most 3/8 of the host's logical processors together - 12 of the testbed host's 32 - so a run starts
   only when its VM's virtual processors fit beside theirs: three build VMs, or two Outlook guests, or one
