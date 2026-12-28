@@ -1782,11 +1782,8 @@ namespace OutlookAI.Core.Com
     /// One store's share of a sweep's folder counters.
     /// <para>
     /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not - and a cached all-stores sweep may serve
-    /// a store-scoped search (SweepCache), which then reported another store's unreadable
-    /// folder as this search's coverage gap. Since those counters drive the coverage codes
-    /// they also drive <c>degraded</c>, the one field the search tool tells an agent to
-    /// relay, so the mis-attribution was visible to the user.
+    /// <c>store/path</c>), the counters were not. They drive the coverage codes and with them
+    /// <c>degraded</c>, so another store's unreadable folder must not count as this search's gap.
     /// </para>
     /// </summary>
     public sealed class ComStoreSweepCounters

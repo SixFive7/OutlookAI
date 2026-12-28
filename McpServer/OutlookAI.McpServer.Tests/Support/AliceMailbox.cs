@@ -12,7 +12,7 @@ namespace OutlookAI.McpServer.Tests;
 /// and a session that answers the store list and the sweep. The one copy
 /// (Q154): <c>SweepScopeShapeTests</c>, <c>TierSemanticsReportingTests</c> and
 /// <c>SearchCoverageClaimTests</c> search this profile as it is, through <c>using static</c>;
-/// <c>SweepBodyCapTests</c> and <c>SweepCacheKeyTests</c>, whose profiles add a store or index it under another prefix, name the parts they share.
+/// <c>SweepBodyCapTests</c> and <c>SweepWindowTests</c>, whose profiles add a store or index it under another prefix, name the parts they share.
 /// </summary>
 internal static class AliceMailbox
 {

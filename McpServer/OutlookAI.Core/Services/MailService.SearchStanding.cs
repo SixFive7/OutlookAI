@@ -50,14 +50,11 @@ namespace OutlookAI.Core.Services
             internal Settling(SearchCheckScope scope, long mostMails, IReadOnlyDictionary<string, bool>? lookedAt)
             {
                 NewMail = scope.NewMail;
-                Looks = scope.Looks;
                 MailsLeft = scope.Looks == MailByMail.Whole ? long.MaxValue : mostMails;
                 LookedAt = lookedAt;
             }
 
             internal NewMailRead? NewMail { get; }
-
-            internal MailByMail Looks { get; }
 
             /// <summary>How many mails may still be looked at one by one here and now.</summary>
             internal long MailsLeft { get; set; }
@@ -230,11 +227,6 @@ namespace OutlookAI.Core.Services
                 taken.Found.Missing.Where(m => by.NewMail == null || !by.NewMail.HasRead(m.EntryId)).ToList();
             if (look == null || look.InOutlook != folder.InOutlook.Value || look.InIndex != folder.Held)
             {
-                if (by.Looks == MailByMail.Not)
-                {
-                    return new SettledFolder(folder, SearchVerdict.Behind) { Stood = stood };
-                }
-
                 long mails = Math.Max(folder.InOutlook.Value, folder.Held);
                 if (mails <= by.MailsLeft)
                 {

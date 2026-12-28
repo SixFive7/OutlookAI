@@ -230,16 +230,6 @@ namespace OutlookAI.Core.Services
         public bool? NotNeeded { get; set; }
 
         /// <summary>
-        /// True when this result was served from the short-lived sweep cache (D34) - no
-        /// COM call was made; the swept data is at most <see cref="SweepCache.DefaultTimeToLive"/>
-        /// old. Omitted (null) when the sweep ran live.
-        /// </summary>
-        public bool? Cached { get; set; }
-
-        /// <summary>Age of the cached sweep data in seconds (present only when Cached=true).</summary>
-        public double? CacheAgeSeconds { get; set; }
-
-        /// <summary>
         /// Sweep window start (UTC): the WIDEST window this sweep opened.
         /// <para>
         /// One number over what is now a per-store decision. An unscoped sweep opens one

@@ -93,15 +93,6 @@ namespace OutlookAI.Core.SearchCheck
                 : OfMailbox(worst, judged, cannot);
         }
 
-        /// <summary>
-        /// Whether a search refused because of what it read in Outlook: with numbers some seconds old that says nothing, and with
-        /// new ones the same search can answer.
-        /// </summary>
-        internal static bool GoesByNumbers(SearchRefusal refusal)
-        {
-            return refusal.Reason is SearchRemedies.Behind or SearchRemedies.UnreadableMails or NewMailNotReadReason;
-        }
-
         /// <summary>The index gave other numbers after the search than before it, each time it was tried.</summary>
         internal static SearchRefusedException IndexChanging()
         {

@@ -668,7 +668,6 @@ public sealed class LiveFolderIdentityTests
     /// <summary>A search of one folder by its ID, through the full product (index and freshness sweep).</summary>
     private SearchOutcome SearchFolder(string folderId, string subject)
     {
-        Service.ClearSweepCache();
         return Service.Search(new SearchRequest
         {
             Query = Marker,

@@ -132,7 +132,6 @@ public sealed class LiveSweepScopeTests
 
             // A store-scoped search sweeps the arrival-path default set - NOT custom
             // folders. That residual gap is pinned here so it cannot change silently.
-            Service.ClearSweepCache();
             SearchOutcome storeWide = Service.Search(new SearchRequest
             {
                 Query = probeTerm,
@@ -152,7 +151,6 @@ public sealed class LiveSweepScopeTests
                 + $"({storeWide.Sweep.ElapsedMs} ms) - custom folder not covered, as designed");
 
             // --- folder-scoped search: the sweep follows the scope and finds it live.
-            Service.ClearSweepCache();
             SearchOutcome folderScoped = Service.Search(new SearchRequest
             {
                 Query = probeTerm,
@@ -231,7 +229,7 @@ public sealed class LiveSweepScopeTests
             });
             Assert.Equal("folder", repeat.Sweep!.Scope);
             Assert.Contains(repeat.Hits, h => h.Subject == seedSubject);
-            _output.WriteLine($"repeat folder-scoped search: cached={repeat.Sweep.Cached} ({repeat.Sweep.ElapsedMs} ms)");
+            _output.WriteLine($"repeat folder-scoped search: {repeat.Sweep.ElapsedMs} ms");
         }
         finally
         {
@@ -266,7 +264,6 @@ public sealed class LiveSweepScopeTests
         // Before Q131-Q136 a folder PATH that matched nothing reached the sweep, which skipped it with
         // advice. A folder ID is looked up first - through the index for a local mail file, through
         // Outlook otherwise - and one no folder has is refused with nothing searched.
-        Service.ClearSweepCache();
         ArgumentException refused = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxnothing" + Marker,
@@ -320,7 +317,6 @@ public sealed class LiveSweepScopeTests
 
     private IReadOnlyList<HitSummary> SearchHits(string query, SearchIn searchIn)
     {
-        Service.ClearSweepCache();
         return Service.Search(new SearchRequest
         {
             Query = query,

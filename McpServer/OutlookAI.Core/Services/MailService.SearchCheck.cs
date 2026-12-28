@@ -119,22 +119,21 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Asks Outlook once more for the numbers of these folders, by their entry ids: a search does that for the few in
-        /// which something came in while it was looking.
+        /// Asks Outlook once more for the numbers of these folders, by their entry ids, and says how many mailboxes it went
+        /// through: a search does that for the few in which something came in while it was looking.
         /// </summary>
-        private IReadOnlyDictionary<string, long?> CountAgain(OutlookSide outlook, ICollection<string> folderEntryIds)
+        private int CountAgain(OutlookSide outlook, ICollection<string> folderEntryIds)
         {
-            var counted = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
             foreach (MailboxToJudge mailbox in outlook.Mailboxes)
             {
                 mailbox.Folders = mailbox.Folders
                     .Select(f => f.EntryId == null || !folderEntryIds.Contains(f.EntryId)
                         ? f
-                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, counted[f.EntryId] = CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
+                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
                     .ToList();
             }
 
-            return counted;
+            return outlook.Mailboxes.Count;
         }
 
         private long? CountItems(MailboxToJudge mailbox, string folderEntryId)
@@ -714,17 +713,9 @@ namespace OutlookAI.Core.Services
             // The top of a mailbox is the mailbox: it has no folder path of its own.
             string above = folder == null || folder.IsStoreRoot ? string.Empty : FolderScopeResolver.JoinNames(folder.PathSegments);
             mailbox.WholeMailbox = above.Length == 0 && (folder == null || scope.IncludeSubfolders);
-            ComFolderCounts Count(string? top, bool below, bool untilMail) => _gateway.Run(s => s.CountFolders(
-                store.StoreId, store.ProfilePosition, top, below, FolderWalkAbsoluteCap, untilMail, timeLeftMs() is int left ? Math.Max(1, left) : 0));
-            ComFolderCounts Read(bool whole, bool untilMail)
-            {
-                string? top = whole ? null : folder!.EntryId;
-                bool below = whole || scope.IncludeSubfolders;
-                return untilMail || scope.Counted == null
-                    ? Count(top, below, untilMail)
-                    : scope.Counted.Of(
-                        store.StoreId, store.ProfilePosition, top, below, counts.Of(mailbox.IndexStore!), () => Count(top, below, untilMail: false));
-            }
+            ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
+                store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
+                timeLeftMs() is int left ? Math.Max(1, left) : 0));
 
             ComFolderCounts LookForMail(bool whole)
             {
