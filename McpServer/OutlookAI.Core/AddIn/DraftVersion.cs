@@ -7,10 +7,11 @@ namespace OutlookAI.Core.AddIn
     /// below it, the signature, and the part the person selected.
     /// <para>
     /// <b>What counts as a change</b> (question 264, decided by the maintainer 2026-12-28) is what a person did to the text
-    /// the answer was made for: the draft's own text and the quoted mail, which people answer inside of. The
-    /// selection is the one the button was pressed with and is not read again. The signature is no change, whatever it says now: an answer never holds one and never touches it, and Outlook and
-    /// OutlookAI put signatures in by themselves. Nor is anything that is not text at all - a mail saved by itself, a
-    /// spelling mark - nor blank space before and after the draft, which every answer replaces.
+    /// the answer was made for: the draft's own text and the quoted mail, which people answer inside of. The selection is
+    /// the one the button was pressed with and is not read again. The signature is no change, whatever it says now: an
+    /// answer never holds one and never touches it, and Outlook and OutlookAI put signatures in by themselves. Nor is
+    /// anything that is not text at all - a mail saved by itself, a spelling mark - nor blank space before and after the
+    /// draft, which every answer replaces.
     /// </para>
     /// </summary>
     public sealed class DraftVersion
