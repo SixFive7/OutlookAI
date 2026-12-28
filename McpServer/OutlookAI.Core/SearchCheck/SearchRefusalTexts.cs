@@ -40,7 +40,10 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>See <see cref="IndexChangingReason"/>: more entries than one search goes through.</summary>
         internal const string TooManyToSiftReason = "tooManyToSift";
 
-        /// <summary>Most unreadable mails a refusal names; it says how many there are.</summary>
+        /// <summary>
+        /// Most unreadable mails a refusal names; it says how many there are. With more than these, words the user gave up front
+        /// cannot have been about each of them, and the index itself can be at fault: nothing is moved before they saw the number.
+        /// </summary>
         internal const int MailsNamed = 10;
 
         /// <summary>Most folders a sentence names.</summary>
@@ -54,12 +57,6 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>For an index that changed between two looks, a fraction of a second apart.</summary>
         internal const int ChangingSeconds = 10;
-
-        /// <summary>
-        /// Above so many unreadable mails in one folder the index itself can be at fault, so nothing is moved before the user has
-        /// seen the number. A choice: what was seen so far was one or two.
-        /// </summary>
-        internal const int ManyUnreadable = 50;
 
         /// <summary>Up to so many missing mails count as just come in, more as an index that is being built.</summary>
         private const int FewMails = 50;
@@ -411,10 +408,10 @@ namespace OutlookAI.Core.SearchCheck
             return Refuse(refusal, what, Join(help, OfferLeavingOut(refusal, remedy)), works);
         }
 
-        /// <summary>What the user has to know before so many mails are moved; null when they are few (<see cref="ManyUnreadable"/>).</summary>
+        /// <summary>What the user has to know before so many mails are moved; null when each was named (<see cref="MailsNamed"/>).</summary>
         internal static string? WarningOf(int unreadable)
         {
-            return unreadable <= ManyUnreadable
+            return unreadable <= MailsNamed
                 ? null
                 : "So many at once can also mean that the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them: "
                     + "a rebuild of the index can help instead (Indexing Options, Advanced), which takes hours.";

@@ -325,9 +325,9 @@ public sealed class SearchRefusalTextsTests
 
     [Theory]
     [InlineData(1, false)]
-    [InlineData(50, false)]
-    [InlineData(51, true)]
-    public void ManyUnreadableMails_CanBeAnIndexThatLostThem_AndTheRefusalWarnsOfThat(int missing, bool warns)
+    [InlineData(10, false)]
+    [InlineData(11, true)]
+    public void MoreUnreadableMailsThanItNames_CanBeAnIndexThatLostThem_AndTheRefusalWarnsOfThat(int missing, bool warns)
     {
         SearchRefusedException refused = Refusal(
             WindowsSearchCondition.Done, TimeSpan.Zero, Missing(SearchVerdict.UnreadableMails, WindowsSearchCondition.Done, missing));

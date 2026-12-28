@@ -134,34 +134,39 @@ public sealed class MoveUnreadableMailTests
         Assert.False(AsideExists(inbox));
     }
 
-    /// <summary>So many can mean that the index lost them, so the user sees the number and the warning before one is moved, whatever they said up front.</summary>
+    /// <summary>
+    /// More than the refusal named, so what the user said up front was not about each of them, and the index can have lost them:
+    /// the user sees the number and the warning before one is moved.
+    /// </summary>
     [Fact]
-    public void MoreThanFiftyMails_AreMovedOnlyAfterTheUserSawTheNumber_AlsoWithWordsUpFront()
+    public void MoreMailsThanTheRefusalNamed_AreMovedOnlyAfterTheUserSawTheNumber_AlsoWithWordsUpFront()
     {
         const string Warning = "the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them";
-        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 51).Select(i => "Mail " + i).ToArray());
+        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 11).Select(i => "Mail " + i).ToArray());
         using MailService service = Refusing(world);
-        Assert.Contains(Warning, Refused(service).Message, StringComparison.Ordinal);
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal((10, 11), (refused.Refusal.Mails!.Count, refused.Refusal.MailsInAll));
+        Assert.Contains(Warning, refused.Message, StringComparison.Ordinal);
 
         SearchFixOutcome shown = service.FixSearch(Move(inbox, words: Words));
 
         Assert.Equal("needs_yes", shown.Status);
-        Assert.Equal((10, 51), (shown.Mails!.Count, shown.MailsInAll));
-        Assert.StartsWith("Nothing was changed yet. 51 mails in 'Inbox' of 'alice@example.com'", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("; and 41 more.", shown.Message, StringComparison.Ordinal);
+        Assert.Equal((10, 11), (shown.Mails!.Count, shown.MailsInAll));
+        Assert.StartsWith("Nothing was changed yet. 11 mails in 'Inbox' of 'alice@example.com'", shown.Message, StringComparison.Ordinal);
+        Assert.Contains("; and 1 more.", shown.Message, StringComparison.Ordinal);
         Assert.Contains(Warning, shown.Message, StringComparison.Ordinal);
         Assert.Equal(MailService.FixAlwaysAsksAdvice, Assert.Single(shown.Advice!));
-        Assert.Equal((0, 56), (world.Times("move"), inbox.InOutlook.Count));
+        Assert.Equal((0, 16), (world.Times("move"), inbox.InOutlook.Count));
 
         // The words beside a code that does not fit do not carry it either, and the code by itself does.
         NothingHappened(world, inbox, NotMoved(service, Move(inbox, "0123456789abcdef", Words)), "wrongConfirmToken");
-        Assert.Equal(("done", 51), (service.FixSearch(Move(inbox, shown.ConfirmToken)).Status, Aside(inbox).InOutlook.Count));
+        Assert.Equal(("done", 11), (service.FixSearch(Move(inbox, shown.ConfirmToken)).Status, Aside(inbox).InOutlook.Count));
     }
 
     [Fact]
-    public void FiftyMails_AreStillFew_ForTheWordsAndForTheWarning()
+    public void AsManyMailsAsTheRefusalNamed_AreCoveredByWordsUpFront_AndGetNoWarning()
     {
-        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 50).Select(i => "Mail " + i).ToArray());
+        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, SearchRefusalTexts.MailsNamed).Select(i => "Mail " + i).ToArray());
         using MailService service = Refusing(world);
 
         Assert.DoesNotContain("wrong repair", Refused(service).Message, StringComparison.Ordinal);

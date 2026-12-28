@@ -31,12 +31,12 @@ namespace OutlookAI.Core.Services
             + "and wait for the answer. After their yes call fix_search again with the same arguments and this confirm_token. "
             + "It has no time limit and fits for as long as things are as they are now.";
 
-        /// <summary>The same for a repair that always asks: the words the user gave up front are not enough for it.</summary>
+        /// <summary>The same for a repair of more mails than a refusal names: words given up front cover mails the user was told of one by one.</summary>
         internal const string FixAlwaysAsksAdvice =
             "Tell the user what would happen, with the number of mails and the warning, ask whether to do it, and wait for the "
-            + "answer, also when they told you before to repair without asking: that does not cover so many. After their yes call "
-            + "fix_search again with the same arguments and this confirm_token. It has no time limit and fits for as long as "
-            + "things are as they are now.";
+            + "answer, also when they told you before to repair without asking: that covers only mails they were told of one by "
+            + "one. After their yes call fix_search again with the same arguments and this confirm_token. It has no time limit and "
+            + "fits for as long as things are as they are now.";
 
         /// <summary>What a token given for this repair, before things changed, is answered with.</summary>
         internal const string FixStateChangedMessage =
