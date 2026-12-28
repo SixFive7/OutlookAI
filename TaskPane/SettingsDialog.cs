@@ -409,9 +409,9 @@ namespace OutlookAI.TaskPane
             // this window to change; the mail-server group below is one-time setup that mostly
             // reports its own state.
             lblModelHelp = NewLabel(
-                "Which model OutlookAI asks for. Left on the default it asks for nothing in "
-                + "particular, so Claude Code uses whatever it is set up to use - your own "
-                + "choice, and any model released later, without an OutlookAI update.",
+                "Which model OutlookAI asks for, always with the highest effort. The default is "
+                + "the newest Opus, also one released later, without an OutlookAI update. You can "
+                + "also let Claude Code decide, or pick another model.",
                 LabelRole.Secondary, wrap: true);
             lblModelHelp.Name = "lblModelHelp";
 
@@ -1411,7 +1411,7 @@ namespace OutlookAI.TaskPane
             }
 
             txtModel.Enabled = false;
-            // Alias, or the deferring default whose Alias is null and therefore clears the value.
+            // What the entry stores; the default's Alias is null and therefore clears the value.
             ClaudeService.SetConfiguredModel(choice.Alias);
             RefreshModelLines();
             RelayoutAfterTextChange();
@@ -1510,8 +1510,7 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            // Unchanged means untouched: writing it again would throw away a perfectly good
-            // pre-warmed process for nothing.
+            // Unchanged means untouched: writing it again would owe the person a warning they had.
             if (!string.Equals(typed, ClaudeService.ConfiguredModel, StringComparison.Ordinal))
                 ClaudeService.SetConfiguredModel(typed);
 
@@ -1521,8 +1520,8 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// Puts the stored choice on screen: the matching list entry, or Custom with the id in
-        /// the box when it is not one of the aliases. Absent means the first entry, which is the
-        /// shipped default and stores nothing.
+        /// the box when it is not one of the entries. Absent means the first entry, the newest Opus,
+        /// which is the shipped default and stores nothing.
         /// </summary>
         private void LoadModelFromStore()
         {
@@ -1540,7 +1539,7 @@ namespace OutlookAI.TaskPane
                     for (int i = 0; i < cmbModel.Items.Count; i++)
                     {
                         var choice = cmbModel.Items[i] as ModelChoice;
-                        if (choice == null || choice.Kind != ModelChoiceKind.Alias)
+                        if (choice == null || choice.Alias == null)
                             continue;
                         if (string.Equals(choice.Alias, stored, StringComparison.OrdinalIgnoreCase))
                         {
@@ -1582,7 +1581,7 @@ namespace OutlookAI.TaskPane
         {
             try
             {
-                string stored = ClaudeService.ConfiguredModel;
+                string stored = ClaudeService.ModelToSend;
                 string sending = stored == null
                     ? "OutlookAI sends no --model argument, so Claude Code picks."
                     : "OutlookAI sends: --model \"" + stored + "\"";

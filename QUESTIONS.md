@@ -310,7 +310,7 @@ spelling".** See the decision log below.
 
 ## Decision log
 
-### 2026-12-28 - Q264, Q265, Q268 and Q269, Q223 at last, and Outlook counted as finished
+### 2026-12-28 - Q264, Q265 and Q268 to Q270, Q223 at last, and Outlook counted as finished
 
 **What this is.** The maintainer's answers of the night of 2026-12-28, his words quoted word for word. At about 00:20 he ended
 the pause of 2026-12-27 with *"resume all work"*.
@@ -346,6 +346,21 @@ the pause of 2026-12-27 with *"resume all work"*.
   And can only be fetched once. Once fetched the mem is released. I see no reason why it should be able to fetch twice. Make
   sure the number is long random and long enough to not be guessable by other chats to prevent stealing data. Though that treat
   model is not very important."* So the number is 128 random bits, and it stands in no log and no error text.
+- **Q270 - what a search over all mail does when one mailbox cannot be searched.** An Online Archive never stands in the
+  Windows index, so a search over everything would refuse for ever. Options: (a) one refusal that names the mailbox and asks
+  the person; after their yes OutlookAI leaves it out from then on, every answer names it, and OutlookAI Settings can undo it
+  - recommended; (b) the agent leaves it out itself, in every chat again; (c) the rest is searched and the answer says what is
+  missing. **His answer: (a)** - *"270\* - but re-include it after a fix ofc. Also, figure out why the mailboxes on my pc can be
+  repaired. Tell me what you find. It could help improve our fix code."* So a mailbox left out is looked at again at every
+  search, and takes part again as soon as the index holds it. The four mailboxes on his PC that 3.1.0.325 calls "not in the
+  index" turned out whole: two are one mailbox that Outlook lists twice, two are data files that hold only contacts.
+
+- **What Claude gets of a draft's pictures and attachments** (Q262's "full copy", worked out). Told what a second press with a
+  100-page PDF costs, he wrote: *"Maybe only re-send the attachements if they change?"* and *"And a short text message for
+  unchanged attachements instead?"* So a draft that is open is one conversation with Claude: the first press sends
+  everything, a later one the text as it stands, only the files that are new or changed, and one line that names the
+  unchanged ones. Decided on his behalf: OutlookAI sets no limit of its own on their size, because his answer to Q262 was "a
+  full copy"; a file Anthropic does not take stays out and is named with its size.
 
 ### 2026-12-26, afternoon - RegisterAI is called without naming an app, and no tool call is slow any more
 
