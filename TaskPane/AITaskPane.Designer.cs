@@ -188,6 +188,7 @@ namespace OutlookAI.TaskPane
             this.lnkCheckUpdates.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lnkCheckUpdates_LinkClicked);
 
             // lblVersion
+            this.lblVersion.AutoEllipsis = true;
             this.lblVersion.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.lblVersion.Font = new System.Drawing.Font("Segoe UI", 7.5F);
             this.lblVersion.ForeColor = Services.ThemeService.SecondaryText;

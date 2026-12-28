@@ -347,9 +347,6 @@ namespace OutlookAI.TaskPane
         private const string QuickActionsCaption = "Quick Actions (Edit Current Email)";
         private const string ShortQuickActionsCaption = "Quick Actions";
 
-        /// <summary>Measuring a caption the way a Button paints it: wrapped, not clipped.</summary>
-        private const TextFormatFlags QuickButtonMeasureFlags = TextFormatFlags.WordBreak;
-
         /// <summary>
         /// Replaces the quick buttons with one per entry in the user's saved button set, then lays
         /// the pane out around however many that turned out to be. Zero is a legitimate answer -
@@ -507,6 +504,7 @@ namespace OutlookAI.TaskPane
             // as much as that top is.
             int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
             // Windows Forms wraps a caption that does not fit, and its second line would lie under the first row of buttons.
+            // TextRenderer is right here: a group's caption is painted with it, unlike a label's text or a button's.
             grpQuickActions.Text = TextRenderer.MeasureText(QuickActionsCaption, grpQuickActions.Font).Width > layout.InnerWidth
                 ? ShortQuickActionsCaption
                 : QuickActionsCaption;
@@ -536,14 +534,16 @@ namespace OutlookAI.TaskPane
             return MeasureCaption(lblStatus, availableWidth).Height;
         }
 
-        /// <summary>A caption measured the way a Button paints it: wrapped, not clipped.</summary>
-        private Size MeasureCaption(Control btn, int availableWidth)
+        /// <summary>
+        /// The size of a label's or a button's text, wrapped at a width, as Windows Forms paints it there. A label measures it,
+        /// because both paint with GDI+ in an add-in: that is the .NET Framework's default, and nothing changes it here.
+        /// TextRenderer measures for the other way, GDI, whose lines are less high and break at other words. Until
+        /// 2026-12-28 it did the measuring here, and a text that is too high for its place loses its last line.
+        /// </summary>
+        private static Size MeasureCaption(Control control, int availableWidth)
         {
-            return TextRenderer.MeasureText(
-                btn.Text ?? string.Empty,
-                btn.Font ?? Font,
-                new Size(availableWidth, int.MaxValue),
-                TextFormatFlags.WordBreak);
+            using (var ruler = new Label { AutoEllipsis = true, Font = control.Font, Text = control.Text })
+                return ruler.GetPreferredSize(new Size(availableWidth, 0));
         }
 
         /// <summary>
