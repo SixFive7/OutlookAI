@@ -23,6 +23,10 @@
       2. Takes a build VM of the pool that is free - its lock, queueing while every one is busy
          (see CONCURRENT CALLERS) - or the one -VMName names; and only while the testbed's pause
          switch is off and the host's processors are under the load limit (see THE GATE).
+         Before that, since 2026-12-28, it makes the revision's NuGet packages ready, so that no VM is
+         held while they are staged: from the store every checkout shares, when a run has staged the
+         same ones before, or here with Testbed/host/Publish-LiveTierPayload.ps1 (PackageFeedStore.ps1).
+         Step 5 adds to the VM's feed those it lacks.
       3. Takes a lease on that VM (Testbed/README.md section 5b), so the idle-saver keeps away.
       4. Restores the base checkpoint and resumes the VM from it, waits for its heartbeat and
          PowerShell Direct, proves it is OAI-BUILD logged on as the autologon account in the UTC
@@ -35,9 +39,8 @@
          Standard Time ($ZonePassTimeZone), runs the tests marked `TimeZone=Machine` - those that can
          read the machine's zone, which on a UTC machine is UTC itself - again into a second TRX
          file, and switches it back; then it runs every -SelfTest it finds under Testbed\ and Tools\.
-      6. If the revision needs a NuGet package the VM's feed lacks, stages that revision's packages
-         here with Testbed/host/Publish-LiveTierPayload.ps1, adds them to the VM's feed and runs
-         step 5 again - once.
+      6. If the revision needs a NuGet package the VM's feed lacks all the same, stages that
+         revision's packages here again, adds them to the VM's feed and runs step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
          and TRX file one at a time, each read with sharing; up to five tries, each over a new
          connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
@@ -274,6 +277,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 # WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
+# THE REVISION'S PACKAGES, ready before a VM is taken and shared by every run that needs the same ones (2026-12-28).
+. (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 $BuildVmPool = @($TestbedPools['build'])
 $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
@@ -368,6 +373,29 @@ $GuestStateBlock = {
         Alive = ($null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue))
         Done  = (Test-Path -LiteralPath $done)
     }
+}
+
+# The guest's half of handing packages over: the names its feed holds, and an archive's files added to it - only
+# those it has not, so the base checkpoint's own stay as they are. Returns how many it added.
+$FeedNamesBlock = {
+    param($feed)
+    if (Test-Path -LiteralPath $feed) { Get-ChildItem -LiteralPath $feed -File | ForEach-Object { $_.Name } }
+}
+$AddPackagesBlock = {
+    param($zip, $feed)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (-not (Test-Path -LiteralPath $feed)) { New-Item -ItemType Directory -Force -Path $feed | Out-Null }
+    $n = 0
+    $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($e in $z.Entries) {
+            if (-not $e.Name) { continue }
+            $target = Join-Path $feed $e.Name
+            if (-not (Test-Path -LiteralPath $target)) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target); $n++ }
+        }
+    }
+    finally { $z.Dispose() }
+    $n
 }
 
 # One of the guest's result files as it stands, for a run that left no results.zip - its log, its
@@ -1038,7 +1066,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     # first found this line, ahead of the call it looks for, and the check failed on a correct runner.
     $retry = $ownText.IndexOf('$code = Invoke-GuestRun' + ' -Attempt 2')
     $restage = if ($retry -gt 0) { $ownText.LastIndexOf('if ($privateList) {' + ' Copy-Item', $retry) } else { -1 }
-    Assert-SelfTestEqual 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.IndexOf("packages: `$added package(s)"))
+    Assert-SelfTestEqual 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.LastIndexOf('Add-GuestPackages' + ' $packageFeed', $retry))
     $j = New-RunSummary -RunId 'x' -Verdict ([pscustomobject]@{ Verdict = 'PASS'; Why = '' }) -Revision ([ordered]@{}) -Filter '' -Trx $null -SelfTests @() -SelfTestSkips @() -GuestVerdict 'PASS' -HostError '' -BuildErrors @() -PackagesStaged $false -Timings ([ordered]@{}) -GuestPhases ([ordered]@{}) -Results 'C:\x' -Vm 'OutlookAI-Build' -PersonalData $none.State
     Assert-SelfTestEqual 'summary.json carries the state' 'not checked: no private list' $j.personalData
 
@@ -1200,6 +1228,62 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'names are compared as Hyper-V compares them' 'OutlookAI-Build3' (@($turn.Keys) -join '|')
     $turn = Select-TestbedQueueTurn -Tickets @((& $t '02-2.json' 'mine' $pool), (& $t '01-1.json' 'early' $pool)) -Mine '02-2.json' -Candidates $pool
     Assert-SelfTestEqual 'queue order is the tickets'' names, whatever order they are read in' 3 $turn.Count
+
+    Write-Host ''
+    Write-Host '== a revision''s packages, ready before the VM is taken (PackageFeedStore.ps1, 2026-12-28) =='
+    $blobA = 'a' * 40
+    $blobB = 'b' * 40
+    $treeLines = @("100644 blob $blobA`tMcpServer/X/X.csproj", "100644 blob $blobA`tDirectory.Build.targets", "100644 blob $blobA`tREADME.md", "100644 blob $blobA`tOutlookAI.csproj")
+    $feedKey = Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`r`nb"
+    Assert-SelfTestEqual 'a key is 64 hex digits, whatever order git lists the files in and however the script''s lines end' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[3], $treeLines[2], $treeLines[1], $treeLines[0]) -SdkVersion " 11.0.100`n" -StagingScript "a`nb")
+    Assert-SelfTestEqual 'of that form' $true ($feedKey -cmatch '^[0-9a-f]{64}$')
+    $otherKeys = @(
+        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace($blobA, $blobB), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace('X/X', 'Y/X'), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines @($treeLines + "100644 blob $blobA`tdeep/down/NuGet.Config") -SdkVersion '11.0.100' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.101' -StagingScript "a`nb"),
+        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`nc"))
+    Assert-SelfTestEqual 'a changed project, property file, path, NuGet file, SDK or staging script is each another key' 7 @(@($feedKey) + $otherKeys | Sort-Object -Unique).Count
+    Assert-SelfTestEqual 'a changed document or add-in project is the same one: neither decides a package' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1], $treeLines[2].Replace($blobA, $blobB), $treeLines[3].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb")
+    Assert-SelfTestThrows 'a commit with no project gets no key, and no entry that others would share' { Get-PackageFeedKey -TreeLines @($treeLines[2]) -SdkVersion '11.0.100' -StagingScript 'a' } 'names no project'
+    Assert-SelfTestThrows 'nor does an SDK that did not name its version' { Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '' -StagingScript 'a' } 'did not name its version'
+    $feedScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-feedstore-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $feedScratch 'in') | Out-Null
+        foreach ($n in @('one.1.0.0.nupkg', 'two.2.0.0.nupkg', 'three.3.0.0.nupkg')) { [System.IO.File]::WriteAllText((Join-Path $feedScratch "in\$n"), "package $n") }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $feedZip = Join-Path $feedScratch 'made.zip'
+        [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $feedScratch 'in'), $feedZip)
+        $feedStore = Join-Path $feedScratch 'store'
+        $feedCopy = Join-Path $feedScratch 'copy.zip'
+        Assert-SelfTestEqual 'a store without the key says so' 'no run has staged them yet' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
+        Save-PackageFeed -StoreRoot $feedStore -Key $feedKey -Archive $feedZip -MadeBy 'selftest'
+        Assert-SelfTestEqual 'what was stored comes back, byte for byte' '|True' ('{0}|{1}' -f (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy), ((Get-FileSha256 $feedCopy) -ceq (Get-FileSha256 $feedZip)))
+        $feedEntry = Get-PackageFeedEntry $feedStore $feedKey
+        Assert-SelfTestEqual 'an entry is its two files, and nothing of its making is left' 'feed.json,NuGet.zip|1' ('{0}|{1}' -f (@(Get-ChildItem -LiteralPath $feedEntry.Folder | Sort-Object Name | ForEach-Object { $_.Name }) -join ','), @(Get-ChildItem -LiteralPath $feedStore -Directory).Count)
+        $sharedStart = $feedKey.Substring(0, 24) + ('0' * 40)
+        Assert-SelfTestEqual 'a key that only begins alike is refused by the record''s whole key' 'the stored record is of another key' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $sharedStart -To $feedCopy)
+        $feedBytes = [System.IO.File]::ReadAllBytes($feedEntry.Archive)
+        $feedBytes[40] = $feedBytes[40] -bxor 1
+        [System.IO.File]::WriteAllBytes($feedEntry.Archive, $feedBytes)
+        Assert-SelfTestEqual 'a stored archive with one bit changed is refused, and no copy of it is left' 'the stored archive is not the file its record names|False' ('{0}|{1}' -f (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy), (Test-Path -LiteralPath $feedCopy))
+        Save-PackageFeed -StoreRoot $feedStore -Key $feedKey -Archive $feedZip -MadeBy 'selftest'
+        Assert-SelfTestEqual 'a new staging takes its place' '' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
+        $feedPart = Join-Path $feedScratch 'part.zip'
+        $guestFeed = Join-Path $feedScratch 'guest-feed'
+        New-Item -ItemType Directory -Force -Path $guestFeed | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $guestFeed 'two.2.0.0.nupkg'), 'the base checkpoint''s own')
+        $feedLacking = @(Get-ArchiveFileNames $feedCopy | Where-Object { @(& $FeedNamesBlock $guestFeed) -notcontains $_ })
+        Assert-SelfTestEqual 'an archive of what a machine lacks holds that and no more' '2|one.1.0.0.nupkg,three.3.0.0.nupkg' ('{0}|{1}' -f (New-ArchiveOfFiles -From $feedCopy -Names $feedLacking -To $feedPart), (@(Get-ArchiveFileNames $feedPart | Sort-Object) -join ','))
+        Assert-SelfTestEqual 'and the machine''s feed takes it, leaving what it had' "2|3|the base checkpoint's own|package three.3.0.0.nupkg" ('{0}|{1}|{2}|{3}' -f (& $AddPackagesBlock $feedPart $guestFeed), @(& $FeedNamesBlock $guestFeed).Count, [System.IO.File]::ReadAllText((Join-Path $guestFeed 'two.2.0.0.nupkg')), [System.IO.File]::ReadAllText((Join-Path $guestFeed 'three.3.0.0.nupkg')))
+        Remove-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey
+        Assert-SelfTestEqual 'a key taken out is not there' 'no run has staged them yet' (Copy-StoredPackageFeed -StoreRoot $feedStore -Key $feedKey -To $feedCopy)
+    }
+    finally { if (Test-Path -LiteralPath $feedScratch) { Remove-Item -LiteralPath $feedScratch -Recurse -Force } }
+    $ownForFeed = [System.IO.File]::ReadAllText($PSCommandPath)
+    $readyAt = $ownForFeed.LastIndexOf('$packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -Before' + 'Staging')
+    Assert-SelfTestEqual 'the packages are ready before the run queues for a VM, and a staging waits at the gate first' $true ($readyAt -gt 0 -and $readyAt -lt $ownForFeed.LastIndexOf('try { $lock = Enter-' + 'PoolVm') -and $ownForFeed.IndexOf('Wait-TestbedGate -Run $runId', $readyAt) -gt $readyAt)
 
     Write-Host ''
     Write-Host '== the queue''s files, on a scratch directory =='
@@ -1837,6 +1921,26 @@ $request = [ordered]@{
 $requestPath = Join-Path $runDir 'request.json'
 ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
 
+# ---- the packages, before a VM is taken (2026-12-28, PackageFeedStore.ps1) ----------------------
+# Until then each run found on the VM that its feed lacks three of them, and held the VM while they were staged.
+# Not to be had here is no reason to stop: the VM's own feed may hold them all, and if it does not, the run
+# stages them again once the VM has said so.
+$packageStore = Join-Path $CredentialRepoRoot $PackageFeedFolder
+$feedDir = Join-Path $runDir 'feed'
+$packageFeed = $null
+$packagesStaged = $false
+if (-not $SkipSuite) {
+    $t0 = Get-Date
+    try {
+        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -BeforeStaging {
+            $gate = Wait-TestbedGate -Run $runId -What "Invoke-TestsOnBuildVm run $runId, before it stages its packages" -TimeoutMinutes $QueueTimeoutMinutes -Say { param($line) Say $line }
+            if (-not $gate.Go) { throw "the gate did not open in $QueueTimeoutMinutes minute(s) - $($gate.Why)" }
+        }
+    }
+    catch { Say "packages: not ready before the VM is taken: $($_.Exception.Message)" }
+    Measure-Phase 'packages' $t0
+}
+
 # ---- a build VM of the pool: the gate, its lock, then its lease (Enter-PoolVm) -----------------
 $t0 = Get-Date
 $leaseTaken = $false
@@ -1896,7 +2000,6 @@ if (-not $KeepVmRunning) {
 $infraError = ''
 $guestVerdict = ''
 $session = $null
-$packagesStaged = $false
 $script:guestPid = $null
 $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
@@ -1914,6 +2017,20 @@ function Get-VmSession {
 }
 function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
     Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+}
+
+# Brings the VM's feed up to a revision's packages, for this run only: what it lacks of them, in one archive.
+function Add-GuestPackages([object] $Feed) {
+    $there = @(Invoke-InGuest -ArgumentList @($GuestFeedRoot) -Block $FeedNamesBlock)
+    $lacking = @(Get-ArchiveFileNames $Feed.Archive | Where-Object { $there -notcontains $_ })
+    if ($lacking.Count -eq 0) { Say "packages: the VM's feed holds all $($Feed.Packages)"; return }
+    $part = Join-Path $feedDir 'added.zip'
+    [void](New-ArchiveOfFiles -From $Feed.Archive -Names $lacking -To $part)
+    Copy-Item -LiteralPath $part -Destination (Join-Path $GuestRunRoot 'packages.zip') -ToSession (Get-VmSession)
+    $added = [int](Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot 'packages.zip'), $GuestFeedRoot) -Block $AddPackagesBlock)
+    if ($added -ne $lacking.Count) { throw "the VM's feed lacked $($lacking.Count) package(s) and $added were added" }
+    $script:packagesStaged = $true
+    Say "packages: $added package(s) added to the VM's feed for this run only - the base checkpoint keeps its own feed"
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -2066,48 +2183,25 @@ try {
     Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) (Join-Path 'guest' $GuestScriptName)) -Destination (Join-Path $GuestRunRoot $GuestScriptName) -ToSession $session
     Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession $session
     if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
+    if ($null -ne $packageFeed) { Add-GuestPackages $packageFeed }
     Measure-Phase 'stage' $t0
 
-    # Run - and once more if the feed lacked a package this revision needs.
+    # Run - and once more if the feed lacked a package this revision needs all the same.
     $t0 = Get-Date
     $code = Invoke-GuestRun -Attempt 1
     if ($code -eq '20') {
         Measure-Phase 'guest-attempt-1' $t0
         $tp = Get-Date
-        Say "packages: the VM's offline feed lacks package(s) this revision needs - staging its restore closure on this host"
-        $feedDir = Join-Path $runDir 'feed'
-        New-Item -ItemType Directory -Force -Path $feedDir | Out-Null
-        $publishLog = Join-Path $feedDir 'publish.log'
-        # Its whole transcript goes to a file - it ends with copy-in instructions meant for a person
-        # staging a guest by hand - and only the lines about the packages are shown here.
-        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $repo -Ref $sha -OutDir $feedDir *> $publishLog
-        foreach ($line in @(Get-Content -LiteralPath $publishLog | Where-Object { $_ -match 'package\(s\)|NuGet\.zip  |The feed restores|FAIL' })) { Write-Host "  host| $($line.Trim())" }
-        $nugetZip = Join-Path $feedDir 'NuGet.zip'
-        if (-not (Test-Path -LiteralPath $nugetZip)) { throw "Publish-LiveTierPayload.ps1 left no $nugetZip - its transcript is $publishLog" }
-        Copy-Item -LiteralPath $nugetZip -Destination (Join-Path $GuestRunRoot 'NuGet.zip') -ToSession $session
-        $added = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot 'NuGet.zip'), $GuestFeedRoot) -Block {
-            param($zip, $feed)
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $n = 0
-            $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
-            try {
-                foreach ($e in $z.Entries) {
-                    if (-not $e.Name) { continue }
-                    $target = Join-Path $feed $e.Name
-                    if (-not (Test-Path -LiteralPath $target)) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target); $n++ }
-                }
-            }
-            finally { $z.Dispose() }
-            $n
-        }
-        foreach ($bulky in @('source', 'package-cache', 'nuget-offline')) {
-            $p = Join-Path $feedDir $bulky
-            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
-        }
-        $packagesStaged = $true
-        Measure-Phase 'packages' $tp
-        Say "packages: $added package(s) added to the VM's feed for this run only - the base checkpoint keeps its own feed"
+        Say "packages: the VM's offline feed lacks package(s) this revision needs - staging them on this host"
+        # Whatever the store holds for this revision did not do, so it goes, and this run stages its own.
+        if ($null -ne $packageFeed) { Remove-StoredPackageFeed -StoreRoot $packageStore -Key $packageFeed.Key }
+        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1
+        Add-GuestPackages $packageFeed
+        # These are the revision's own, from this host's restore of it: what they still approximate, nuget.org does too.
+        $request['packagesFresh'] = $true
+        ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
+        Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession (Get-VmSession)
+        Measure-Phase 'packages-again' $tp
         # The private list again: the first attempt moved it into the source tree, which the second
         # expands afresh, so without this the known identifiers went unchecked on every run that
         # staged packages (found 2026-11-18, Q172: 11.0.0 packages the base feed predates).
@@ -2274,7 +2368,7 @@ if ($null -ne $guestRecord -and $null -ne $guestRecord.machine) {
     $lines.Add(("machine    {0} ({1}), {2} / {3}, {4}, {5} CPU, {6} GB, session {7}, Outlook.Application registered: {8}" -f $m.computerName, $m.os, $m.culture, $m.uiCulture, $m.timeZone, $m.logicalProcessors, $m.memoryGB, $m.sessionId, $m.outlookInstalled))
 }
 $timeParts = @()
-foreach ($k in @('gate', 'queue', 'archive', 'resume', 'connect', 'stage', 'packages', 'guest', 'fetch', 'revert')) {
+foreach ($k in @('gate', 'queue', 'archive', 'packages', 'resume', 'connect', 'stage', 'packages-again', 'guest', 'fetch', 'revert')) {
     if ($timings.Contains($k)) { $timeParts += "$k $(Format-Seconds $timings[$k])" }
 }
 $lines.Add("time       $(Format-Seconds $timings['total']) in all: $($timeParts -join ', ')")
@@ -2282,7 +2376,7 @@ if ($guestPhases.Count -gt 0) {
     $lines.Add("           in the VM: $((@($guestPhases.Keys | ForEach-Object { "$_ $(Format-Seconds $guestPhases[$_])" })) -join ', ')")
 }
 foreach ($l in @(Format-RunCopyLines $ownCopies $earlierCopies)) { $lines.Add($l) }
-if ($packagesStaged) { $lines.Add('packages   staged for this revision on the host and added to the VM''s feed for this run (the base checkpoint''s feed predates them)') }
+if ($packagesStaged) { $lines.Add('packages   those the VM''s feed lacked were added to it for this run (the base checkpoint''s feed predates them)') }
 # A revision that does not build: its compiler or NuGet errors, once each, so the summary alone says why.
 $buildErrors = @()
 if ($guestVerdict -eq 'BUILD-FAILED' -or $guestVerdict -eq 'RESTORE-FAILED') {

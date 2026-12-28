@@ -28,8 +28,10 @@
       2. RESTORE it from the offline folder feed only, through a NuGet configuration that clears
          every other source and fallback folder. The VM has no network, and a restore that tried
          nuget.org would fail as a timeout naming the network rather than the package. A package
-         the feed lacks is reported by id as PACKAGES-MISSING (exit 20): the host then stages that
-         revision's packages from its own restore and runs this again.
+         the feed lacks, or holds only in another version than the revision asks for, is reported by
+         id as PACKAGES-MISSING (exit 20): the host then stages that revision's packages from its own
+         restore and runs this again. Since 2026-12-28 the host brings the feed up to the revision's
+         packages before this starts, so that is the exception.
       3. BUILD the test project and everything it references, Release, no restore, no MSBuild node
          reuse - a VM that is about to be reverted gains nothing from idle workers.
       4. TEST: `dotnet test --no-build` with the filter `Category!=Live`, ANDed in CODE with whatever
@@ -82,8 +84,9 @@
     The request the host wrote: a JSON object with any of filter, configuration, skipSuite,
     skipSelfTests, selfTestInclude (wildcards on repository-relative paths such as
     'Testbed/host/*'), restoreTimeoutMinutes, buildTimeoutMinutes, testTimeoutMinutes,
-    hangTimeoutMinutes, selfTestTimeoutSeconds and zonePassTimeZone (a Windows time-zone id; ''
-    or absent for no zone pass), plus a revision object recorded as given.
+    hangTimeoutMinutes, selfTestTimeoutSeconds, zonePassTimeZone (a Windows time-zone id; ''
+    or absent for no zone pass) and packagesFresh (the feed holds packages staged for this very
+    revision), plus a revision object recorded as given.
     A file rather than parameters because a test filter is made of &, |, ( and ", and a file is
     the one route that carries it unchanged. Defaults to <RunRoot>\request.json.
 
@@ -253,6 +256,7 @@ function Read-RunRequest {
         hangTimeoutMinutes     = 15
         selfTestTimeoutSeconds = 300
         zonePassTimeZone       = ''
+        packagesFresh          = $false
         revision               = $null
     }
     $request = [ordered]@{}
@@ -273,6 +277,7 @@ function Read-RunRequest {
     }
     $request['skipSuite'] = [bool]$request['skipSuite']
     $request['skipSelfTests'] = [bool]$request['skipSelfTests']
+    $request['packagesFresh'] = [bool]$request['packagesFresh']
     $request['selfTestInclude'] = @($request['selfTestInclude'] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Replace('\', '/') })
     $request['filter'] = [string]$request['filter']
     # A Windows time-zone id - 'W. Europe Standard Time', 'UTC', 'Pacific Standard Time (Mexico)' -
@@ -290,6 +295,17 @@ function Get-MissingPackages {
     foreach ($m in [regex]::Matches([string]$RestoreLog, 'NU110[123]:\s+Unable to find package\s+([A-Za-z0-9_.\-]+?)(?:\.\s|\s+with version|\s*$)')) {
         $ids += $m.Groups[1].Value
     }
+    return @($ids | Sort-Object -Unique)
+}
+
+# Packages a restore took in another version than a project asks for, because the feed has only that: NU1603,
+# which is a warning, so the restore succeeds and the suite would run on something the revision does not name.
+# "NU1603: A depends on B (>= 1.2.0) but B 1.2.0 was not found. An approximate best match of B 1.3.0 was resolved."
+# (Newer SDKs end it "B 1.3.0 was resolved instead.") The ids, so the host can stage the revision's own.
+function Get-ApproximatedPackages {
+    param([string] $RestoreLog)
+    $ids = @()
+    foreach ($m in [regex]::Matches([string]$RestoreLog, 'NU1603:[^\r\n]*?\bbut\s+''?([A-Za-z0-9_.\-]+?)''?\s+\S+\s+was not found')) { $ids += $m.Groups[1].Value }
     return @($ids | Sort-Object -Unique)
 }
 
@@ -498,6 +514,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'NU1101, NU1102 and NU1103 each name their package, once' @('Contoso.Widgets', 'Some.Pre', 'xunit') (Get-MissingPackages $log)
     Assert-SelfTestEqual 'a restore that failed for another reason names none' 0 @(Get-MissingPackages 'error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.').Count
     Assert-SelfTestEqual 'a clean restore names none' 0 @(Get-MissingPackages '  Restored C:\x\x.csproj (in 1,2 sec).').Count
+
+    $approximate = "X.csproj : warning NU1603: Contoso.Tests 1.0.0 depends on Contoso.Widgets (>= 1.2.0) but Contoso.Widgets 1.2.0 was not found. An approximate best match of Contoso.Widgets 1.3.0 was resolved."
+    $approximateQuoted = "X.csproj : warning NU1603: 'Contoso.Tests' depends on 'Contoso.Gears' (>= 1.2.0) but 'Contoso.Gears' 1.2.0 was not found. 'Contoso.Gears' 1.3.0 was resolved instead."
+    Assert-SelfTestEqual 'a version taken in place of the one asked for (NU1603) names its package, in both wordings' @('Contoso.Gears', 'Contoso.Widgets') (Get-ApproximatedPackages "$approximate`r`n$approximate`r`n$approximateQuoted")
+    Assert-SelfTestEqual 'and is no missing package by the other codes, so it has a check of its own' 0 @(Get-MissingPackages $approximate).Count
+    Assert-SelfTestEqual 'a clean restore approximates none' 0 @(Get-ApproximatedPackages '  Restored C:\x\x.csproj (in 1,2 sec).').Count
+    Assert-SelfTestEqual 'a request says when the packages were staged for this very revision; by default they were not' 'False|True' ('{0}|{1}' -f (Read-RunRequest '').Request['packagesFresh'], (Read-RunRequest '{"packagesFresh":true}').Request['packagesFresh'])
 
     Write-Host ''
     Write-Host '== which scripts have a self-test =='
@@ -944,7 +967,20 @@ if (-not $request['skipSuite']) {
     $restore = Invoke-LoggedStep -FilePath $dotnetExe -Arguments @('restore', $projectFull, '--configfile', $OfflineConfig) -LogName 'restore' -TimeoutSeconds ($request['restoreTimeoutMinutes'] * 60) -WorkingDirectory $SourceRoot
     $restoreText = Get-LogText $restore
     $record['phases']['restore'] = [ordered]@{ seconds = $restore.Seconds; exitCode = $restore.ExitCode; timedOut = $restore.TimedOut }
-    if ($restore.ExitCode -eq 0 -and -not $restore.TimedOut) {
+    # Another version than the revision asks for is not its package: missing, until the host has staged the
+    # revision's own - and after that the feed is what nuget.org gives, so it is noted and the run goes on.
+    $approximated = @(Get-ApproximatedPackages $restoreText)
+    if ($approximated.Count -gt 0 -and $request['packagesFresh']) {
+        $record['notes'] += "the restore took another version than the project asks for (NU1603) of $($approximated -join ', '), from packages staged for this revision"
+        Write-RunLog "restore: NOTE another version than asked for (NU1603) of $($approximated -join ', '), from packages staged for this revision"
+        $approximated = @()
+    }
+    if ($restore.ExitCode -eq 0 -and -not $restore.TimedOut -and $approximated.Count -gt 0) {
+        $restoreState = 'missing'
+        $record['missingPackages'] = $approximated
+        Write-RunLog "restore: the offline feed holds only another version than the project asks for (NU1603) of $($approximated.Count) package(s): $($approximated -join ', ')"
+    }
+    elseif ($restore.ExitCode -eq 0 -and -not $restore.TimedOut) {
         $restoreState = 'ok'
         Write-RunLog "restore: ok in $($restore.Seconds) s"
     }

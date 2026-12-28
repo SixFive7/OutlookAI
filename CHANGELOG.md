@@ -1905,6 +1905,20 @@ published under the MIT License and stay under it.
   the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
   `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
 
+- ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
+  The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
+  every whole run started twice: the first try named the three packages the feed lacks, the PC restored
+  and proved every package the revision needs, and the second try ran, with the machine held all along.
+  That cost 1 to 2 minutes a run on a quiet PC and 2.5 to 9 on the full one of the night of 2026-12-28.
+  Now `Testbed/host/PackageFeedStore.ps1` has them ready before the run queues, staged once for all
+  runs, of every checkout, that need the same ones, and the run adds to the machine's feed only what
+  that lacks. Which ones a run needs is decided by the git ids of all project, property and NuGet files
+  of its commit, the SDK's version and the staging script; every use checks the SHA-256 of the copy. The
+  machine still restores offline and still names a package it misses, after which the run stages its own
+  as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
+  New is that a package the feed has only in another version than the commit asks for counts as missing:
+  NuGet takes the other version and only warns (NU1603).
+
 - ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
   build of the suite and a list of its tests, and `dotnet test` then built once more before the first
