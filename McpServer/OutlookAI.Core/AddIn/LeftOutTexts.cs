@@ -26,8 +26,6 @@ namespace OutlookAI.Core.AddIn
                     return "it is not kept on this PC";
                 case "keptOnlyPartly":
                     return "only a part of it is kept on this PC";
-                case "syncedWithItsServer":
-                    return "how much of it is kept on this PC is not known";
                 case "noMailHereYet":
                     return "none of its mail is on this PC";
                 case "headersOnly":

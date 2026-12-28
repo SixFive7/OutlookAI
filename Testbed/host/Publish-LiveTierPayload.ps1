@@ -253,18 +253,23 @@ else {
     Say "  reusing $sourceZip  ($(SizeMb $sourceZip) MB)"
 }
 
-# The restore below runs against the ARCHIVE, not the checkout - see the banner.
+# The restore below runs against the ARCHIVE, not the checkout - see the banner. Expanded only for a restore or for the
+# feed's check: with -SkipPackages and no feed of an earlier run beside it, neither runs. And by .NET itself:
+# Expand-Archive took 143 s for these 950 files on the full PC of 2026-12-28, under Windows PowerShell 5.1.
+$projects = @()
 if (Test-Path -LiteralPath $sourceDir) { Remove-Item -LiteralPath $sourceDir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
-Expand-Archive -LiteralPath $sourceZip -DestinationPath $sourceDir -Force
+if (-not $SkipPackages -or (-not $SkipFeedVerify -and (Test-Path -LiteralPath $feedDir))) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $sourceDir)
 
-$projects = @(Get-ChildItem -Path (Join-Path $sourceDir 'McpServer') -Filter '*.csproj' -Recurse -File |
-        Sort-Object FullName)
-if ($projects.Count -eq 0) {
-    throw "No .csproj under $sourceDir\McpServer. Either the archive is wrong or the projects moved, and either way nothing below would prove anything."
+    $projects = @(Get-ChildItem -Path (Join-Path $sourceDir 'McpServer') -Filter '*.csproj' -Recurse -File |
+            Sort-Object FullName)
+    if ($projects.Count -eq 0) {
+        throw "No .csproj under $sourceDir\McpServer. Either the archive is wrong or the projects moved, and either way nothing below would prove anything."
+    }
+    Say "  $($projects.Count) project(s) in the archive:"
+    foreach ($p in $projects) { Say ("    " + $p.Name) }
 }
-Say "  $($projects.Count) project(s) in the archive:"
-foreach ($p in $projects) { Say ("    " + $p.Name) }
 
 # The add-in at the repository root is MSBuild-only (VSTO) and `dotnet restore` cannot read it.
 # Restricting to McpServer/ is what AGENTS.md says about building this repository, restated as

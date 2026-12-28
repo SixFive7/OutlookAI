@@ -110,17 +110,6 @@ function Get-VmRefusal {
     return ''
 }
 
-# The checkpoint the guest rests on: its pool source's frozen checkpoint, which a clone carries under
-# the same name (testbed.json vmPools).
-function Get-RestingCheckpoint {
-    param([string] $Name, [object] $Testbed)
-    $source = Get-TestbedPoolSource $Name
-    if (-not $source) { return '' }
-    $record = $Testbed.frozenClocks.$source
-    if ($null -eq $record -or -not $record.checkpoint) { return '' }
-    return [string]$record.checkpoint
-}
-
 # The interactive task's script: the staged probe with this run's arguments. Every value is one this
 # script chose, never free text, so it is written into the task's script as it is.
 function Get-ProbeCommand {
@@ -249,14 +238,7 @@ try {
     Say "restored $checkpoint and running"
 
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $VMName
-    $deadline = (Get-Date).AddMinutes(3)
-    while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $VMName -Credential $credential -ErrorAction Stop }
-        catch {
-            if ((Get-Date) -gt $deadline) { throw "PowerShell Direct did not answer within 3 minutes: $($_.Exception.Message)" }
-            Start-Sleep -Seconds 5
-        }
-    }
+    $session = Open-TestbedSession -VMName $VMName -Credential $credential -Say { param($line) Say $line }
     Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force -Path $d, (Join-Path $d 'results') | Out-Null } -ArgumentList $GuestDir
     $stage = @(
         (Join-Path $repo 'Testbed\guest\Measure-TrustRemoval.ps1'),

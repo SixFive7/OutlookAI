@@ -87,7 +87,7 @@ namespace OutlookAI.Core.Services
         /// <summary>What Outlook itself gave of one mailbox, which the index then need not hold: a mail's own conversation, for thread.</summary>
         private sealed class GivenByOutlook
         {
-            internal GivenByOutlook(string? storeEntryId, Func<MailboxStanding, SearchCheckScope, NewMailCheck?, IReadOnlyList<MailboxStanding>> whatIsLeft)
+            internal GivenByOutlook(string? storeEntryId, Func<MailboxStanding, SearchCheckScope, IReadOnlyList<MailboxStanding>> whatIsLeft)
             {
                 StoreEntryId = storeEntryId;
                 WhatIsLeft = whatIsLeft;
@@ -99,7 +99,7 @@ namespace OutlookAI.Core.Services
             /// What stays the index's to answer of that mailbox when it cannot answer for all of it: the folders Outlook did not
             /// give, or the mailbox as it was. It is told the scope the mailbox was judged by, whose numbers it uses again.
             /// </summary>
-            internal Func<MailboxStanding, SearchCheckScope, NewMailCheck?, IReadOnlyList<MailboxStanding>> WhatIsLeft { get; }
+            internal Func<MailboxStanding, SearchCheckScope, IReadOnlyList<MailboxStanding>> WhatIsLeft { get; }
         }
 
         /// <summary>
@@ -126,8 +126,8 @@ namespace OutlookAI.Core.Services
 
             internal SweepInfo? Sweep { get; set; }
 
-            /// <summary>The folders, by Outlook's id, of which the index holds every mail by itself.</summary>
-            internal IReadOnlyCollection<string> HeldWhole { get; set; } = Array.Empty<string>();
+            /// <summary>What the index had to answer for: every mailbox, without what Outlook itself gave of one. Null when nothing was searched.</summary>
+            internal SearchStanding? ByTheIndex { get; set; }
 
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
@@ -154,9 +154,18 @@ namespace OutlookAI.Core.Services
             /// <summary>The folders <see cref="MailboxToJudge.SyncIssues"/> leaves out of a search, by Outlook's id.</summary>
             internal HashSet<string> SyncIssues { get; set; } = new HashSet<string>();
 
+            /// <summary>The mailboxes of which mail can be on the server alone.</summary>
+            internal List<MailboxToJudge> WithGaps { get; set; } = new List<MailboxToJudge>();
+
+            /// <summary>What the answer says of those first; null when there are none.</summary>
+            internal string? NotOnThisPc { get; set; }
+
             internal IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
-            /// <summary>The mailboxes that were left out and take part again from this search on.</summary>
+            /// <summary>The mailboxes that were left out and take part again once this search answers (<see cref="GoThrough"/>).</summary>
+            internal List<LeftOutMailbox> ComingBack { get; set; } = new List<LeftOutMailbox>();
+
+            /// <summary>Those of them this answer has to name.</summary>
             internal List<string> CameBack { get; } = new List<string>();
         }
 
@@ -203,7 +212,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 bool noMailbox = standing.Mailboxes.Count == 0;
-                standing = WithoutTheGiven(standing, given, scope, newMail, leftOut);
+                standing = WithoutTheGiven(standing, given, scope, leftOut);
                 List<MailboxStanding> cannot = standing.Mailboxes.Where(m => !m.CanAnswer).ToList();
                 if (standing.Judgement.Failure != null || noMailbox || cannot.Count > 0)
                 {
@@ -286,7 +295,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The standing with <see cref="GivenByOutlook.WhatIsLeft"/> in the place of the mailbox Outlook read, where that cannot answer.</summary>
         private static SearchStanding WithoutTheGiven(
-            SearchStanding standing, GivenByOutlook? given, SearchCheckScope scope, NewMailCheck? newMail, LeftOutHere leftOut)
+            SearchStanding standing, GivenByOutlook? given, SearchCheckScope scope, LeftOutHere leftOut)
         {
             // A mailbox that may take part again has to be complete by itself, or it stays left out.
             bool IsGiven(MailboxStanding m) => !m.CanAnswer && !leftOut.IsComingBack(m.Compared.Mailbox.StoreEntryId)
@@ -294,7 +303,7 @@ namespace OutlookAI.Core.Services
             return given == null
                 ? standing
                 : new SearchStanding(
-                    standing.Judgement, standing.Mailboxes.SelectMany(m => IsGiven(m) ? given.WhatIsLeft(m, scope, newMail) : new[] { m }).ToList());
+                    standing.Judgement, standing.Mailboxes.SelectMany(m => IsGiven(m) ? given.WhatIsLeft(m, scope) : new[] { m }).ToList());
         }
 
         /// <summary>
@@ -336,11 +345,11 @@ namespace OutlookAI.Core.Services
         {
             bool FromOutlook(ComMailBrief mail) => !leftOut.IsOut(mail.StoreId) && !drafts.Held.Contains(mail.EntryId);
             List<ComMailBrief> hits = newMail?.Matching.Where(FromOutlook).ToList() ?? new List<ComMailBrief>();
-            ProvenSearch answer = new ProvenSearch
+            return new ProvenSearch
             {
                 Index = found,
                 Sweep = newMail?.Info,
-                HeldWhole = new HashSet<string>(standing.Mailboxes.SelectMany(m => m.HeldWhole), StringComparer.OrdinalIgnoreCase),
+                ByTheIndex = standing,
                 NewMail = hits,
                 AsTheyWere = drafts.AsTheyWere,
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
@@ -357,16 +366,15 @@ namespace OutlookAI.Core.Services
                     .Append(SyncIssuesNotSearched(asked))
                     .OfType<string>()
                     .ToList(),
+                WithGaps = asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.Gaps.Count > 0).ToList(),
+                NotOnThisPc = NotOnThisPc(asked, newMail),
+                ComingBack = leftOut.Back,
                 NotSearched = leftOut.Out.Count == 0
                     ? null
                     : leftOut.Out
                         .Select(m => new NotSearchedMailbox { Store = m.Name, StoreId = leftOut.StoreIdOf(m), Reason = m.Reason, Since = m.SinceUtc })
                         .ToList(),
             };
-
-            // Of several servers that find it searchable at the same moment, the one that takes the mark away says so.
-            answer.CameBack.AddRange(leftOut.Back.Where(m => LeftOut.TakeBack(m.StoreEntryId)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase));
-            return answer;
         }
 
         private static HashSet<string> SyncIssuesOf(SearchStanding standing)
@@ -743,8 +751,10 @@ namespace OutlookAI.Core.Services
             SearchStanding standing = Settle(JudgeSearch(theirs, SearchIndexTimeoutSeconds, null, null), theirs);
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)
             {
+                // That it downloads headers only is what Outlook says while it is connected, and only then.
                 here.Add(mark, store!, standing.Mailboxes.Any(m =>
                     m.CanAnswer && m.Compared.Mailbox.StillComing == null
+                    && !(mark.Reason == SearchRemedies.HeadersOnly && m.Compared.Mailbox.Gaps.Contains(MailboxObstacle.NotConnected))
                     && string.Equals(m.Compared.Mailbox.StoreEntryId, mark.StoreEntryId, StringComparison.OrdinalIgnoreCase)));
             }
 

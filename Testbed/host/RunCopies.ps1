@@ -35,9 +35,11 @@
     A RUN THAT STILL GOES is never touched. Every run holds its run.lock open, unshared, from the moment
     it has its folder until it ends; Windows closes it with the process, however that ends. So a lock that
     opens is a run that ended, also one that was stopped and wrote no summary - 54 such live runs held
-    43 GB. A run without a lock is of a runner from before 2026-12-26: its summary, written last, says it
-    ended, and without one it counts as ended only when no PowerShell on this host is as old as its folder.
-    Else it is left and counted.
+    43 GB. WHOEVER CLEARS AN EARLIER RUN HOLDS ITS run.lock MEANWHILE, so that two runs that start together
+    never clear the same one: the second passes over it. Until 2026-12-28 both did, and each reported some 250
+    files the other was deleting as left, "access denied". A run without a lock is of a runner from before
+    2026-12-26: its summary, written last, says it ended, and without one it counts as ended only when no
+    PowerShell on this host is as old as its folder. Else it is left and counted.
 
     NOTHING OUTSIDE THE RUN'S FOLDER. Only the paths named here go, each under a run's own folder. A link
     or a junction is removed as a link, never followed. Paths are given to Windows in their \\?\ form, which
@@ -56,11 +58,11 @@
     without a word (2026-12-28; Tools/Checks/check-powershell-51.ps1, check 5, refuses the shape).
 #>
 
-# A run's copies, relative to its folder: what Invoke-TestsOnBuildVm.ps1, Publish-LiveTierPayload.ps1,
+# A run's copies, relative to its folder: what the two runners, Publish-LiveTierPayload.ps1,
 # Publish-GuestPayload.ps1 and Publish-AddInPayload.ps1 make from the commit. The logs beside them stay.
 $RunCopyPaths = @(
     'Source.zip',
-    'feed\Source.zip', 'feed\NuGet.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
+    'feed\Source.zip', 'feed\NuGet.zip', 'feed\added.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
     'payload\McpServer.zip', 'payload\Tools.zip', 'payload\staging',
     'livetier\Source.zip', 'livetier\NuGet.zip', 'livetier\source', 'livetier\package-cache', 'livetier\nuget-offline', 'livetier\feed-check',
     'released\McpServer.zip', 'released\ReleasedServer.zip', 'released\staging',
@@ -92,7 +94,7 @@ function New-RunCopyTally([bool] $Execute = $true) {
 
 # Removes one path, a folder with everything in it. A link goes as a link and is never followed. What cannot
 # be removed is left and noted, and the rest goes on. A path that is gone already is no failure: two runs may
-# clear the same old run at once.
+# start as one of them ends its clearing of the same old run.
 function Remove-RunPath {
     param([string] $Path, [object] $Tally)
     $long = Get-LongPath $Path
@@ -245,7 +247,8 @@ function Get-RunLastWriteUtc([string] $RunDir) {
 }
 
 # Clears the copies of the earlier runs under -RunsRoot, passed or not, once each ended -KeepMinutes ago or
-# more. -Except is the calling run's own folder. Never throws.
+# more. -Except is the calling run's own folder. Going counts what somebody holds: a run that goes, or one whose
+# copies another run is clearing. Never throws.
 function Clear-EarlierRunCopies {
     param([string] $Repo, [string[]] $RunsRoot, [string] $Except = '', [int] $KeepMinutes = $FailedRunKeepMinutes, [bool] $Execute = $true, [DateTime] $NowUtc = [DateTime]::UtcNow, [scriptblock] $Git = $RunCopyGit)
     $result = [pscustomobject]@{ Bytes = [long]0; Runs = (New-Object System.Collections.Generic.List[string]); Kept = 0; Going = 0; Unknown = 0; Left = (New-Object System.Collections.Generic.List[string]) }
@@ -259,7 +262,14 @@ function Clear-EarlierRunCopies {
                 if ($state -eq 'going') { $result.Going++; continue }
                 if ($state -eq 'unknown') { $result.Unknown++; continue }
                 if (($NowUtc - (Get-RunLastWriteUtc $folder.FullName)).TotalMinutes -lt $KeepMinutes) { $result.Kept++; continue }
-                $tally = Remove-RunCopies -RunDir $folder.FullName -Repo $Repo -Execute $Execute -Git $Git
+                $claim = $null
+                if ($Execute) {
+                    try { $claim = Lock-RunFolder $folder.FullName }
+                    catch [System.IO.IOException] { $result.Going++; continue }
+                    catch { $result.Left.Add("$($folder.FullName) - $($_.Exception.Message)"); continue }
+                }
+                try { $tally = Remove-RunCopies -RunDir $folder.FullName -Repo $Repo -Execute $Execute -Git $Git }
+                finally { if ($null -ne $claim) { $claim.Dispose() } }
                 $result.Bytes += $tally.Bytes
                 if ($tally.Files -gt 0) { $result.Runs.Add($folder.FullName) }
                 foreach ($line in $tally.Left) { $result.Left.Add($line) }
