@@ -143,8 +143,8 @@ namespace OutlookAI.Core.SearchCheck
                 (mailboxes.Count == 1
                         ? Quote(first.Name) + " was left out of searches on " + since
                         : "every mailbox of this search was left out of searches, " + Quote(first.Name) + " on " + since)
-                    + " after the user's yes: " + LeftOutTexts.Why(first.Reason) + ". It still cannot be searched.",
-                "It takes part again by itself as soon as it can be searched. The user can take it back sooner in OutlookAI Settings, or with "
+                    + " after the user's yes: " + LeftOutTexts.Why(first.Reason) + ". Not all its mail can be searched yet.",
+                LeftOutTexts.BackByItself + ". The user can take it back sooner in OutlookAI Settings, or with "
                     + SearchFixNames.Tool + " (fix=" + SearchFixNames.LeaveMailboxOut + ", undo=true); a search then says what is wrong now.",
                 OtherPlacesWork);
         }
@@ -287,7 +287,10 @@ namespace OutlookAI.Core.SearchCheck
                 + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
         }
 
-        /// <summary>What an answer says of a mailbox Outlook was set to keep whole not long ago.</summary>
+        /// <summary>Goes with asking for a restart of Outlook: the one a mail server started has no window, and opening it is no restart.</summary>
+        internal const string CanRunUnseen = "If Outlook shows no window it can still be running, with an icon near the clock: open it, close it, and open it again.";
+
+        /// <summary>What an answer says of a mailbox Outlook was set to keep whole not long ago, or keeps in a file that is new.</summary>
         internal static string OlderMailStillComing(string mailbox)
         {
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
@@ -506,14 +509,15 @@ namespace OutlookAI.Core.SearchCheck
                     return "Of such an account Outlook keeps a copy here, by its setting \"Mail to keep offline\". OutlookAI cannot read that setting, so it cannot tell a "
                         + "whole copy from a part.";
                 case MailboxObstacle.NoMailHereYet:
-                    return "The mail of an account that was just added comes in over minutes to hours, and a search counts it as soon as it does.";
+                    return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
+                        + "be missing.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
                 case MailboxObstacle.OutlookNotRestarted:
-                    return "The user has to restart Outlook. It then downloads the rest, which can take hours, and it does not say when it is done.";
+                    return "The user has to restart Outlook. " + CanRunUnseen + " It then downloads the rest, which can take hours, and it does not say when it is done.";
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:
@@ -578,7 +582,7 @@ namespace OutlookAI.Core.SearchCheck
             bool afterARefusal = remedy.LeavingOut == LeavingOut.WhenTheRepairIsRefused;
             refusal.LeaveOut = new SearchFixOffer(SearchFixNames.LeaveMailboxOut, refusal.StoreId, otherFixRefused: afterARefusal);
             return (afterARefusal ? "Only if the user says no to that, or it cannot be done, the mailbox can be left out of searches instead: " : "The mailbox can be left out of searches: ")
-                + "every answer then names it as not searched, and it takes part again by itself once it can be searched. " + AskFirst("leaveOut");
+                + "every answer then names it as not searched, and it takes part again by itself once all its mail can be searched. " + AskFirst("leaveOut");
         }
 
         private static void AboutFolder(SearchRefusal refusal, MailboxStanding standing)

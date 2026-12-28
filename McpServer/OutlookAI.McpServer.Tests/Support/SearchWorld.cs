@@ -172,6 +172,9 @@ internal sealed class SearchWorld
     /// <summary>What was noted of those periods.</summary>
     internal OfflinePeriodNotesInMemory PeriodNotes { get; } = new();
 
+    /// <summary>When the data file at this path was made, which Windows says; an account's is a year old unless a test makes it new.</summary>
+    internal Func<string, DateTime> DataFileMade { get; set; } = _ => Noon.AddYears(-1);
+
     /// <summary>The Outlooks that run; <see cref="RestartOutlook"/> puts a new one there.</summary>
     internal List<ProcessStamp> Outlooks { get; } = new() { new ProcessStamp(4242, Noon.AddHours(-8).Ticks) };
 
@@ -288,7 +291,7 @@ internal sealed class SearchWorld
     internal Mailbox Account(string address, string storeEntryId, string hash, string? signature = null)
     {
         Mailbox account = Add(new Mailbox(
-            new ComStoreDetail(address, storeEntryId, 0, true, mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
+            new ComStoreDetail(address, storeEntryId, 0, true, filePath: @"C:\Data\" + address + ".ost", mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
         Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 0, 0, false);
         Connection = new ComConnectionModes(
             700, _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 700)).ToList());
@@ -298,7 +301,7 @@ internal sealed class SearchWorld
     /// <summary>A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account.</summary>
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)
     {
-        return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false), account.IndexPrefix, account.IndexName, account));
+        return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false, filePath: account.Detail.FilePath), account.IndexPrefix, account.IndexName, account));
     }
 
     /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
@@ -401,7 +404,7 @@ internal sealed class SearchWorld
         {
             WindowsSearch = new Indexer(this),
             ReadOfflinePeriods = _ => Periods,
-            PeriodHistory = () => new OfflinePeriodHistory(PeriodNotes, () => Outlooks.ToList(), Now),
+            PeriodHistory = () => new OfflinePeriodHistory(PeriodNotes, () => Outlooks.ToList(), Now, file => DataFileMade(file)),
             SearchCheckClock = () => Now,
         };
         service.LeftOut = leftOut ?? new LeftOutInMemory();

@@ -69,10 +69,10 @@ namespace OutlookAI.Core.Services.SearchFixes
                     throw new SearchFixRefusedException(
                         "notStarted",
                         "Nothing was changed: Windows did not start the restart" + (string.IsNullOrWhiteSpace(result.Detail) ? string.Empty : " (" + result.Detail!.Trim().TrimEnd('.') + ")")
-                        + ". It needs somebody who is logged on at this PC. Restarting the PC restarts the service too.");
+                        + ". Without somebody who is logged on at this PC it never does. Restarting the PC restarts the service too.");
             }
 
-            string became = result.Came == ServiceRestart.DidNotStop ? " was asked to stop and did not. Restarting the PC ends it."
+            string became = result.Came == ServiceRestart.DidNotStop ? " did not stop. Restarting the PC ends it."
                 : result.Came == ServiceRestart.DidNotStart ? (ran ? " was stopped and does not run again. " : " did not start. ") + SearchRefusalTexts.StartItByHand
                 : ran ? " was stopped and started again."
                 : " was started.";

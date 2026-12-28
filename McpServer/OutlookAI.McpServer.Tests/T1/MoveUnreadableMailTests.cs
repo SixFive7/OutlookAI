@@ -566,4 +566,34 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal(second.Id, Assert.Single(service.FixSearch(Move(second, words: Words)).Moved!).FromFolderId);
         Assert.Empty(service.Search(Request()).Hits);
     }
+
+    /// <summary>What so many unreadable mails can mean does not change with how they are spread over two folders the index files as one.</summary>
+    [Fact]
+    public void ManyOverTwoFoldersOfOneName_AreMovedOnlyAfterTheWarning_ThoughEachFolderHasFew()
+    {
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        Folder first = sales.Holding(world, "Inbox/Offers", 3);
+        Folder second = sales.Holding(world, "Old/Offers", 3);
+        for (int i = 1; i <= 6; i++)
+        {
+            world.Put(first, "Damaged offer " + i, Noon.AddDays(-9));
+            world.Put(second, "Another damaged offer " + i, Noon.AddDays(-8));
+        }
+
+        using MailService service = Refusing(world);
+        string warning = SearchRefusalTexts.WarningOf(12)!;
+        SearchRefusedException refused = Refused(service);
+        Assert.Equal(12, refused.Refusal.MailsInAll);
+        Assert.Contains(warning, refused.Message, StringComparison.Ordinal);
+
+        SearchFixOutcome shown = service.FixSearch(Move(first, words: Words));
+
+        Assert.Equal(("needs_yes", 6), (shown.Status, shown.MailsInAll));
+        Assert.Contains(warning, shown.Message, StringComparison.Ordinal);
+        Assert.Equal(0, world.Times("move"));
+        Assert.Equal(("done", 6), (service.FixSearch(Move(first, shown.ConfirmToken)).Status, sales["Not searchable"].InOutlook.Count));
+    }
 }

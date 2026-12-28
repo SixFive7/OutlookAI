@@ -56,8 +56,8 @@ namespace OutlookAI.TaskPane
             lblLeftOut = NewLabel("Left out of Claude's searches:", LabelRole.Body, wrap: true);
             lblLeftOut.Name = "lblLeftOut";
             lblLeftOutHelp = NewLabel(
-                "Every answer names these mailboxes as not searched. One takes part again by itself as soon as it can be "
-                + "searched. Search again takes it back now. If it still cannot be searched, the next search says so.",
+                "Every answer names these mailboxes as not searched. " + LeftOutTexts.BackByItself
+                + ". Search again takes it back now. If it still cannot be searched, the next search says so.",
                 LabelRole.Secondary, wrap: true);
             lblLeftOutHelp.Name = "lblLeftOutHelp";
 

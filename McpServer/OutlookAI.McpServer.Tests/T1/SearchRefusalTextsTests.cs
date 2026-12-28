@@ -556,7 +556,7 @@ public sealed class SearchRefusalTextsTests
         Reads(refused, null);
         Assert.Equal(("leftOut", "Archive", StoreId), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
         Assert.Contains(
-            "'Archive' was left out of searches on 2026-06-28 after the user's yes: Windows Search cannot read some of its mails. It still cannot be searched.",
+            "'Archive' was left out of searches on 2026-06-28 after the user's yes: Windows Search cannot read some of its mails. Not all its mail can be searched yet.",
             refused.Message, StringComparison.Ordinal);
         Assert.Contains("OutlookAI Settings, or with fix_search (fix=leave_mailbox_out, undo=true)", refused.Message, StringComparison.Ordinal);
 
