@@ -62,7 +62,13 @@ namespace OutlookAI.Core.Contacts
         public const string Move = "move";
         public const string Delete = "delete";
 
-        /// <summary>All, in the order the tool names them.</summary>
+        /// <summary>
+        /// Takes a contact out of Deleted Items: what an undo does to a delete. A word of its own, because undoing it is a delete:
+        /// nothing else puts a contact there.
+        /// </summary>
+        public const string Undelete = "undelete";
+
+        /// <summary>All that can be asked, in the order the tool names them.</summary>
         public static readonly IReadOnlyList<string> All = new[] { Create, Change, Move, Delete };
     }
 

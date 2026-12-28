@@ -90,7 +90,7 @@ namespace OutlookAI.Core.Services
                         Undoes = run.Undoes,
                         Created = CountDone(run, ContactActions.Create),
                         Changed = CountDone(run, ContactActions.Change),
-                        Moved = CountDone(run, ContactActions.Move),
+                        Moved = CountDone(run, ContactActions.Move) + CountDone(run, ContactActions.Undelete),
                         Deleted = CountDone(run, ContactActions.Delete),
                         NotKnown = notKnown == 0 ? (int?)null : notKnown,
                         Undone = undone == 0 ? null : undone == WrittenIn(run).Count() ? "all" : "part",
@@ -528,7 +528,7 @@ namespace OutlookAI.Core.Services
                 // What was done, to which item and to which fields - never what is in them.
                 AuditLog.Append(
                     run.Operation,
-                    ("run", run.Name),
+                    ("contactRun", run.Name),
                     ("entry", step.Entry.ToString(CultureInfo.InvariantCulture)),
                     ("action", step.Action),
                     ("outcome", entry.Outcome),
@@ -558,7 +558,7 @@ namespace OutlookAI.Core.Services
                 view.Mark = MarkOf(now.ModifiedUtc);
             }
 
-            if (step.Action == ContactActions.Move || step.CopyFile != null)
+            if (step.Action == ContactActions.Move || step.Action == ContactActions.Undelete || step.CopyFile != null)
             {
                 view.FolderId = OutlookIds.FolderIdFromEntryId(now.Folder?.EntryId);
             }
@@ -678,6 +678,11 @@ namespace OutlookAI.Core.Services
         private const string NothingToPutBack = "It is as it was before this run, so there was nothing to put back.";
         private const string ChangedAfterTheRun = "It was changed after this run, so it was left as it is.";
 
+        private static string CutOffWhileItPutOneIn(string? folder)
+        {
+            return "The run was cut off while it put a contact in '" + folder + "'. Whether it is there is not known: look for it there.";
+        }
+
         /// <summary>The entries of a run that wrote something, or may have.</summary>
         private static IEnumerable<ContactRunEntry> WrittenIn(ContactRun run)
         {
@@ -719,7 +724,7 @@ namespace OutlookAI.Core.Services
             string? refusal;
             if (entryId == null)
             {
-                refusal = "The run was cut off while it made a contact in '" + entry.Target + "'. Whether it is there is not known: look for it there.";
+                refusal = CutOffWhileItPutOneIn(entry.Target);
             }
             else if (contacts.NotUndone.Contains(entryId))
             {
@@ -792,16 +797,16 @@ namespace OutlookAI.Core.Services
             ContactState? was = entry.Before;
             ContactState? now = held == null ? null : ContactState.Of(held.Now);
             bool asLeft = own || (now != null && entry.After != null && now.IsLike(entry.After));
-            if (entry.Action == ContactActions.Create || was == null)
-            {
-                return now == null ? (null, "It is not there any more, so there is nothing to undo.")
-                    : asLeft ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held }, null)
-                    : (null, ChangedAfterTheRun);
-            }
-
-            if (now != null && entry.After == null && now.IsLike(was))
+            if (was != null && now != null && entry.After == null && now.IsLike(was))
             {
                 return (null, NothingToPutBack);
+            }
+
+            if (entry.Action == ContactActions.Create || entry.Action == ContactActions.Undelete || was == null)
+            {
+                return now == null ? (null, entry.After == null ? CutOffWhileItPutOneIn(entry.Target) : "It is not there any more, so there is nothing to undo.")
+                    : asLeft ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held }, null)
+                    : (null, ChangedAfterTheRun);
             }
 
             if (entry.Action == ContactActions.Change)
@@ -837,7 +842,7 @@ namespace OutlookAI.Core.Services
                 ? (new ContactStep
                 {
                     Entry = entry.Entry,
-                    Action = ContactActions.Move,
+                    Action = entry.Action == ContactActions.Delete ? ContactActions.Undelete : ContactActions.Move,
                     Contact = held,
                     TargetEntryId = was.FolderEntryId,
                     TargetPath = was.Folder,

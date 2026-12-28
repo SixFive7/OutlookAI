@@ -191,7 +191,7 @@ public sealed class ContactChangeTests : IDisposable
             "Entry 4: The contact was changed after this mark.",
             "Entry 5: delete needs mark.",
             "Entry 6: There is no contact with the id 'h999'",
-            "Entry 6: folder_id",
+            "Entry 6: 'folder_id'",
             "Entry 7: delete takes no fields.",
             "Entry 8: The new contact would be empty.",
             "Entry 9: FullName is not a field of a contact group.",
@@ -409,6 +409,8 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Equal("Dee Example", _contacts.NamesIn(path: null));
         Assert.Equal(before + "\nDeleted Items: FullName=Dee Example", Everything());
         Assert.Equal("old notes", ana.Values["Body"]);
+        ContactRunView counted = Assert.Single(_service.ListContactRuns().Runs, r => r.Run == undone.Run);
+        Assert.Equal((0, 1, 2, 1), (counted.Created, counted.Changed, counted.Moved, counted.Deleted));
 
         // Once, and by its own run again.
         OperationOutcomeException twice = Assert.Throws<OperationOutcomeException>(() => _service.UndoContactChanges(done.Run!));
