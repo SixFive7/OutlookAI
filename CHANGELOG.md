@@ -3251,6 +3251,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **An update whose download failed is tried again at the next check.**
+  OutlookAI looks for a new version every ten minutes and remembers which release it read last. When
+  the installer then did not arrive, because the network was gone for a moment, say, the next check
+  heard that nothing had changed: the error disappeared from the pane, and nothing was tried again
+  until Outlook was restarted. A check that fails now forgets the release it read. An installer that
+  arrived and was refused, for its signature or its size, is not fetched again every ten minutes.
+  v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
+  reading the code before the release; a test holds the two places.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
