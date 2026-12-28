@@ -141,18 +141,16 @@
   those classes, new ones with two profiles and with each policy alone and together, and the search check on the
   Exchange VM.
 
-- [ ] **One copy of code, piece E: the live test mailer's store guard, and one way into a store (Q154).** (1) First,
-  and in a commit of its own: `SaveOpenDraft`, and `WorkInOpenDraft` of `stream/e-embedded-objects`, save a draft
-  without asking `LiveStoreWriteGuard`, which every other helper asks before it writes. All callers give the test
-  mailbox, so nothing is at risk today. Give both the guard, and let a T1 test ask it of every helper that saves,
-  moves, sends or deletes. (2) The sweep looks in Junk too, once it is known that counting it costs little: a test
-  mail that Outlook files as junk is now found only by the whole-store census. (3) 36 helpers each open Outlook, find
-  the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every marker and
-  tag check stays in its helper.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page` and
-  `stream/e-embedded-objects`; (1) better inside the second before it lands. Held by: T1 `LiveArtifactLedgerTests`,
-  `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the whole live tier on both Outlook guests, ending with
-  no tagged item.
+- [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
+  Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
+  marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
+  little: a test mail that Outlook files as junk is now found only by the whole-store census. (3) The write guard on
+  `SaveOpenDraft` and `WorkInOpenDraft`, and the T1 test that asks it of every helper that saves, moves, sends or
+  deletes, come with `stream/e-embedded-objects`; look then whether a helper from another branch goes past it.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page`,
+  `stream/e-embedded-objects`, `stream/s4-b5-words` and `stream/c-contacts`, which all have the mailer open. Held by: T1
+  `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
+  guests, ending with no tagged item.
 
 - [ ] **One copy of code, piece F: the test scripts' own versions of shared helpers (Q154).** Three scripts look for a
   running Outlook in Windows' table alone and miss one that has just started; they take `Connect-RunningOutlook` from
@@ -175,14 +173,11 @@
   `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`. After: piece F. Held by:
   the six self-tests on the build VM, `check-powershell-51.ps1` check 4 and `check-testbed-references.ps1`.
 
-- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: `TryDeleteArtifact`
-  (`T2/LivePaneTests`, `T2/LiveSignatureTests`); the search for a seed mail (`T3/MoveArchiveLiveMcpToolTests`,
-  `T3/Phase4LiveMcpToolShapeTests`) and the clean-up loop (`T3/Phase4...` and `T3/Phase5LiveMcpToolShapeTests`); the
-  fake profile registry (`T1/SignatureDefaultTargetTests`, `T1/SignatureTestSupport`); `CodePage` (three signature
-  tests in T1); the readers of `Installer.iss` in the two `T1/InstallerCompromised...` tests, for which
-  `Support/InstallerScript.cs` is there; `WindowOf` in `T2/LiveComposeProbe`, which `NativeWindows` in Core has; and a
-  mouse click (`T2/LivePaneTests`, `TestInput.cs`), for `TestWin32`. After: `stream/w-word-message-page` and
-  `stream/e-embedded-objects`, which have some of these files open. Done when each has one copy and the build VM's
+- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: the search for a seed mail
+  (`T3/MoveArchiveLiveMcpToolTests`, `T3/Phase4LiveMcpToolShapeTests`); the clean-up loop (`T3/Phase4...` and
+  `T3/Phase5LiveMcpToolShapeTests`); and `WindowOf` in `T2/LiveComposeProbe` with the window interface it uses, which
+  `NativeWindows` in Core has, and which `T2/LiveOutlookTestMailer` declares once more. After: `stream/s4-b5-words`,
+  `stream/n-offline` and `stream/n-pane`, which have these files open. Done when each has one copy and the build VM's
   suite passes.
 
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so

@@ -22,32 +22,15 @@ public sealed class InstallerCompromisedCertificateTests
 {
     private const string Thumbprint = "E205060633DD7062D4F90033130542948A69D068";
 
-    private static string Installer() => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Installer.iss"));
-
-    private static string Define(string iss, string name)
-    {
-        Match m = Regex.Match(iss, "^#define " + Regex.Escape(name) + " \"([^\"]*)\"\\r?$", RegexOptions.Multiline);
-        Assert.True(m.Success, "Installer.iss defines no " + name);
-        return m.Groups[1].Value;
-    }
-
-    /// <summary>A [Code] procedure, from its heading to the "end;" that closes it at the start of a line.</summary>
-    private static string Procedure(string iss, string name)
-    {
-        Match m = Regex.Match(iss, @"^procedure " + Regex.Escape(name) + @"\b.*?^end;", RegexOptions.Multiline | RegexOptions.Singleline);
-        Assert.True(m.Success, "Installer.iss has no procedure " + name);
-        return m.Value;
-    }
-
     [Fact]
     public void TheCertificateIsNamedByItsThumbprintAlone_WrittenOnceInTheInstaller()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
-        Assert.Equal(Thumbprint, Define(iss, "CompromisedCertThumbprint"));
+        Assert.Equal(Thumbprint, InstallerScript.Define(iss, "CompromisedCertThumbprint"));
         // Every use goes through the define, so the forty hex digits are written exactly once.
         Assert.Single(Regex.Matches(iss, Thumbprint, RegexOptions.IgnoreCase));
-        string delete = Procedure(iss, "DeleteCompromisedCertificate");
+        string delete = InstallerScript.Routine(iss, "procedure", "DeleteCompromisedCertificate");
         Assert.Contains("'-delstore ' + Store + ' {#CompromisedCertThumbprint}'", delete);
         Assert.Contains("'-store ' + Store + ' {#CompromisedCertThumbprint}'", delete);
     }
@@ -55,12 +38,12 @@ public sealed class InstallerCompromisedCertificateTests
     [Fact]
     public void ItIsRemovedFromEveryTrustStore_TheUsersAlways_TheComputersWhenSetupCanWriteThem()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
-        Assert.Equal(new[] { "TrustedPublisher", "TrustedPeople", "CA", "Root" }, Define(iss, "CompromisedCertUserStores").Split(' '));
-        Assert.Equal(new[] { "TrustedPublisher", "TrustedPeople", "CA", "AuthRoot", "Root" }, Define(iss, "CompromisedCertMachineStores").Split(' '));
+        Assert.Equal(new[] { "TrustedPublisher", "TrustedPeople", "CA", "Root" }, InstallerScript.Define(iss, "CompromisedCertUserStores").Split(' '));
+        Assert.Equal(new[] { "TrustedPublisher", "TrustedPeople", "CA", "AuthRoot", "Root" }, InstallerScript.Define(iss, "CompromisedCertMachineStores").Split(' '));
 
-        string remove = Procedure(iss, "RemoveCompromisedCertificate");
+        string remove = InstallerScript.Routine(iss, "procedure", "RemoveCompromisedCertificate");
         Assert.Contains("DeleteCompromisedCertificateFromStores('-user ', '{#CompromisedCertUserStores}');", remove);
         Assert.Matches(@"if IsAdmin then\s+DeleteCompromisedCertificateFromStores\('', '\{#CompromisedCertMachineStores\}'\);", remove);
     }
@@ -68,7 +51,7 @@ public sealed class InstallerCompromisedCertificateTests
     [Fact]
     public void TheComputersRootStoresAreChangedOnlyWhenTheCertificateIsInThem_AndNeverWaitedOn()
     {
-        string delete = Procedure(Installer(), "DeleteCompromisedCertificate");
+        string delete = InstallerScript.Routine(InstallerScript.Text(), "procedure", "DeleteCompromisedCertificate");
 
         Assert.Matches(@"if \(Store = 'Root'\) or \(Store = 'AuthRoot'\) then", delete);
         Assert.Matches(@"if ResultCode <> 0 then\s+exit;\s+Wait := ewNoWait;", delete);
@@ -86,9 +69,9 @@ public sealed class InstallerCompromisedCertificateTests
     [Fact]
     public void TheUsersRootStoreIsAskedOnlyWhenTheCertificateIsInIt_AfterOneSentence_AndNeverOnASilentRun()
     {
-        string iss = Installer();
-        string delete = Procedure(iss, "DeleteCompromisedCertificate");
-        string userRoot = Procedure(iss, "RemoveCompromisedCertificateFromUserRoot");
+        string iss = InstallerScript.Text();
+        string delete = InstallerScript.Routine(iss, "procedure", "DeleteCompromisedCertificate");
+        string userRoot = InstallerScript.Routine(iss, "procedure", "RemoveCompromisedCertificateFromUserRoot");
 
         Assert.Matches(@"if \(Scope = '-user '\) and \(Store = 'Root'\) then\s+begin\s+RemoveCompromisedCertificateFromUserRoot;\s+exit;\s+end;", delete);
         // In the user's own store: the certificate's key, where certutil -user -addstore Root puts it -
@@ -119,16 +102,16 @@ public sealed class InstallerCompromisedCertificateTests
     [Fact]
     public void EveryInstallUpdateAndUninstallRunsIt()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
-        Assert.Contains("RemoveCompromisedCertificate;", Procedure(iss, "CurStepChanged"));
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+\w+;)*\s+RemoveCompromisedCertificate;\s+end;", Procedure(iss, "CurUninstallStepChanged"));
+        Assert.Contains("RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurStepChanged"));
+        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin(?:\s+\w+;)*\s+RemoveCompromisedCertificate;\s+end;", InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"));
     }
 
     [Fact]
     public void NothingIsEverAddedToDisallowed_AndTheOneStoreAddedToIsTrustedPublisher()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
         Assert.DoesNotMatch(@"(?i)addstore\s+Disallowed", iss);
         Assert.Equal(new[] { "TrustedPublisher" },

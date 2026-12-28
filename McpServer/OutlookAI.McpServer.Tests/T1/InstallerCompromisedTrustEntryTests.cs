@@ -36,28 +36,11 @@ public sealed class InstallerCompromisedTrustEntryTests
     /// <summary>The key the VSTO runtime's UserInclusionList reads and writes, under HKCU.</summary>
     private const string InclusionKey = @"Software\Microsoft\VSTO\Security\Inclusion";
 
-    private static string Installer() => File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Installer.iss"));
-
-    private static string Define(string iss, string name)
-    {
-        Match m = Regex.Match(iss, "^#define " + Regex.Escape(name) + " \"([^\"]*)\"\\r?$", RegexOptions.Multiline);
-        Assert.True(m.Success, "Installer.iss defines no " + name);
-        return m.Groups[1].Value;
-    }
-
-    /// <summary>A [Code] routine, from its heading to the "end;" that closes it at the start of a line.</summary>
-    private static string Routine(string iss, string kind, string name)
-    {
-        Match m = Regex.Match(iss, "^" + kind + " " + Regex.Escape(name) + @"\b.*?^end;", RegexOptions.Multiline | RegexOptions.Singleline);
-        Assert.True(m.Success, "Installer.iss has no " + kind + " " + name);
-        return m.Value;
-    }
-
     [Fact]
     public void TheKeyIsNamedByItsModulusAlone_WrittenOnceInTheInstaller()
     {
-        string iss = Installer();
-        string modulus = Define(iss, "CompromisedKeyModulus");
+        string iss = InstallerScript.Text();
+        string modulus = InstallerScript.Define(iss, "CompromisedKeyModulus");
         byte[] bytes = Convert.FromBase64String(modulus);
 
         Assert.Equal(ModulusSha256, Convert.ToHexString(SHA256.HashData(bytes)));
@@ -68,14 +51,14 @@ public sealed class InstallerCompromisedTrustEntryTests
         Assert.Equal(modulus, Convert.ToBase64String(bytes));
         // Every use goes through the define, so the 172 characters are written exactly once.
         Assert.Single(Regex.Matches(iss, Regex.Escape(modulus)));
-        Assert.Contains("Pos('{#CompromisedKeyModulus}', WithoutWhiteSpace(PublicKey)) > 0", Routine(iss, "procedure", "RemoveCompromisedTrustEntries"));
+        Assert.Contains("Pos('{#CompromisedKeyModulus}', WithoutWhiteSpace(PublicKey)) > 0", InstallerScript.Routine(iss, "procedure", "RemoveCompromisedTrustEntries"));
     }
 
     [Fact]
     public void EveryEntryHoldingTheKeyIsRemoved_MatchedOnThePublicKeyAlone()
     {
-        string iss = Installer();
-        string remove = Routine(iss, "procedure", "RemoveCompromisedTrustEntries");
+        string iss = InstallerScript.Text();
+        string remove = InstallerScript.Routine(iss, "procedure", "RemoveCompromisedTrustEntries");
 
         Assert.Matches(@"(?m)^\s*VstoInclusionKey = '" + Regex.Escape(InclusionKey) + "';\r?$", iss);
         Assert.Contains("RegGetSubkeyNames(HKCU, VstoInclusionKey, Names)", remove);
@@ -91,12 +74,12 @@ public sealed class InstallerCompromisedTrustEntryTests
     [Fact]
     public void EveryInstallUpdateAndUninstallRunsIt_BeforeTheCertificateStores()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
         // In ssPostInstall after InstallCertificate, outside the interactive-only block: a silent
         // auto-update runs it too.
-        Assert.Matches(@"InstallCertificate;\s+(?://[^\n]*\n\s*)*RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", Routine(iss, "procedure", "CurStepChanged"));
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin\s+RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;\s+end;", Routine(iss, "procedure", "CurUninstallStepChanged"));
+        Assert.Matches(@"InstallCertificate;\s+(?://[^\n]*\n\s*)*RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;", InstallerScript.Routine(iss, "procedure", "CurStepChanged"));
+        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+begin\s+RemoveCompromisedTrustEntries;\s+RemoveCompromisedCertificate;\s+end;", InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"));
     }
 
     [Fact]
@@ -104,7 +87,7 @@ public sealed class InstallerCompromisedTrustEntryTests
     {
         // .NET's base64 decoder, which FromXmlString uses, skips space, tab, carriage return and line
         // feed inside the text, so a value wrapped over lines is still the key to the runtime.
-        Assert.Equal(new[] { '\t', '\n', '\r', ' ' }, DroppedCharacters(Installer()).OrderBy(c => c).ToArray());
+        Assert.Equal(new[] { '\t', '\n', '\r', ' ' }, DroppedCharacters(InstallerScript.Text()).OrderBy(c => c).ToArray());
     }
 
     /// <summary>
@@ -121,15 +104,15 @@ public sealed class InstallerCompromisedTrustEntryTests
     [InlineData("swapped")]
     public void TheRuleFindsTheKeyInEverySpellingTheRuntimeReadsAsIt(string spelling)
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
 
-        Assert.True(InstallerRuleMatches(iss, Spell(Define(iss, "CompromisedKeyModulus"), spelling)));
+        Assert.True(InstallerRuleMatches(iss, Spell(InstallerScript.Define(iss, "CompromisedKeyModulus"), spelling)));
     }
 
     [Fact]
     public void TheRuleLeavesEveryOtherKeysEntry()
     {
-        string iss = Installer();
+        string iss = InstallerScript.Text();
         using RSA other = RSA.Create(1024);
         string otherModulus = Convert.ToBase64String(other.ExportParameters(false).Modulus!);
 
@@ -140,7 +123,7 @@ public sealed class InstallerCompromisedTrustEntryTests
     /// <summary>The characters WithoutWhiteSpace drops, read out of its Pascal: each <c>S[I] &lt;&gt; ...</c>.</summary>
     private static HashSet<char> DroppedCharacters(string iss)
     {
-        string function = Routine(iss, "function", "WithoutWhiteSpace");
+        string function = InstallerScript.Routine(iss, "function", "WithoutWhiteSpace");
         var dropped = new HashSet<char>();
         foreach (Match m in Regex.Matches(function, @"S\[I\] <> (?:'(.)'|#(\d+))"))
             dropped.Add(m.Groups[1].Success ? m.Groups[1].Value[0] : (char)int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
@@ -152,7 +135,7 @@ public sealed class InstallerCompromisedTrustEntryTests
     {
         HashSet<char> dropped = DroppedCharacters(iss);
         string stripped = new(publicKeyValue.Where(c => !dropped.Contains(c)).ToArray());
-        return stripped.Contains(Define(iss, "CompromisedKeyModulus"), StringComparison.Ordinal);
+        return stripped.Contains(InstallerScript.Define(iss, "CompromisedKeyModulus"), StringComparison.Ordinal);
     }
 
     private static string Spell(string modulus, string spelling) => spelling switch

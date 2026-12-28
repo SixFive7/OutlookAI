@@ -957,21 +957,7 @@ public sealed class LivePaneTests
         }
     }
 
-    private void TryDeleteArtifact(string entryId)
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                LiveOutlookTestMailer.DeleteItemByEntryId(Hub, entryId, Marker);
-                return;
-            }
-            catch (Exception) when (attempt < 2)
-            {
-                Thread.Sleep(1000);
-            }
-        }
-    }
+    private void TryDeleteArtifact(string entryId) => LiveDraftCleanup.DeleteItem(Hub, Marker, entryId);
 
     /// <summary>
     /// The pane's controls, found under the compose window by their Win32 class and caption - WinForms
@@ -1044,7 +1030,7 @@ public sealed class LivePaneTests
         /// Moves the pointer to the screen's bottom-left corner - Windows clamps the point to the screen - over the
         /// taskbar, where no Outlook window is: nothing of Outlook's is hovered, so none of its tooltips comes up.
         /// </summary>
-        public static void ParkPointer() => _ = SetCursorPos(0, short.MaxValue);
+        public static void ParkPointer() => _ = TestWin32.SetCursorPos(0, short.MaxValue);
 
         private static string ReadText(IntPtr window)
         {
@@ -1059,9 +1045,5 @@ public sealed class LivePaneTests
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool IsWindowEnabled(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetCursorPos(int x, int y);
     }
 }

@@ -2676,8 +2676,13 @@ published under the MIT License and stay under it.
   callback and four of its constants - and `TestWin32` declares the calls only tests make: the
   screen capture's, and those two or three test files each declared, a foreground window, a child
   walk, a window's text and a posted message among them. Two test helpers that wrote bytes as hex by
-  hand use .NET's own writer. No test changed what it checks: the build machine ran the same tests,
-  by name, before and after each step, and the 164 live test methods are the same 164.
+  hand use .NET's own writer. More small copies went on 2026-12-28: five signature tests ask
+  `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
+  profile's account registry serves both files that had one, the two tests of the compromised
+  certificate read the installer through `InstallerScript`, three live tests delete a draft through
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
+  build machine ran the same tests, by name, before and after each step, and the 164 live test
+  methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its

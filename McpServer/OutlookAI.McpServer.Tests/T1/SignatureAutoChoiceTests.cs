@@ -316,8 +316,7 @@ public sealed class SignatureAutoChoiceTests
     /// </summary>
     private static IReadOnlyList<SignatureInfo> WordSignatures(TempSignatureFolder folder, params (string Name, string Html)[] more)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        Encoding windows1252 = Encoding.GetEncoding(1252);
+        Encoding windows1252 = SignatureText.CodePage(1252);
         folder.Write("Default.htm", DefaultHtml, windows1252);
         folder.Write("Agent.htm", "<html><head><meta charset=windows-1252></head><body><p>Kind regards,</p><p>Alex Example | Sales</p></body></html>", windows1252);
         folder.Write("Logo.htm", "<html><body><p><img src=\"Logo_files/image001.png\" alt=\"Logo\"></p></body></html>", windows1252);
