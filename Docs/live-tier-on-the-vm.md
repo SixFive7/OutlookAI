@@ -6924,6 +6924,9 @@ it is the same code under another signature.
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; then as above |
 
+A sixth, `-Cases PaneOnly`, runs only when it is named: the candidate installed at once, and the pane alone at every scale,
+in seven minutes. It is for a second look at the pane.
+
 **The case `Update`**, a phase at a time (`guest/Measure-ReleaseRehearsal.ps1`):
 
 | Phase | What happens | What has to hold |
@@ -6951,12 +6954,13 @@ it is the same code under another signature.
   Prepare, so the server can only run on the runtime setup puts in `%LOCALAPPDATA%\OutlookAI\dotnet`; its .NET 10 stays,
   as on a PC that has 3.1.0.325.
 * The profile holds POP accounts with PST files, no Exchange.
+* The guest's screen offers 100, 125 and 150 %; the run asks for 200 % as well and says that it is not to be had.
 * The pane's Claude Code is the live pane tests' stand-in. Claude Code and Codex themselves are there for their
   settings alone (`-AiApps`, by default `.work\media\ai-apps` with a copy of `claude.exe` and `codex.exe`); without that
   folder the run goes without them and says so. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
 
-**What was seen**, 3.1.0.325 to four candidates, each built by a release dry run ended before its tests:
+**What was seen**, 3.1.0.325 to five candidates, each built by a release dry run ended before its tests:
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
@@ -6966,11 +6970,13 @@ it is the same code under another signature.
 | `20261228-064635` | the same, `-ClaudeCodeOff` | the person's "no" for Claude Code survived the update, and its switch in Settings put the entry in and took it out; the uninstall went from 77 values to 0 |
 | `20261228-074207` | `f2cc34a5`, v3.2.0.1916, with the uninstall repaired | the uninstall: 77 values before, 75 after, the two gone setup's own `InstallDir` and a time stamp; an uninstall broken off, 70 before and 70 after the next setup; the candidate on a PC that never had OutlookAI. Not, as meant, for their repairs were not in it: the pane, and the two cases without Microsoft's runtime: nobody fetched it at the next Outlook start, and with a download that hung setup still ran after 1,290 s |
 | `20261228-101114` | `76428b6e`, v3.2.0.1992, with every repair in it | all five cases, every check: the pane inside its edges at 100, 125 and 150 % and dragged; the uninstall as before; setup gave up 120 s after the last byte; the runtime came by itself at the next Outlook start, 91 s later where the download of the start before still hung. A picture showed what no check looked at: the end of an error was cut off in the pane |
+| `20261228-112449` | `ec21c45a`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
+| `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
 
 **What was found.**
 
 * **The update itself loses nothing.** Outlook ended 1.1 s after its window was closed, with an agent's mail server
-  connected, and setup started 6 to 7 s after that. The updater of 3.1.0.325 leaves its 45 MB installer in `%TEMP%`.
+  connected, and setup started 4 to 7 s after that and took 14 to 30 s. The updater of 3.1.0.325 leaves its 45 MB installer in `%TEMP%`.
 * **An uninstall after an update from 3.1 deleted every setting.** 3.1.0.325's installer marks the whole key
   `HKCU\Software\OutlookAI` for deletion at uninstall, and Inno Setup adds an update's list to the old one, so a later
   installer that marks only its own value does not take that back. The uninstaller now gives the settings another name
