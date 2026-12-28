@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
@@ -280,22 +281,41 @@ namespace OutlookAI.Core.SearchCheck
                 + ", which searches leave out: Windows Search cannot read " + (mails == 1 ? "it." : "them.");
         }
 
+        /// <summary>
+        /// What the user does about an Outlook that did not answer; null where that passes by itself, as with one that is busy with
+        /// an earlier call or is starting, and where nothing is known that helps.
+        /// </summary>
+        private static string? NextStepWithOutlook(Exception failure)
+        {
+            const int ServerDidNotStart = unchecked((int)0x80080005); // CO_E_SERVER_EXEC_FAILURE
+            return failure switch
+            {
+                IOutlookAway away => away.NextStep,
+                OutlookBusyException => null,
+                TimeoutException => OutlookNextSteps.LookAtIt,
+                COMException { HResult: ServerDidNotStart } => OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: " + OutlookNextSteps.StartIt,
+                _ => null,
+            };
+        }
+
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
             Exception failure = judged.Failure!;
             string why = Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
-            if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || failure is OutlookUnavailableException || failure is TimeoutException)
+            if (judged.FailedStep!.IndexOf("Outlook", StringComparison.Ordinal) >= 0 || failure is IOutlookAway || failure is TimeoutException)
             {
+                string? byHand = NextStepWithOutlook(failure);
                 return Refuse(
                     new SearchRefusal
                     {
                         Reason = OutlookDoesNotAnswerReason,
 
                         // An Outlook that does not run and does not start is not helped by asking again.
-                        AskAgainInSeconds = (failure as IRetryAfter)?.RetryAfterSeconds ?? (failure is OutlookUnavailableException ? (int?)null : SoonSeconds),
+                        AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds,
+                        ByHand = byHand,
                     },
                     "Outlook could not be asked, so nothing shows that the index holds every mail. " + why,
-                    "outlook_health says more about Outlook.",
+                    byHand ?? (failure is IOutlookAway || failure is OutlookBusyException ? null : "outlook_health says more about Outlook."),
                     null);
             }
 

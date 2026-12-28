@@ -1175,8 +1175,7 @@ public sealed class SearchAnswerOrRefusalTests
         using MailService another = world.Service();
         SearchRefusedException refused = Refused(another);
         Assert.Equal(("outlookDoesNotAnswer", null), (refused.Refusal.Reason, refused.Refusal.AskAgainInSeconds));
-        Assert.Contains("Outlook is not running and could not be started.", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Outlook is not running and could not be started. Start Outlook, then ask again.", refused.Message, StringComparison.Ordinal);
     }
 
     [Theory]

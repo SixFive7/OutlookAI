@@ -81,6 +81,30 @@ public sealed class ComHostTurnTests
     }
 
     [Fact]
+    public async Task AnOutlookThatCouldNotBeStarted_IsSaidWithTheReason_AndNotThatItIsStillStarting()
+    {
+        using ComHostSupervisor supervisor = new(
+            allowStartingOutlook: true,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = "throw:" + nameof(IOutlookSession.GetProfileName) },
+            OutlookLivenessState.NotRunning);
+        await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+
+        // The start goes on in the background, and a new one is made 20 s after this one at the earliest.
+        Stopwatch waited = Stopwatch.StartNew();
+        Exception? told;
+        do
+        {
+            await Task.Delay(100);
+            told = await Record.ExceptionAsync(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+        }
+        while (told is ComHostStartingException && waited.Elapsed < TimeSpan.FromSeconds(15));
+
+        OutlookUnavailableException failed = Assert.IsType<OutlookUnavailableException>(told);
+        Assert.Contains("Injected COM failure", failed.Message, StringComparison.Ordinal);
+        Assert.Equal((OutlookNextSteps.StartIt, null), (failed.NextStep, failed.RetryAfterSeconds));
+    }
+
+    [Fact]
     public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
     {
         // "Not connected" was the answer here, over an Outlook that was at work for this very server.

@@ -171,7 +171,7 @@ namespace OutlookAI.ComHost.Supervision
     /// type name.
     /// </para>
     /// </summary>
-    public sealed class ComHostUnresponsiveException : TimeoutException, IRetryAfter
+    public sealed class ComHostUnresponsiveException : TimeoutException, IOutlookAway
     {
         /// <summary>Creates the exception after repeated timeouts.</summary>
         public ComHostUnresponsiveException(int consecutiveTimeouts, int retryAfterSeconds)
@@ -198,8 +198,11 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>How many consecutive timeouts led to this, when that is what led to it.</summary>
         public int ConsecutiveTimeouts { get; }
 
+        /// <inheritdoc />
+        public string? NextStep => OutlookNextSteps.LookAtIt;
+
         /// <summary>How long the caller should wait before retrying.</summary>
-        public int RetryAfterSeconds { get; }
+        public int? RetryAfterSeconds { get; }
     }
 
     /// <summary>
@@ -214,7 +217,7 @@ namespace OutlookAI.ComHost.Supervision
     /// results rather than failing the search.
     /// </para>
     /// </summary>
-    public sealed class ComHostStartingException : TimeoutException, IRetryAfter
+    public sealed class ComHostStartingException : TimeoutException, IOutlookAway
     {
         /// <summary>Creates the exception.</summary>
         public ComHostStartingException(int retryAfterSeconds, string reason)
@@ -224,8 +227,11 @@ namespace OutlookAI.ComHost.Supervision
             RetryAfterSeconds = retryAfterSeconds;
         }
 
+        /// <summary>None: Outlook is on its way.</summary>
+        public string? NextStep => null;
+
         /// <summary>How long the caller should wait before retrying.</summary>
-        public int RetryAfterSeconds { get; }
+        public int? RetryAfterSeconds { get; }
     }
 
     /// <summary>

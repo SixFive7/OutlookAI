@@ -287,6 +287,21 @@ public sealed class ThreadAnswerOrRefusalTests
         Assert.Equal(topic, MailService.TopicOf(subject));
     }
 
+    [Fact]
+    public void WithoutOutlook_ThreadIsRefusedInTheWordsOfASearch()
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        Mail asked = Member(world, alice, 1);
+        world.OutlookIsGone = true;
+        using MailService service = world.Service();
+
+        SearchRefusedException refused = AssertRefused("outlookDoesNotAnswer", null, () => service.Thread(Talk, asked.EntryId, null));
+
+        Assert.EndsWith(OutlookNextSteps.StartIt, refused.Message, StringComparison.Ordinal);
+        Assert.Equal((OutlookNextSteps.StartIt, null), (refused.Refusal.ByHand, refused.Refusal.AskAgainInSeconds));
+        Assert.Equal(Assert.Throws<SearchRefusedException>(() => service.Search(new SearchRequest { Query = "mail" })).Message, refused.Message);
+    }
+
     // ======================================================== another mailbox is not complete
 
     [Fact]

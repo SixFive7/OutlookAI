@@ -180,7 +180,7 @@ public sealed class FolderScopeResolverTests
 
         // Folders outside the requested subtree stay out.
         Assert.DoesNotContain("/alice@example.com/Sam Delegate/Archive", r.FolderPaths!);
-        Assert.False(r.Widened);
+        Assert.NotEqual(FolderScopeKind.DelegateWidened, r.Kind);
     }
 
     [Fact]
@@ -205,7 +205,6 @@ public sealed class FolderScopeResolverTests
             DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateWidened, r.Kind);
-        Assert.True(r.Widened);
         Assert.Null(r.FolderPaths);
         Assert.Equal(DelegatePrefix, r.Scope);
     }
@@ -219,7 +218,6 @@ public sealed class FolderScopeResolverTests
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
-        Assert.False(r.Widened);
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/20251015" }, r.FolderPaths!);
     }
 

@@ -41,9 +41,30 @@ public sealed class SetupRunningTests
             Assert.Contains("\"outcome\":\"" + MutationOutcome.Unchanged + "\"", answer, StringComparison.Ordinal);
             Assert.Contains(OutlookComSession.BeingUpdatedMessage, answer, StringComparison.Ordinal);
             Assert.Contains("Retry after setup has finished", answer, StringComparison.Ordinal);
+            Assert.Contains("\"retryAfterSeconds\":30", answer, StringComparison.Ordinal);
+            Assert.DoesNotContain(OutlookNextSteps.StartIt, answer, StringComparison.Ordinal);
             Assert.DoesNotContain("being started", answer, StringComparison.Ordinal);
             Assert.Null(supervisor.ChildProcessId);
         }
+    }
+
+    [Fact]
+    public async Task AnOutlookThatIsNotToBeStarted_IsForTheUserToStart_AndNothingIsSaidOfSetup()
+    {
+        // Every closed Outlook was answered with the advice for setup: to wait for something that was not going on.
+        ComHostSupervisor supervisor = new(
+            allowStartingOutlook: false, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => false);
+        using RemoteComGateway gateway = new(supervisor);
+
+        CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(s => s.GetAccounts()));
+
+        string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
+        Assert.Contains(OutlookComSession.MayNotStartMessage, answer, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.StartIt, answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("setup", answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("retryAfterSeconds", answer, StringComparison.Ordinal);
+        Assert.Null(supervisor.ChildProcessId);
     }
 
     [Fact]

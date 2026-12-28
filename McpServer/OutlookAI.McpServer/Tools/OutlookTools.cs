@@ -1385,11 +1385,15 @@ public static partial class OutlookTools
         catch (OutlookUnavailableException ex)
         {
             return Error("OutlookUnavailable", ex.Message,
-                "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. outlook_health works "
-                + "meanwhile; search does not, because it compares the index with Outlook.",
+                // No step of the user's: setup keeps Outlook closed, and that is over when setup is.
+                (ex.NextStep == null
+                    ? "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished."
+                    : "This call did not reach Outlook. " + ex.NextStep)
+                + " outlook_health works meanwhile; search does not, because it compares the index with Outlook.",
                 // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
                 // something by then answers per item instead (MailService.MoveBatch).
-                outcome: MutationOutcome.Unchanged);
+                outcome: MutationOutcome.Unchanged,
+                retryAfterSeconds: ex.RetryAfterSeconds);
         }
         catch (ArgumentException ex)
         {

@@ -132,6 +132,7 @@ public sealed class OutlookHangReportTests
         Assert.StartsWith("Outlook is not answering OutlookAI:", report, StringComparison.Ordinal);
         Assert.Contains("server process 68964 has been waiting in start-up step 'logon' since 2026-11-15 15:28:00 UTC", report, StringComparison.Ordinal);
         Assert.Contains("dialog", report, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.NotAsAdministrator, report, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -149,6 +150,7 @@ public sealed class OutlookHangReportTests
         Assert.Contains("nothing to end", report, StringComparison.Ordinal);
         Assert.DoesNotContain("Task Manager", report, StringComparison.Ordinal);
         Assert.DoesNotContain("PID", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("administrator", report, StringComparison.Ordinal);
     }
 
     [Fact]

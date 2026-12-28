@@ -71,6 +71,7 @@ namespace OutlookAI.ComHost.Supervision
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
         private int _warmUpInFlight;
+        private string? _warmUpFailure;
         private volatile string? _runningOperation;
         private string _lastLivenessDetail = string.Empty;
         private string? _lastGateLogged;
@@ -262,7 +263,13 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
+                        throw new OutlookUnavailableException(OutlookComSession.MayNotStartMessage);
+                    }
+
+                    if (Volatile.Read(ref _warmUpFailure) is string failure)
+                    {
+                        // An Outlook that cannot be started was "being started" for as long as anybody asked.
+                        throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
                     }
 
                     throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
@@ -318,6 +325,7 @@ namespace OutlookAI.ComHost.Supervision
                 return;
             }
 
+            Volatile.Write(ref _warmUpFailure, null);
             _ = Task.Run(async () =>
             {
                 try
@@ -332,10 +340,11 @@ namespace OutlookAI.ComHost.Supervision
                             throughGates: false)
                         .ConfigureAwait(false);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // A failed warm-up is not an error in itself: the caller was already
-                    // told to retry, and the next attempt re-evaluates from scratch.
+                    // A failed warm-up is not an error in itself: the caller was already told to retry, and the next
+                    // attempt re-evaluates from scratch. Where Outlook still does not run then, this says why.
+                    Volatile.Write(ref _warmUpFailure, ex.Message);
                 }
                 finally
                 {

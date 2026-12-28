@@ -472,8 +472,11 @@ namespace OutlookAI.Core.Com
         /// two places that refuse: the gate in front of the COM host, and the connect inside it.
         /// </summary>
         public const string BeingUpdatedMessage =
-            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
-            + "setup has finished.";
+            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. This passes by itself. "
+            + "Try again when setup has finished.";
+
+        /// <summary>The same where OutlookAI was told not to start Outlook, for the same two places.</summary>
+        public const string MayNotStartMessage = "Outlook is not running and starting it was not allowed.";
 
         private static bool MutexExists(string name)
         {
@@ -660,7 +663,7 @@ namespace OutlookAI.Core.Com
 
             if (!allowStartingOutlook)
             {
-                throw new InvalidOperationException("Outlook is not running and starting it was not allowed.");
+                throw new InvalidOperationException(MayNotStartMessage);
             }
         }
 

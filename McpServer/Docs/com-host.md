@@ -377,10 +377,12 @@ folder searches of an Exchange mailbox with Outlook closed start it through the 
 A search compares the index with Outlook's own numbers before it answers (question 260), so
 while Outlook cannot be asked - it hangs, its helper was replaced, an add-in update holds it -
 `search` and `thread` **refuse**: an error of type `SearchRefused` with the reason
-`outlookDoesNotAnswer` and what to do, which changes nothing and can be tried again. They used
-to answer from the index alone with fields that said the answer was incomplete; no such field
-exists any more. When only the check of new mail fails, what it missed shows in the numbers, and
-the search refuses there.
+`outlookDoesNotAnswer` and what to do, which changes nothing and can be tried again. What to do
+comes from the failure itself (`IOutlookAway`): its one next step for the user, or none where it
+passes by itself, and after how many seconds to ask again. A start that failed is said with its
+reason and with "Start Outlook, then ask again", until a new one is tried 20 seconds later; before
+question 260 every call was told that Outlook was being started. When only the check of new mail
+fails, what it missed shows in the numbers, and the search refuses there.
 
 ## Lifetime
 

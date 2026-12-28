@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
@@ -75,6 +77,7 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(refusal.AskAgainInSeconds != null, text.Contains("Search again in ", StringComparison.Ordinal));
         Assert.Equal(refusal.Repair != null, text.Contains("with the arguments in 'repair'.", StringComparison.Ordinal));
         Assert.Equal(refusal.LeaveOut != null, text.Contains("with the arguments in 'leaveOut'.", StringComparison.Ordinal));
+        Assert.Contains(refusal.ByHand ?? string.Empty, text, StringComparison.Ordinal);
         if (remedy == null)
         {
             return;
@@ -366,22 +369,61 @@ public sealed class SearchRefusalTextsTests
         Assert.Contains("Not complete either: 'bob@example.com', 'carol@example.com'.", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The refusal of a search of which one step did not come.</summary>
+    private static SearchRefusedException Of(string step, Exception failure, WindowsSearchCondition windows = WindowsSearchCondition.Done) =>
+        SearchRefusalTexts.Of(new SearchStanding(
+            new SearchJudgement(Array.Empty<MailboxVerdict>(), Reading(windows), windows, TimeSpan.Zero, 1, step, failure), Array.Empty<MailboxStanding>()));
+
+    /// <summary>Each way in which Outlook is not there: after how long to ask again, and the one thing the user does about it.</summary>
+    public static TheoryData<string, Exception, int?, string?> EveryAwayOutlook() => new()
+    {
+        { "closed, and not to be started", new OutlookUnavailableException(OutlookComSession.MayNotStartMessage), null, "Start Outlook, then ask again." },
+        { "closed, and it did not start", new OutlookUnavailableException("OutlookAI tried to start Outlook and could not: no such class"), null, "Start Outlook, then ask again." },
+        { "closed while setup runs", new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage), 30, null },
+        { "starting", new ComHostStartingException(25, "Outlook was not running and is being started"), 25, null },
+        { "busy with an earlier call", new OutlookBusyException("CountStores", "GetAccounts", 5_000), 20, null },
+        { "silent", new TimeoutException("Outlook took too long"), 20, OutlookNextSteps.LookAtIt },
+        { "silent for a whole budget", new ComHostTimeoutException("CountStores", 5_000), 20, OutlookNextSteps.LookAtIt },
+        { "silent again and again", new ComHostUnresponsiveException(2, 30), 30, OutlookNextSteps.LookAtIt },
+        { "hung", new OutlookNotRespondingException("Outlook has stopped responding: end it in Task Manager.", 30), 30, OutlookNextSteps.DecideAboutIt },
+        {
+            "not handed over by Windows", new COMException("Server execution failed", unchecked((int)0x80080005)), 20,
+            OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: Start Outlook, then ask again."
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(EveryAwayOutlook))]
+    public void AnOutlookThatIsNotThere_IsSaidWithTheOneNextStep_InTheTextAndInTheFields(string what, Exception failure, int? askAgain, string? byHand)
+    {
+        SearchRefusedException refused = Of("Outlook's list of mailboxes", failure);
+
+        Reads(refused, null);
+        Assert.Equal((what, "outlookDoesNotAnswer", askAgain, byHand), (what, refused.Refusal.Reason, refused.Refusal.AskAgainInSeconds, refused.Refusal.ByHand));
+        Assert.Contains(failure.Message.TrimEnd('.'), refused.Message, StringComparison.Ordinal);
+
+        // Nobody is sent on to a report where the step is known, or where there is none.
+        Assert.DoesNotContain("outlook_health", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("What still works", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhileSetupRuns_ARefusalSaysThatItPassesByItself_AndWhenToAskAgain()
+    {
+        Assert.EndsWith(
+            "This passes by itself. Try again when setup has finished. Search again in 30 seconds.",
+            Of("Outlook's list of mailboxes", new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage)).Message,
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AStepThatDidNotCome_SaysWhetherItIsOutlookOrTheIndex_AndWhetherAskingAgainHelps()
     {
-        static SearchRefusedException Of(string step, Exception failure, WindowsSearchCondition windows = WindowsSearchCondition.Done) =>
-            SearchRefusalTexts.Of(new SearchStanding(
-                new SearchJudgement(Array.Empty<MailboxVerdict>(), Reading(windows), windows, TimeSpan.Zero, 1, step, failure), Array.Empty<MailboxStanding>()));
-
-        SearchRefusedException gone = Of("Outlook's list of mailboxes", new OutlookUnavailableException("Outlook could not be started."));
-        Reads(gone, null);
-        Assert.Equal(("outlookDoesNotAnswer", null), (gone.Refusal.Reason, gone.Refusal.AskAgainInSeconds));
-        Assert.Contains("Outlook could not be started.", gone.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("What still works", gone.Message, StringComparison.Ordinal);
-
-        SearchRefusedException slow = Of("Outlook's count per folder", new TimeoutException("Outlook took too long"));
-        Reads(slow, null);
-        Assert.Equal(("outlookDoesNotAnswer", 20), (slow.Refusal.Reason, slow.Refusal.AskAgainInSeconds));
+        // A failure of which nobody knows what helps.
+        SearchRefusedException unknown = Of("Outlook's count per folder", new COMException("The operation failed.", unchecked((int)0x80004005)));
+        Reads(unknown, null);
+        Assert.Equal(("outlookDoesNotAnswer", 20, null), (unknown.Refusal.Reason, unknown.Refusal.AskAgainInSeconds, unknown.Refusal.ByHand));
+        Assert.EndsWith("The operation failed. Search again in 20 seconds. outlook_health says more about Outlook.", unknown.Message, StringComparison.Ordinal);
 
         SearchRefusedException index = Of("the index's count per folder", new InvalidOperationException("The catalog is broken."));
         Reads(index, null);

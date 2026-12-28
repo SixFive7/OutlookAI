@@ -105,9 +105,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool FolderTreeTruncated { get; }
 
-        /// <summary>True when the query covers more than was asked.</summary>
-        public bool Widened => Kind == FolderScopeKind.DelegateWidened;
-
         /// <summary>
         /// Whether the index tier can be asked about this scope at all. False only for
         /// <see cref="FolderScopeKind.StoreNotIndexed"/>, where the caller must SKIP the
