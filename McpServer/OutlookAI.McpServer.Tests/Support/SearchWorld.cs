@@ -46,11 +46,16 @@ internal sealed class SearchWorld
     /// <see cref="Whole"/> is all of it. <see cref="Fields"/>: what the check gets of the people, the categories and the names of
     /// attachments, and <see cref="WholeFields"/> what a draft that is opened gives of them; null when that is all of it and says
     /// nothing. <see cref="ReceivedUtc"/> is its last change too, as for a draft. <see cref="NoMail"/>: an item of another kind
-    /// that comes with mail, such as a bounce.
+    /// that comes with mail, such as a bounce. <see cref="NoTime"/>: neither Outlook nor the index says when it came in, and
+    /// <see cref="ReceivedUtc"/> is then its last change alone.
     /// </summary>
     internal sealed record Mail(
         string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments, ComSearchFields? Fields = null,
-        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false);
+        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false, bool NoTime = false)
+    {
+        /// <summary>When it came in, as Outlook and the index say it.</summary>
+        internal DateTime? CameInUtc => NoTime ? null : ReceivedUtc;
+    }
 
     /// <summary>The text of an attachment, which only the index has.</summary>
     internal sealed record AttachmentText(Mail Of, string FileName, string? Kind);
@@ -83,6 +88,9 @@ internal sealed class SearchWorld
 
         /// <summary>Outlook counts it and does not give its mails to the check of new mail.</summary>
         internal bool NotGiven { get; set; }
+
+        /// <summary>Outlook does not say how many items it holds.</summary>
+        internal bool CountNotGiven { get; set; }
 
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
@@ -344,10 +352,10 @@ internal sealed class SearchWorld
     internal Mail Put(
         Folder folder, string subject, DateTime? receivedUtc = null, string? body = "text", bool cut = false, bool attachments = false, long size = 1000,
         ComSearchFields? fields = null, string? whole = null, ComSearchFields? wholeFields = null, string? conversation = null,
-        bool noMail = false)
+        bool noMail = false, bool noTime = false)
     {
         Mail mail = new(
-            NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut || whole != null, attachments, fields, whole, wholeFields, conversation, noMail);
+            NewEntryId(folder), subject, receivedUtc ?? Noon, size, body, cut || whole != null, attachments, fields, whole, wholeFields, conversation, noMail, noTime);
         folder.InOutlook.Add(mail);
         return mail;
     }
@@ -503,7 +511,7 @@ internal sealed class SearchWorld
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
                 .Select(f => new ComFolderCount(
-                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.InOutlook.Count, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -513,7 +521,7 @@ internal sealed class SearchWorld
         Step("mails");
         List<Mail> mails = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId).InOutlook;
         return new ComFolderRows(
-            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
+            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.ReceivedUtc)).ToList(),
             more: false);
     }
 
@@ -619,7 +627,7 @@ internal sealed class SearchWorld
 
     private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
-        DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
+        mail.CameInUtc == null ? null : DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
@@ -719,7 +727,7 @@ internal sealed class SearchWorld
                 _world.Step("entries");
                 return Held(scope, sql).Select(e => Row(
                     ("System.ItemUrl", UrlOf(e.Folder, e.Mail)), ("System.Subject", e.Mail.Subject), ("System.Size", (decimal)e.Mail.Size),
-                    ("System.Message.DateReceived", e.Mail.ReceivedUtc), ("System.DateModified", e.Mail.ReceivedUtc))).ToList();
+                    ("System.Message.DateReceived", e.Mail.CameInUtc), ("System.DateModified", e.Mail.ReceivedUtc))).ToList();
             }
 
             if (sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal))
@@ -779,7 +787,7 @@ internal sealed class SearchWorld
                 .ToList();
             return Folders(scope, sql)
                 .SelectMany(f => f.InIndex.Select(m => (f, m)))
-                .Where(e => limits.All(l => l.Sign == "<" ? e.m.ReceivedUtc < l.Moment : e.m.ReceivedUtc >= l.Moment));
+                .Where(e => limits.All(l => l.Sign == "<" ? !(e.m.CameInUtc >= l.Moment) : e.m.CameInUtc >= l.Moment));
         }
 
         private static string PathOf(Folder folder) => "/" + folder.Mailbox.IndexName + "/" + folder.IndexPath;

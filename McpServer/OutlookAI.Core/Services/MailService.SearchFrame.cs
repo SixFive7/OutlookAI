@@ -149,7 +149,7 @@ namespace OutlookAI.Core.Services
             internal List<ComMailBrief> WaitingInDoubt { get; set; } = new List<ComMailBrief>();
 
             /// <summary>See <see cref="MailService.WaitingMailNotRead"/>.</summary>
-            internal long WaitingNotRead { get; set; }
+            internal long? WaitingNotRead { get; set; }
 
             /// <summary>The folders <see cref="MailboxToJudge.SyncIssues"/> leaves out of a search, by Outlook's id.</summary>
             internal HashSet<string> SyncIssues { get; set; } = new HashSet<string>();
@@ -393,14 +393,18 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// How many mails wait in an Outbox that the check of new mail did not read, by Outlook's own number: all of them where it did
-        /// not read the folder, because the search asks the index alone or Outlook did not give it, and those past the most it reads.
+        /// not read the folder, because the search asks the index alone or Outlook did not give it, and those past the most it reads. Null
+        /// where Outlook gave no number either.
         /// </summary>
-        private static long WaitingMailNotRead(SearchStanding standing, NewMailCheck? newMail)
+        private static long? WaitingMailNotRead(SearchStanding standing, NewMailCheck? newMail)
         {
-            return standing.Mailboxes
+            var notWhole = standing.Mailboxes
                 .SelectMany(m => m.Compared.Mailbox.Folders)
                 .Where(f => f.IsOutbox && newMail?.Read?.CountReadWhole(f.EntryId) == null)
-                .Sum(f => Math.Max(0, (f.Items ?? 0)
+                .ToList();
+            return notWhole.Any(f => f.Items == null)
+                ? (long?)null
+                : notWhole.Sum(f => Math.Max(0, f.Items!.Value
                     - (newMail?.Seen.Count(m => string.Equals(m.FolderEntryId, f.EntryId, StringComparison.OrdinalIgnoreCase)) ?? 0)));
         }
 
@@ -502,9 +506,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The new mail of which the index has an entry as well, by entry id: it was searched there, whole and with the text of its
-        /// attachments. Looked up for the folders with a mail that matters for. Equal numbers do not say it, because a mail can have
-        /// come in while another went.
+        /// The new mail of which the index has an entry as well, by entry id: it was searched there, as far as Windows Search read it. An
+        /// entry can lack the words of the mail or of an attachment, and nothing in it says so. Looked up for the folders with a mail that
+        /// matters for. Equal numbers do not say it, because a mail can have come in while another went.
         /// </summary>
         private HashSet<string> AlsoInTheIndex(NewMailCheck? newMail, SearchStanding standing)
         {
@@ -518,7 +522,7 @@ namespace OutlookAI.Core.Services
                 newMail.Doubtful.Concat(newMail.WithAttachments).Where(m => !OutlookComSession.IsReadWhole(m.FolderKind)).Select(m => m.FolderEntryId),
                 StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> inFolder in newMail.Seen
-                .Where(m => m.ReceivedTime != null && folders.Contains(m.FolderEntryId))
+                .Where(m => folders.Contains(m.FolderEntryId))
                 .GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
                 MailboxStanding? mailbox = standing.Mailboxes.FirstOrDefault(m => FolderWith(m, inFolder.Key) != null);
@@ -532,8 +536,9 @@ namespace OutlookAI.Core.Services
                     .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, ToUtc(m.ReceivedTime), null))
                     .ToList();
 
-                // The two sides round a fraction of a second their own way.
-                DateTime from = mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
+                // The two sides round a fraction of a second their own way. A mail without a time pairs with an entry without one, and
+                // that stands in no period: then the whole folder is asked for.
+                DateTime? from = mails.Any(m => m.ReceivedUtc == null) ? (DateTime?)null : mails.Min(m => m.ReceivedUtc!.Value).AddSeconds(-1);
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the new mails in '" + folder.Path + "'",
                     () => ReadIndexFolder(mailbox.Compared.Mailbox.IndexStore!, folder.IndexPath, from));

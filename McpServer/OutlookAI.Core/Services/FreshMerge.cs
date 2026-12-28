@@ -46,9 +46,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
-        /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not appear and
-        /// then vanish once the index has taken the mail in, nor the other way round. The one field Outlook does
-        /// not give is the text inside attachments, and an answer that says so names how many mails that is about.
+        /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not vanish once the
+        /// index has taken the mail in. One can appear then: the index alone knows other forms of a word, and the text inside
+        /// attachments, of which an answer says how many mails that is about.
         /// </summary>
         public static bool MatchesWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
         {

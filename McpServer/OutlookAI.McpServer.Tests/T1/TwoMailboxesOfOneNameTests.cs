@@ -6,8 +6,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// Outlook shows two data files that were each called "Archive" under that one name. A search tells them apart by their ids
-/// everywhere, also in its check of new mail: which mailbox is read, from when on, what of a remembered check counts, and
-/// whether a new mail is the one the index already gave. Driven through the service over a <see cref="SearchWorld"/>.
+/// everywhere, also in its check of new mail: which mailbox is read, from when on, and whether a new mail is the one the index
+/// already gave. Driven through the service over a <see cref="SearchWorld"/>.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class TwoMailboxesOfOneNameTests
@@ -47,9 +47,9 @@ public sealed class TwoMailboxesOfOneNameTests
     }
 
     [Fact]
-    public void ASearchOfTheOther_SecondsLater_IsNotAnsweredWithTheFirstOnesNewMail()
+    public void ASearchOfTheOther_IsNotAnsweredWithTheFirstOnesNewMail()
     {
-        // The check of new mail is remembered for some seconds, and the index stands equally far in both.
+        // The index stands equally far in both.
         SearchWorld world = TwoArchives(out Mailbox one, out Mailbox two);
         world.Put(one["Inbox"], "invoice for the one");
         world.Put(two["Inbox"], "invoice for the two");

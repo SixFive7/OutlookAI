@@ -993,6 +993,22 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
+    public void AnOutboxOfWhichOutlookGivesNoNumber_IsSaidNotToHaveBeenSearched_UnlessItsMailWasRead()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder outbox = inbox.Mailbox.Holding(world, "Outbox", 0);
+        world.Put(outbox, "a mail that waits");
+        outbox.CountNotGiven = true;
+        using MailService service = world.Service();
+        Assert.Null(service.Search(Request()).Advice);
+
+        outbox.NotGiven = true;
+        Assert.Equal(
+            "Mail waiting in the Outbox to be sent may be missing from this answer: Outlook did not give all of that folder, nor how many mails it holds.",
+            Assert.Single(service.Search(Request()).Advice!));
+    }
+
+    [Fact]
     public void DraftsThatOutlookDidNotGive_AreSearchedAsTheIndexHasThem_AndTheAnswerSaysSo()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
@@ -1223,6 +1239,22 @@ public sealed class SearchAnswerOrRefusalTests
         another.Put(second, "invoice in a very long newsletter", cut: true);
         using MailService last = another.Service();
         Assert.Equal(new[] { "invoice in a very long newsletter" }, Subjects(last.Search(Request())));
+    }
+
+    [Fact]
+    public void AMailWithoutATimeThatWasNotReadWhole_IsRefusedFor_UntilTheIndexHasIt()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail notice = world.Put(inbox, "a long notice", cut: true, noTime: true);
+
+        // An entry of the same subject and size that has a time is another mail's, and equal numbers do not say otherwise.
+        Mail gone = world.Leftover(inbox, "a long notice");
+        using MailService service = world.Service();
+        Assert.Equal(("newMailNotRead", "Inbox"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+
+        inbox.InIndex.Remove(gone);
+        world.Index(inbox, notice);
+        Assert.Empty(service.Search(Request()).Hits);
     }
 
     [Fact]

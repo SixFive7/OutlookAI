@@ -244,10 +244,10 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// What an answer says of mail that waits in the Outbox, which never makes one refuse: how many mails were searched as far as
-        /// the folder's table shows them, how many were not read at all, and what to leave alone where a hit is
-        /// <paramref name="amongHits"/>. Empty when there is nothing to say.
+        /// the folder's table shows them, how many were not read at all - null where nobody knows how many - and what to leave alone
+        /// where a hit is <paramref name="amongHits"/>. Empty when there is nothing to say.
         /// </summary>
-        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long notRead, bool amongHits)
+        internal static IReadOnlyList<string> OfWaitingMail(int readInPart, long? notRead, bool amongHits)
         {
             List<string> said = new List<string>();
             if (readInPart > 0)
@@ -256,9 +256,13 @@ namespace OutlookAI.Core.SearchCheck
                     + " searched by subject, names and the beginning of the text only.");
             }
 
-            if (notRead > 0)
+            if (notRead == null)
             {
-                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
+                said.Add("Mail waiting in the Outbox to be sent may be missing from this answer: Outlook did not give all of that folder, nor how many mails it holds.");
+            }
+            else if (notRead > 0)
+            {
+                said.Add("Of the mail waiting in the Outbox to be sent, " + Count(notRead.Value, "mail") + (notRead == 1 ? " was" : " were") + " not searched.");
             }
 
             if (amongHits)
@@ -272,12 +276,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// The same for a conversation, to which a waiting mail belongs by its ID and by nothing else: how many there are of which
         /// Outlook's list gives no ID. They are told by when they were made, <paramref name="madeUtc"/>, and by nothing of what
-        /// they say, as nobody asked for them; <paramref name="notRead"/> more are known by their number alone.
+        /// they say, as nobody asked for them; <paramref name="notRead"/> more are known by their number alone, or not even by that.
         /// </summary>
-        internal static IReadOnlyList<string> OfWaitingMailInAConversation(IReadOnlyList<DateTime?> madeUtc, long notRead, bool amongMembers)
+        internal static IReadOnlyList<string> OfWaitingMailInAConversation(IReadOnlyList<DateTime?> madeUtc, long? notRead, bool amongMembers)
         {
             List<string> said = new List<string>();
-            long inDoubt = madeUtc.Count + notRead;
+            long inDoubt = madeUtc.Count + (notRead ?? 0);
             if (inDoubt > 0)
             {
                 List<string> named = madeUtc
@@ -292,7 +296,7 @@ namespace OutlookAI.Core.SearchCheck
                     + ". The user can see " + (inDoubt == 1 ? "it" : "them") + " in the Outbox.");
             }
 
-            said.AddRange(OfWaitingMail(0, 0, amongMembers));
+            said.AddRange(OfWaitingMail(0, notRead == null ? (long?)null : 0, amongMembers));
             return said;
         }
 
