@@ -398,7 +398,7 @@ namespace OutlookAI.Core.Services
                     InOutlook = worst.Folder?.InOutlook,
                     InIndex = worst.Folder?.InIndex,
                     AskAgainInSeconds = worst.Verdict == SearchVerdict.Behind
-                        ? SecondsUntilFinal(atFault.Select(m => m.Compared).ToList(), judged.Windows) ?? (int)DifferenceWatch.AnnouncementTime.TotalSeconds
+                        ? NextLook(atFault.Select(m => m.Compared).ToList(), judged.Windows)?.Seconds ?? (int)DifferenceWatch.AnnouncementTime.TotalSeconds
                         : (int?)null,
                     AlsoNotComplete = others.Count == 0 ? null : others,
                 },

@@ -241,6 +241,12 @@ internal static class ReadOnlyProductApi
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
             + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
 
+        // What the looks at whole folders found (question 260, 2026-12-28): OutlookAI's own list, under
+        // HKCU\Software\OutlookAI\Search\LookedAt, by a hash of the folder's place. A look only reads the folder's table and the index.
+        ["OutlookAI.Core.Services.MailService.TakeLook|ILookedAtFolders.Remember"] =
+            "keeps for the user's other mail servers that a folder was looked at mail by mail; the list is OutlookAI's, and no mail, no "
+            + "folder and no Outlook setting is touched",
+
         // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
             "sets how long the ADODB connection this member has just made waits for one question to the Windows Search index, "

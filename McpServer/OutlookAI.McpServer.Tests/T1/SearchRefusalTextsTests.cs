@@ -26,10 +26,10 @@ public sealed class SearchRefusalTextsTests
 
     private static WindowsSearchReading Reading(WindowsSearchCondition windows) => windows switch
     {
-        WindowsSearchCondition.NoAnswer => new WindowsSearchReading { Error = "the service is off" },
-        WindowsSearchCondition.Stopped => new WindowsSearchReading { Status = 1, PausedReason = 9, Waiting = 12, Patience = TimeSpan.FromMinutes(16) },
-        WindowsSearchCondition.Done => new WindowsSearchReading { Status = 0, Patience = TimeSpan.FromMinutes(16) },
-        _ => new WindowsSearchReading { Status = 5, Waiting = 1350, Patience = TimeSpan.FromMinutes(16) },
+        WindowsSearchCondition.NoAnswer => new WindowsSearchReading { Error = "no answer within 30 seconds" },
+        WindowsSearchCondition.Stopped => new WindowsSearchReading { Status = 1, PausedReason = 9, Waiting = 12 },
+        WindowsSearchCondition.Done => new WindowsSearchReading { Status = 0 },
+        _ => new WindowsSearchReading { Status = 5, Waiting = 1350 },
     };
 
     private static SearchRefusedException Refusal(WindowsSearchCondition windows, TimeSpan standstill, params MailboxStanding[] mailboxes)
@@ -38,22 +38,28 @@ public sealed class SearchRefusalTextsTests
             new SearchJudgement(mailboxes.Select(m => m.Compared).ToList(), Reading(windows), windows, standstill, 1), mailboxes));
     }
 
-    private static MailboxStanding AtObstacle(MailboxObstacle obstacle, WindowsSearchCondition windows, string name = Mailbox)
+    private static MailboxStanding AtObstacle(MailboxObstacle obstacle, WindowsSearchCondition windows, string name = Mailbox, bool noAccountOfItsOwn = false)
     {
-        MailboxVerdict verdict = new(Box(name, obstacle), SearchVerdict.CannotJudge, Array.Empty<FolderVerdict>());
-        return new MailboxStanding(verdict, verdict.Verdict, null, null, SearchRemedies.For(verdict.Verdict, obstacle, windows));
+        MailboxToJudge box = Box(name, obstacle);
+        box.NoAccountOfItsOwn = noAccountOfItsOwn;
+        MailboxVerdict verdict = new(box, SearchVerdict.CannotJudge, Array.Empty<FolderVerdict>());
+        return new MailboxStanding(
+            verdict, verdict.Verdict, null, null, SearchRemedies.For(verdict.Verdict, obstacle, windows, noAccountOfItsOwn: noAccountOfItsOwn));
     }
 
     /// <summary>A mailbox of 100 mails in one folder, of which so many are missing.</summary>
     private static MailboxStanding Missing(SearchVerdict verdict, WindowsSearchCondition windows, int missing, string name = Mailbox, TimeSpan stood = default, bool mailToSend = false)
     {
-        FolderVerdict folder = new("Inbox/Offers", new[] { FolderEntryId }, 100, 100 - missing, verdict, stood);
+        FolderVerdict folder = new("Inbox/Offers", new[] { FolderEntryId }, 100, 100 - missing, verdict, TimeSpan.Zero);
         List<MissingMailView> mails = Enumerable.Range(1, missing)
             .Select(i => new MissingMailView { EntryId = "AA" + i, Subject = "Offer " + i, ReceivedUtc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc) }).ToList();
         return new MailboxStanding(
             new MailboxVerdict(Box(name), verdict, new[] { folder }), verdict, folder,
             verdict == SearchVerdict.UnreadableMails ? new MissingMailsView { Missing = mails } : null,
-            SearchRemedies.For(verdict, null, windows, mailToSend), mailsMissing: missing, folderMissing: missing, foldersNotComplete: new[] { FolderEntryId });
+            SearchRemedies.For(verdict, null, windows, mailToSend))
+        {
+            MailsMissing = missing, FolderMissing = missing, FolderStood = stood, FoldersNotComplete = new[] { FolderEntryId },
+        };
     }
 
     /// <summary>What every refusal has: how it starts, one of the ways on, plain characters, and only offers the table of remedies has.</summary>
@@ -163,20 +169,75 @@ public sealed class SearchRefusalTextsTests
         Assert.Contains(CachedModeSettings.KeepAllMailSteps, refused.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(WindowsSearchCondition.NoAnswer, "Windows Search does not answer (the service is off).")]
-    [InlineData(WindowsSearchCondition.Stopped, "Windows Search is paused because ")]
-    [InlineData(WindowsSearchCondition.Stuck, "Windows Search stopped moving 23 minutes ago while 1,350 items wait.")]
-    public void AWindowsSearchThatStoppedWorking_IsSaidWithItsNumbers(WindowsSearchCondition windows, string expected)
+    [Fact]
+    public void ASharedMailboxKeptOnlyPartly_IsNotOfferedAChangeItDoesNotHave_ButTheSettingItGoesBy()
     {
-        SearchRefusedException refused = Refusal(windows, TimeSpan.FromMinutes(23), Missing(SearchVerdict.Stopped, windows, 7));
-        Reads(refused, SearchRemedies.For(SearchVerdict.Stopped, null, windows));
-        Assert.Contains(expected, refused.Message, StringComparison.Ordinal);
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(MailboxObstacle.KeptOnlyPartly, WindowsSearchCondition.Done, noAccountOfItsOwn: true));
+        SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.KeptOnlyPartly, WindowsSearchCondition.Done, noAccountOfItsOwn: true)!;
+        Assert.Equal(("keptOnlyPartly", null, LeavingOut.AtOnce), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
+        Reads(refused, remedy);
+        Assert.Contains("In OutlookAI Settings the user can set 'Keep shared mailboxes fully cached' to On, and then restart Outlook", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(CachedModeSettings.KeepAllMailSteps, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(MailboxObstacle.SyncedWithItsServer, "syncedWithItsServer", "OutlookAI cannot read that setting")]
+    [InlineData(MailboxObstacle.NoMailHereYet, "noMailHereYet", "comes in over minutes to hours")]
+    public void AMailboxThatMayBeAPartOfWhatItsServerHolds_CanBeLeftOutAtOnce(MailboxObstacle obstacle, string reason, string says)
+    {
+        SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, WindowsSearchCondition.Done)!;
+        Assert.Equal((reason, null, LeavingOut.AtOnce), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
+        SearchRefusedException refused = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Done));
+        Reads(refused, remedy);
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(SearchVerdict.NoAnswer, WindowsSearchCondition.NoAnswer, "Windows Search does not answer (no answer within 30 seconds)", null, 20)]
+    [InlineData(SearchVerdict.Stopped, WindowsSearchCondition.Stopped, "Windows Search is paused because a person or a program paused it", null, null)]
+    [InlineData(SearchVerdict.Stopped, WindowsSearchCondition.Stuck, "Windows Search stopped moving 23 minutes ago while 1,350 items wait", "restart_windows_search", null)]
+    public void AWindowsSearchThatTakesNoMailIn_IsSaidWithItsNumbers_AndRestartedOnlyWhenItIsStuck(
+        SearchVerdict verdict, WindowsSearchCondition windows, string state, string? fix, int? again)
+    {
+        SearchRefusedException refused = Refusal(windows, TimeSpan.FromMinutes(23), Missing(verdict, windows, 7));
+        Reads(refused, SearchRemedies.For(verdict, null, windows));
+        Assert.Equal((fix, again), ((string?)refused.Refusal.Repair?.Arguments["fix"], refused.Refusal.AskAgainInSeconds));
+        Assert.Null(refused.Refusal.LeaveOut);
+        Assert.Contains(state + ", so nothing shows that the index holds every mail.", refused.Message, StringComparison.Ordinal);
         Assert.Contains("7 of the 100 mails to search in 'alice@example.com' are missing from the index.", refused.Message, StringComparison.Ordinal);
         Assert.Equal((100L, 93L), (refused.Refusal.InOutlook, refused.Refusal.InIndex));
 
         // Another mailbox would meet the same Windows Search.
         Assert.DoesNotContain("another mailbox", refused.Message, StringComparison.Ordinal);
+
+        // With equal numbers it is refused as well, and no mail is said to be missing. Nor is another mailbox called incomplete for it.
+        SearchRefusedException equal = Refusal(windows, TimeSpan.FromMinutes(23), Missing(verdict, windows, 0), Missing(verdict, windows, 0, "bob@example.com"));
+        Reads(equal, SearchRemedies.For(verdict, null, windows));
+        Assert.Contains("an entry of a mail that went can stand in for a mail that came.", equal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("0 of the", equal.Message, StringComparison.Ordinal);
+        Assert.Null(equal.Refusal.AlsoNotComplete);
+    }
+
+    [Fact]
+    public void AWindowsSearchThatIsShuttingDown_IsAskedAgain_AndItsServiceThatDoesNotRunIsRestarted()
+    {
+        static SearchRefusedException Of(WindowsSearchReading reading) => SearchRefusalTexts.Of(new SearchStanding(
+            new SearchJudgement(Array.Empty<MailboxVerdict>(), reading, WindowsSearchCondition.Stopped, TimeSpan.Zero, 1, reading.Running ? "the index's count per folder" : null,
+                reading.Running ? new InvalidOperationException("No connection.") : null),
+            Array.Empty<MailboxStanding>()));
+
+        SearchRefusedException ending = Of(new WindowsSearchReading { Status = 6 });
+        Reads(ending, SearchRemedies.ForWindowsSearch(WindowsSearchCondition.Stopped, serviceRuns: true));
+        Assert.Equal((20, null), (ending.Refusal.AskAgainInSeconds, ending.Refusal.Repair));
+        Assert.Contains("Windows Search is shutting down, so nothing shows", ending.Message, StringComparison.Ordinal);
+
+        // Then nothing was compared, so no mailbox stands in the refusal and none is to be left out.
+        SearchRefusedException off = Of(new WindowsSearchReading { Running = false });
+        Reads(off, SearchRemedies.ForWindowsSearch(WindowsSearchCondition.Stopped, serviceRuns: false));
+        Assert.Equal(("windowsSearchDoesNotRun", null, null), (off.Refusal.Reason, off.Refusal.Store, off.Refusal.LeaveOut));
+        Assert.Equal(new Dictionary<string, object> { ["fix"] = SearchFixNames.RestartWindowsSearch }, off.Refusal.Repair!.Arguments);
+        Assert.Contains("The Windows Search service does not run, so nothing shows", off.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -192,14 +253,16 @@ public sealed class SearchRefusalTextsTests
         SearchRefusedException many = Refusal(
             WindowsSearchCondition.Working, TimeSpan.FromMinutes(4), Missing(SearchVerdict.Behind, WindowsSearchCondition.Working, 60));
         Assert.Equal(300, many.Refusal.AskAgainInSeconds);
-        Assert.Contains("Nothing has moved for 4 minutes. If nothing moves for 16 minutes, the next refusal says that it is stuck.", many.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing has moved for 4 minutes. If nothing moves for 8 minutes, the next refusal says that it is stuck.", many.Message, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(0, 20)]
+    [InlineData(12, 8)]
+    [InlineData(20, 20)]
     [InlineData(30, 10)]
     [InlineData(38, 5)]
-    public void Behind_WhileWindowsSearchIsIdle_IsAboutTheFolder_AndAsksWhenTheDifferenceIsFinal(int stood, int again)
+    public void Behind_WhileWindowsSearchIsIdle_IsAboutTheFolder_AndAsksWhenItHasHeardOfItAndThenWhenTheDifferenceIsFinal(int stood, int again)
     {
         SearchRefusedException refused = Refusal(
             WindowsSearchCondition.Done, TimeSpan.Zero, Missing(SearchVerdict.Behind, WindowsSearchCondition.Done, 1, stood: TimeSpan.FromSeconds(stood)));
@@ -277,10 +340,10 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(("notChecked", 20), (index.Refusal.Reason, index.Refusal.AskAgainInSeconds));
         Assert.Contains("the index's count per folder did not come. The catalog is broken.", index.Message, StringComparison.Ordinal);
 
-        // The index does not answer because its service does not: that is what can be repaired.
+        // The index does not answer and neither does its service, which can be busy: that is said, and nothing is restarted for it.
         SearchRefusedException service = Of("the index's count per folder", new InvalidOperationException("No connection."), WindowsSearchCondition.NoAnswer);
-        Reads(service, SearchRemedies.For(SearchVerdict.Stopped, null, WindowsSearchCondition.NoAnswer));
-        Assert.Equal(new[] { "fix" }, service.Refusal.Repair!.Arguments.Keys);
+        Reads(service, SearchRemedies.ForWindowsSearch(WindowsSearchCondition.NoAnswer, serviceRuns: true));
+        Assert.Equal((null, 20), (service.Refusal.Repair, service.Refusal.AskAgainInSeconds));
     }
 
     [Fact]
@@ -335,7 +398,7 @@ public sealed class SearchRefusalTextsTests
             .Select(o => SearchRemedies.For(SearchVerdict.CannotJudge, o, WindowsSearchCondition.Done)!)
             .Append(SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done)!);
         List<string> reasons = all.Where(r => r.LeavingOut != LeavingOut.Never).Select(r => r.Reason).Distinct().ToList();
-        Assert.True(reasons.Count >= 9, string.Join(", ", reasons));
+        Assert.True(reasons.Count >= 11, string.Join(", ", reasons));
         Assert.All(reasons, reason => Assert.Contains(' ', LeftOutTexts.Why(reason)));
         Assert.Equal("a word of a later version", LeftOutTexts.Why("a word of a later version"));
     }

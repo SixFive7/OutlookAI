@@ -603,6 +603,6 @@ public sealed class SearchWordsTests
             body: body,
             searchFields: new ComSearchFields(
                 null, null, new[] { recipient }, new[] { recipientAddress }, others,
-                recipientsComplete: true, attachmentsComplete: true, othersComplete: true));
+                recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true));
     }
 }

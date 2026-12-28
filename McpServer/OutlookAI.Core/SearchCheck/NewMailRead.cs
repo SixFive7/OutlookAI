@@ -51,13 +51,14 @@ namespace OutlookAI.Core.SearchCheck
 
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var stoppedInTime = new HashSet<string>(sweep.FoldersStoppedInTime, StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
-                if (folder.Key != null && folder.First().FolderKind == OutlookComSession.WholeSweptFolderKind)
+                if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
                 {
-                    // Read from its first item to its last, whenever each was written. At the cap it was not, and then
-                    // it goes by the index like a folder the check read nothing in.
-                    if (folder.Count() < perFolderCap)
+                    // Read from its first item to its last, whenever each was written. At the cap, or when its time was up, it
+                    // was not, and then it goes by the index like a folder the check read nothing in.
+                    if (folder.Count() < OutlookComSession.WholeFolderCap && !stoppedInTime.Contains(folder.Key))
                     {
                         readWhole[folder.Key] = folder.Count();
                     }
@@ -72,7 +73,7 @@ namespace OutlookAI.Core.SearchCheck
                 }
 
                 DateTime from = sinceUtc(folder.First().StoreId);
-                if (folder.Count() >= perFolderCap || sweep.FoldersStoppedInTime.Contains(folder.Key, StringComparer.OrdinalIgnoreCase))
+                if (folder.Count() >= perFolderCap || stoppedInTime.Contains(folder.Key))
                 {
                     if (sweep.ItemCappedFoldersUnsorted.Count > 0)
                     {
@@ -89,8 +90,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// How many items stand in a folder the check read whole - the Outbox, which Windows Search may never take in -
-        /// or null for any other folder.
+        /// How many items stand in a folder the check read whole - the Outbox and Drafts
+        /// (<see cref="OutlookComSession.IsReadWhole"/>) - or null for any other folder.
         /// </summary>
         public long? CountReadWhole(string? folderEntryId)
         {

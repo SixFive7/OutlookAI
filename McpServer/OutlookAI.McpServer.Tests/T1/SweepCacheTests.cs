@@ -77,19 +77,19 @@ public sealed class SweepCacheTests
 
         // All-stores sweep covers any single store (caller filters items by store) -
         // sound because every store gets the identical default folder set.
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: null, Shallow, Now.AddSeconds(5), out SweepCache.CachedSweep? cached));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: null, Shallow, Now.AddSeconds(5), out SweepCache.CachedSweep? cached));
         Assert.Null(cached!.Store);
 
         // A store-scoped sweep must never serve an all-stores request.
         SweepCache scoped = new();
-        scoped.Store(Frontier, store: "someone@example.com", folder: null, Shallow, MakeResult(2), elapsedMs: 80, Now);
+        scoped.Store(Frontier, store: new("someone@example.com"), folder: null, Shallow, MakeResult(2), elapsedMs: 80, Now);
         Assert.False(scoped.TryGet(Frontier, store: null, folder: null, Shallow, Now.AddSeconds(5), out _));
 
         // Nor a request for a DIFFERENT store.
-        Assert.False(scoped.TryGet(Frontier, store: "other@example.com", folder: null, Shallow, Now.AddSeconds(5), out _));
+        Assert.False(scoped.TryGet(Frontier, store: new("other@example.com"), folder: null, Shallow, Now.AddSeconds(5), out _));
 
         // But the exact store matches, case-insensitively.
-        Assert.True(scoped.TryGet(Frontier, store: "SOMEONE@example.com", folder: null, Shallow, Now.AddSeconds(5), out _));
+        Assert.True(scoped.TryGet(Frontier, store: new("SOMEONE@example.com"), folder: null, Shallow, Now.AddSeconds(5), out _));
     }
 
     [Fact]
@@ -100,12 +100,12 @@ public sealed class SweepCacheTests
         SweepCache cache = new();
         cache.Store(Frontier, store: null, folder: null, Shallow, MakeResult(2), elapsedMs: 80, Now);
 
-        Assert.False(cache.TryGet(Frontier, store: "not-reached@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("not-reached@example.com"), folder: null, Shallow, Now.AddSeconds(1), out _));
 
         // A store whose id did not read is not "all stores", in either direction.
-        Assert.False(cache.TryGet(Frontier, store: string.Empty, folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new(string.Empty), folder: null, Shallow, Now.AddSeconds(1), out _));
         SweepCache nameless = new();
-        nameless.Store(Frontier, store: string.Empty, folder: null, Shallow, MakeResult(0), elapsedMs: 80, Now);
+        nameless.Store(Frontier, store: new(string.Empty), folder: null, Shallow, MakeResult(0), elapsedMs: 80, Now);
         Assert.False(nameless.TryGet(Frontier, store: null, folder: null, Shallow, Now.AddSeconds(1), out _));
     }
 
@@ -125,11 +125,11 @@ public sealed class SweepCacheTests
         // The quiet store's own frontier lags the profile's: its window starts earlier and
         // is WIDER, so the all-stores sweep (which started later) cannot answer it.
         Assert.False(cache.TryGet(
-            Frontier.AddHours(-45), store: "quiet@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
+            Frontier.AddHours(-45), store: new("quiet@example.com"), folder: null, Shallow, Now.AddSeconds(1), out _));
 
         // The store that set the profile frontier shares the window, and is served.
         Assert.True(cache.TryGet(
-            Frontier, store: "busy@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
+            Frontier, store: new("busy@example.com"), folder: null, Shallow, Now.AddSeconds(1), out _));
     }
 
     // ------------------------------------------- folder scope in the key (soak fix 13)
@@ -141,15 +141,15 @@ public sealed class SweepCacheTests
         // store-wide or all-stores query would report a fraction of the coverage as if
         // it were the whole freshness gap.
         SweepCache cache = new();
-        cache.Store(Frontier, store: "someone@example.com", folder: "Projects/2026", Recursive, MakeResult(2), elapsedMs: 40, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Projects/2026", Recursive, MakeResult(2), elapsedMs: 40, Now);
 
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: null, Shallow, Now.AddSeconds(1), out _));
         Assert.False(cache.TryGet(Frontier, store: null, folder: null, Shallow, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Recursive, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects/2025", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects/2025", Recursive, Now.AddSeconds(1), out _));
 
         // Only the identical folder scope is served.
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects/2026", Recursive, Now.AddSeconds(1), out _));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects/2026", Recursive, Now.AddSeconds(1), out _));
     }
 
     [Fact]
@@ -161,26 +161,26 @@ public sealed class SweepCacheTests
         SweepCache cache = new();
         cache.Store(Frontier, store: null, folder: null, Shallow, MakeResult(2), elapsedMs: 80, Now);
 
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Inbox", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Inbox", Recursive, Now.AddSeconds(1), out _));
         Assert.False(cache.TryGet(Frontier, store: null, folder: "Inbox", Recursive, Now.AddSeconds(1), out _));
 
         // Not even for a SHALLOW folder request: the default set is a fixed four folders
         // of every store, not "whatever folder you name".
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Inbox", Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Inbox", Shallow, Now.AddSeconds(1), out _));
     }
 
     [Fact]
     public void FolderScopes_OfTheSameStore_AreSeparateEntries()
     {
         SweepCache cache = new();
-        cache.Store(Frontier, store: "someone@example.com", folder: "Inbox", Recursive, MakeResult(1), elapsedMs: 10, Now);
-        cache.Store(Frontier, store: "someone@example.com", folder: "Deleted Items", Recursive, MakeResult(4), elapsedMs: 15, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Inbox", Recursive, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Deleted Items", Recursive, MakeResult(4), elapsedMs: 15, Now);
 
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Inbox", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? inbox));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Inbox", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? inbox));
         Assert.Single(inbox!.Result.Items);
         Assert.Equal("Inbox", inbox.Folder);
 
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Deleted Items", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? deleted));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Deleted Items", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? deleted));
         Assert.Equal(4, deleted!.Result.Items.Count);
         Assert.Equal("Deleted Items", deleted.Folder);
     }
@@ -195,19 +195,19 @@ public sealed class SweepCacheTests
         // that folder AND its subtree - reporting a fraction of the coverage as the
         // whole freshness gap (v3.MD constraint C6).
         SweepCache cache = new();
-        cache.Store(Frontier, store: "someone@example.com", folder: "Projects", Shallow, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Projects", Shallow, MakeResult(1), elapsedMs: 10, Now);
 
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Recursive, Now.AddSeconds(1), out _));
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Shallow, Now.AddSeconds(1), out SweepCache.CachedSweep? shallow));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, Now.AddSeconds(1), out _));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Shallow, Now.AddSeconds(1), out SweepCache.CachedSweep? shallow));
         Assert.False(shallow!.IncludeSubfolders);
 
         SweepCache deep = new();
-        deep.Store(Frontier, store: "someone@example.com", folder: "Projects", Recursive, MakeResult(9), elapsedMs: 90, Now);
+        deep.Store(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, MakeResult(9), elapsedMs: 90, Now);
 
         // The reverse direction is also refused: a recursive sweep over-covers a shallow
         // request, which would inflate the reported folder count for that query.
-        Assert.False(deep.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Shallow, Now.AddSeconds(1), out _));
-        Assert.True(deep.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? recursive));
+        Assert.False(deep.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Shallow, Now.AddSeconds(1), out _));
+        Assert.True(deep.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? recursive));
         Assert.True(recursive!.IncludeSubfolders);
     }
 
@@ -215,13 +215,13 @@ public sealed class SweepCacheTests
     public void BothSubtreeScopes_OfOneFolder_CoexistAsSeparateEntries()
     {
         SweepCache cache = new();
-        cache.Store(Frontier, store: "someone@example.com", folder: "Projects", Shallow, MakeResult(1), elapsedMs: 10, Now);
-        cache.Store(Frontier, store: "someone@example.com", folder: "Projects", Recursive, MakeResult(7), elapsedMs: 70, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Projects", Shallow, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, MakeResult(7), elapsedMs: 70, Now);
 
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Shallow, Now.AddSeconds(1), out SweepCache.CachedSweep? one));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Shallow, Now.AddSeconds(1), out SweepCache.CachedSweep? one));
         Assert.Single(one!.Result.Items);
 
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: "Projects", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? many));
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Projects", Recursive, Now.AddSeconds(1), out SweepCache.CachedSweep? many));
         Assert.Equal(7, many!.Result.Items.Count);
     }
 
@@ -232,12 +232,12 @@ public sealed class SweepCacheTests
         // literally named "a/b" (or "ab") - and, with the flag appended, with a store
         // "a" + folder "b0"/"b1".
         SweepCache cache = new();
-        cache.Store(Frontier, store: "a", folder: "b", Recursive, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("a"), folder: "b", Recursive, MakeResult(1), elapsedMs: 10, Now);
 
-        Assert.False(cache.TryGet(Frontier, store: "a/b", folder: null, Shallow, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "ab", folder: null, Shallow, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "a", folder: "b1", Recursive, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "a", folder: "b0", Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("a/b"), folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("ab"), folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("a"), folder: "b1", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("a"), folder: "b0", Shallow, Now.AddSeconds(1), out _));
     }
 
     [Fact]
@@ -245,10 +245,10 @@ public sealed class SweepCacheTests
     {
         SweepCache cache = new();
         cache.Store(Frontier, store: null, folder: null, Shallow, MakeResult(5), elapsedMs: 200, Now);
-        cache.Store(Frontier, store: "someone@example.com", folder: null, Shallow, MakeResult(1), elapsedMs: 30, Now.AddSeconds(2));
+        cache.Store(Frontier, store: new("someone@example.com"), folder: null, Shallow, MakeResult(1), elapsedMs: 30, Now.AddSeconds(2));
 
-        Assert.True(cache.TryGet(Frontier, store: "someone@example.com", folder: null, Shallow, Now.AddSeconds(4), out SweepCache.CachedSweep? cached));
-        Assert.Equal("someone@example.com", cached!.Store);
+        Assert.True(cache.TryGet(Frontier, store: new("someone@example.com"), folder: null, Shallow, Now.AddSeconds(4), out SweepCache.CachedSweep? cached));
+        Assert.Equal("someone@example.com", cached!.Store!.EntryId);
         Assert.Single(cached.Result.Items);
     }
 
@@ -257,14 +257,14 @@ public sealed class SweepCacheTests
     {
         SweepCache cache = new();
         cache.Store(Frontier, store: null, folder: null, Shallow, MakeResult(1), elapsedMs: 10, Now);
-        cache.Store(Frontier, store: "someone@example.com", folder: null, Shallow, MakeResult(1), elapsedMs: 10, Now);
-        cache.Store(Frontier, store: "someone@example.com", folder: "Inbox", Recursive, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: null, Shallow, MakeResult(1), elapsedMs: 10, Now);
+        cache.Store(Frontier, store: new("someone@example.com"), folder: "Inbox", Recursive, MakeResult(1), elapsedMs: 10, Now);
 
         cache.Clear();
 
         Assert.False(cache.TryGet(Frontier, store: null, folder: null, Shallow, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
-        Assert.False(cache.TryGet(Frontier, store: "someone@example.com", folder: "Inbox", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: null, Shallow, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier, store: new("someone@example.com"), folder: "Inbox", Recursive, Now.AddSeconds(1), out _));
     }
 
     [Fact]
@@ -349,17 +349,17 @@ public sealed class SweepCacheTests
         cache.Store(Frontier, null, null, Shallow, MakeResult(2), 100, Now, TwoStoreWindows);
 
         Assert.True(cache.TryGet(
-            Frontier.AddHours(-9), "bob@example.com", null, Shallow, Now.AddSeconds(2), out SweepCache.CachedSweep? served));
+            Frontier.AddHours(-9), new SweptStore("bob@example.com"), null, Shallow, Now.AddSeconds(2), out SweepCache.CachedSweep? served));
         Assert.NotNull(served);
         Assert.Equal(Frontier.AddHours(-9), served!.WindowFor("bob@example.com"));
 
         // Its frontier advanced by a minute: a fresh sweep would open a NARROWER window than
         // the entry has, and reusing it would answer from a sweep taken before that ingest.
-        Assert.False(cache.TryGet(Frontier.AddHours(-9).AddMinutes(1), "bob@example.com", null, Shallow, Now.AddSeconds(2), out _));
+        Assert.False(cache.TryGet(Frontier.AddHours(-9).AddMinutes(1), new SweptStore("bob@example.com"), null, Shallow, Now.AddSeconds(2), out _));
 
         // A store the broad sweep had no window for falls back to the entry's scalar base,
         // which is exactly the window such a store was swept with.
-        Assert.True(cache.TryGet(Frontier, "Archive Old.pst", null, Shallow, Now.AddSeconds(2), out _));
+        Assert.True(cache.TryGet(Frontier, new SweptStore("Archive Old.pst"), null, Shallow, Now.AddSeconds(2), out _));
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public sealed class SweepCacheTests
         SweepCache cache = new();
         cache.Store(Frontier, null, null, Shallow, MakeResult(2), 100, Now, TwoStoreWindows);
 
-        Assert.True(cache.TryGet(Frontier.AddHours(-9), "BOB@EXAMPLE.COM", null, Shallow, Now.AddSeconds(1), out _));
+        Assert.True(cache.TryGet(Frontier.AddHours(-9), new SweptStore("BOB@EXAMPLE.COM"), null, Shallow, Now.AddSeconds(1), out _));
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class SweepCacheTests
         SweepCache cache = new();
         cache.Store(Frontier, null, null, Shallow, MakeResult(2), 100, Now, TwoStoreWindows);
 
-        Assert.False(cache.TryGet(Frontier.AddHours(-9), "bob@example.com", "Inbox", Recursive, Now.AddSeconds(1), out _));
+        Assert.False(cache.TryGet(Frontier.AddHours(-9), new SweptStore("bob@example.com"), "Inbox", Recursive, Now.AddSeconds(1), out _));
     }
 
     /// <summary>The stores a sweep of every store reached here, by the ids these tests give them.</summary>

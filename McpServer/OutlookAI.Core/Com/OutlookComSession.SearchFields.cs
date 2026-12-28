@@ -116,7 +116,7 @@ namespace OutlookAI.Core.Com
                 Release(accessor);
             }
 
-            List<ComRecipientInfo> people = MailRecipients.Read(item, MostRecipientsRead, out bool allOfThem);
+            List<ComRecipientInfo> people = MailRecipients.Read(item, MostRecipientsRead, out bool allOfThem, out bool addressesKnown);
             List<string> recipientNames = people.Select(p => p.Name).OfType<string>().Where(name => name.Length > 0).ToList();
             List<string> recipientAddresses = people.Select(p => p.Address).OfType<string>().Where(MailRecipients.IsSmtpAddress).ToList();
 
@@ -128,6 +128,10 @@ namespace OutlookAI.Core.Com
                 {
                     recipientAddresses.Add(name);
                 }
+                else
+                {
+                    addressesKnown = false;
+                }
             }
 
             // An attached mail has no file name, only the name it is shown by.
@@ -135,6 +139,7 @@ namespace OutlookAI.Core.Com
             return new ComSearchFields(
                 senderNames, senderAddresses, recipientNames, recipientAddresses, others,
                 recipientsComplete: allOfThem && (shownRecipientsRead || people.Count > 0),
+                recipientAddressesKnown: addressesKnown,
                 attachmentsComplete: attachmentsRead && attachments.All(a => !string.IsNullOrEmpty(a.FileName) || a.DisplayName != null),
                 othersComplete: textsRead && sendersAndOthersRead);
         }

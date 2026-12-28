@@ -34,11 +34,11 @@ namespace OutlookAI.Core.Services.SearchFixes
             }
 
             SearchJudgement judged = _mail.JudgeSearch(new SearchCheckScope());
-            SearchRemedy remedy = SearchRemedies.For(SearchVerdict.Stopped, null, judged.Windows)!;
-            if (remedy.Fix != Name)
+            SearchRemedy? remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading.Running);
+            if (remedy?.Fix != Name)
             {
                 throw new SearchFixRefusedException(
-                    "windowsSearchWorks",
+                    remedy?.Reason ?? "windowsSearchWorks",
                     "Nothing was changed. A restart helps only when Windows Search is stuck or its service does not run, and now " + Doing(judged)
                         + ". Search again: a refusal names the repair, if one is needed.");
             }
@@ -107,7 +107,9 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>One reading, right after: Windows Search answers little in its first minute.</summary>
         private static string NowSays(WindowsSearchReading reading)
         {
-            return reading.Status == null
+            return !reading.Running
+                ? "The service does not run now."
+                : reading.Status == null
                 ? "Windows Search does not answer yet, which is usual right after a start."
                 : "Windows Search says now: " + reading.StatusName + ", " + SearchRefusalTexts.Waiting(reading) + ".";
         }

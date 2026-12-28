@@ -30,11 +30,15 @@ namespace OutlookAI.Core.AddIn
         /// Whether Outlook gave its count and, for each one it counted, a name or an address. An item that is
         /// no mail and has no recipients list at all, a contact or a delivery report, is complete with none.
         /// </param>
-        public static List<ComRecipientInfo> Read(object item, out bool complete) => Read(item, int.MaxValue, out complete);
+        public static List<ComRecipientInfo> Read(object item, out bool complete) => Read(item, int.MaxValue, out complete, out _);
 
-        /// <summary>The same for the first <paramref name="most"/> recipients; a mail with more is not <paramref name="complete"/>.</summary>
-        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete)
+        /// <summary>
+        /// The same for the first <paramref name="most"/> recipients; a mail with more is not <paramref name="complete"/>.
+        /// <paramref name="addressesKnown"/>: each of those read has the address a person knows, or none at all.
+        /// </summary>
+        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown)
         {
+            addressesKnown = true;
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
             int unread = 0;
             complete = false;
@@ -62,7 +66,8 @@ namespace OutlookAI.Core.AddIn
 
                         string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
                         string? name = TryGetString(() => (string?)r.Name);
-                        string? address = AddressOf(recipient!);
+                        string? address = AddressOf(recipient!, out bool known);
+                        addressesKnown &= known;
                         recipients.Add(new ComRecipientInfo(kind, name, address));
                         if (name == null && address == null)
                         {
@@ -117,11 +122,26 @@ namespace OutlookAI.Core.AddIn
             return address != null && address.IndexOf('@') >= 0 && address[0] != '/';
         }
 
-        /// <summary>The SMTP address is asked for only where <c>Address</c> is none: every question to Outlook takes time.</summary>
-        private static string? AddressOf(object recipient)
+        /// <summary>
+        /// The SMTP address is asked for only where <c>Address</c> is none: every question to Outlook takes time.
+        /// <paramref name="known"/> is false for an Exchange address without it, and for one Outlook refused.
+        /// </summary>
+        private static string? AddressOf(object recipient, out bool known)
         {
-            string? address = TryGetString(() => (string?)((dynamic)recipient).Address);
-            return IsSmtpAddress(address) ? address : TryGetSmtpAddress(recipient) ?? address;
+            bool refused = false;
+            string? address = null;
+            try
+            {
+                address = (string?)((dynamic)recipient).Address;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                refused = true;
+            }
+
+            string? smtp = IsSmtpAddress(address) ? address : TryGetSmtpAddress(recipient);
+            known = IsSmtpAddress(smtp) || (!refused && string.IsNullOrEmpty(address));
+            return smtp ?? address;
         }
 
         private static string? TryGetSmtpAddress(object recipient)

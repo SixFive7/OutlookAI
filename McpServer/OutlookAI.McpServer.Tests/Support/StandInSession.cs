@@ -76,12 +76,15 @@ internal class StandInSession : DispatchProxy
                 Interlocked.Increment(ref _storeListReads);
                 return TestFolders.WithRoots(_stores);
 
+            case nameof(IOutlookSession.CountStores):
+                return _stores.Count;
+
             case nameof(IOutlookSession.TryDescribeFolder):
                 return TestFolders.Describe(args);
 
-            // Argument 3 is onlyStoreEntryId; see IOutlookSession.SweepFoldersNewerThan. The scripts name a store by its name.
+            // Argument 3 is onlyStore; see IOutlookSession.SweepFoldersNewerThan. The scripts name a store by its name.
             case nameof(IOutlookSession.SweepFoldersNewerThan):
-                string? only = args?[3] as string;
+                string? only = (args?[3] as SweptStore)?.EntryId;
                 string? onlyName = only == null ? null : _stores.FirstOrDefault(s => s.StoreId == only)?.DisplayName ?? only;
                 return _sweep(onlyName).ById(name => name == onlyName ? only : _stores.FirstOrDefault(s => s.DisplayName == name)?.StoreId);
 

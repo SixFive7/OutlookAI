@@ -76,6 +76,34 @@ public sealed class SearchStatementTests
     }
 
     /// <summary>
+    /// A folder of a shared mailbox is asked for by the paths of all folders below it, and Windows takes only so many conditions.
+    /// </summary>
+    [Fact]
+    public void ALongListOfFolders_GivesWayToManyWords_AndMailInAnotherFolderIsNoHitAllTheSame()
+    {
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        Folder projects = sales.Holding(world, "Projects", 1);
+        for (int i = 1; i <= 30; i++)
+        {
+            sales.Holding(world, "Projects/Year " + i, 0);
+        }
+
+        world.PutIndexed(sales["Projects/Year 7"], "invoice of a project", Noon.AddDays(-2));
+        world.PutIndexed(sales.Holding(world, "Elsewhere", 1), "invoice in another folder", Noon.AddDays(-2));
+        using MailService service = world.Service();
+        SearchRequest request = Request(folderId: projects.Id);
+        Assert.Equal(new[] { "invoice of a project" }, Subjects(service.Search(request)));
+        Assert.Contains("/Sales/Year 7'", world.Searched[^1], StringComparison.Ordinal);
+
+        request.Query = string.Join(" ", Enumerable.Repeat(Word, 70));
+        Assert.Equal(new[] { "invoice of a project" }, Subjects(service.Search(request)));
+        Assert.DoesNotContain("System.ItemFolderPathDisplay", world.Searched[^1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// An attachment's own row has the name of the file for a subject, so a search of subjects brought in every mail with a
     /// file of that name. Outlook's subject: does not, and neither does the check of new mail.
     /// </summary>

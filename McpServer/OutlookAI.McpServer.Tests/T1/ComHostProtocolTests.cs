@@ -493,7 +493,7 @@ public sealed class ComHostProtocolTests
             null,
             searchFields: new ComSearchFields(
                 new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" },
-                recipientsComplete: true, attachmentsComplete: false, othersComplete: true));
+                recipientsComplete: true, recipientAddressesKnown: false, attachmentsComplete: false, othersComplete: true));
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComSearchFields? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json)!.SearchFields;
@@ -504,7 +504,23 @@ public sealed class ComHostProtocolTests
         Assert.Equal(new[] { "Dave Smith" }, read.RecipientNames);
         Assert.Equal(new[] { "dave@example.com" }, read.RecipientAddresses);
         Assert.Equal(new[] { "report.pdf", "Travel" }, read.Others);
-        Assert.Equal((true, false, true), (read.RecipientsComplete, read.AttachmentsComplete, read.OthersComplete));
+        Assert.Equal(
+            (true, false, false, true), (read.RecipientsComplete, read.RecipientAddressesKnown, read.AttachmentsComplete, read.OthersComplete));
+    }
+
+    /// <summary>Lost on the way it would read as every mailbox.</summary>
+    [Fact]
+    public void TheOneMailboxOfASweep_CrossesTheWire()
+    {
+        string json = JsonSerializer.Serialize(new SweptStore("AA10"), ComHostProtocol.Json);
+        SweptStore? read = JsonSerializer.Deserialize<SweptStore>(json, ComHostProtocol.Json);
+
+        Assert.True(read!.Is("aa10"));
+        Assert.False(read.Is("AA20"));
+
+        // One whose id did not read is no mailbox at all, another such one either.
+        Assert.False(new SweptStore(string.Empty).Is(string.Empty));
+        Assert.False(new SweptStore(string.Empty).Is(null));
     }
 
     [Fact]

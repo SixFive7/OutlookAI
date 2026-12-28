@@ -287,10 +287,22 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Throws, as <see cref="Search(IndexQuery, int?)"/> would, when <paramref name="query"/> holds more conditions than
-        /// Windows takes, and asks the index nothing: a caller that has much to do before it searches knows it at once.
+        /// Leaves the list of folders out of a query that holds more conditions than Windows takes with it, so that the whole of
+        /// its <see cref="IndexQuery.Scope"/> is asked: for a caller that drops what stands in another folder itself. Throws, as
+        /// <see cref="Search(IndexQuery, int?)"/> would, where there are too many without it as well. It asks the index nothing, so
+        /// a caller that has much to do before it searches knows it at once.
         /// </summary>
-        public void RefuseTooLarge(IndexQuery query)
+        public void MakeItFit(IndexQuery query)
+        {
+            if (!Fits(query))
+            {
+                query.FolderPathsAnyOf = null;
+                WsSqlBuilder.Build(query);
+            }
+        }
+
+        /// <summary>Whether Windows takes this query in one statement.</summary>
+        public bool Fits(IndexQuery query)
         {
             if (query == null)
             {
@@ -298,7 +310,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             query.WordLanguage = query.WordLanguage ?? _wordLanguage();
-            WsSqlBuilder.Build(query);
+            return WsSqlBuilder.Fits(query);
         }
 
         /// <summary>How much more a statement asks for when the first left too few rows.</summary>

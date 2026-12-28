@@ -90,6 +90,18 @@ public sealed class FakeExchangeRecipient
     public FakePropertyAccessor PropertyAccessor { get; }
 }
 
+/// <summary>A recipient whose address Outlook refuses to give.</summary>
+public sealed class FakeRecipientWithoutAddress
+{
+    public FakeRecipientWithoutAddress(string name) => Name = name;
+
+    public string Name { get; }
+
+    public string Address => throw FakeOutlookItem.Refusal();
+
+    public int Type => 1;
+}
+
 /// <summary>An attachment without a file name, as an attached mail is one: it has the name it is shown by, or refuses that too.</summary>
 public sealed class FakeAttachedMail
 {

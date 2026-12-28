@@ -62,6 +62,37 @@ namespace OutlookAI.Core.SearchCheck
             return new MissingMailsResult(missing, unpaired.Where(m => !stillMissing.Contains(m)).ToList(), leftovers);
         }
 
+        /// <summary>
+        /// The mails of a folder the index holds exactly as they are, each with the address of its entry: same subject, size
+        /// and last change. Any edit moves the last change, so what the index holds of such a mail is what the mail says now,
+        /// which equal numbers do not show. The arrival time is not asked for, because a draft never arrived. Mails that are
+        /// alike in all three count only when the index has as many entries alike: which of them it lacks is not to be told.
+        /// </summary>
+        internal static IReadOnlyDictionary<string, string> Unchanged(IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index)
+        {
+            ILookup<(string, long?), ComFolderRow> mailsAlike = outlook.ToLookup(m => (TextKey(m.Subject), m.Size));
+            ILookup<(string, long?), IndexFolderRow> entriesAlike = index.ToLookup(e => (TextKey(e.Subject), e.Size));
+            var held = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (IGrouping<(string, long?), ComFolderRow> alike in mailsAlike)
+            {
+                // The two sides round a fraction of a second their own way.
+                List<ComFolderRow> mails = alike.Where(m => m.ModifiedUtc != null).OrderBy(m => m.ModifiedUtc).ToList();
+                List<IndexFolderRow> entries = entriesAlike[alike.Key].Where(e => e.ModifiedUtc != null && e.ItemUrl != null).OrderBy(e => e.ModifiedUtc).ToList();
+                foreach (ComFolderRow mail in mails)
+                {
+                    bool At(DateTime? change) => Math.Abs(SecondOf(change) - SecondOf(mail.ModifiedUtc)) <= 1;
+                    List<ComFolderRow> peers = mails.Where(m => At(m.ModifiedUtc)).ToList();
+                    List<IndexFolderRow> theirs = entries.Where(e => At(e.ModifiedUtc)).ToList();
+                    if (peers.Count == theirs.Count)
+                    {
+                        held[mail.EntryId] = theirs[peers.IndexOf(mail)].ItemUrl!;
+                    }
+                }
+            }
+
+            return held;
+        }
+
         private static List<ComFolderRow> PairOn(
             IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index, out List<IndexFolderRow> left, bool withSize, bool withLastChange)
         {
@@ -108,6 +139,12 @@ namespace OutlookAI.Core.SearchCheck
         {
             string text = subject ?? string.Empty;
             return (text.Length > OutlookComSession.TableTextLimit ? text.Substring(0, OutlookComSession.TableTextLimit) : text).TrimEnd();
+        }
+
+        /// <summary>Whether a mail and an index entry have the same subject, as far as Outlook's table gives one.</summary>
+        internal static bool SameSubject(string? subject, IndexFolderRow entry)
+        {
+            return string.Equals(TextKey(subject), TextKey(entry.Subject), StringComparison.Ordinal);
         }
 
         private static long SecondOf(DateTime? moment)

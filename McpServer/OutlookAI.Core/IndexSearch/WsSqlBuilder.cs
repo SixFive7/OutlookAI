@@ -202,9 +202,10 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public static string Build(IndexQuery query, int? topOverride, bool requireOrderKeyPresent)
         {
-            if (query == null)
+            Condition all = ConditionsOf(query, requireOrderKeyPresent);
+            if (!Fits(all, requireOrderKeyPresent))
             {
-                throw new ArgumentNullException(nameof(query));
+                throw new ArgumentException(TooManyWords);
             }
 
             if (query.Top < 1 || query.Top > MaxTop)
@@ -220,6 +221,44 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException(
                     string.Format(CultureInfo.InvariantCulture, "Top must be between 1 and {0}.", MaxTop),
                     nameof(topOverride));
+            }
+
+            StringBuilder sql = new StringBuilder();
+            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
+            sql.Append(' ').Append(string.Join(", ", SelectColumns));
+            sql.Append(" FROM SystemIndex WHERE ");
+            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
+            {
+                // The group has to stand before every condition: Windows Search accepts it nowhere else.
+                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
+            }
+
+            sql.Append(all.Sql);
+            sql.Append(query.OrderBy == IndexOrder.SizeDescending
+                ? " ORDER BY " + SizeColumn + " DESC"
+                : " ORDER BY " + DateReceivedColumn + " DESC");
+            return sql.ToString();
+        }
+
+        /// <summary>Whether Windows takes a statement for <paramref name="query"/>, by <see cref="MaxDepth"/> and <see cref="MaxConditions"/>.</summary>
+        public static bool Fits(IndexQuery query)
+        {
+            return Fits(ConditionsOf(query, requireOrderKeyPresent: false), withOrderKey: false);
+        }
+
+        /// <summary>One more is counted for the order key, so that a statement that runs can also be asked again with it.</summary>
+        private static bool Fits(Condition all, bool withOrderKey)
+        {
+            int orderKey = withOrderKey ? 0 : 1;
+            return all.Depth + orderKey <= MaxDepth && all.Count + orderKey <= MaxConditions;
+        }
+
+        /// <summary>Everything a statement asks of a row.</summary>
+        private static Condition ConditionsOf(IndexQuery query, bool requireOrderKeyPresent)
+        {
+            if (query == null)
+            {
+                throw new ArgumentNullException(nameof(query));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue && query.ReceivedBeforeUtc.HasValue
@@ -323,29 +362,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("A search statement needs at least one predicate.", nameof(query));
             }
 
-            Condition all = Condition.Of(where, " AND ");
-
-            // One more is counted for the order key, so that a statement that runs can also be asked again with it.
-            if (all.Depth + (requireOrderKeyPresent ? 0 : 1) > MaxDepth || all.Count + (requireOrderKeyPresent ? 0 : 1) > MaxConditions)
-            {
-                throw new ArgumentException(TooManyWords);
-            }
-
-            StringBuilder sql = new StringBuilder();
-            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
-            sql.Append(' ').Append(string.Join(", ", SelectColumns));
-            sql.Append(" FROM SystemIndex WHERE ");
-            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
-            {
-                // The group has to stand before every condition: Windows Search accepts it nowhere else.
-                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
-            }
-
-            sql.Append(all.Sql);
-            sql.Append(query.OrderBy == IndexOrder.SizeDescending
-                ? " ORDER BY " + SizeColumn + " DESC"
-                : " ORDER BY " + DateReceivedColumn + " DESC");
-            return sql.ToString();
+            return Condition.Of(where, " AND ");
         }
 
         /// <summary>

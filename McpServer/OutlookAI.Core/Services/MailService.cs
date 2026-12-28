@@ -40,7 +40,7 @@ namespace OutlookAI.Core.Services
         /// <see cref="OutlookComSession.DefaultSweepFolderKinds"/>.
         /// </summary>
         public const string DefaultSweepScopeDescription =
-            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox)";
+            "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox, Drafts)";
 
         /// <summary>
         /// <see cref="SweepInfo.ScopeShape"/> when the sweep covered the arrival-path default
@@ -774,10 +774,11 @@ namespace OutlookAI.Core.Services
 
             if (indexAddressable)
             {
-                // Before anything is counted: more words than Windows takes is wrong with the request itself.
+                // Before anything is counted: more words than Windows takes is wrong with the request itself. With a long list of
+                // folders it takes fewer, and then the whole mailbox is asked: what stands in other folders is no hit here either.
                 OrRefuse("the index", () =>
                 {
-                    _index.Value.RefuseTooLarge(query);
+                    _index.Value.MakeItFit(query);
                     return true;
                 });
             }
@@ -828,6 +829,7 @@ namespace OutlookAI.Core.Services
             // is complete.
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
+            advice.AddRange(proven.AsTheyWere);
             int attachmentsNotRead = FreshMerge.AttachmentTextMatchable(request.SearchIn, words != null) ? proven.NewMailWithAttachments : 0;
             if (attachmentsNotRead > 0)
             {
@@ -859,7 +861,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(nonMailAdvice);
             }
 
-            if (proven.NewMail.Any(m => m.FolderKind == OutlookComSession.WholeSweptFolderKind))
+            if (proven.HitsInTheOutbox)
             {
                 advice.Add(SearchRefusalTexts.WaitingInTheOutbox);
             }
@@ -1645,6 +1647,22 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Runs something that changes mail, after which the next search looks anew: what this server has just made, changed or
+        /// moved is found at once. What the user or another program does within the ten seconds a check is used again is not.
+        /// </summary>
+        private T RunChange<T>(Func<IOutlookSession, T> change, int? limitMs = null)
+        {
+            try
+            {
+                return limitMs.HasValue ? _gateway.Run(change, limitMs.Value, allowConnectFloor: true) : _gateway.Run(change);
+            }
+            finally
+            {
+                _sweepCache.Clear();
+            }
+        }
+
+        /// <summary>
         /// The sweep window(s) for one search: one start per store in scope, plus the fallback
         /// a store with no index frontier gets, plus what could not be established at all.
         /// </summary>
@@ -1885,8 +1903,8 @@ namespace OutlookAI.Core.Services
             // The mailbox goes by its entry id too: two can carry one name, and the other one's mail is no answer. One without
             // an id that reads is swept by nothing, and then the comparison of the numbers says what is missing. A folder
             // stands in one mailbox, so everything that is read of it counts.
-            string? onlyStore = request.ScopeStoreName == null ? null : request.ScopeStoreEntryId ?? string.Empty;
-            string? countedStore = folderKey == null ? onlyStore : null;
+            SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
+            SweptStore? countedStore = folderKey == null ? onlyStore : null;
 
             // The default folder set is shallow by construction (SweepFolder, not
             // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
@@ -1935,6 +1953,7 @@ namespace OutlookAI.Core.Services
                 ApplySweepCounters(info, cachedSweep.Result, countedStore);
                 effectiveResult = cachedSweep.Result;
                 sweptItems = cachedSweep.Result.Items;
+                check.Counted = cachedSweep.Counted;
             }
             else
             {
@@ -1995,9 +2014,9 @@ namespace OutlookAI.Core.Services
                 effectiveResult = sweepResult;
                 sweptItems = sweepResult.Items;
 
-                _sweepCache.Store(
+                check.Counted = _sweepCache.Store(
                     cacheKeyBase, onlyStore, folderKey, sweepRecursive, sweepResult, info.ElapsedMs, nowUtc,
-                    perStoreBase);
+                    perStoreBase)?.Counted;
             }
 
             check.Read = NewMailOf(effectiveResult, store => WindowOf(store, perStoreBase, baseGapStart));
@@ -2027,6 +2046,25 @@ namespace OutlookAI.Core.Services
                 request.ScopeStoreName,
                 perStoreBase);
 
+            SiftNewMail(request, words, sender, recipient, countedStore, sweptItems, effectiveResult.BodyBudgetExhausted, check);
+            check.Sift = opened =>
+            {
+                NewMailCheck sifted = new NewMailCheck(new SweepInfo());
+                SiftNewMail(request, words, sender, recipient, countedStore, opened, false, sifted);
+                return sifted;
+            };
+            return check;
+        }
+
+        /// <summary>
+        /// Says of each of these mails whether the search is after it. Those of a <paramref name="countedStore"/> alone, as a sweep of
+        /// every store serves a search of one as well.
+        /// </summary>
+        private void SiftNewMail(
+            SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, SweptStore? countedStore,
+            IReadOnlyList<ComMailBrief> sweptItems, bool bodyBudgetExhausted, NewMailCheck check)
+        {
+            SweepInfo info = check.Info;
             HashSet<string> unevaluatedFilters = new HashSet<string>(StringComparer.Ordinal);
 
             // The COM layer bounds each swept body so a frame too big to send cannot be built
@@ -2039,7 +2077,7 @@ namespace OutlookAI.Core.Services
             int bodiesCappedUnmatched = 0;
             foreach (ComMailBrief item in sweptItems)
             {
-                if (countedStore != null && !string.Equals(item.StoreId, countedStore, StringComparison.OrdinalIgnoreCase))
+                if (countedStore != null && !countedStore.Is(item.StoreId))
                 {
                     continue; // Cached all-stores sweep serving a store-scoped request.
                 }
@@ -2117,11 +2155,9 @@ namespace OutlookAI.Core.Services
             // WHICH bound cut is a fact about the frame, so it comes from the sweep result -
             // but it is only carried when this scope actually lost something, so a
             // store-scoped answer never reports a budget another account's mail exhausted.
-            info.BodyBudgetExhausted = bodiesCapped > 0 && effectiveResult.BodyBudgetExhausted
+            info.BodyBudgetExhausted = bodiesCapped > 0 && bodyBudgetExhausted
                 ? true
                 : (bool?)null;
-
-            return check;
         }
 
         /// <summary>
@@ -2275,7 +2311,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
-            string? requestedStore,
+            SweptStore? requestedStore,
             DateTime fallbackUtc,
             IReadOnlyDictionary<string, DateTime>? perStoreUtc)
         {
@@ -2287,7 +2323,7 @@ namespace OutlookAI.Core.Services
             DateTime? widest = null;
             foreach (ComStoreSweepCounters counters in result.PerStore)
             {
-                if (requestedStore != null && !string.Equals(counters.StoreEntryId, requestedStore, StringComparison.OrdinalIgnoreCase))
+                if (requestedStore != null && !requestedStore.Is(counters.StoreEntryId))
                 {
                     continue; // A cached all-stores sweep serving a store-scoped request.
                 }
@@ -2917,7 +2953,7 @@ namespace OutlookAI.Core.Services
         /// folder that will not open, which no CI runner has.
         /// </para>
         /// </summary>
-        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result, string? store)
+        public static void ApplySweepCounters(SweepInfo info, ComSweepResult result, SweptStore? store)
         {
             if (info == null)
             {
@@ -3005,9 +3041,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>This store's counters, by its entry id, or null when the sweep never reached it.</summary>
-        private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, string store)
+        private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, SweptStore store)
         {
-            return result.PerStore.FirstOrDefault(entry => string.Equals(entry.StoreEntryId, store, StringComparison.OrdinalIgnoreCase));
+            return result.PerStore.FirstOrDefault(entry => store.Is(entry.StoreEntryId));
         }
 
         /// <summary>
@@ -3097,7 +3133,7 @@ namespace OutlookAI.Core.Services
             ComDraftOptions options = new(
                 ccList, bccList, subjectOverride: null, ParseImportance(importance), requestReadReceipt,
                 files.Select(f => f.Path).ToList());
-            ComDraftCreateResult created = _gateway.Run(s =>
+            ComDraftCreateResult created = RunChange(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateNewDraft(
                     account, toList, subject!, draftBody, display, signatureOverride, options,
@@ -3310,7 +3346,7 @@ namespace OutlookAI.Core.Services
                 files.Select(f => f.Path).ToList());
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             IReadOnlyList<string> toList = to ?? Array.Empty<string>();
-            ComDraftCreateResult created = _gateway.Run(s =>
+            ComDraftCreateResult created = RunChange(s =>
             {
                 ComDraftCreateResult? r = s.TryCreateDerivedDraft(
                     entryId, storeId, kind, toList, draftBody, display, signatureOverride, options,
@@ -3898,7 +3934,7 @@ namespace OutlookAI.Core.Services
             string? lastComError = null;
             try
             {
-                updated = _gateway.Run(s =>
+                updated = RunChange(s =>
                 {
                     // Record the intent BEFORE the first mutating call, because the whole
                     // point is that it outlives the process making that call. The pre-image
@@ -4215,7 +4251,7 @@ namespace OutlookAI.Core.Services
                     + "in Outlook instead.");
             }
 
-            ComDraftDiscardResult discarded = _gateway.Run(s =>
+            ComDraftDiscardResult discarded = RunChange(s =>
             {
                 string? error = null;
                 ComDraftDiscardResult? r = s.TryDiscardDraft(entryId, storeId, out error);
@@ -4750,7 +4786,7 @@ namespace OutlookAI.Core.Services
             ComSendResult? sent;
             try
             {
-                sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
+                sent = RunChange(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
             }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
@@ -5431,14 +5467,13 @@ namespace OutlookAI.Core.Services
                 }
 
                 ComArchiveFolderInfo target = archive.Info;
-                (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
+                (ComMoveItemResult? moved, string? moveError) = RunChange(
                     s =>
                     {
                         ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
                         return (r, e);
                     },
-                    itemBudgetMs,
-                    allowConnectFloor: true);
+                    itemBudgetMs);
                 if (moved == null)
                 {
                     return FailedItem(
@@ -8163,7 +8198,8 @@ namespace OutlookAI.Core.Services
         /// listing of the index's store roots (<see cref="IndexSearchService.ListStoreRoots"/>),
         /// cached for <see cref="StoreDetailsCacheTtl"/> like the store list itself; a failed build
         /// is not retried for <see cref="StoreIndexMapRetryInterval"/>, so a wedged Outlook or a slow
-        /// indexer costs one attempt a minute rather than one per call. <paramref name="comBudgetMs"/>
+        /// indexer costs one attempt a minute rather than one per call - unless the caller has to have the map and says
+        /// <paramref name="retryNow"/>, as the search check does, which decides nothing without one. <paramref name="comBudgetMs"/>
         /// bounds the COM calls when the caller has a budget of its own - outlook_health, which
         /// must report a slow Outlook rather than join it.
         /// <para>
@@ -8173,7 +8209,7 @@ namespace OutlookAI.Core.Services
         /// as before; so are stores the map cannot speak for (<see cref="DecideStoreName"/>).
         /// </para>
         /// </summary>
-        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null)
+        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null, bool retryNow = false)
         {
             lock (_catalogLock)
             {
@@ -8182,7 +8218,7 @@ namespace OutlookAI.Core.Services
                     return _storeIndexMap;
                 }
 
-                if (MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
+                if (!retryNow && MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
                 {
                     return null;
                 }
@@ -8732,6 +8768,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Releases the COM gateway (Outlook itself keeps running - S7/D17).</summary>
         public void Dispose()
         {
+            _looker.Dispose();
             _gateway.Dispose();
         }
     }

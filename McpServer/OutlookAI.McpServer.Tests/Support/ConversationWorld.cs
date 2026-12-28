@@ -110,7 +110,9 @@ internal sealed class ConversationWorld : IWindowsSearch, ILeftOutMailboxes
         };
     }
 
-    WindowsSearchReading IWindowsSearch.Read() => new() { Status = 0, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(1) };
+    WindowsSearchReading IWindowsSearch.Read() => new() { Status = 0, ItemsInIndex = 100 };
+
+    bool? IWindowsSearch.IsRunning() => true;
 
     bool? IWindowsSearch.Indexes(string url) =>
         !ExcludedFromWindowsSearch.Any(s => url.StartsWith(SearchCheckTests.PrefixOf(s), StringComparison.OrdinalIgnoreCase));
@@ -144,8 +146,9 @@ internal sealed class ConversationWorld : IWindowsSearch, ILeftOutMailboxes
                 string store = _stores.Single(name => SearchCheckTests.DataFileId(name) == (string)args![0]!);
                 return SearchCheckTests.Count(
                     FoldersOf(store).Select(f => SearchCheckTests.Folder(store, f, Count(store, f, inIndex: false))).ToArray(),
-                    (string?)args![1], (bool)args[2]!, (bool)args[4]!);
+                    (string?)args![2], (bool)args[3]!, (bool)args[5]!);
             });
+            s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
             {
                 string store = _stores.Single(name => FoldersOf(name).Any(f => TestFolders.FolderEntryId(name, f) == (string)args![0]!));

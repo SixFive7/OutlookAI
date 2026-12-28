@@ -732,7 +732,7 @@ namespace OutlookAI.Core.Services
                 SearchIn.SubjectOnly => !item.SearchFields.OthersComplete && item.Subject == null,
                 SearchIn.BodyOnly => !item.SearchFields.OthersComplete && item.Body == null,
                 _ => !item.SearchFields.OthersComplete || !item.SearchFields.RecipientsComplete || !item.SearchFields.AttachmentsComplete
-                    || (AskForAnAddress(words, orADomain: false) && (SenderAddressIsUnknown(item) || RecipientAddressIsUnknown(item))),
+                    || (AskForAnAddress(words, orADomain: false) && (SenderAddressIsUnknown(item) || !item.SearchFields.RecipientAddressesKnown)),
             };
         }
 
@@ -745,7 +745,7 @@ namespace OutlookAI.Core.Services
         private static bool RecipientMayBeUnread(ComMailBrief item, SearchWords recipient)
         {
             return item.SearchFields != null
-                && (!item.SearchFields.RecipientsComplete || (AskForAnAddress(recipient, orADomain: true) && RecipientAddressIsUnknown(item)));
+                && (!item.SearchFields.RecipientsComplete || (AskForAnAddress(recipient, orADomain: true) && !item.SearchFields.RecipientAddressesKnown));
         }
 
         /// <summary>
@@ -763,12 +763,6 @@ namespace OutlookAI.Core.Services
         private static bool SenderAddressIsUnknown(ComMailBrief item)
         {
             return Folded(SenderNames(item)).Distinct().Count() > Folded(SenderAddresses(item)).Distinct().Count();
-        }
-
-        /// <summary>The same of a recipient; a mail in the Outbox and a bounce show names alone.</summary>
-        private static bool RecipientAddressIsUnknown(ComMailBrief item)
-        {
-            return item.SearchFields!.RecipientNames.Count > item.SearchFields.RecipientAddresses.Count;
         }
 
         private static IEnumerable<string?> SenderNames(ComMailBrief item)

@@ -2247,8 +2247,8 @@ namespace OutlookAI.Core.Com
         /// Default folders a store-wide (or all-stores) sweep covers: the four folders
         /// mail can LAND in without any user action - Inbox (delivery), Sent Items
         /// (dispatch), Deleted Items (server-side delete/sweep rules - the live
-        /// discovery case) and Junk Email (spam filter) - and the Outbox, where it waits
-        /// (<see cref="WholeSweptFolderKind"/>). Anything else a rule files
+        /// discovery case) and Junk Email (spam filter) - and the Outbox and Drafts, which it
+        /// reads whole (<see cref="IsReadWhole"/>). Anything else a rule files
         /// into is reachable by scoping the search to that folder (soak fix 13).
         /// <para>
         /// Deliberately NOT the whole folder tree: measured on this machine a full walk
@@ -2264,7 +2264,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {
-            "inbox", "sent", "deleted", "junk", WholeSweptFolderKind,
+            "inbox", "sent", "deleted", "junk", WholeSweptFolderKind, DraftsFolderKind,
         };
 
         /// <summary>
@@ -2597,10 +2597,11 @@ namespace OutlookAI.Core.Com
             return timeBudgetMs > 0 && elapsedMilliseconds > timeBudgetMs;
         }
 
-        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the Outbox.
+        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the two that are read whole.
         private static readonly (int FolderId, string Kind)[] DefaultSweepFolders =
         {
             (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
+            (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
         };
 
         /// <summary>How a store answered when asked for one of its default folders.</summary>
@@ -2696,7 +2697,7 @@ namespace OutlookAI.Core.Com
         /// AND its subfolders - the index tier's SCOPE= predicate is recursive, so the
         /// sweep must be too or a folder-scoped search would keep missing fresh mail.
         /// Without a folder it covers <see cref="DefaultSweepFolderKinds"/> in every
-        /// store, or in the one of <paramref name="onlyStoreEntryId"/>. A store is always meant by its
+        /// store, or in the one of <paramref name="onlyStore"/>. A store is always meant by its
         /// entry id: two can carry one name, and the other one's mail is no answer.
         /// </para>
         /// <para>
@@ -2726,7 +2727,7 @@ namespace OutlookAI.Core.Com
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
-            string? onlyStoreEntryId,
+            SweptStore? onlyStore,
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
@@ -2818,7 +2819,7 @@ namespace OutlookAI.Core.Com
                             // count as skipped, in a bucket under its label, and the answer says which store and
                             // why. A SCOPED sweep leaves it alone: it can be neither matched against the requested
                             // store nor ruled out.
-                            if (onlyStoreEntryId == null)
+                            if (onlyStore == null)
                             {
                                 StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName, entry.StoreId);
                                 unopened.Skipped = DefaultSweepFolders.Length;
@@ -2845,8 +2846,7 @@ namespace OutlookAI.Core.Com
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
-                        if (onlyStoreEntryId != null
-                            && (storeId.Length == 0 || !string.Equals(storeId, onlyStoreEntryId, StringComparison.OrdinalIgnoreCase)))
+                        if (onlyStore != null && !onlyStore.Is(storeId))
                         {
                             // Another store, whatever its name. One that will not say its id can be neither
                             // matched nor ruled out, and sweeping it would answer a store-scoped search with
@@ -3168,10 +3168,10 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// The Outbox of the store a folder-scoped sweep is in, by which it knows that folder when it comes to it; a
-            /// store-wide sweep asks the store for it. Null when the store has none or did not say.
+            /// The Outbox and Drafts of the store a folder-scoped sweep is in, by which it knows them when it comes to them, with
+            /// their kinds; a store-wide sweep asks the store for each. One the store has not, or did not name, is not here.
             /// </summary>
-            internal string? OutboxEntryId { get; set; }
+            internal Dictionary<string, string> FoldersReadWhole { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>
             /// Latched once the WHOLE sweep's soft budget is spent, so the walk stopped at a
@@ -3456,9 +3456,14 @@ namespace OutlookAI.Core.Com
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
                 (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
-                SpecialFolderGuards.ResolveEntryId(
-                    new ComSpecialFolderStore(storeObject, (object)ns, storeId), SpecialFolders.OlFolderOutbox, out string? outboxEntryId);
-                tally.OutboxEntryId = outboxEntryId;
+                ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, (object)ns, storeId);
+                foreach ((int folderId, string folderKind) in DefaultSweepFolders.Where(f => IsReadWhole(f.Kind)))
+                {
+                    if (SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId) == DefaultFolderResolution.Resolved)
+                    {
+                        tally.FoldersReadWhole[wholeEntryId!] = folderKind;
+                    }
+                }
 
                 // The hits' folder path only from a walk that reached the store's top: a path cut short
                 // would print as a folder it is not.
@@ -9083,10 +9088,11 @@ namespace OutlookAI.Core.Com
             dynamic folder = folderObject;
             string? folderName = TryGetString(() => (string?)folder.Name);
             string? sweptFolderEntryId = TryReadFolderEntryId(folderObject);
-            if (folderKind == WholeSweptFolderKind
-                || (sweptFolderEntryId != null && string.Equals(sweptFolderEntryId, tally.OutboxEntryId, StringComparison.OrdinalIgnoreCase)))
+            string? wholeKind = IsReadWhole(folderKind) ? folderKind : null;
+            if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
             {
-                return ReadWaitingMail(folderObject, storeName, storeId, sweptFolderEntryId, folderPath, cap, results, out rowsUnreadable);
+                return ReadWaitingMail(
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, tally, out rowsUnreadable, out sortApplied);
             }
 
             // Year-first UTC literal (DaslDateLiteral). This one is the dangerous one to get
@@ -9137,16 +9143,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (taken > 0 && tally.IsTimeUp())
                     {
-                        if (sortApplied && sweptFolderEntryId != null)
-                        {
-                            // Newest first, so what was read is whole from the oldest of it on, as at the cap.
-                            tally.StoppedInTime.Add(sweptFolderEntryId);
-                            return SweepOutcome.OutOfTime;
-                        }
-
-                        // Some mails of an unsorted table say nothing about which are missing: the folder was not read.
-                        results.RemoveRange(readBefore, results.Count - readBefore);
-                        return SweepOutcome.Failed;
+                        return StopInTime(results, readBefore, sortApplied, sweptFolderEntryId, tally);
                     }
 
                     object? row = null;
@@ -9213,12 +9210,29 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// Ends the reading of a folder whose time is up. Newest first, what was read is whole from the oldest of it on, as at the
+        /// cap. Some mails of an unsorted table say nothing about which are missing: that folder was not read.
+        /// </summary>
+        private static SweepOutcome StopInTime(List<ComMailBrief> results, int readBefore, bool sorted, string? folderEntryId, SweepTally tally)
+        {
+            if (sorted && folderEntryId != null)
+            {
+                tally.StoppedInTime.Add(folderEntryId);
+                return SweepOutcome.OutOfTime;
+            }
+
+            results.RemoveRange(readBefore, results.Count - readBefore);
+            return SweepOutcome.Failed;
+        }
+
         /// <param name="folderPathHint">
         /// The containing folder as every tool prints one - store-relative names joined by <c>/</c> - when
         /// the caller's walk knows it already (a sweep, a scan): one value per folder, never a read per
         /// item. Without it the snapshot reads the parent's <c>FolderPath</c>, but only where it reads the
         /// parent anyway (the conversation walk), so a sweep's per-item cost is unchanged.
         /// </param>
+        /// <param name="receivedHint">The time to give a draft, which was never received.</param>
         private ComMailBrief SnapshotBrief(
             dynamic ns,
             object itemObject,
@@ -9229,7 +9243,8 @@ namespace OutlookAI.Core.Com
             string? storeIdHint = null,
             SweepTally? bodyBudget = null,
             string? folderEntryIdHint = null,
-            string? folderPathHint = null)
+            string? folderPathHint = null,
+            DateTime? receivedHint = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -9250,7 +9265,7 @@ namespace OutlookAI.Core.Com
             // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
             bool subjectRead = TryReadString(() => (string?)item.Subject, out string? subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
+            DateTime? received = receivedHint ?? TryGetDateTime(() => (DateTime)item.ReceivedTime);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
             bool? isRead = null;

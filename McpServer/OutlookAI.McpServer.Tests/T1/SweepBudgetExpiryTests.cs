@@ -146,7 +146,7 @@ public sealed class SweepBudgetExpiryTests
         // would otherwise read its own zero coverage as "nothing was there" rather than as
         // "we ran out of time before reaching you".
         SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, ExpiredSweep(), store: "unvisited-store");
+        MailService.ApplySweepCounters(info, ExpiredSweep(), store: new("unvisited-store"));
 
         Assert.True(info.SweepBudgetExpired);
         Assert.Equal(0, info.FoldersSwept);

@@ -1382,7 +1382,7 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                (ComMoveItemResult? moved, string? comError) = _gateway.Run(
+                (ComMoveItemResult? moved, string? comError) = RunChange(
                     s =>
                 {
                     ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e);
@@ -1400,8 +1400,7 @@ namespace OutlookAI.Core.Services
 
                     return (r, e);
                 },
-                    itemBudgetMs,
-                    allowConnectFloor: true);
+                    itemBudgetMs);
 
                 if (moved == null)
                 {

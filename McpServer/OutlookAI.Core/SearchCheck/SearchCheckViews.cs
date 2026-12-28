@@ -16,8 +16,8 @@ namespace OutlookAI.Core.SearchCheck
         public string Message { get; set; } = string.Empty;
 
         /// <summary>
-        /// Seconds after which a difference that still stands is final, while Windows Search is idle and may not have
-        /// heard of the latest changes yet. Absent when nothing is waited for.
+        /// Seconds after which to look again, while Windows Search is idle and may not have heard of the latest changes yet:
+        /// first when it has as a rule, then when a difference that still stands is final. Absent when nothing is waited for.
         /// </summary>
         public int? AskAgainInSeconds { get; set; }
 
@@ -55,8 +55,8 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Seconds without any progress while it had work, over the looks this server took.</summary>
         public long? SecondsWithoutProgress { get; set; }
 
-        /// <summary>The longest one item can keep the indexer busy, in seconds; without progress for longer than this, it is stuck.</summary>
-        public long? PatienceSeconds { get; set; }
+        /// <summary>Beside <see cref="SecondsWithoutProgress"/>: when that is past this, Windows Search counts as stuck.</summary>
+        public long? StuckAfterSeconds { get; set; }
 
         /// <summary>Why it did not answer.</summary>
         public string? Error { get; set; }

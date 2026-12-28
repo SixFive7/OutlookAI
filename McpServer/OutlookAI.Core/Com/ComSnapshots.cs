@@ -740,7 +740,7 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComSearchFields
     {
-        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the three has a default.</summary>
+        /// <summary>Creates the snapshot. Whether it is whole is always said, so none of the four has a default.</summary>
         public ComSearchFields(
             IReadOnlyList<string>? senderNames,
             IReadOnlyList<string>? senderAddresses,
@@ -748,10 +748,12 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? recipientAddresses,
             IReadOnlyList<string>? others,
             bool recipientsComplete,
+            bool recipientAddressesKnown,
             bool attachmentsComplete,
             bool othersComplete)
         {
             RecipientsComplete = recipientsComplete;
+            RecipientAddressesKnown = recipientAddressesKnown;
             AttachmentsComplete = attachmentsComplete;
             OthersComplete = othersComplete;
             SenderNames = senderNames ?? Array.Empty<string>();
@@ -776,11 +778,15 @@ namespace OutlookAI.Core.Com
         /// <summary>Attachment names, categories, a meeting's place and a flagged mail's to-do title.</summary>
         public IReadOnlyList<string> Others { get; }
 
-        /// <summary>
-        /// Whether these are all the names in To, Cc and Bcc, and all the addresses Outlook has for them. A bounce, a mail in
-        /// the Outbox and an Exchange recipient can have a name here and no address.
-        /// </summary>
+        /// <summary>Whether these are all the names in To, Cc and Bcc.</summary>
         public bool RecipientsComplete { get; }
+
+        /// <summary>
+        /// Whether everybody among them who has an address is in <see cref="RecipientAddresses"/>. A bounce and the table of the
+        /// Outbox and Drafts show names alone, and for an Exchange recipient Outlook can lack the address a person knows. A name
+        /// in a draft that was not resolved yet has no address, which is known.
+        /// </summary>
+        public bool RecipientAddressesKnown { get; }
 
         /// <summary>Whether <see cref="Others"/> has the name of every attachment.</summary>
         public bool AttachmentsComplete { get; }

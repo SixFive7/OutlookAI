@@ -235,12 +235,12 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         DateTime sinceUtc,
         int perFolderCap,
         bool includeBodies,
-        string? onlyStoreEntryId,
+        SweptStore? onlyStore,
         bool includeSubfolders = true,
         IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
         int timeBudgetMs = 0,
         string? folderEntryId = null)
-        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStoreEntryId, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
+        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
 
     /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
@@ -295,13 +295,22 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     /// <inheritdoc/>
     public ComConnectionModes ReadConnectionModes() => _inner.ReadConnectionModes();
 
-    /// <inheritdoc/>
-    public ComFolderCounts CountFolders(string storeEntryId, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail)
-        => _inner.CountFolders(storeEntryId, folderEntryId, includeSubfolders, maxFolders, untilMail);
+    /// <inheritdoc />
+    public int CountStores() => _inner.CountStores();
 
     /// <inheritdoc/>
-    public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
-        => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows, maxRows);
+    public ComFolderCounts CountFolders(
+        string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs)
+        => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
+
+    /// <inheritdoc/>
+    public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
+        => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ComMailBrief> ReadDrafts(
+        string folderEntryId, string storeEntryId, string storeName, string? folderPath, IReadOnlyList<string> entryIds)
+        => _inner.ReadDrafts(folderEntryId, storeEntryId, storeName, folderPath, entryIds);
 
     // ---------------------------------------------------------------- writes: checked first
 

@@ -20,6 +20,12 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(40);
 
+        /// <summary>
+        /// After how long it is worth looking again: the longest wait that was measured, 16.8 s, rounded up. A difference
+        /// that is only on its way is gone by then as a rule; one that is not is final after <see cref="AnnouncementTime"/>.
+        /// </summary>
+        public static readonly TimeSpan LongestAnnouncementSeen = TimeSpan.FromSeconds(20);
+
         private readonly object _lock = new object();
         private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);
 
@@ -52,6 +58,17 @@ namespace OutlookAI.Core.SearchCheck
 
                 return nowUtc - seen.SinceUtc;
             }
+        }
+
+        /// <summary>
+        /// For a difference that has stood for <paramref name="stood"/> with Windows Search idle, and not long enough to be
+        /// final: in how many seconds to look again, and whether one that still stands then is final. The first time is when
+        /// Windows Search has heard of the change as a rule, so that nobody waits for the last word who need not.
+        /// </summary>
+        public static (int Seconds, bool Final) NextLook(TimeSpan stood)
+        {
+            bool final = stood >= LongestAnnouncementSeen;
+            return ((int)Math.Ceiling(((final ? AnnouncementTime : LongestAnnouncementSeen) - stood).TotalSeconds), final);
         }
 
         /// <summary>Lets every difference begin anew: Windows Search was restarted, and is told again what it had been told before.</summary>

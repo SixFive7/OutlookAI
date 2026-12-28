@@ -13,16 +13,16 @@ namespace OutlookAI.Core.Services
     public sealed partial class MailService
     {
         /// <summary>
-        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened); null when it does not say
-        /// so of every folder.
+        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened), without "Sync Issues", which no
+        /// search covers; null when it does not say so of every folder.
         /// </summary>
-        internal long? CountMails(string storeEntryId)
+        internal long? CountMails(ComStoreDetail store)
         {
             try
             {
-                ComFolderCounts counted = _gateway.Run(s =>
-                    s.CountFolders(storeEntryId, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false));
-                List<ComFolderCount> forMail = counted.Folders.Where(f => f.IsMailFolder).ToList();
+                ComFolderCounts counted = _gateway.Run(s => s.CountFolders(
+                    store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0));
+                List<ComFolderCount> forMail = counted.Folders.Where(f => f.IsMailFolder && !f.IsSyncIssues).ToList();
                 return counted.AllRead && forMail.All(f => f.Items.HasValue) ? forMail.Sum(f => f.Items) : null;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

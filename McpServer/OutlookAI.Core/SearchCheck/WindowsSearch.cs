@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
-using Microsoft.Win32;
 
+using OutlookAI.Core.Services;
 using OutlookAI.Testbed.SearchScope;
 
 namespace OutlookAI.Core.SearchCheck
@@ -9,13 +9,13 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>What Windows Search is doing, for the search check.</summary>
     public enum WindowsSearchCondition
     {
-        /// <summary>It does not answer: the service is off, disabled or hung.</summary>
+        /// <summary>It runs, and did not say in time what it is doing: a busy PC is late, and so is a hung service.</summary>
         NoAnswer = 0,
 
-        /// <summary>It answers and is paused until somebody or something else lets it go on, or it is shutting down.</summary>
+        /// <summary>Its service does not run, or it is paused until somebody or something else lets it go on, or it is shutting down.</summary>
         Stopped = 1,
 
-        /// <summary>It has work, and nothing has moved for longer than one item can take it.</summary>
+        /// <summary>It has work, and nothing has moved for eight minutes (<see cref="WindowsSearchWatch.StuckAfter"/>).</summary>
         Stuck = 2,
 
         /// <summary>It is working, or has work waiting.</summary>
@@ -28,6 +28,9 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One look at Windows Search: what its catalog says of itself (ISearchCatalogManager).</summary>
     public sealed class WindowsSearchReading
     {
+        /// <summary>False when the service does not run. Then nothing else was asked.</summary>
+        public bool Running { get; set; } = true;
+
         /// <summary>CatalogStatus (SearchAPI.h); null when Windows Search did not answer.</summary>
         public int? Status { get; set; }
 
@@ -40,19 +43,13 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Items waiting: found by a crawl, announced by a program such as Outlook, and announced as urgent.</summary>
         public long Waiting { get; set; }
 
-        /// <summary>
-        /// The longest one item can keep the indexer busy, by its own settings (<see cref="LiveWindowsSearch.PatienceOf"/>).
-        /// Null when they do not read.
-        /// </summary>
-        public TimeSpan? Patience { get; set; }
-
         /// <summary>Why it did not answer; null when it did.</summary>
         public string? Error { get; set; }
 
         /// <summary>The status by its SearchAPI.h name, in lower case.</summary>
         public string StatusName => Status switch
         {
-            null => "noAnswer",
+            null => Running ? "noAnswer" : "notRunning",
             0 => "idle",
             1 => "paused",
             2 => "recovering",
@@ -92,6 +89,12 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>Windows Search as the check asks it. Read-only and without administrator rights.</summary>
     public interface IWindowsSearch
     {
+        /// <summary>
+        /// Whether its service runs; null when that does not read. Asked before anything else, because asking the catalog
+        /// starts a stopped service within a second (measured 2026-12-28).
+        /// </summary>
+        bool? IsRunning();
+
         /// <summary>One look at its catalog. Never throws: a failure is the reading's <see cref="WindowsSearchReading.Error"/>.</summary>
         WindowsSearchReading Read();
 
@@ -103,8 +106,20 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class LiveWindowsSearch : IWindowsSearch
     {
         /// <inheritdoc />
+        public bool? IsRunning()
+        {
+            // The service is this program and nothing else. outlook_health's own problem goes by it too.
+            return HealthReporting.TryIsProcessRunning("SearchIndexer");
+        }
+
+        /// <inheritdoc />
         public WindowsSearchReading Read()
         {
+            if (IsRunning() == false)
+            {
+                return new WindowsSearchReading { Running = false };
+            }
+
             CatalogCounters counters;
             try
             {
@@ -121,38 +136,7 @@ namespace OutlookAI.Core.SearchCheck
                 PausedReason = counters.PausedReason,
                 ItemsInIndex = counters.NumberOfItems,
                 Waiting = (long)counters.IncrementalCount + counters.NotificationQueue + counters.HighPriorityQueue,
-                Patience = ReadPatience(),
             };
-        }
-
-        /// <summary>
-        /// The indexer's settings, from the registry: ISearchManager's own two timeouts answered 0 on the one PC they
-        /// were read on (2026-12-26), where the registry holds the values it works by.
-        /// </summary>
-        private static TimeSpan? ReadPatience()
-        {
-            try
-            {
-                using RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows Search\Gathering Manager", writable: false);
-                return PatienceOf(key?.GetValue("RetryLimit"), key?.GetValue("RetryIntervalSeconds"), key?.GetValue("FilterHostProcessTimeout"));
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Without it nothing is called stuck; the rest of the reading stands.
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// Every try the indexer gives an item, each taking all the time a filter process gets (in milliseconds) and
-        /// followed by the wait before the next: 4 times 120 + 120 seconds, 16 minutes, as Windows 11 comes. Null when
-        /// a setting is missing. Pure; internal so T1 can hand it values.
-        /// </summary>
-        internal static TimeSpan? PatienceOf(object? tries, object? secondsBetweenTries, object? filterMilliseconds)
-        {
-            return tries is int limit && limit > 0 && secondsBetweenTries is int wait && wait >= 0 && filterMilliseconds is int filter && filter > 0
-                ? TimeSpan.FromTicks(limit * (TimeSpan.FromSeconds(wait) + TimeSpan.FromMilliseconds(filter)).Ticks)
-                : (TimeSpan?)null;
         }
 
         /// <inheritdoc />
@@ -177,6 +161,13 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public sealed class WindowsSearchWatch
     {
+        /// <summary>
+        /// Without any movement for longer than this while it has work, Windows Search is stuck. Measured on 2026-12-28 by
+        /// freezing the programs that read mail for it (Docs/magic-numbers.md): it ends or replaces a frozen one by itself and goes on,
+        /// and with every one of them frozen, one after another, nothing moved for 6.5 minutes at the longest.
+        /// </summary>
+        public static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(8);
+
         private readonly object _lock = new object();
         private WindowsSearchReading? _last;
         private long _lastMails;
@@ -226,14 +217,18 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// What one reading says, given how long nothing has moved. Stuck needs the indexer's own patience to have
-        /// passed: it gives up on an item after that long, so a longer standstill is not one hard item. Pure.
+        /// What one reading says, given how long nothing has moved (<see cref="StuckAfter"/>). Pure.
         /// </summary>
         public static WindowsSearchCondition ConditionOf(WindowsSearchReading reading, TimeSpan withoutProgress)
         {
             if (reading == null)
             {
                 throw new ArgumentNullException(nameof(reading));
+            }
+
+            if (!reading.Running)
+            {
+                return WindowsSearchCondition.Stopped;
             }
 
             if (reading.Status == null)
@@ -251,7 +246,7 @@ namespace OutlookAI.Core.SearchCheck
                 return WindowsSearchCondition.Done;
             }
 
-            return reading.Status != 1 && reading.Patience.HasValue && withoutProgress > reading.Patience.Value
+            return reading.Status != 1 && withoutProgress > StuckAfter
                 ? WindowsSearchCondition.Stuck
                 : WindowsSearchCondition.Working;
         }

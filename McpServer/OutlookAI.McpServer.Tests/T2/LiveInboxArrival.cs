@@ -91,7 +91,7 @@ internal static class LiveInboxArrival
                 sentUtc.AddMinutes(-WindowLeadMinutes),
                 perFolderCap: PerFolderCap,
                 includeBodies: false,
-                onlyStoreEntryId: hubStoreId);
+                onlyStore: new(hubStoreId));
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
                 i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)

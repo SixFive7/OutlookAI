@@ -169,6 +169,13 @@ public sealed class NewMailFieldsTests
         Assert.Equal(new[] { "dave@example.com" }, fields.RecipientAddresses);
         Assert.True(MayMatch(Mail(fields), to: "frank@example.com"));
         Assert.False(MayMatch(Mail(fields), to: "frankfurt"));
+
+        // Nobody was found yet for a name in a draft: it has no address, which is certain. One Outlook refuses to give is not.
+        ComSearchFields draft = Read(new FakeNewMail { Recipients = FakeOutlookList.Of(outside, new FakeOutlookRecipient("Gina", null)) });
+        Assert.False(MayMatch(Mail(draft), to: "gina@example.com"));
+        ComSearchFields refused = Read(new FakeNewMail { Recipients = FakeOutlookList.Of(outside, new FakeRecipientWithoutAddress("Hal")) });
+        Assert.True(MayMatch(Mail(refused), to: "hal@example.com"));
+        Assert.Equal((true, true), (draft.RecipientsComplete, refused.RecipientsComplete));
     }
 
     [Fact]
@@ -193,7 +200,7 @@ public sealed class NewMailFieldsTests
     // ------------------------------------------------------------------ what a search makes of it
 
     private static ComSearchFields Fields(bool recipients = true, bool attachments = true, bool others = true) => new(
-        new[] { "Bob" }, new[] { "bob@example.com" }, new[] { "Dave" }, new[] { "dave@example.com" }, null, recipients, attachments, others);
+        new[] { "Bob" }, new[] { "bob@example.com" }, new[] { "Dave" }, new[] { "dave@example.com" }, null, recipients, recipientAddressesKnown: true, attachments, others);
 
     [Fact]
     public void AWordTheMailDoesNotShow_IsInDoubt_OnlyWhereItCouldStandInWhatWasNotRead()
@@ -231,7 +238,7 @@ public sealed class NewMailFieldsTests
 
         // A sender known by name alone, as in Exchange where Outlook gives no SMTP address.
         ComSearchFields byName = new(
-            new[] { "Bob" }, null, null, null, null, recipientsComplete: true, attachmentsComplete: true, othersComplete: true);
+            new[] { "Bob" }, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true);
         ComMailBrief inside = Mail(byName, senderAddress: "/o=Example/cn=bob");
         Assert.True(MayMatch(inside, from: "bob@example.com"));
         Assert.True(MayMatch(inside, query: "bob@example.com"));
@@ -260,6 +267,52 @@ public sealed class NewMailFieldsTests
         world.Index(inbox, mail);
         using MailService later = world.Service();
         Assert.NotNull(later.Search(request));
+    }
+
+    /// <summary>
+    /// The table of Drafts shows names alone, so a draft is opened where an address is asked for. What it says itself is certain,
+    /// also of a name nobody was found for yet.
+    /// </summary>
+    [Theory]
+    [InlineData("dave@example.com", 1)]
+    [InlineData(null, 0)]
+    public void ADraftIsOpened_WhereAnAddressIsAskedFor(string? address, int hits)
+    {
+        static ComSearchFields To(string? address, bool known) => new(
+            null, null, new[] { "Dave" }, address == null ? null : new[] { address }, null,
+            recipientsComplete: true, recipientAddressesKnown: known, attachmentsComplete: true, othersComplete: true);
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        world.Put(drafts, "Offer", fields: To(null, known: false), wholeFields: To(address, known: true));
+        using MailService service = world.Service();
+
+        Assert.Equal(hits, service.Search(new SearchRequest { To = "dave@example.com", FolderId = drafts.Id, Top = 25 }).Hits.Count);
+        Assert.Equal(new[] { "Offer" }, world.Opened);
+    }
+
+    /// <summary>
+    /// A draft to more people than are read stays in doubt after it was opened. It is not asked about for ever: once the index
+    /// has had its time, the search goes by that for this draft, and for the others by what Outlook showed.
+    /// </summary>
+    [Fact]
+    public void ADraftThatStaysInDoubt_GoesByTheIndexInTheEnd_AndItAlone()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        SearchWorld.Mail toMany = world.Put(drafts, "Minutes", Noon, fields: Fields(recipients: false), wholeFields: Fields(recipients: false));
+        SearchWorld.Mail other = world.Put(drafts, "Offer", Noon.AddMinutes(-1), whole: "with the invoice");
+
+        // The index has both from before their last change, and the word was written since.
+        world.Index(drafts, toMany with { ReceivedUtc = Noon.AddHours(-1) });
+        world.Index(drafts, other with { ReceivedUtc = Noon.AddHours(-1), Whole = "without it" });
+        using MailService service = world.Service();
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("newMailNotRead", "Drafts"), (refusal.Reason, refusal.Folder));
+
+        world.Now += DifferenceWatch.AnnouncementTime;
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "Offer" }, Subjects(answer));
+        Assert.Equal(SearchRefusalTexts.SearchedAsTheyWere(1, "Drafts", "alice@example.com"), Assert.Single(answer.Advice!));
     }
 
     /// <summary>

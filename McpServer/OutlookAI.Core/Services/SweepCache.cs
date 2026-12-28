@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
@@ -10,8 +11,7 @@ namespace OutlookAI.Core.Services
     /// Short-lived cache for freshness gap-sweep results (D34): since the sweep is
     /// ALWAYS on (the fast/fresh mode split was dropped), rapid-fire iterative searches
     /// would otherwise pay a COM sweep per call. Entries are keyed on the sweep window
-    /// base (the index frontier minus the safety margin) plus the store scope (the store's
-    /// entry id everywhere here: two stores can carry one name) plus the
+    /// base (the index frontier minus the safety margin) plus the store scope plus the
     /// SWEPT FOLDER SET, so a cached sweep is reused only while the frontier has not
     /// advanced and only for a request whose coverage it actually satisfies; entries
     /// expire after <see cref="DefaultTimeToLive"/> (~10 s, T1-pinned). Swept items are
@@ -57,7 +57,7 @@ namespace OutlookAI.Core.Services
             public CachedSweep(
                 ComSweepResult result,
                 DateTime baseGapStartUtc,
-                string? store,
+                SweptStore? store,
                 string? folder,
                 bool includeSubfolders,
                 DateTime fetchedAtUtc,
@@ -115,7 +115,7 @@ namespace OutlookAI.Core.Services
             }
 
             /// <summary>Store the sweep was scoped to (null = all stores).</summary>
-            public string? Store { get; }
+            public SweptStore? Store { get; }
 
             /// <summary>
             /// Folder subtree the sweep was scoped to (null = the default folder set of
@@ -135,6 +135,12 @@ namespace OutlookAI.Core.Services
 
             /// <summary>Wall-clock cost of the original sweep.</summary>
             public long ElapsedMs { get; }
+
+            /// <summary>
+            /// Outlook's numbers per folder, taken right after it and used again with it: only the two together say whether a
+            /// folder's mail comes out.
+            /// </summary>
+            internal CountedFolders Counted { get; } = new CountedFolders();
         }
 
         /// <summary>
@@ -158,7 +164,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool TryGet(
             DateTime baseGapStartUtc,
-            string? store,
+            SweptStore? store,
             string? folder,
             bool includeSubfolders,
             DateTime nowUtc,
@@ -184,12 +190,12 @@ namespace OutlookAI.Core.Services
                 // usable when it swept that store from the same instant, whatever windows it
                 // used for the others. A sweep that ran out of time, or met a store whose id did
                 // not read, says nothing of a store it does not list.
-                if (store != null && store.Length > 0 && folder == null
+                if (store != null && folder == null
                     && _entries.TryGetValue(KeyFor(null, null, includeSubfolders), out CachedSweep? broad)
                     && broad != null
                     && IsFresh(broad, nowUtc)
-                    && broad.WindowFor(store) == baseGapStartUtc
-                    && broad.Result.PerStore.Any(s => string.Equals(s.StoreEntryId, store, StringComparison.OrdinalIgnoreCase)))
+                    && broad.WindowFor(store.EntryId) == baseGapStartUtc
+                    && broad.Result.PerStore.Any(s => store.Is(s.StoreEntryId)))
                 {
                     cached = broad;
                     return true;
@@ -200,10 +206,10 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Records a completed live sweep (overwrites the scope's previous entry).</summary>
-        public void Store(
+        /// <summary>Records a completed live sweep (overwrites the scope's previous entry). Null when nothing is kept.</summary>
+        public CachedSweep? Store(
             DateTime baseGapStartUtc,
-            string? store,
+            SweptStore? store,
             string? folder,
             bool includeSubfolders,
             ComSweepResult result,
@@ -218,13 +224,13 @@ namespace OutlookAI.Core.Services
 
             if (_timeToLive <= TimeSpan.Zero)
             {
-                return; // Cache disabled (test injection).
+                return null; // Cache disabled (test injection).
             }
 
             lock (_lock)
             {
                 Prune(nowUtc);
-                _entries[KeyFor(store, folder, includeSubfolders)] = new CachedSweep(
+                return _entries[KeyFor(store, folder, includeSubfolders)] = new CachedSweep(
                     result, baseGapStartUtc, store, folder, includeSubfolders, nowUtc, elapsedMs, perStoreBaseUtc);
             }
         }
@@ -245,10 +251,10 @@ namespace OutlookAI.Core.Services
         /// answer a RECURSIVE query - it would report one folder of coverage as a whole
         /// subtree's worth (v3.MD constraint C6).
         /// </summary>
-        private static string KeyFor(string? store, string? folder, bool includeSubfolders)
+        private static string KeyFor(SweptStore? store, string? folder, bool includeSubfolders)
         {
             // Every store is not the same as a store whose id did not read, which is empty and is swept by nothing.
-            return (store ?? "*") + "\u001F" + (folder ?? string.Empty)
+            return (store?.EntryId ?? "*") + "\u001F" + (folder ?? string.Empty)
                 + "\u001F" + (includeSubfolders ? "1" : "0");
         }
 

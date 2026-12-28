@@ -145,7 +145,7 @@ public sealed class FolderWalkReportingTests
         // how a counter leaks across accounts. A SCOPED sweep never reaches an unnameable
         // store at all, so a non-zero count can only have come from the wider one.
         SweepInfo info = new SweepInfo { Performed = true };
-        MailService.ApplySweepCounters(info, SweepWithUnnamedStore(), store: NamedStore);
+        MailService.ApplySweepCounters(info, SweepWithUnnamedStore(), store: new(NamedStore));
 
         Assert.Null(info.StoresUnnamed);
     }
