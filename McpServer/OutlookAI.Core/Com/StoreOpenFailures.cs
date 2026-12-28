@@ -58,8 +58,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each: the
-        /// search sweep's, list_folders' and find_folder's <c>storesUnopened</c>.
+        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each:
+        /// list_folders' and find_folder's <c>storesUnopened</c>.
         /// </summary>
         public static string Line(string label, string? failure)
         {

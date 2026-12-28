@@ -1899,42 +1899,26 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? sweptFolders = null,
             int foldersFailed = 0,
             IReadOnlyList<string>? itemCappedFolders = null,
-            bool folderCapReached = false,
-            bool depthLimitReached = false,
-            bool timeBudgetExceeded = false,
             int foldersAbsent = 0,
             IReadOnlyList<ComStoreSweepCounters>? perStore = null,
             int rowsUnreadable = 0,
-            int storesUnnamed = 0,
             IReadOnlyList<string>? itemCappedFoldersUnsorted = null,
-            int bodiesTruncated = 0,
-            bool bodyBudgetExhausted = false,
-            bool sweepBudgetExpired = false,
             int sortRefusedFolders = 0,
-            IReadOnlyList<string>? storesUnopened = null,
             IReadOnlyList<string>? foldersStoppedInTime = null,
             IReadOnlyList<string>? foldersReadWhole = null)
         {
             FoldersReadWhole = foldersReadWhole ?? Array.Empty<string>();
             FoldersStoppedInTime = foldersStoppedInTime ?? Array.Empty<string>();
-            StoresUnopened = storesUnopened ?? Array.Empty<string>();
             SortRefusedFolders = sortRefusedFolders;
-            SweepBudgetExpired = sweepBudgetExpired;
-            BodiesTruncated = bodiesTruncated;
-            BodyBudgetExhausted = bodyBudgetExhausted;
             Items = items;
             FoldersSwept = foldersSwept;
             FoldersSkipped = foldersSkipped;
             SweptFolders = sweptFolders ?? Array.Empty<string>();
             FoldersFailed = foldersFailed;
             ItemCappedFolders = itemCappedFolders ?? Array.Empty<string>();
-            FolderCapReached = folderCapReached;
-            DepthLimitReached = depthLimitReached;
-            TimeBudgetExceeded = timeBudgetExceeded;
             FoldersAbsent = foldersAbsent;
             PerStore = perStore ?? Array.Empty<ComStoreSweepCounters>();
             RowsUnreadable = rowsUnreadable;
-            StoresUnnamed = storesUnnamed;
             ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
         }
 
@@ -1956,29 +1940,6 @@ namespace OutlookAI.Core.Com
         public int SortRefusedFolders { get; }
 
         /// <summary>
-        /// Stores this sweep reached whose display name Outlook would not report, so they
-        /// were swept under a <see cref="StoreNaming"/> label (gap G2).
-        /// <para>
-        /// Before the label existed, such a store was abandoned at the name read: its four
-        /// default folders were added to <see cref="FoldersSkipped"/> and to no per-store
-        /// bucket, so an unscoped search lost that store's fresh mail entirely and the only
-        /// trace was four skips nobody could attribute. It is swept now, which is the
-        /// coverage half; this counter is the reporting half, because a store the caller
-        /// cannot NAME is one it cannot scope a follow-up search to.
-        /// </para>
-        /// </summary>
-        public int StoresUnnamed { get; }
-
-        /// <summary>
-        /// The stores an all-stores sweep could not sweep because they would not open (question 243), each as its
-        /// <see cref="StoreNaming"/> label, a colon and what it answered in words. Their default folders are in
-        /// <see cref="FoldersSkipped"/> and in a <see cref="PerStore"/> entry under the label, so the coverage
-        /// arithmetic still adds up; this list is what lets the answer say which store and why. A scoped sweep
-        /// leaves such a store alone, as it leaves an unnamed one, and lists none.
-        /// </summary>
-        public IReadOnlyList<string> StoresUnopened { get; }
-
-        /// <summary>
         /// The entry ids of the folders that were read from their first item to their last, whenever each was written - the Outbox and
         /// Drafts (<see cref="OutlookComSession.IsReadWhole"/>). An empty one is here too: that it holds nothing is then Outlook's own word.
         /// </summary>
@@ -1989,33 +1950,6 @@ namespace OutlookAI.Core.Com
         /// whole from the oldest of their <see cref="Items"/> on and not before it.
         /// </summary>
         public IReadOnlyList<string> FoldersStoppedInTime { get; }
-
-        /// <summary>
-        /// Items whose <see cref="ComMailBrief.Body"/> was cut to keep this answer inside the
-        /// frame the COM host can send. The whole-sweep total; the per-item flag is
-        /// <see cref="ComMailBrief.BodyTruncated"/> and it is the one that can be attributed.
-        /// <para>
-        /// Deliberately NOT attributed per store, unlike every counter beside it. The budget
-        /// is spent against ONE frame carrying every store the sweep visited, so an item cut
-        /// in store B was cut because store A's mail was already in the frame - the loss has
-        /// no single owner. What IS attributable is the per-item flag, and a search goes by
-        /// that one.
-        /// </para>
-        /// </summary>
-        public int BodiesTruncated { get; }
-
-        /// <summary>
-        /// True when the whole-sweep body budget ran out, so items swept AFTER that point
-        /// carry little or none of their body. Distinct from the per-item ceiling, which cuts
-        /// one enormous mail and leaves every other item whole.
-        /// <para>
-        /// It is a separate fact because the remedies differ: a per-item cut means one mail is
-        /// bigger than the sweep will move and the remedy is to read that mail, while an
-        /// exhausted budget means the sweep as a whole carried more text than a frame holds
-        /// and the remedy is a narrower window, store or folder.
-        /// </para>
-        /// </summary>
-        public bool BodyBudgetExhausted { get; }
 
         /// <summary>Items received/sent at or after the sweep start.</summary>
         public IReadOnlyList<ComMailBrief> Items { get; }
@@ -2113,51 +2047,6 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public IReadOnlyList<string> ItemCappedFoldersUnsorted { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's FOLDER cap stopped the subtree walk, so folders
-        /// below the cut-off were never visited (and are therefore not even counted in
-        /// <see cref="FoldersSkipped"/> beyond the first refusal).
-        /// </summary>
-        public bool FolderCapReached { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's subtree walk refused a folder deeper than
-        /// <c>OutlookComSession.FolderWalkDepthGuard</c>. A real tree is a handful of
-        /// levels deep, so this means the tree is pathological (or cyclic) - and the
-        /// guard is what keeps a recursive walk from taking the process down with an
-        /// uncatchable StackOverflowException.
-        /// </summary>
-        public bool DepthLimitReached { get; }
-
-        /// <summary>
-        /// True when the scoped sweep's subtree walk ran out of
-        /// <c>OutlookComSession.ScopedSweepTimeBudgetMs</c>, so the folders it had not
-        /// reached yet were never swept. Reported for the same reason as
-        /// <see cref="FolderCapReached"/>: a bound that stops the walk must never be
-        /// invisible (section-12 no-silent-caps discipline).
-        /// </summary>
-        public bool TimeBudgetExceeded { get; }
-
-        /// <summary>
-        /// True when the WHOLE sweep's own soft budget ran out, so it stopped at a store or
-        /// folder boundary and the folders it had not reached were never swept.
-        /// <para>
-        /// A separate fact from <see cref="TimeBudgetExceeded"/>, which belongs to the
-        /// folder-scoped subtree walk, for the reason the payload's vocabulary always
-        /// splits on: the remedies differ. That one means the SUBTREE is wide - scope
-        /// narrower, or pass <c>include_subfolders: false</c>. This one means the PROFILE is
-        /// big - name a store, or a folder, so the sweep has less ground to cover.
-        /// </para>
-        /// <para>
-        /// The alternative to reporting it is what used to happen: the sweep had no budget
-        /// of its own, the gateway deadline expired instead, the supervisor read that as an
-        /// unresponsive host, killed the child - and every folder already swept was thrown
-        /// away, so a big mailbox lost its whole freshness tier rather than getting a
-        /// partial one.
-        /// </para>
-        /// </summary>
-        public bool SweepBudgetExpired { get; }
     }
 
     /// <summary>
