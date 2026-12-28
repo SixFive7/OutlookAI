@@ -288,10 +288,13 @@ namespace OutlookAI.Core.SearchCheck
                     IReadOnlyList<MissingMailView> mails = worst.Missing?.Missing ?? Array.Empty<MissingMailView>();
                     refusal.Mails = mails.Take(MailsNamed).ToList();
                     refusal.MailsInAll = mails.Count;
-                    refusal.Repair = new SearchFixOffer(remedy.Fix!, folderId: refusal.FolderId);
+                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, folderId: refusal.FolderId);
                     what = "Windows Search cannot read " + Count(mails.Count, "mail") + " in " + Quote(folder!.Path) + " of " + Quote(mailbox.Name)
                         + ", so no search finds " + (mails.Count == 1 ? "it" : "them") + ", Outlook's own included: " + Named(mails) + ".";
-                    help = (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
+                    help = remedy.Fix == null
+                        ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say which folders those are: "
+                            + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
+                        : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
                         + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + AskFirst("repair");
                     break;
                 case SearchVerdict.Stopped:
@@ -446,7 +449,8 @@ namespace OutlookAI.Core.SearchCheck
                 : Join(soFar, "If nothing moves for " + Minutes(judged.Reading.Patience.Value) + ", the next refusal says that it is stuck.");
         }
 
-        private static string Named(IReadOnlyList<MissingMailView> mails)
+        /// <summary>The mails by subject and day, the first <see cref="MailsNamed"/> of them.</summary>
+        internal static string Named(IReadOnlyList<MissingMailView> mails)
         {
             string named = string.Join("; ", mails.Take(MailsNamed).Select(m =>
                 (string.IsNullOrWhiteSpace(m.Subject) ? "a mail without a subject" : Quote(m.Subject!))
@@ -465,23 +469,24 @@ namespace OutlookAI.Core.SearchCheck
 
         private static SearchRefusedException Refuse(SearchRefusal refusal, string what, string? help, string? works)
         {
+            refusal.What = what;
             string? also = refusal.AlsoNotComplete == null ? null : "Not complete either: " + string.Join(", ", refusal.AlsoNotComplete.Select(Quote)) + ".";
             string? again = refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
             return new SearchRefusedException(refusal, Opening + Join(what, again, help, also, works));
         }
 
-        private static string Join(params string?[] sentences)
+        internal static string Join(params string?[] sentences)
         {
             return string.Join(" ", sentences.Where(s => !string.IsNullOrEmpty(s)));
         }
 
-        private static string Sentence(string text)
+        internal static string Sentence(string text)
         {
             string trimmed = text.Trim();
             return trimmed.EndsWith(".", StringComparison.Ordinal) ? trimmed : trimmed + ".";
         }
 
-        private static string Quote(string name)
+        internal static string Quote(string name)
         {
             return "'" + name + "'";
         }
@@ -491,7 +496,7 @@ namespace OutlookAI.Core.SearchCheck
             return number.ToString("N0", CultureInfo.InvariantCulture);
         }
 
-        private static string Count(long number, string unit)
+        internal static string Count(long number, string unit)
         {
             return Number(number) + " " + unit + (number == 1 ? string.Empty : "s");
         }
@@ -501,7 +506,7 @@ namespace OutlookAI.Core.SearchCheck
             return Count((long)Math.Max(1, Math.Round(time.TotalMinutes)), "minute");
         }
 
-        private static string Seconds(int seconds)
+        internal static string Seconds(int seconds)
         {
             return seconds < 120 ? Count(seconds, "second") : Minutes(TimeSpan.FromSeconds(seconds));
         }

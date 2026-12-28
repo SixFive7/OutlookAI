@@ -12,6 +12,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What is wrong, as a word to branch on: a <see cref="SearchRemedies"/> reason or one of <see cref="SearchRefusalTexts"/>'.</summary>
         public string Reason { get; set; } = string.Empty;
 
+        /// <summary>What is wrong, in the words of the message, for a repair that has to say why it does not fit.</summary>
+        internal string What { get; set; } = string.Empty;
+
         /// <summary>The mailbox it is about, by its name in Outlook; null when it is about none in particular.</summary>
         public string? Store { get; set; }
 

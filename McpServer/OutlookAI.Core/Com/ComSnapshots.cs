@@ -494,8 +494,10 @@ namespace OutlookAI.Core.Com
             bool isStoreRoot,
             string? refusedAsTarget,
             bool pathComplete = true,
-            bool pathShared = false)
+            bool pathShared = false,
+            bool? holdsMailToSend = false)
         {
+            HoldsMailToSend = holdsMailToSend;
             PathShared = pathShared;
             EntryId = entryId;
             Name = name;
@@ -564,6 +566,12 @@ namespace OutlookAI.Core.Com
         /// under one path, so an index scope of this folder covers the other's mail too.
         /// </summary>
         public bool PathShared { get; }
+
+        /// <summary>
+        /// True for the Outbox and for Drafts and what lies under it: a mail that a repair moved out of the Outbox would never
+        /// be sent. Null when Outlook would not say which folders those are.
+        /// </summary>
+        public bool? HoldsMailToSend { get; }
     }
 
     /// <summary>

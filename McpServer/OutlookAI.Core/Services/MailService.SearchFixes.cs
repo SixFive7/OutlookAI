@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services.SearchFixes;
 
@@ -50,6 +52,7 @@ namespace OutlookAI.Core.Services
         {
             get => _searchFixes ??= new ISearchFix[]
             {
+                new MoveUnreadableMail(this),
                 // new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;
@@ -264,6 +267,46 @@ namespace OutlookAI.Core.Services
                 ("confirmTokenIgnored", approval.CodeSetAside),
                 ("userDirection", approval.Direction),
             };
+        }
+
+        // ------------------------------------------------------------------ what a repair needs of Outlook
+
+        /// <summary>The folder a repair is asked for, as it stands in Outlook now.</summary>
+        internal ComFolderDetail FolderToRepair(string? folderId)
+        {
+            if (string.IsNullOrWhiteSpace(folderId))
+            {
+                throw new ArgumentException(
+                    "folder_id is required for this repair: the ID of the folder a refused search names (refused.folderId).", "folder_id");
+            }
+
+            return DescribeFolderOrThrow(folderId!, DecodeFolderIdOrThrow(folderId, "folder_id"), "folder_id");
+        }
+
+        /// <summary>The ID of the mailbox a folder stands in.</summary>
+        internal string? StoreIdOfFolder(ComFolderDetail folder) => StoreIdForEntries(folder.StoreEntryId, folder.EntryId);
+
+        /// <summary>
+        /// The ID of <see cref="NotSearchableFolder"/> at the top of the mailbox <paramref name="folder"/> stands in, made when
+        /// it is not there. Outlook compares the name itself, so one written in other letters is that folder too.
+        /// </summary>
+        internal string NotSearchableFolderBeside(ComFolderDetail folder, out bool made)
+        {
+            string top = folder.RootFolderEntryId ?? throw new OperationOutcomeException(
+                Com.MutationOutcome.Unchanged, "Outlook did not say where the top of '" + folder.StoreDisplayName + "' is. Nothing was changed.");
+            string topId = OutlookIds.FolderIdFromEntryId(top) ?? top;
+            (ComFolderDetail? created, string? error) = _gateway.Run(s =>
+            {
+                ComFolderDetail? d = s.TryCreateFolder(top, NotSearchableFolder.Name, out string? e);
+                return (d, e);
+            });
+            made = created != null;
+            if (created != null)
+            {
+                return RecordCreatedFolder(created, topId).FolderId;
+            }
+
+            return ExistingFolderIdOf(error) ?? throw DescribeCreateFolderFailure(error, topId, NotSearchableFolder.Name);
         }
 
         /// <summary>A plan and what lets it be carried out.</summary>
