@@ -64,6 +64,7 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryResolveArchiveFolder),
             nameof(IOutlookSession.TryGetSendableDraftState),
             nameof(IOutlookSession.ReadConnectionModes),
+            nameof(IOutlookSession.CountStores),
             nameof(IOutlookSession.CountFolders),
             nameof(IOutlookSession.ReadFolderRows),
         };

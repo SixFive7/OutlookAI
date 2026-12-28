@@ -428,9 +428,9 @@ namespace OutlookAI.Core.SearchCheck
         private static string? StandingStill(SearchJudgement judged)
         {
             string? soFar = judged.Standstill < TimeSpan.FromMinutes(1) ? null : "Nothing has moved for " + Minutes(judged.Standstill) + ".";
-            return judged.Reading.Patience == null || judged.Reading.PausedBecause != null
+            return judged.Reading.PausedBecause != null
                 ? soFar
-                : Join(soFar, "If nothing moves for " + Minutes(judged.Reading.Patience.Value) + ", the next refusal says that it is stuck.");
+                : Join(soFar, "If nothing moves for " + Minutes(WindowsSearchWatch.StuckAfter) + ", the next refusal says that it is stuck.");
         }
 
         /// <summary>The mails by subject and day, the first <see cref="MailsNamed"/> of them.</summary>

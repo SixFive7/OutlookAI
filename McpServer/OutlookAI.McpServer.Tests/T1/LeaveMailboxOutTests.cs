@@ -155,7 +155,7 @@ public sealed class LeaveMailboxOutTests
         return service;
     }
 
-    private static WindowsSearchReading Paused() => new() { Status = 1, PausedReason = 9, Waiting = 12, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+    private static WindowsSearchReading Paused() => new() { Status = 1, PausedReason = 9, Waiting = 12, ItemsInIndex = 100 };
 
     private static Mailbox Holding(SearchWorld world, Mailbox mailbox)
     {

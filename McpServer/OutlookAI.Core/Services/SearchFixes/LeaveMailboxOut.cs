@@ -63,7 +63,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             MailboxStanding standing = OneToLeaveOut(store, name, request.OtherFixRefused);
             string reason = standing.Remedy!.Reason;
-            long? mails = standing.Compared.Folders.Count > 0 ? standing.Compared.InOutlook : _service.CountMails(store.StoreId);
+            long? mails = standing.Compared.Folders.Count > 0 ? standing.Compared.InOutlook : _service.CountMails(store);
             return new SearchFixPlan
             {
                 Target = MailService.StoreIdOf(store)!,

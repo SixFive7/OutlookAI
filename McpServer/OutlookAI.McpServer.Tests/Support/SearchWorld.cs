@@ -171,10 +171,10 @@ internal sealed class SearchWorld
     /// <summary>The search statements, as they were sent.</summary>
     internal List<string> Searched { get; } = new();
 
-    internal static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+    internal static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };
 
     internal static WindowsSearchReading Working(long waiting = 1350) =>
-        new() { Status = 5, Waiting = waiting, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+        new() { Status = 5, Waiting = waiting, ItemsInIndex = 100 };
 
     internal int Times(string step) => Steps.GetValueOrDefault(step);
 
@@ -335,6 +335,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetStoreDetails), _ => OutlookIsGone
                 ? throw new OutlookUnavailableException("Outlook is not running and could not be started.")
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
+            s.Answering(nameof(IOutlookSession.CountStores), _ => _mailboxes.Count);
             s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
             {
@@ -345,11 +346,11 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move(args!));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
                 _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
-            s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[1], (bool)args[2]!, (bool)args[4]!));
-            s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!, (int)args[3]!));
+            s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
+            s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(
                 (DateTime)args![0]!, (int)args[1]!, (string?)args[3], (bool)args[5]!, (IReadOnlyDictionary<string, DateTime>?)args[6], (string?)args[8]));
-            s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? throw new InvalidOperationException("This profile has no Exchange account."));
+            s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
     }
 
@@ -371,13 +372,13 @@ internal sealed class SearchWorld
             allRead: true, mailFound: first >= 0);
     }
 
-    private ComFolderRows Rows(string folderEntryId, int skip, int most)
+    private ComFolderRows Rows(string folderEntryId, int skip)
     {
         Step("mails");
         List<Mail> mails = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId).InOutlook;
         return new ComFolderRows(
-            mails.Skip(skip).Take(most).Select(m => new ComFolderRow(m.EntryId, m.Subject, "IPM.Note", m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
-            mails.Count > skip + most);
+            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, "IPM.Note", m.Size, m.ReceivedUtc, m.ReceivedUtc)).ToList(),
+            more: false);
     }
 
     /// <summary>A folder at the top of a mailbox: made, or the id of the one that is there. The last argument is the reason, as in the session.</summary>
@@ -469,6 +470,8 @@ internal sealed class SearchWorld
         private readonly SearchWorld _world;
 
         internal Indexer(SearchWorld world) => _world = world;
+
+        public bool? IsRunning() => _world.Windows.Running;
 
         public WindowsSearchReading Read() => _world.Windows;
 

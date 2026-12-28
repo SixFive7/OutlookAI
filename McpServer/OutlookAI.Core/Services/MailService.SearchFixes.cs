@@ -290,12 +290,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>The account whose mail lands in this mailbox; null for one that is no account's own, as a shared mailbox is.</summary>
-        internal ComAccountConnection? AccountOf(ComStoreDetail store) => AccountOf(store, _gateway.Run(s => s.ReadConnectionModes()));
-
-        private static ComAccountConnection? AccountOf(ComStoreDetail store, ComConnectionModes? connection)
-        {
-            return connection?.Accounts.FirstOrDefault(a => string.Equals(a.DeliveryStoreEntryId, store.StoreId, StringComparison.OrdinalIgnoreCase));
-        }
+        internal ComAccountConnection? AccountOf(ComStoreDetail store) => _gateway.Run(s => s.ReadConnectionModes()).AccountOf(store.StoreId);
 
         /// <summary>The ID of the mailbox a folder stands in.</summary>
         internal string? StoreIdOfFolder(ComFolderDetail folder) => StoreIdForEntries(folder.StoreEntryId, folder.EntryId);

@@ -8279,7 +8279,8 @@ namespace OutlookAI.Core.Services
         /// listing of the index's store roots (<see cref="IndexSearchService.ListStoreRoots"/>),
         /// cached for <see cref="StoreDetailsCacheTtl"/> like the store list itself; a failed build
         /// is not retried for <see cref="StoreIndexMapRetryInterval"/>, so a wedged Outlook or a slow
-        /// indexer costs one attempt a minute rather than one per call. <paramref name="comBudgetMs"/>
+        /// indexer costs one attempt a minute rather than one per call - unless the caller has to have the map and says
+        /// <paramref name="retryNow"/>, as the search check does, which decides nothing without one. <paramref name="comBudgetMs"/>
         /// bounds the COM calls when the caller has a budget of its own - outlook_health, which
         /// must report a slow Outlook rather than join it.
         /// <para>
@@ -8289,7 +8290,7 @@ namespace OutlookAI.Core.Services
         /// as before; so are stores the map cannot speak for (<see cref="DecideStoreName"/>).
         /// </para>
         /// </summary>
-        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null)
+        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null, bool retryNow = false)
         {
             lock (_catalogLock)
             {
@@ -8298,7 +8299,7 @@ namespace OutlookAI.Core.Services
                     return _storeIndexMap;
                 }
 
-                if (MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
+                if (!retryNow && MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
                 {
                     return null;
                 }

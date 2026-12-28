@@ -27,9 +27,9 @@ public sealed class SearchRefusalTextsTests
     private static WindowsSearchReading Reading(WindowsSearchCondition windows) => windows switch
     {
         WindowsSearchCondition.NoAnswer => new WindowsSearchReading { Error = "the service is off" },
-        WindowsSearchCondition.Stopped => new WindowsSearchReading { Status = 1, PausedReason = 9, Waiting = 12, Patience = TimeSpan.FromMinutes(16) },
-        WindowsSearchCondition.Done => new WindowsSearchReading { Status = 0, Patience = TimeSpan.FromMinutes(16) },
-        _ => new WindowsSearchReading { Status = 5, Waiting = 1350, Patience = TimeSpan.FromMinutes(16) },
+        WindowsSearchCondition.Stopped => new WindowsSearchReading { Status = 1, PausedReason = 9, Waiting = 12 },
+        WindowsSearchCondition.Done => new WindowsSearchReading { Status = 0 },
+        _ => new WindowsSearchReading { Status = 5, Waiting = 1350 },
     };
 
     private static SearchRefusedException Refusal(WindowsSearchCondition windows, TimeSpan standstill, params MailboxStanding[] mailboxes)

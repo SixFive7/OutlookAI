@@ -273,7 +273,7 @@ public sealed class SearchAnswerOrRefusalTests
         world.Put(inbox, "a mail it has not taken in", Noon.AddDays(-9));
         world.Windows = new WindowsSearchReading
         {
-            Status = status, PausedReason = pausedReason, Waiting = 1069, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16),
+            Status = status, PausedReason = pausedReason, Waiting = 1069, ItemsInIndex = 100,
             Error = status == null ? "the service is off" : null,
         };
         using MailService service = world.Service();

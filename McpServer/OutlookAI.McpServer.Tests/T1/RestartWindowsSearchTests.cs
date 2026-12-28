@@ -100,7 +100,7 @@ public sealed class RestartWindowsSearchTests
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "a mail it has not taken in", Noon.AddDays(-9));
-        world.Windows = new WindowsSearchReading { Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+        world.Windows = new WindowsSearchReading { Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = 100 };
         using MailService service = world.Service();
 
         SearchFixRefusedException refused = NotRestarted(service);
