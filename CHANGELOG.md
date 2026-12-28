@@ -908,7 +908,7 @@ published under the MIT License and stay under it.
   20 seconds after any Outlook start; the server's README and `McpServer/Docs/com-host.md` describe
   the settle wait, the start lock, the limit, the record, the log and the report.
 
-- ✅ **Test runs wait while the PC is 70 % busy or more, and a pause switch holds new ones back.**
+- ✅ **Test runs wait while normal work keeps the PC 70 % busy, and a pause switch holds new ones back.**
   With every testbed machine running at once, the host's 32 logical processors were 82 to 100 % busy:
   the maintainer's own work slowed down, and every run took about twice as long. He decided on
   2026-11-18 (Q195 (e)) that a run starts only while the processors were less than 70 % busy over the
@@ -920,9 +920,14 @@ published under the MIT License and stay under it.
   lease, keeps its place in the queue, sleeps until a file of the testbed changes or 30 seconds pass,
   says what it waits for and since when once a minute, and is listed by `Set-TestbedPause.ps1`.
   A machine another run took in the last two minutes counts at its full size, so the runs that waited
-  do not all start in the second the load dips. The load comes from kernel32's GetSystemTimes, which
-  counts the virtual machines here because Hyper-V runs its root scheduler on this host: it read 83 %
-  where the hypervisor's own counter read 85 %, of which 29 points were the machines'.
+  do not all start in the second the load dips. On 2026-12-28 a program with 18 workers at
+  below-normal priority kept the PC at 99 % for hours, and no test run started, though Windows takes a
+  processor away from such work as soon as anything else wants one. The maintainer decided the same
+  night (question 268) that work at low priority no longer counts. The limit is now on Windows' own
+  counter `% Priority Time`, the time the processors ran threads at normal priority or above: 36 to
+  41 % that night, where the PC was 96 to 99 % busy in all. Every line a waiting run prints, and the
+  status of `Set-TestbedPause.ps1`, give both figures. The counter includes the virtual machines,
+  whose processors run above every program because Hyper-V runs its root scheduler on this host.
 
 - ✅ **The compose measurement also runs the product's own drafting, Outlook's typed text, and cold starts.**
   As the maintainer decided on 2026-11-18, the Q149 suite stays (Q210 (a)) and gains seven cells.
