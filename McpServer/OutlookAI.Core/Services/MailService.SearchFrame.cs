@@ -567,26 +567,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A mailbox that did not open went by its place. Where another stands there now that opens, it is searched like any other,
-        /// so that its mark says nothing any more: the answer says that it is back, unless it is left out by its own id by now.
+        /// A mailbox that did not open goes by its place. Where one stands there now that opens, it is searched like any other and
+        /// the mark goes. The answer says nothing of that: it can be the mailbox that was away, or one that was never away and moved
+        /// up in the list, and nothing tells which.
         /// </summary>
-        private void TakeInWhatOpensAgain(LeftOutHere here, IReadOnlyList<LeftOutMailbox> marks, IReadOnlyList<ComStoreDetail> open, string? onlyStore)
+        private void ForgetPlacesThatOpen(IReadOnlyList<LeftOutMailbox> marks, IReadOnlyList<ComStoreDetail> open)
         {
-            foreach (LeftOutMailbox mark in marks.Where(m => UnopenedMailbox.PlaceOf(m.StoreEntryId) != null))
+            foreach (LeftOutMailbox mark in marks.Where(m =>
+                UnopenedMailbox.PlaceOf(m.StoreEntryId) is int place && open.Any(s => s.ProfilePosition == place && s.OpenFailure == null)))
             {
-                int place = UnopenedMailbox.PlaceOf(mark.StoreEntryId)!.Value;
-                ComStoreDetail? there = open.FirstOrDefault(s => s.ProfilePosition == place && s.OpenFailure == null);
-                if (there != null && marks.Of(there.StoreId) != null)
-                {
-                    LeftOut.TakeBack(mark.StoreEntryId);
-                }
-                else if (there != null && (onlyStore == null || string.Equals(there.StoreId, onlyStore, StringComparison.OrdinalIgnoreCase)))
-                {
-                    here.Back.Add(new LeftOutMailbox
-                    {
-                        StoreEntryId = mark.StoreEntryId, Name = there.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc, UserDirection = mark.UserDirection,
-                    });
-                }
+                LeftOut.TakeBack(mark.StoreEntryId);
             }
         }
 
@@ -610,7 +600,7 @@ namespace OutlookAI.Core.Services
                 scope.StoreEntryId = OrRefuse("Outlook's mailbox of the folder", () => StoreEntryIdOfFolder(scope.FolderEntryId, null, open));
             }
 
-            TakeInWhatOpensAgain(here, marks, open, scope.StoreEntryId);
+            ForgetPlacesThatOpen(marks, open);
             var covered = marks
                 .Select(mark => (Mark: mark, Store: StoreWithEntryId(open, mark.StoreEntryId)))
                 .Where(m => m.Store != null && (scope.StoreEntryId == null || string.Equals(m.Mark.StoreEntryId, scope.StoreEntryId, StringComparison.OrdinalIgnoreCase)))
