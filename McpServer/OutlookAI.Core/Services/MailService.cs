@@ -7804,7 +7804,7 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                note = "Outlook is running but did not say which profile it has open (" + ex.GetType().Name + "); the draft tools "
+                note = "Outlook is running but did not say which profile it has open (" + Com.OutlookBusyException.ShortReason(ex) + "); the draft tools "
                     + "read it again when they compose.";
                 return null;
             }
