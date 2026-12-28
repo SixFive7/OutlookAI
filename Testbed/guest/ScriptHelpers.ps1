@@ -9,6 +9,8 @@
     seventeen copies of one function. Q166 (b) puts them in one file that the scripts which travel
     together dot-source, and Tools/Checks/check-powershell-51.ps1 holds the copies a script that has
     to reach a machine on its own keeps - marked "# travels-alone: <how>" - identical to this file.
+    Such a script keeps copies of what it needs on the machine, and no more: its self-test runs in a
+    whole checkout, and dot-sources this file inside its Invoke-SelfTest.
     Decision 215 (a) put the file in Testbed/guest/, so that every route that carries the guest
     scripts to a test machine - the whole folder, flat, by Testbed/host/Invoke-LiveTierOnGuest.ps1,
     or by hand as Testbed/README.md step 4a stages them - carries it unchanged:
