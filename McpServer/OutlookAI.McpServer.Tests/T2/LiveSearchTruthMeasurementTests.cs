@@ -740,13 +740,16 @@ public sealed partial class LiveSearchTruthMeasurementTests
         _output.WriteLine((_clock.ElapsedMilliseconds / 1000.0).ToString("000.0", CultureInfo.InvariantCulture) + " " + line);
 }
 
-/// <summary>Question 3 last: it ends by throwing the index away.</summary>
+/// <summary>
+/// The questions that only read and search first, so that several can share one run; then 7, which freezes the indexer's
+/// readers and fills the disk; then 3, which ends by throwing the index away.
+/// </summary>
 public sealed class SearchTruthOrder : ITestCaseOrderer
 {
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
         where TTestCase : ITestCase
     {
-        return testCases.OrderBy(c => c.TestMethod.Method.Name.StartsWith("Q3", StringComparison.Ordinal) ? 1 : 0)
+        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" => 2, "Q3" => 3, _ => 1 })
             .ThenBy(c => c.TestMethod.Method.Name, StringComparer.Ordinal);
     }
 }
