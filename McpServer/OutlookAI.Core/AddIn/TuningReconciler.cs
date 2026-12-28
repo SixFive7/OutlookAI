@@ -381,6 +381,23 @@ namespace OutlookAI.Core.AddIn
             return snapshot;
         }
 
+        /// <summary>A group in one line of the window.</summary>
+        public static string DescribeGroup(TuningSnapshot snapshot, string groupId)
+        {
+            List<TuningValueState> all = snapshot.Values.Where(v => v.Entry.GroupId == groupId).ToList();
+            List<TuningValueState> own = all.Where(v => !v.SetByPolicy).ToList();
+            if (own.Count == 0)
+            {
+                return "Your organization sets this, and OutlookAI leaves it alone.";
+            }
+
+            return (own.Any(v => !v.GroupEnabled) ? "OutlookAI does not look after this."
+                    : own.All(v => v.InSync) ? "In place."
+                    : own.Any(v => v.NeedsAdministrator) ? "Windows refused the change."
+                    : "Not in place yet. Apply now sets it.")
+                + (own.Count < all.Count ? " Your organization sets a part of it, and OutlookAI leaves that alone." : string.Empty);
+        }
+
         /// <summary>True while a policy sets the entry's value, or one it is set together with - whoever wrote it. Reads only.</summary>
         public static bool IsSetByPolicy(ITuningStore store, TuningEntry entry)
         {

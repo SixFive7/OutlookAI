@@ -90,7 +90,7 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "kept only partly, by a policy":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
-                world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
+                world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileRegistryEntry>(), 12, 0, false);
                 break;
             case "an IMAP account":
                 mailbox = Holding(world, world.DataFile(Name));

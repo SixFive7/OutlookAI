@@ -133,21 +133,6 @@
   `check-pinned-constants.ps1`. After: nothing, only the check after `stream/v-clean-machine`. Held by: T1 on every
   user of a claim, the audit stress tool, and on a guest the add-in's first run and an update while Outlook starts.
 
-- [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
-  reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
-  profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.
-  Cached Mode and the signatures take the cloud policy first, then the group policy, then the user's own setting;
-  `HealthReporting.cs` leaves the cloud policy out for Outlook's own search, and OutlookAI Settings names no policy
-  there at all. Wanted: one walk over the profile's sections that is told which profile runs, one order for every
-  setting, one strict reader of text in the registry, and `HealthReporting.cs`'s comment that the add-in writes
-  policies put right. Not checked: whether Outlook reads a cloud policy for that search setting.
-  Files: `AccountOfflinePeriodWriter.cs` (moves into the part of Core the add-in may use), `MailboxOfflinePeriods.cs`,
-  `MailService.SearchCheck.cs`, `HealthReporting.cs`, `ProfileAccountEntries.cs`, `TuningReconciler.cs`,
-  `CachedModeSettings.cs`, `OfficeVersions.cs`, `OutlookProfileRegistry.cs`, `OutlookTuningService.cs`. After:
-  `stream/s2-search-check`, `stream/s4-search-refusals` and `stream/w-word-message-page`. Held by: the T1 tests of
-  those classes, new ones with two profiles and with each policy alone and together, and the search check on the
-  Exchange VM.
-
 - [ ] **One copy of code, piece E: the live test mailer's store guard, and one way into a store (Q154).** (1) First,
   and in a commit of its own: `SaveOpenDraft`, and `WorkInOpenDraft` of `stream/e-embedded-objects`, save a draft
   without asking `LiveStoreWriteGuard`, which every other helper asks before it writes. All callers give the test
@@ -195,10 +180,11 @@
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It must first set every
-  account's own offline period to All and turn on its "Download shared folders" box, or Outlook drops that mail from
-  the PC when the policy goes; it refuses until the item on the account's own period, below, is done. His word then
-  adds the button or the start-up step that calls it.
+  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
+  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
+  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
+  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
+  box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
 
 - [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
   and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
@@ -208,17 +194,13 @@
   add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
   measure again.
 
-- [ ] **Let OutlookAI Settings set the offline period of accounts that already exist (Q145 (a)).** Today the setting
-  reaches only accounts added later, and the window tells the user how to change the others in Outlook. The writer is
-  built and measured (`AccountOfflinePeriodWriter`); it has to move into `OutlookAI.Core.AddIn`, the part of Core the
-  add-in may use, here or in piece D above, whichever comes first. Then implement `IAccountOfflinePeriods` with it,
-  set that in `OutlookTuningService.AccountPeriods`, and let the window write every Exchange account of the profile
-  when the user picks a period, saying that Outlook must restart. A shorter period removes older mail from the PC, so
-  the window says that first. The same change turns on an account's "Download shared folders" box (bit 0x800 of the
-  config flags in the account's profile section; read so far, never written), measured on the Exchange VM first, as
-  the period was. The repair of question 260 for a mailbox that is not wholly on the PC, and the removal of the old
-  policy values above, both need this. Done when a period picked in the window is the one Outlook's Account Settings
-  shows after a restart.
+- [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
+  window sets the offline period and the box "Download shared folders" of every Exchange account of the running
+  profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
+  was only read so far. `T2/LiveAccountCachedModeTests` writes both on the test account alone, restarts Outlook, compares
+  its own Account Settings and puts both back: `-VMName OutlookAI-Exchange -FilterSuffix
+  '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
+  still to be measured is gone.
 
 - [ ] **Remove the testbed's .NET 10 checkpoints and the two old clones (Q172).** No branch in use names them any more
   (checked on 2026-12-28). When the release's test runs are over, under each machine's lease: remove

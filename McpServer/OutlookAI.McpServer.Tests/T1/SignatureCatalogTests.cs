@@ -148,11 +148,12 @@ public sealed class SignatureCatalogTests : IDisposable
     }
 
     [Fact]
-    public void DecodeRegistryString_HandlesBothShapes()
+    public void ATextOfTheProfile_InEitherShape_AndNothingElse()
     {
-        Assert.Equal("plain", SignatureCatalog.DecodeRegistryString("plain\0"));
-        Assert.Equal("bin", SignatureCatalog.DecodeRegistryString(Encoding.Unicode.GetBytes("bin\0")));
-        Assert.Null(SignatureCatalog.DecodeRegistryString(null));
-        Assert.Null(SignatureCatalog.DecodeRegistryString(7));
+        Assert.Equal("plain", OutlookProfileRegistry.Text("plain\0"));
+        Assert.Equal("bin", OutlookProfileRegistry.Text(Encoding.Unicode.GetBytes("bin\0")));
+        Assert.Null(OutlookProfileRegistry.Text(null));
+        Assert.Null(OutlookProfileRegistry.Text(7));
+        Assert.Null(OutlookProfileRegistry.Text(new byte[] { 0x62, 0x00, 0x69 }));
     }
 }

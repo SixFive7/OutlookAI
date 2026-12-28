@@ -79,18 +79,13 @@ namespace OutlookAI.Core.Services.SearchFixes
                     + "while the older mail is still missing. " + ByHand);
             }
 
-            AccountOfflinePeriodResult written = AccountOfflinePeriodWriter.Write(_profileOf(running!), address, OfflinePeriods.All.Months, OfflinePeriods.All.Days);
-            switch (written.Outcome)
+            AccountCachedModeResult written = AccountCachedMode.Write(_profileOf(running!), address, OfflinePeriods.All, sharedFolders: null);
+            return written.Outcome switch
             {
-                case AccountOfflinePeriodOutcome.Written:
-                case AccountOfflinePeriodOutcome.AlreadySet:
-                    return Outcome("done", "The account of " + name + " is set to keep all its mail on this PC" + Before(written) + ". The user has to restart Outlook now. " + SearchRefusalTexts.CanRunUnseen + " " + AfterTheRestart);
-                case AccountOfflinePeriodOutcome.HalfWritten:
-                case AccountOfflinePeriodOutcome.ReadBackMismatch:
-                    return Outcome("partly_done", written.Message + " The user should set it in Outlook instead. " + ByHand);
-                default:
-                    throw NotDone(store, "notWritten", written.Message + " " + ByHand);
-            }
+                AccountCachedModeOutcome.NotWritten => throw NotDone(store, "notWritten", written.Message + " " + ByHand),
+                AccountCachedModeOutcome.PartlyWritten => Outcome("partly_done", written.Message + " The user should set it in Outlook instead. " + ByHand),
+                _ => Outcome("done", "The account of " + name + " is set to keep all its mail on this PC" + Before(written) + ". The user has to restart Outlook now. " + SearchRefusalTexts.CanRunUnseen + " " + AfterTheRestart),
+            };
         }
 
         private const string ByHand = "By hand: " + CachedModeSettings.KeepAllMailSteps;
@@ -106,11 +101,9 @@ namespace OutlookAI.Core.Services.SearchFixes
             };
         }
 
-        private static string Before(AccountOfflinePeriodResult written)
+        private static string Before(AccountCachedModeResult written)
         {
-            string? label = written.Outcome == AccountOfflinePeriodOutcome.Written && written.MonthsBefore.HasValue
-                ? AccountOfflinePeriodWriter.LabelOf(written.MonthsBefore.Value, written.DaysBefore ?? 0)
-                : null;
+            string? label = written.Outcome == AccountCachedModeOutcome.Written ? written.Before?.Period?.Label : null;
             return label == null ? string.Empty : " (it was " + label + ")";
         }
 

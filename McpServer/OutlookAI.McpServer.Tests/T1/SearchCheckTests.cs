@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using OutlookAI.ComHost.Protocol;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -805,7 +806,7 @@ public sealed class SearchCheckTests
         Folders = { ["/" + Mail + "/Inbox"] = 3, ["/" + Mail + "/Sales/Inbox"] = 4, ["/" + Mail + "/Sales/2026"] = 2 },
     };
 
-    private static MailboxOfflinePeriods Policy(int months, bool sharedKeptWhole = false) => new(Array.Empty<ProfileSection>(), months, 0, sharedKeptWhole);
+    private static MailboxOfflinePeriods Policy(int months, bool sharedKeptWhole = false) => new(Array.Empty<ProfileRegistryEntry>(), months, 0, sharedKeptWhole);
 
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -1070,17 +1071,17 @@ public sealed class SearchCheckTests
         Assert.All(unknown.CheckSearch().Mailboxes!, m => Assert.Equal("cannotJudge", m.Verdict));
     }
 
-    private static ProfileSection Section(string key, string address, int months, int days) => new(key, new Dictionary<string, object?>
+    private static ProfileRegistryEntry Section(string key, string address, int months, int days) => new(key, new Dictionary<string, object?>
     {
-        [AccountOfflinePeriodWriter.UnicodeValuePrefix + "6641"] = Encoding.Unicode.GetBytes(address + "\0"),
-        [AccountOfflinePeriodWriter.MonthsValueName] = AccountOfflinePeriodWriter.EncodeLong(months),
-        [AccountOfflinePeriodWriter.DaysValueName] = AccountOfflinePeriodWriter.EncodeLong(days),
+        ["001f6641"] = Encoding.Unicode.GetBytes(address + "\0"),
+        [AccountCachedMode.MonthsValueName] = AccountCachedMode.EncodeLong(months),
+        [AccountCachedMode.DaysValueName] = AccountCachedMode.EncodeLong(days),
     });
 
     [Fact]
     public void TheOfflinePeriod_IsTheAccountsOwn_UnlessAPolicySetsOne_AndASharedMailboxFollowsEveryAccount()
     {
-        ProfileSection[] sections = { Section("a", Mail, 0, 0), Section("b", "bob@example.com", 12, 0) };
+        ProfileRegistryEntry[] sections = { Section("a", Mail, 0, 0), Section("b", "bob@example.com", 12, 0) };
         MailboxOfflinePeriods own = new(sections, null, null, sharedKeptWhole: false);
         Assert.True(own.KeepsAllMail(Mail));
         Assert.False(own.KeepsAllMail("bob@example.com"));

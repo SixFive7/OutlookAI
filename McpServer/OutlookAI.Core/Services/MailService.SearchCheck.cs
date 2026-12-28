@@ -39,7 +39,8 @@ namespace OutlookAI.Core.Services
         internal Func<string?, MailboxOfflinePeriods?> ReadOfflinePeriods { get; set; } = MailboxOfflinePeriods.TryRead;
 
         /// <summary>What became of those periods, which a test replaces.</summary>
-        internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } = OfflinePeriodHistory.OfThisPc;
+        internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } =
+            () => new OfflinePeriodHistory(new OfflinePeriodNotes(), OutlookProcesses.StampsInThisSession, DateTime.UtcNow);
 
         /// <summary>The name of the profile Outlook runs with, which need not be the one it starts with by itself.</summary>
         internal string? RunningProfile() => _gateway.Run(s => s.GetProfileName());

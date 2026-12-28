@@ -18,9 +18,10 @@ namespace OutlookAI.TaskPane
     ///   Outlook     - the master switch and the three Outlook tuning groups, plus the restart
     ///                 line. The caching group lists the four Cached Mode settings one per row -
     ///                 what Outlook uses, the value OutlookAI writes (a list to change it), and
-    ///                 the state, "Set by your organization" among them - and says how to set an
-    ///                 existing account's own offline period. Nothing on it needs an
-    ///                 administrator (Q145 (a)).
+    ///                 the state, "Set by your organization" among them. Below them stand the
+    ///                 accounts that exist already, which a choice sets too, in
+    ///                 SettingsDialog.ExistingAccounts.cs. Nothing on it needs an administrator
+    ///                 (Q145 (a)).
     ///   Claude Code - which model requests run on, and the signature a draft gets.
     ///   AI apps     - a switch for the mail server's entry in every AI app RegisterAI knows, and one for
     ///                 whether they ask before its tools (Q246, Q250, Q252), in SettingsDialog.AiApps.cs.
@@ -63,7 +64,8 @@ namespace OutlookAI.TaskPane
     ///     the label, so forgetting to register is not a thing you can do.
     ///
     /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs, the AI apps tab in
-    /// SettingsDialog.AiApps.cs, and the mailboxes left out of searches in SettingsDialog.LeftOut.cs.
+    /// SettingsDialog.AiApps.cs, the mailboxes left out of searches in SettingsDialog.LeftOut.cs, and the accounts that
+    /// exist already in SettingsDialog.ExistingAccounts.cs.
     /// </summary>
     public partial class SettingsDialog : Form
     {
@@ -96,7 +98,6 @@ namespace OutlookAI.TaskPane
         private readonly GroupBox grpSearch;
         private readonly CheckBox chkSearch;
         private readonly Label lblSearchValues;
-        private readonly Label lblSearchWarning;
         private readonly GroupBox grpCaching;
         private readonly CheckBox chkCaching;
 
@@ -108,9 +109,9 @@ namespace OutlookAI.TaskPane
         private readonly Label[] lblCachedModeInEffect;
         private readonly ComboBox[] cmbCachedModeChoice;
         private readonly Label[] lblCachedModeState;
-        private readonly Label lblExistingAccounts;
         private readonly Label lblCachedModeStatus;
-        private readonly ToolTip _cachedModeTips = new ToolTip();
+        // As long as Windows keeps one up: the text of a setting takes longer to read than the five seconds it gets by itself.
+        private readonly ToolTip _cachedModeTips = new ToolTip { AutoPopDelay = 32000 };
         private readonly GroupBox grpOst;
         private readonly CheckBox chkOst;
         private readonly Label lblOstValues;
@@ -295,23 +296,20 @@ namespace OutlookAI.TaskPane
 
             // --- Outlook tab ---
             lblHeader = NewLabel(
-                "OutlookAI keeps these Outlook settings applied: fast local search, a fully cached "
-                + "mailbox (sync slider = All), and enough OST size headroom for it.",
+                "OutlookAI keeps these Outlook settings for you: search on this PC, your mail kept on this PC, "
+                + "and room for it in Outlook's data file. What you switch off here stays as it is, and OutlookAI no "
+                + "longer looks after it.",
                 LabelRole.Secondary, wrap: true);
 
-            chkMaster = NewCheck("chkMaster", "Manage Outlook tuning");
+            chkMaster = NewCheck("chkMaster", "Let OutlookAI keep these Outlook settings");
 
-            chkSearch = NewCheck("chkSearch", "Keep local search tuning applied");
+            chkSearch = NewCheck("chkSearch", "Let Outlook search on this PC");
             lblSearchValues = NewLabel("", LabelRole.Body, wrap: true);
             lblSearchValues.Name = "lblSearchValues";
-            lblSearchWarning = NewLabel(
-                "Turning this off restores Outlook's online search: slower, capped results, and "
-                + "'show me' results may no longer match what the agent finds.",
-                LabelRole.Secondary, wrap: true);
             grpSearch = NewGroup("grpSearch", "Search",
-                                 chkSearch, lblSearchValues, lblSearchWarning, BuildLeftOutControls());
+                                 chkSearch, lblSearchValues, BuildLeftOutControls());
 
-            chkCaching = NewCheck("chkCaching", "Keep full Cached Mode sync applied");
+            chkCaching = NewCheck("chkCaching", "Keep the settings below in place");
 
             // The Cached Mode settings (Q145 (a)): written as the user's own Outlook settings, which
             // needs no administrator, and shown with who sets what Outlook uses - an organization's
@@ -319,8 +317,9 @@ namespace OutlookAI.TaskPane
             // never changed. Each row: what is in effect, the value OutlookAI writes (a list:
             // picking from it is the decision, like a tick box, and stores it at once), the state.
             lblCachedModeIntro = NewLabel(
-                "OutlookAI writes these as your own Outlook settings. A value your organization sets by "
-                + "policy comes first in Outlook, so OutlookAI shows it and leaves it alone.",
+                "OutlookAI writes these as your own Outlook settings, which Outlook uses for accounts you add. When you "
+                + "choose the offline period or shared folders, the Exchange accounts you already have get it too. A value "
+                + "your organization sets by policy comes first in Outlook, so OutlookAI shows it and leaves it alone.",
                 LabelRole.Secondary, wrap: true);
             lblCachedModeIntro.Name = "lblCachedModeIntro";
 
@@ -363,6 +362,7 @@ namespace OutlookAI.TaskPane
                     DrawMode = DrawMode.OwnerDrawFixed,
                     Tag = i,
                     AccessibleName = setting.Caption + ", the value OutlookAI sets",
+                    AccessibleDescription = setting.Detail,
                 };
                 foreach (string label in CachedModeSettings.ChoiceLabels(setting))
                     cmbCachedModeChoice[i].Items.Add(label);
@@ -371,28 +371,23 @@ namespace OutlookAI.TaskPane
                 AddCachedModeRow(lblCachedModeName[i], lblCachedModeInEffect[i], cmbCachedModeChoice[i], lblCachedModeState[i]);
             }
 
-            // What a user does about an account that already exists, whose own offline period the
-            // rows above do not reach - worded by who sets the period (CachedModeSettings).
-            lblExistingAccounts = NewLabel(CachedModeSettings.ExistingAccountPeriodSteps, LabelRole.Body, wrap: true);
-            lblExistingAccounts.Name = "lblExistingAccounts";
-
-            // Hidden until a choice could not be stored.
+            // Hidden until a choice could not be stored, or did not reach an account.
             lblCachedModeStatus = NewLabel("", LabelRole.Warning, wrap: true);
             lblCachedModeStatus.Name = "lblCachedModeStatus";
             lblCachedModeStatus.Visible = false;
 
-            grpCaching = NewGroup("grpCaching", "Full caching (sync slider = All)",
-                                  chkCaching, lblCachedModeIntro, tblCachedMode, lblExistingAccounts,
+            grpCaching = NewGroup("grpCaching", "Mail kept on this PC",
+                                  chkCaching, lblCachedModeIntro, tblCachedMode, BuildExistingAccountsControls(),
                                   lblCachedModeStatus);
 
             // The cap is read from the tuning service rather than typed in here: the desired
             // numbers live in the registry and are meant to be tunable, so a hand-written
             // "100 GB" would go on claiming a limit the product had stopped applying.
             chkOst = NewCheck("chkOst",
-                "Keep raised OST size limits applied (" + OutlookTuningService.DescribeOstMaxSize() + " max)");
+                "Let Outlook's data file grow to " + OutlookTuningService.DescribeOstMaxSize());
             lblOstValues = NewLabel("", LabelRole.Body, wrap: true);
             lblOstValues.Name = "lblOstValues";
-            grpOst = NewGroup("grpOst", "OST size headroom", chkOst, lblOstValues);
+            grpOst = NewGroup("grpOst", "Room for Outlook's data file", chkOst, lblOstValues);
 
             // Both of these are normally hidden. In a docked layout a hidden control genuinely
             // costs nothing: the layout engine skips it, so there is no empty band to close.
@@ -415,6 +410,7 @@ namespace OutlookAI.TaskPane
             cmbModel = new ComboBox
             {
                 Name = "cmbModel",
+                AccessibleName = "Model",
                 // DropDownList, not DropDown: the free-text case has its own box below, and a
                 // combo that is both a list and an editor makes "what did I actually choose"
                 // impossible to answer from a glance.
@@ -437,6 +433,7 @@ namespace OutlookAI.TaskPane
             txtModel = new TextBox
             {
                 Name = "txtModel",
+                AccessibleName = "Model id",
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
                 // Only live for the Custom entry, so an id cannot be typed into a box that is
                 // not the thing being sent.
@@ -449,7 +446,7 @@ namespace OutlookAI.TaskPane
             lblModelNote.Name = "lblModelNote";
             lblModelNote.Visible = false;
 
-            // The honesty line: the argument that will actually be sent, in full.
+            // What Claude Code is asked for, by the name it gets.
             lblModelState = NewLabel("", LabelRole.Secondary, wrap: true);
             lblModelState.Name = "lblModelState";
 
@@ -841,7 +838,7 @@ namespace OutlookAI.TaskPane
             footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // RightToLeft flow: the FIRST control added sits furthest right, so this reads
-            // "Apply now  Close" from the left once it is on screen.
+            // "Apply now  Close" from the left once it is on screen, and Tab goes the same way.
             var commit = new FlowLayoutPanel
             {
                 Name = "commitButtons",
@@ -851,6 +848,8 @@ namespace OutlookAI.TaskPane
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Margin = Padding.Empty,
             };
+            btnApply.TabIndex = 0;
+            btnClose.TabIndex = 1;
             commit.Controls.Add(btnClose);
             commit.Controls.Add(btnApply);
 
@@ -921,7 +920,7 @@ namespace OutlookAI.TaskPane
                         found.Padding = new Padding(pad, gap, pad, gap);
                 }
 
-                foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpClaude, grpVersion })
+                foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpSignature, grpClaude, grpVersion })
                     group.Margin = new Padding(0, 0, 0, gap);
 
                 // The picker is a fixed, scaled width rather than docked: full width on a wide
@@ -951,7 +950,6 @@ namespace OutlookAI.TaskPane
                     combo.Width = Scaled(110);
                     combo.DropDownWidth = Scaled(140);
                 }
-                lblExistingAccounts.Margin = new Padding(0, gap, 0, 0);
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
 
                 lblUpdateError.Margin = new Padding(0, gap, 0, 0);
@@ -971,6 +969,7 @@ namespace OutlookAI.TaskPane
                 ApplyPromptMetrics(pad, gap, rowHeight);
                 ApplyAiAppsMetrics(pad, gap, rowHeight);
                 ApplyLeftOutMetrics(gap, rowHeight);
+                ApplyExistingAccountsMetrics(gap, rowHeight);
             }
             catch (Exception ex)
             {
@@ -1248,7 +1247,9 @@ namespace OutlookAI.TaskPane
         /// <summary>
         /// A value picked from a setting's list. Instant, like a tick box: it is stored as the
         /// DESIRED value - the add-in's own key, always writable; the offline period as its pair -
-        /// and the reconcile then writes the user's own setting, unless a policy sets it.
+        /// and the reconcile then writes the user's own setting, unless a policy sets it. The accounts
+        /// that exist get it as well; when that takes mail off the PC the person is asked first, and
+        /// after a No nothing has changed: the list goes back with the refresh.
         /// </summary>
         private void OnCachedModeChoiceChanged(object sender, EventArgs e)
         {
@@ -1260,16 +1261,20 @@ namespace OutlookAI.TaskPane
                 if (combo.SelectedIndex < 0)
                     return;
                 CachedModeSetting setting = _cachedModeSettings[(int)combo.Tag];
-                if (OutlookTuningService.SetCachedModeChoice(setting.Key, combo.SelectedIndex))
+                (OfflinePeriod period, bool? sharedFolders) = CachedModeSettings.ForExistingAccounts(setting, combo.SelectedIndex);
+                if (MayTakeMailOffThisPc(period, sharedFolders))
                 {
-                    ShowCachedModeStatus("");
+                    if (OutlookTuningService.SetCachedModeChoice(setting.Key, combo.SelectedIndex))
+                    {
+                        SetExistingAccounts(period, sharedFolders);
+                    }
+                    else
+                    {
+                        ShowCachedModeStatus("OutlookAI could not store " + setting.Caption.ToLowerInvariant()
+                                             + " = " + Convert.ToString(combo.SelectedItem) + ".");
+                    }
+                    OutlookTuningService.ReconcileFromUi();
                 }
-                else
-                {
-                    ShowCachedModeStatus("OutlookAI could not store " + setting.Caption.ToLowerInvariant()
-                                         + " = " + Convert.ToString(combo.SelectedItem) + ".");
-                }
-                OutlookTuningService.ReconcileFromUi();
             }
             catch (Exception ex)
             {
@@ -1278,7 +1283,7 @@ namespace OutlookAI.TaskPane
             RefreshFromState();
         }
 
-        /// <summary>The line under the settings: shown only when a choice could not be stored.</summary>
+        /// <summary>The line under the settings: shown only when a choice could not be stored, or did not reach an account.</summary>
         private void ShowCachedModeStatus(string message)
         {
             lblCachedModeStatus.Text = message ?? "";
@@ -1290,7 +1295,7 @@ namespace OutlookAI.TaskPane
         /// One row per setting: what Outlook uses, the value OutlookAI sets selected in its list, and
         /// the state. A list is live only where OutlookAI manages the value and no policy sets it: a
         /// value the organization - or an earlier OutlookAI - set as policy is shown, never changed
-        /// here. Under the rows, what to do about an account that already exists.
+        /// here. Under the rows, the accounts that exist already.
         /// </summary>
         private void RefreshCachedModeGrid(TuningSnapshot snap)
         {
@@ -1325,7 +1330,7 @@ namespace OutlookAI.TaskPane
                 lblCachedModeState[i].Text = state.State;
             }
 
-            lblExistingAccounts.Text = CachedModeSettings.ExistingAccountAdvice(periodSource);
+            ShowExistingAccounts(periodSource);
         }
 
         // The signature tick box (Q158, Q162 (b)) applies at once, like the AI apps' switches: there is
@@ -1534,10 +1539,8 @@ namespace OutlookAI.TaskPane
         /// The two lines under the picker: what will actually be sent, and the one honest thing
         /// there is to say about a hand-typed id.
         ///
-        /// The state line quotes the ARGUMENT, not a friendly paraphrase, because one of the
-        /// choices is that no argument is sent and a paraphrase would hide exactly that. The note appears only for the custom box - an alias is not a model id and is
-        /// not checked against the known families, because Claude Code resolves it and the
-        /// families list has nothing to say about it.
+        /// The note appears only for the custom box - an alias is not a model id and is not checked against the known
+        /// families, because Claude Code resolves it and the families list has nothing to say about it.
         /// </summary>
         private void RefreshModelLines()
         {
@@ -1545,8 +1548,8 @@ namespace OutlookAI.TaskPane
             {
                 string stored = ClaudeService.ModelToSend;
                 string sending = stored == null
-                    ? "OutlookAI sends no --model argument, so Claude Code picks."
-                    : "OutlookAI sends: --model \"" + stored + "\"";
+                    ? "Claude Code picks the model."
+                    : "OutlookAI asks Claude Code for: " + stored;
 
                 string note = null;
                 string pending = null;
@@ -1570,8 +1573,8 @@ namespace OutlookAI.TaskPane
                         pending = "Press Enter, or click outside the box, to start using \""
                                   + typed + "\" - for now, "
                                   + (stored == null
-                                      ? "no --model argument is sent and Claude Code picks."
-                                      : "OutlookAI still sends --model \"" + stored + "\".");
+                                      ? "Claude Code picks the model."
+                                      : "OutlookAI still asks Claude Code for \"" + stored + "\".");
                     }
                 }
 
@@ -1680,6 +1683,7 @@ namespace OutlookAI.TaskPane
                 // The clipboard belongs to whatever grabbed it last; losing that race is not
                 // worth a crash dialog.
                 Debug.WriteLine("Copy command: " + ex.Message);
+                SetStatus("Not copied: another program is using the clipboard. Try again.", StatusKind.Failed);
             }
         }
 
@@ -1891,8 +1895,8 @@ namespace OutlookAI.TaskPane
                 chkCaching.Enabled = snap.MasterEnabled;
                 chkOst.Enabled = snap.MasterEnabled;
 
-                lblSearchValues.Text = BuildGroupText(snap, OutlookTuningService.GroupSearch);
-                lblOstValues.Text = BuildGroupText(snap, OutlookTuningService.GroupOst);
+                lblSearchValues.Text = TuningReconciler.DescribeGroup(snap, OutlookTuningService.GroupSearch);
+                lblOstValues.Text = TuningReconciler.DescribeGroup(snap, OutlookTuningService.GroupOst);
                 // The caching group's values have a row each, with who sets them (RefreshCachedModeGrid).
                 RefreshCachedModeGrid(snap);
 
@@ -1906,28 +1910,6 @@ namespace OutlookAI.TaskPane
             // Last, and always: every label above may have just changed length, and the restart
             // line may have just appeared or gone.
             RelayoutAfterTextChange();
-        }
-
-        private static string BuildGroupText(TuningSnapshot snap, string groupId)
-        {
-            var sb = new StringBuilder();
-            foreach (var v in snap.Values)
-            {
-                if (v.Entry.GroupId != groupId)
-                    continue;
-                string live = v.Live.HasValue ? v.Live.Value.ToString() : "(not set)";
-                string status;
-                if (v.SetByPolicy)
-                    status = "(set by policy, left unchanged)";
-                else if (v.InSync)
-                    status = "(OK)";
-                else if (!v.GroupEnabled)
-                    status = "(not managed)";
-                else
-                    status = "-> " + v.Desired + " on apply";
-                sb.AppendLine(v.Entry.ValueName + " = " + live + "  " + status);
-            }
-            return sb.ToString().TrimEnd();
         }
 
         // ===== Theming =====

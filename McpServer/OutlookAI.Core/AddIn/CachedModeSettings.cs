@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -40,10 +41,9 @@ namespace OutlookAI.Core.AddIn
     /// <list type="bullet">
     ///   <item>the offline period (<see cref="SyncWindowSetting"/> with <see cref="SyncWindowSettingDays"/>):
     ///   accounts added from now on (KB 3115009). An account that already exists keeps its own period
-    ///   in the Outlook profile, which Account Settings changes - <see cref="ExistingAccountPeriodSteps"/>
-    ///   says how, and writing it for the user is <see cref="IAccountOfflinePeriods"/>'s, not built yet;</item>
+    ///   in the Outlook profile, which Outlook's Account Settings and <see cref="ExistingAccounts"/> change;</item>
     ///   <item><see cref="DownloadSharedFolders"/>: new profiles (inferred - an existing account has its
-    ///   own "Download shared folders" box);</item>
+    ///   own "Download shared folders" box, which <see cref="ExistingAccounts"/> sets too);</item>
     ///   <item><see cref="CacheOthersMail"/>: new profiles (KB 982697: "If the registry value exists in
     ///   the non-Policies key, it only applies to new Outlook profiles");</item>
     ///   <item><see cref="DisableSyncSliderForSharedMailbox"/>: every shared mailbox, existing ones
@@ -104,8 +104,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// How an EXISTING account's offline period is changed, in Outlook's own words - KB 2733062's
         /// steps, with the setting's newer name first: "later versions of Outlook renamed the Mail to
-        /// keep offline setting to Download email for the past". Q145 (a): until OutlookAI can write
-        /// an account's own period (<see cref="IAccountOfflinePeriods"/>), it tells the user how.
+        /// keep offline setting to Download email for the past". The window says it only where it cannot read the accounts
+        /// (<see cref="ExistingAccountAdvice"/>); it sets them itself where it can.
         /// </summary>
         public const string ExistingAccountPeriodSteps =
             "An account you already have keeps its own offline period: the one above applies to accounts "
@@ -133,22 +133,20 @@ namespace OutlookAI.Core.AddIn
         private static readonly CachedModeSetting[] Settings =
         {
             new CachedModeSetting(OfflinePeriodKey, "Offline period for new accounts",
-                "SyncWindowSetting and SyncWindowSettingDays: how much of a mailbox Outlook keeps offline in an "
-                + "account added from now on. Older mail stays on the server only - not in the offline file and "
-                + "not in the Windows Search index - so OutlookAI's search does not find it.",
+                "How much of its mail Outlook keeps on this PC, for an account added from now on; your choice also goes "
+                + "to the Exchange accounts you already have. Older mail stays on the server only, and OutlookAI searches "
+                + "only mailboxes that are on this PC in full.",
                 new[] { SyncWindowSetting, SyncWindowSettingDays }),
             new CachedModeSetting(DownloadSharedFolders, "Cache shared folders in new profiles",
-                "DownloadSharedFolders: Outlook keeps shared and delegate folders offline, where they can be "
-                + "searched. An existing account has its own \"Download shared folders\" box, under More "
-                + "Settings > Advanced in its Account Settings.",
+                "Outlook keeps the folders others share with you on this PC, where they can be searched. An account you "
+                + "already have has its own box for it, \"Download shared folders\", and your choice sets that too.",
                 new[] { DownloadSharedFolders }),
             new CachedModeSetting(CacheOthersMail, "Cache other people's mail in new profiles",
-                "CacheOthersMail: of the shared folders Outlook keeps offline, the mail folders too - not only "
-                + "calendars, contacts and tasks.",
+                "Of the shared folders Outlook keeps on this PC, the mail folders too, and not only calendars, contacts "
+                + "and tasks.",
                 new[] { CacheOthersMail }),
             new CachedModeSetting(DisableSyncSliderForSharedMailbox, "Keep shared mailboxes fully cached",
-                "DisableSyncSliderForSharedMailbox: shared mailboxes and public-folder favourites keep all their "
-                + "mail offline, whatever the offline period.",
+                "Shared mailboxes and public folder favourites keep all their mail on this PC, whatever the offline period.",
                 new[] { DisableSyncSliderForSharedMailbox }),
         };
 
@@ -399,8 +397,23 @@ namespace OutlookAI.Core.AddIn
             return StateNotApplied;
         }
 
-        /// <summary>What the dialog says under the settings about an account that already exists.</summary>
-        public static string ExistingAccountAdvice(CachedModeSource periodSource)
+        /// <summary>
+        /// What one choice means for the accounts that exist (<see cref="ExistingAccounts.Set"/>): the offline period, or the box
+        /// "Download shared folders". Two nulls for a setting an account has none of its own for, and for an index that is not offered.
+        /// </summary>
+        public static (OfflinePeriod? Period, bool? SharedFolders) ForExistingAccounts(CachedModeSetting setting, int choiceIndex)
+        {
+            List<KeyValuePair<string, int>> desired = DesiredFor(setting, choiceIndex);
+            return desired.Count == 0 ? (null, null)
+                : setting.IsPeriod ? (OfflinePeriods.At(choiceIndex), null)
+                : (null, setting.Key == DownloadSharedFolders ? desired[0].Value == 1 : (bool?)null);
+        }
+
+        /// <summary>
+        /// What the window says under the settings about the accounts that exist: what each is set to, or that a policy decides it.
+        /// Outlook's own way to set them when they could not be read (null), and nothing when there is none.
+        /// </summary>
+        public static string ExistingAccountAdvice(CachedModeSource periodSource, IReadOnlyList<ExistingAccount>? accounts)
         {
             switch (periodSource)
             {
@@ -410,7 +423,9 @@ namespace OutlookAI.Core.AddIn
                 case CachedModeSource.EarlierOutlookAI:
                     return ExistingAccountPeriodSetByEarlierOutlookAI;
                 default:
-                    return ExistingAccountPeriodSteps;
+                    return accounts == null ? ExistingAccountPeriodSteps
+                        : accounts.Count == 0 ? string.Empty
+                        : "The Exchange accounts you already have are set to keep on this PC:\r\n" + string.Join("\r\n", accounts.Select(a => a.Describe()));
             }
         }
 
@@ -487,7 +502,7 @@ namespace OutlookAI.Core.AddIn
 
         public string Caption { get; }
 
-        /// <summary>What it does, and which value(s) it is - the row's tooltip.</summary>
+        /// <summary>What it does: the row's tooltip, and what a screen reader says of its list.</summary>
         public string Detail { get; }
 
         /// <summary>The Outlook value or values it is written as.</summary>

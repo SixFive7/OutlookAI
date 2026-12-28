@@ -374,7 +374,7 @@ namespace OutlookAI.Core.AddIn
 
         private static string? Name(object? value)
         {
-            string? text = SignatureCatalog.DecodeRegistryString(value);
+            string? text = OutlookProfileRegistry.Text(value);
             return string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
         }
     }

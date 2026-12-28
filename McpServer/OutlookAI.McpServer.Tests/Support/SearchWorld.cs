@@ -292,7 +292,7 @@ internal sealed class SearchWorld
     {
         Mailbox account = Add(new Mailbox(
             new ComStoreDetail(address, storeEntryId, 0, true, filePath: @"C:\Data\" + address + ".ost", mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
-        Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 0, 0, false);
+        Periods = new MailboxOfflinePeriods(Array.Empty<ProfileRegistryEntry>(), 0, 0, false);
         Connection = new ComConnectionModes(
             700, _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 700)).ToList());
         return account;

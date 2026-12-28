@@ -392,6 +392,20 @@ published under the MIT License and stay under it.
   and a draft of any other account refuses it and lists the ones it can use. That is checked once
   Outlook has said whose draft it is, and before anything is saved.
 
+- ✨ **OutlookAI Settings also sets how much mail the accounts you already have keep on your PC.**
+  Outlook goes by its offline period only for an account you add; one that exists has its own, and
+  you had to change that in Outlook. A period you now pick on the Outlook tab goes to every Exchange
+  account of the profile Outlook runs with, and a choice about shared folders sets each account's own
+  box "Download shared folders". The window lists what each account is set to. Where that differs
+  from the settings above, a button gives the accounts the same: that is how an account that keeps
+  one year gets all its mail. A shorter period takes older mail off your PC, so OutlookAI first says
+  what goes and for which account, and that it cannot search such a mailbox; without your yes
+  nothing changes. Outlook takes it over when you restart it, which OutlookAI does not do for you.
+  A policy still comes first, and the window says so. The period was measured on the Exchange test
+  machine on 2026-11-17: Outlook goes by what is written while it runs, from its next start on. For
+  the box that is still to be measured, with the live class `LiveAccountCachedModeTests`
+  (Q145 (a)).
+
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
   folders and other people's mail in new profiles, and keeping shared mailboxes fully cached. Each
@@ -399,8 +413,7 @@ published under the MIT License and stay under it.
   period offers the eleven periods Microsoft documents, 3 days to All, 3 and 5 years among them, and
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
-  changed. An account you already have keeps its own offline period, and the window says how to set
-  it in Outlook's Account Settings. None of it needs administrator rights (Q145 (a)).
+  changed. None of it needs administrator rights (Q145 (a)).
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -1942,6 +1955,14 @@ published under the MIT License and stay under it.
   changes when the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every
   time.
 
+- 🔧 **A policy on Outlook's own search or its data file is shown as your organization's, and kept.**
+  OutlookAI looked for a policy only on the Cached Mode settings. On the two other groups of the
+  Outlook tab, Outlook's own search and the size of its data file, it wrote your setting under the
+  policy, where Outlook does not read it, and called that in order. All three groups now go by the
+  same order: Microsoft 365 Cloud Policy, then Group Policy, then your own setting. `outlook_health`
+  uses it as well for `uiSearchBackend`, which passed over Cloud Policy, and so does the switch for
+  signatures that roam. Whether Outlook itself reads a cloud policy for its search was not checked.
+
 - 🔧 **OutlookAI writes Outlook's Cached Mode settings as your own settings, never as policy.**
   Versions 3.0.0.319 to 3.1.0.325 wrote five of them under Windows' policy key for Outlook, which on
   most computers only an administrator may change. Where Windows refused, the tuning stopped; where
@@ -2070,7 +2091,11 @@ published under the MIT License and stay under it.
   tall fixed dialog that ran out of room: the explanation under the Claude Code registration switch
   lost its last words, and on a display scaled above 100% several other lines were cut off too.
   Every wrapped line is now measured against the font actually in use, and a tab taller than the
-  window scrolls, so nothing is cut off at any display scale.
+  window scrolls, so nothing is cut off at any display scale. The Outlook tab says in words what
+  OutlookAI keeps for you and whether it is in place, where it listed names from the registry, and
+  it no longer claims that switching off the search settings brings back Outlook's online search:
+  what you switch off stays as it is. A screen reader hears what each list is for, and Tab goes to
+  "Apply now" before "Close".
 
 - 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
   The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
@@ -2239,6 +2264,15 @@ published under the MIT License and stay under it.
   reads before its edit and the send-token test's edit between the token and the send. The Q149
   measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
   decision of 2026-12-16 (stream K2, question 8 (b)).
+
+- ♻️ **An Outlook profile is read by one piece of code, and settings by one order of policies.**
+  The signatures and the offline periods each walked through the registry keys of a profile, and
+  each had its own reader for the text there; one of the two took half a name when the bytes did not
+  add up. There is one walk now, told which profile Outlook runs with, and one strict reader. The
+  order of the policies stood in five places, and two left Cloud Policy out; it is one small class.
+  The rows of the Outlook tab moved from the add-in into OutlookAI.Core, so the tests check the rows
+  themselves and not a copy, and check 13, which compared two copies that are now one, is gone.
+  Piece D of the decision to keep one copy of code (Q154).
 
 - ♻️ **Claude Code's configuration and RegisterAI's answers are read by one JSON grammar.**
   Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which reads `~/.claude.json` and

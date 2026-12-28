@@ -311,7 +311,7 @@ public sealed class CachedModeSettingsTests
         });
         Assert.Equal(new[] { "All", "On", "On", "On" }, states.Select(s => s.InEffect));
         Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByEarlierOutlookAI,
-                     CachedModeSettings.ExistingAccountAdvice(states[0].Source));
+                     CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
     }
 
     [Theory]
@@ -366,7 +366,7 @@ public sealed class CachedModeSettingsTests
         });
         Assert.Equal("5 years", states[0].InEffect); // the Q128 dialog said "60 (not a value OutlookAI offers)"
         Assert.Equal(9, states[0].DesiredIndex);
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSteps, CachedModeSettings.ExistingAccountAdvice(states[0].Source));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSteps, CachedModeSettings.ExistingAccountAdvice(states[0].Source, null));
     }
 
     [Fact]
@@ -431,30 +431,33 @@ public sealed class CachedModeSettingsTests
     }
 
     [Fact]
-    public void AnExistingAccount_TheUserIsToldHowToSetItsOwnPeriod_InOutlooksWords()
+    public void WhenTheAccountsDoNotRead_TheUserIsToldHowToSetTheirPeriod_InOutlooksWords()
     {
-        string steps = CachedModeSettings.ExistingAccountAdvice(CachedModeSource.NotSet);
+        string steps = CachedModeSettings.ExistingAccountAdvice(CachedModeSource.NotSet, null);
 
-        Assert.Equal(steps, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.UserSetting));
+        Assert.Equal(steps, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.UserSetting, null));
         Assert.Contains("File > Account Settings > Account Settings", steps, StringComparison.Ordinal);
         Assert.Contains("\"Download email for the past\"", steps, StringComparison.Ordinal);
         Assert.Contains("\"Mail to keep offline\"", steps, StringComparison.Ordinal);
         Assert.Contains("to All", steps, StringComparison.Ordinal);
         Assert.Contains("restart Outlook", steps, StringComparison.Ordinal);
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.CloudPolicy));
-        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.GroupPolicy));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.CloudPolicy, null));
+        Assert.Equal(CachedModeSettings.ExistingAccountPeriodSetByOrganization, CachedModeSettings.ExistingAccountAdvice(CachedModeSource.GroupPolicy, null));
     }
 
-    [Fact]
-    public void TheSeam_ThisBuildCannotSetAnExistingAccountsPeriod_AndSaysSo()
+    [Theory]
+    [InlineData(CachedModeSettings.OfflinePeriodKey, 7, 12, null)] // a year
+    [InlineData(CachedModeSettings.OfflinePeriodKey, 11, null, null)] // no such period
+    [InlineData(CachedModeSettings.DownloadSharedFolders, 0, null, true)]
+    [InlineData(CachedModeSettings.DownloadSharedFolders, 1, null, false)]
+    [InlineData(CachedModeSettings.DownloadSharedFolders, -1, null, null)]
+    [InlineData(CachedModeSettings.CacheOthersMail, 0, null, null)] // no account has one of its own
+    [InlineData(CachedModeSettings.DisableSyncSliderForSharedMailbox, 0, null, null)] // reaches every shared mailbox by itself
+    public void WhatAChoiceMeansForTheAccountsThatExist(string setting, int choice, int? months, bool? sharedFolders)
     {
-        IAccountOfflinePeriods seam = AccountOfflinePeriodsNotYetBuilt.Instance;
+        (OfflinePeriod? period, bool? shared) = CachedModeSettings.ForExistingAccounts(CachedModeSettings.Setting(setting), choice);
 
-        Assert.False(seam.CanSetEveryAccount);
-        Assert.Contains("Account Settings", seam.WhyNot, StringComparison.Ordinal);
-        AccountPeriodChange change = seam.SetEveryAccount(OfflinePeriods.All);
-        Assert.False(change.Done);
-        Assert.Equal(seam.WhyNot, change.Detail);
+        Assert.Equal((months, sharedFolders), (period?.Months, shared));
     }
 
     // ===== Q145 (a): nothing needs an administrator =====

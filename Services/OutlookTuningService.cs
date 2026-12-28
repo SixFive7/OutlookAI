@@ -7,7 +7,7 @@ namespace OutlookAI.Services
 {
     /// <summary>
     /// Keeps the user's proven Outlook tuning applied (R12 / v3 plan section 0.5.3): local
-    /// search behavior, full Cached-Mode sync (slider = All), and OST size headroom.
+    /// search behavior, how much mail Outlook keeps on this PC, and room for it in its data file.
     ///
     /// Desired state, per-group toggles, and reconcile bookkeeping live under
     /// HKCU\Software\OutlookAI\Tuning. On every Outlook start (and on demand from the
@@ -57,14 +57,6 @@ namespace OutlookAI.Services
         private static readonly object _gate = new object();
 
         private static readonly ITuningStore Store = new CurrentUserStore();
-
-        /// <summary>
-        /// THE SEAM for an existing account's own offline period (Q145 (a)): this build cannot write
-        /// it, so the dialog tells the user how and the removal of an earlier OutlookAI's policy
-        /// values refuses. Replace it with the writer the Exchange VM measurement makes possible -
-        /// <see cref="IAccountOfflinePeriods"/> says what it must do.
-        /// </summary>
-        private static readonly IAccountOfflinePeriods AccountPeriods = AccountOfflinePeriodsNotYetBuilt.Instance;
 
         /// <summary>
         /// Which value lives in which key, and its default - OutlookAI.Core's (<see cref="TuningCatalog"/>), where the test
@@ -211,26 +203,39 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>Whether this build can set an existing account's own offline period. False until the seam is filled.</summary>
-        public static bool CanSetExistingAccountPeriods
+        /// <summary>
+        /// Sets the offline period, the box "Download shared folders", or both, of the Exchange accounts in
+        /// <paramref name="profile"/>, the one this Outlook runs with (<see cref="ExistingAccounts.Set"/>); null leaves one as it
+        /// is. Outlook takes it over at its next start, so the restart-needed flag goes up. That mail may leave the PC has to be
+        /// asked before (<see cref="ExistingAccounts.QuestionBefore"/>).
+        /// </summary>
+        public static ExistingAccountsChange SetExistingAccounts(string profile, OfflinePeriod period, bool? sharedFolders)
         {
-            get { return AccountPeriods.CanSetEveryAccount; }
+            lock (_gate)
+            {
+                ExistingAccountsChange change = ExistingAccounts.Of(profile).Set(period, sharedFolders);
+                if (change.Changed)
+                {
+                    try { Store.WriteDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetExistingAccounts: " + ex.Message); }
+                }
+                return change;
+            }
         }
 
         /// <summary>
         /// REMOVES THE CACHED MODE POLICY VALUES AN EARLIER OUTLOOKAI WROTE - and NOTHING CALLS IT
         /// (Q151 (a)): those values stay until the maintainer asks for their removal, and wiring this
-        /// to a button or a startup is that request's change. What it does, and why it refuses while
-        /// the seam above cannot set every account's own period to All first, is
-        /// <see cref="EarlierPolicyRemoval"/>'s to say. Reconciles afterwards, so the user's own
-        /// settings the policy values stood over are written at once.
+        /// to a button or a startup is that request's change. <see cref="EarlierPolicyRemoval"/> first gives every
+        /// account in every profile as its own what the policy gave it, and removes nothing when one cannot be set.
+        /// Reconciles afterwards, so the user's own settings the policy values stood over are written at once.
         /// </summary>
         public static EarlierPolicyRemovalResult RemoveEarlierPolicyValues()
         {
             EarlierPolicyRemovalResult result;
             lock (_gate)
             {
-                result = EarlierPolicyRemoval.Remove(Store, OfficeVersion, AccountPeriods);
+                result = EarlierPolicyRemoval.Remove(Store, OfficeVersion, ExistingAccounts.OfEveryProfile());
             }
             if (result.Removed.Count > 0)
                 ReconcileFromUi();

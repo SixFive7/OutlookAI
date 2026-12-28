@@ -585,14 +585,14 @@ public sealed class KeepAllMailTests
     [InlineData(false)]
     public void WhenHalfOfItWasWritten_OrItReadsBackOtherwise_TheAnswerSaysSo(bool half)
     {
-        using Scene scene = new(months: 0, days: 7);
+        using Scene scene = new(months: 12, days: 7);
         scene.World.Profile.RefusedFromWrite = half ? 2 : null;
         scene.World.Profile.DropsWrites = !half;
 
         SearchFixOutcome partly = scene.Fix(words: Words);
 
         Assert.Equal("partly_done", partly.Status);
-        Assert.Contains(half ? "could not be put back either" : "reads back as (0, 7) instead of (0, 0)", partly.Message, StringComparison.Ordinal);
+        Assert.Contains(half ? "could not be put back" : "reads back as 12 instead of 0", partly.Message, StringComparison.Ordinal);
         Assert.Contains("The user should set it in Outlook instead. By hand: in Outlook, choose ", partly.Message, StringComparison.Ordinal);
     }
 }

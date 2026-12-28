@@ -299,6 +299,38 @@ public sealed class TuningReconcilerTests
         Assert.Equal(new[] { "DownloadSharedFolders" }, snap.Values.Where(v => v.SetByPolicy).Select(v => v.Entry.ValueName));
     }
 
+    /// <summary>The window's one line for a group: words, and no registry names (stream/n-eyes, 2026-12-28).</summary>
+    [Fact]
+    public void AGroupInOneLine()
+    {
+        const string GroupPolicySearchKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Search";
+        var store = new FakeTuningStore();
+        string Line() => TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch);
+        string[] names = Catalog().Where(e => e.GroupId == TuningReconciler.GroupSearch).Select(e => e.ValueName).ToArray();
+
+        Assert.Equal("Not in place yet. Apply now sets it.", Line());
+        TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
+        Assert.Equal("In place.", Line());
+        store.Set(GroupPolicySearchKey, names[0], 0);
+        Assert.Equal("In place. Your organization sets a part of it, and OutlookAI leaves that alone.", Line());
+        Assert.All(names, name => store.Set(GroupPolicySearchKey, name, 0));
+        Assert.Equal("Your organization sets this, and OutlookAI leaves it alone.", Line());
+
+        Assert.All(names, name => store.Unset(GroupPolicySearchKey, name));
+        store.Set(TuningReconciler.TuningKeyPath, TuningReconciler.ToggleName(TuningReconciler.GroupSearch), 0);
+        Assert.Equal("OutlookAI does not look after this.", Line());
+    }
+
+    [Fact]
+    public void AGroupWindowsRefused_SaysSo()
+    {
+        var store = new FakeTuningStore();
+        store.DeniedPrefixes.Add(SearchKey);
+        TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
+
+        Assert.Equal("Windows refused the change.", TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch));
+    }
+
     // ===== Q143: only values the product offers are written =====
 
     [Theory]

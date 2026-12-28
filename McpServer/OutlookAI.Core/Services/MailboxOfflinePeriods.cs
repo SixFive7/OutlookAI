@@ -13,7 +13,7 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class MailboxOfflinePeriods
     {
-        private readonly IReadOnlyList<ProfileSection> _sections;
+        private readonly IReadOnlyList<ProfileRegistryEntry> _sections;
         private readonly int? _policyMonths;
         private readonly int? _policyDays;
 
@@ -21,7 +21,7 @@ namespace OutlookAI.Core.Services
         /// Creates a reading. <paramref name="sharedKeptWhole"/> is Outlook's setting that a shared mailbox keeps all its
         /// mail whatever the offline period (<see cref="CachedModeSettings.DisableSyncSliderForSharedMailbox"/>).
         /// </summary>
-        public MailboxOfflinePeriods(IReadOnlyList<ProfileSection> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole)
+        public MailboxOfflinePeriods(IReadOnlyList<ProfileRegistryEntry> sections, int? policyMonths, int? policyDays, bool sharedKeptWhole)
         {
             _sections = sections ?? throw new ArgumentNullException(nameof(sections));
             _policyMonths = policyMonths;
@@ -76,17 +76,8 @@ namespace OutlookAI.Core.Services
         /// <summary>The account's own period as the profile holds it, in months and days; two nulls when it would not read.</summary>
         internal (int? Months, int? Days) PeriodOf(string? accountAddress)
         {
-            IReadOnlyList<ProfileSection> own = string.IsNullOrWhiteSpace(accountAddress)
-                ? Array.Empty<ProfileSection>()
-                : AccountOfflinePeriodWriter.SectionsOf(_sections, accountAddress!);
-            if (own.Count != 1)
-            {
-                return (null, null);
-            }
-
-            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.MonthsValueName, out object? months);
-            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.DaysValueName, out object? days);
-            return (AccountOfflinePeriodWriter.DecodeLong(months), AccountOfflinePeriodWriter.DecodeLong(days));
+            AccountCaching? own = AccountCachedMode.Read(_sections, accountAddress);
+            return (own?.Months, own?.Days);
         }
 
         /// <summary>
