@@ -40,7 +40,8 @@ namespace OutlookAI.Core.AddIn
         private const int Gap = 5;                     // between neighbours, and between groups
         private const int MinQuickButtonWidth = 70;    // sets the number of columns
         private const int MinQuickButtonHeight = 28;
-        private const int QuickButtonPadding = 10;     // a button's own edge around its caption
+        private const int QuickButtonPadding = 10;     // a button's own edge left and right of its caption
+        private const int QuickButtonHeightPadding = 8; // and above and below it
 
         private readonly Rectangle[] _quickButtons;
 
@@ -147,6 +148,7 @@ namespace OutlookAI.Core.AddIn
             int columns = Math.Max(1, (inner + gap) / (Scaled(MinQuickButtonWidth, scale) + gap));
             int columnWidth = Math.Max(0, (inner - (columns - 1) * gap) / columns);
             int edge = Scaled(QuickButtonPadding, scale);
+            int rise = Scaled(QuickButtonHeightPadding, scale);
             int height = Scaled(MinQuickButtonHeight, scale);
 
             var widths = new int[count];
@@ -162,7 +164,7 @@ namespace OutlookAI.Core.AddIn
                 widths[i] = Math.Min(Span(used, columnWidth, gap), Math.Max(columnWidth, needed + edge));
 
                 // Measured again at that width: a caption that wraps there needs a taller button.
-                height = Math.Max(height, measureCaption(i, Math.Max(1, widths[i] - edge)).Height + edge);
+                height = Math.Max(height, measureCaption(i, Math.Max(1, widths[i] - edge)).Height + rise);
             }
 
             var buttons = new Rectangle[count];
