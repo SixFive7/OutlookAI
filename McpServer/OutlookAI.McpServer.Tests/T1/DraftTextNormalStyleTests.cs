@@ -24,7 +24,7 @@ public sealed class DraftTextNormalStyleTests
         int restored = body.IndexOf("restoredMark = bm.Add(boundary.Marker, restoreRange);", StringComparison.Ordinal);
         int styled = body.IndexOf("GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);", StringComparison.Ordinal);
         int written = caller.IndexOf("written = WriteLookedInto(", StringComparison.Ordinal);
-        int done = caller.IndexOf("(true, null)", StringComparison.Ordinal);
+        int done = caller.LastIndexOf("(true, null)", StringComparison.Ordinal);
         Assert.True(restored > 0, "WriteLookedInto no longer puts the signature's marker back where this test expects it");
         Assert.True(styled > restored, "the text must take the Normal style after the signature's marker is back over the signature");
         Assert.True(written > 0 && done > written, "the Normal style must be given before the write reports success");

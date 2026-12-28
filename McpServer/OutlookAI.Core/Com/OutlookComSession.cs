@@ -7590,7 +7590,7 @@ namespace OutlookAI.Core.Com
             try
             {
                 document = ((dynamic)inspector).WordEditor;
-                return document == null ? null : ComposeDocument.WhyRefused(document, !body.LeavesText, body.Options);
+                return document == null ? null : ComposeDocument.WhyRefused(document, body.Options);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {

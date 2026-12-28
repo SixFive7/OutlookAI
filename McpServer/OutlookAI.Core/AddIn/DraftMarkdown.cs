@@ -59,9 +59,13 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The same text, in only that much of its format.</summary>
         public DraftRun Only(bool bold, bool italic, bool link) => new DraftRun(this, Text, Bold && bold, Italic && italic, link ? Link : null);
 
-        /// <summary>The same text in the format that both of <paramref name="before"/> and <paramref name="after"/> have.</summary>
+        /// <summary>
+        /// The same text in the format that both of <paramref name="before"/> and <paramref name="after"/> have. A space that is
+        /// no link stays none: the two beside it are two links then, though to one address.
+        /// </summary>
         public DraftRun Between(DraftRun before, DraftRun after) => new DraftRun(
-            this, Text, before.Bold && after.Bold, before.Italic && after.Italic, before.Link == after.Link ? before.Link : null);
+            this, Text, before.Bold && after.Bold, before.Italic && after.Italic,
+            before.Link == after.Link && (IsObject || Link == before.Link) ? before.Link : null);
 
         public bool HasTheFormatOf(DraftRun other) => Bold == other.Bold && Italic == other.Italic && Link == other.Link;
 

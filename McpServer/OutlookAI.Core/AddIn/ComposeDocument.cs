@@ -314,6 +314,7 @@ namespace OutlookAI.Core.AddIn
                 bm.ShowHidden = true;
 
                 int insertAt;
+                int belowTheQuotesStart = -1;
                 if (HasItsOwnSignature(bookmarks!))
                 {
                     // Replace: drop the marker, then the signature content itself.
@@ -340,7 +341,9 @@ namespace OutlookAI.Core.AddIn
                     // start, which sits inside that block's bordered first paragraph. There it took the block's top
                     // border and, with the body written above it, put the agent's whole text under the separator line
                     // (Q149, 12 of 12 measured replies and forwards; Q209 (a), decided 2026-11-18).
-                    insertAt = PrepareSlotAboveQuote(document, BookmarkSpan(bookmarks!, OriginalBookmark).Start);
+                    int quoteStart = BookmarkSpan(bookmarks!, OriginalBookmark).Start;
+                    belowTheQuotesStart = GetDocumentEnd(document) - quoteStart;
+                    insertAt = PrepareSlotAboveQuote(document, quoteStart);
                 }
                 else
                 {
@@ -378,6 +381,11 @@ namespace OutlookAI.Core.AddIn
                 {
                     ComObjects.Release(newMark);
                     ComObjects.Release(newRange);
+                }
+
+                if (belowTheQuotesStart >= 0)
+                {
+                    KeepTheQuotesMark(document, bookmarks!, endAfter - belowTheQuotesStart, formatted: null);
                 }
 
                 return endAfter > endBefore ? (true, null) : (false, "InsertFileAddedNothing");
@@ -435,7 +443,7 @@ namespace OutlookAI.Core.AddIn
             {
                 if (!applied && before != null)
                 {
-                    TryRestoreBookmark(bookmarks, before.Marker, before.Start, before.End);
+                    TryRestoreBookmark(document, bookmarks, before, movedAlong: false);
                 }
 
                 ComObjects.Release(bookmarks);
@@ -637,15 +645,14 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Why a write into this draft would be refused before it touches anything, or null when it would go ahead: what the
         /// methods above answer then, for a caller that has something to do first that a refusal should also spare.
-        /// <paramref name="newText"/> says whether the write brings a new body.
         /// </summary>
-        internal static string? WhyRefused(object document, bool newText, DraftWriteOptions options)
+        internal static string? WhyRefused(object document, DraftWriteOptions options)
         {
             object? bookmarks = null;
             try
             {
                 bookmarks = ((dynamic)document).Bookmarks;
-                return Refusal(document, FindBoundary(document, bookmarks!, true), newText, options, out _, out _);
+                return Refusal(document, FindBoundary(document, bookmarks!, true), options, out _, out _);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
@@ -663,15 +670,14 @@ namespace OutlookAI.Core.AddIn
         /// a new draft in the place of this one.
         /// </summary>
         public static string? WhyNoAnswerGoesIn(object document, bool startsOver) => WhyRefused(
-            document, newText: true, startsOver ? DraftWriteOptions.StartOver(Array.Empty<string>()) : DraftWriteOptions.KeepEverything);
+            document, startsOver ? DraftWriteOptions.StartOver(Array.Empty<string>()) : DraftWriteOptions.KeepEverything);
 
         /// <summary>
         /// Looks into the draft region and says why it cannot be written into; null when it can. <paramref name="look"/> is
         /// what it holds and <paramref name="going"/> the numbers of what the write takes out.
         /// </summary>
         private static string? Refusal(
-            object document, DraftBoundary boundary, bool newText, DraftWriteOptions options, out DraftLook look,
-            out HashSet<int> going)
+            object document, DraftBoundary boundary, DraftWriteOptions options, out DraftLook look, out HashSet<int> going)
         {
             going = new HashSet<int>();
             look = DraftLook.At(document, boundary.RegionEnd);
@@ -692,13 +698,6 @@ namespace OutlookAI.Core.AddIn
             }
 
             going = options.Choose(look.Objects, o => RangeText(document, o.Start, o.End), out string? refusal);
-            if (refusal == null && boundary.AboveQuote && newText && last?.Kind == DraftObjectKind.Table && !going.Contains(last.Number)
-                && last.End >= ParagraphStartAt(document, boundary.RegionEnd))
-            {
-                // Nothing can be written between the two without writing into one of them.
-                return TableAtQuoteRefusal;
-            }
-
             return refusal;
         }
 
@@ -719,8 +718,7 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = ((dynamic)document).Bookmarks;
                 DraftBoundary boundary = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary);
-                string? refusal = Refusal(
-                    document, boundary, (text ?? html) != null, options, out DraftLook look, out HashSet<int> going);
+                string? refusal = Refusal(document, boundary, options, out DraftLook look, out HashSet<int> going);
                 if (refusal != null)
                 {
                     return (false, refusal);
@@ -766,18 +764,14 @@ namespace OutlookAI.Core.AddIn
             {
                 if (failing != null)
                 {
-                    // The marker went before the write, and the undo brings it back; where it did not, it goes over the
-                    // ORIGINAL range, so that a failed write cannot silently strip the signature/quote anchor.
-                    TryRestoreBookmark(bookmarks, failing.Marker, failing.Start, failing.End);
+                    // The marker went before the write, and the undo brings it back; where it did not, it goes over what it
+                    // marked, so that a failed write cannot silently strip the signature/quote anchor.
+                    TryRestoreBookmark(document, bookmarks, failing, movedAlong: true);
                 }
 
                 ComObjects.Release(bookmarks);
             }
         }
-
-        /// <summary>Why a draft whose last table ends where the quoted mail begins is not rewritten.</summary>
-        internal const string TableAtQuoteRefusal =
-            "the table at the end of the draft touches the quoted mail below it. Put an empty line between them, and try again";
 
         /// <summary>Why a draft whose table or other object is part of the mail below it as well is not rewritten.</summary>
         internal const string ReachesBelowRefusal =
@@ -795,6 +789,9 @@ namespace OutlookAI.Core.AddIn
             public int Start = -1;
 
             public int End = -1;
+
+            /// <summary>The end of the document: what stands behind the draft keeps its distance to it, whatever a write did.</summary>
+            public int DocumentEnd;
 
             /// <summary>
             /// A reply or forward with no signature (Q209 (a)): the text goes into the empty paragraphs above the quoted
@@ -814,7 +811,7 @@ namespace OutlookAI.Core.AddIn
             // _MailAutoSig/_MailOriginal are HIDDEN bookmarks - invisible to
             // Exists() unless ShowHidden is on.
             bm.ShowHidden = true;
-            DraftBoundary found = new DraftBoundary();
+            DraftBoundary found = new DraftBoundary { DocumentEnd = GetDocumentEnd(document) };
             if (HasItsOwnSignature(bookmarks))
             {
                 found.Marker = SignatureBookmark;
@@ -865,7 +862,7 @@ namespace OutlookAI.Core.AddIn
 
             // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays: only
             // the text around it is written (DraftWritePlan). A draft without any takes the way it always took.
-            // First of all, because the paragraph above the quoted mail can be a table that goes.
+            // First of all, because it is a paragraph that is looked for above the quoted mail, and a table can stand there.
             bool writes = (text ?? html) != null;
             bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
             bool clears = byLine && options.StartsOver && going.Count == objects.Count;
@@ -886,13 +883,12 @@ namespace OutlookAI.Core.AddIn
                     : PrepareSlotAboveQuote(document, insertAt);
             }
 
+            bool madeRoom = GetDocumentEnd(document) != beforeTheSlot;
             if (clears)
             {
                 // The paragraph the new text then goes in is the old text's own where Word keeps a mail's last one, or where the
                 // one above the quoted mail was split off it: a list's or a heading's, as often as not.
-                bool isTheOldTexts = boundary.AboveQuote
-                    ? GetDocumentEnd(document) != beforeTheSlot
-                    : !hasBoundary && boundary.RegionEnd > 0;
+                bool isTheOldTexts = boundary.AboveQuote ? madeRoom : !hasBoundary && boundary.RegionEnd > 0;
                 Clear(document, insertAt - emptyLines);
                 insertAt = emptyLines;
                 if (isTheOldTexts)
@@ -1029,7 +1025,7 @@ namespace OutlookAI.Core.AddIn
                 plan?.UnknownTokens ?? Array.Empty<string>(),
                 partlyChanged: false)
             {
-                Unchanged = unchanged && going.Count == 0 && !options.StartsOver,
+                Unchanged = unchanged && going.Count == 0 && !options.StartsOver && !madeRoom,
             };
         }
 
@@ -1038,7 +1034,7 @@ namespace OutlookAI.Core.AddIn
         /// bookmark's start into it, and where nothing stood above the quoted mail that is where the text went: it would be
         /// read as a part of that mail from then on, and the draft as empty.
         /// </summary>
-        private static void KeepTheQuotesMark(object document, object bookmarks, int start, Action formatted)
+        private static void KeepTheQuotesMark(object document, object bookmarks, int start, Action? formatted)
         {
             (int marked, int end) = BookmarkSpan(bookmarks, OriginalBookmark);
             if (marked == start)
@@ -1052,7 +1048,7 @@ namespace OutlookAI.Core.AddIn
             {
                 quote = ((dynamic)document).Range(start, end);
                 mark = ((dynamic)bookmarks).Add(OriginalBookmark, quote);
-                formatted();
+                formatted?.Invoke();
             }
             finally
             {
@@ -1415,17 +1411,21 @@ namespace OutlookAI.Core.AddIn
         /// <para>
         /// When the paragraph above the header block is not empty - a draft someone typed into right above the quote -
         /// an empty one is split off its end, with its formatting; when the header block is the document's first
-        /// paragraph, an empty one is put before it and stripped of the formatting it copied from the block
-        /// (<see cref="QuoteSlotRules"/>). Either way nothing is written into the bordered paragraph.
+        /// paragraph, or a table ends right above it, an empty one is put before it and stripped of the formatting it copied
+        /// from the block (<see cref="QuoteSlotRules"/>). Either way nothing is written into the bordered paragraph.
+        /// </para>
+        /// <para>
+        /// What is put in at <c>_MailOriginal</c>'s start Word takes into it: the caller puts the marker right
+        /// (<see cref="KeepTheQuotesMark"/>).
         /// </para>
         /// </summary>
         private static int PrepareSlotAboveQuote(object document, int originalStart)
         {
-            dynamic doc = document;
+            originalStart = GiveTheQuoteItsOwnParagraph(document, originalStart);
             int headerStart = ParagraphStartAt(document, originalStart);
             (int lastStart, string? last) = headerStart > 0 ? ParagraphAt(document, headerStart - 1) : (0, null);
 
-            switch (QuoteSlotRules.Decide(headerStart, QuoteSlotRules.IsBlankParagraphText(last)))
+            switch (QuoteSlotRules.Decide(headerStart, last))
             {
                 case QuoteSlotAction.UseLastParagraph:
                     return lastStart;
@@ -1437,37 +1437,59 @@ namespace OutlookAI.Core.AddIn
                     return headerStart;
 
                 default:
-                {
-                    // The header block is the first paragraph: an empty paragraph before it copies its formatting, the
-                    // top border with it, so that formatting is taken off again.
-                    object? at = null;
-                    object? paragraphs = null;
-                    object? first = null;
-                    object? borders = null;
-                    try
-                    {
-                        at = doc.Range(0, 0);
-                        ((dynamic)at!).InsertBefore("\r");
-                        paragraphs = doc.Paragraphs;
-                        first = ((dynamic)paragraphs!).Item(1);
-                        ((dynamic)first!).Reset();
-                        borders = ((dynamic)first).Borders;
-                        ((dynamic)borders!).Enable = 0;
-                    }
-                    catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                    {
-                        // Best-effort: the text still goes above the block, perhaps with its border.
-                    }
-                    finally
-                    {
-                        ComObjects.Release(borders);
-                        ComObjects.Release(first);
-                        ComObjects.Release(paragraphs);
-                        ComObjects.Release(at);
-                    }
+                    InsertParagraphMark(document, headerStart);
+                    TakeOffTheBlocksLook(document, headerStart);
+                    return headerStart;
+            }
+        }
 
-                    return 0;
-                }
+        /// <summary>
+        /// Text a person has in the header block's own paragraph, having taken out the line between the two, becomes a
+        /// paragraph of its own above the block: it was not seen as the draft's, and an edit wrote its text above it once
+        /// more. Returns where the quoted mail starts then.
+        /// </summary>
+        private static int GiveTheQuoteItsOwnParagraph(object document, int originalStart)
+        {
+            int start = ParagraphStartAt(document, originalStart);
+            if (start == originalStart || QuoteSlotRules.IsBlankParagraphText(RangeText(document, start, originalStart)))
+            {
+                return originalStart;
+            }
+
+            InsertParagraphMark(document, originalStart);
+            TakeOffTheBlocksLook(document, start);
+            return originalStart + 1;
+        }
+
+        /// <summary>
+        /// A paragraph split off the header block copies its look, the separator line above it included: takes that off the one
+        /// at <paramref name="position"/>. Best-effort: the text still goes above the block, perhaps with its line.
+        /// </summary>
+        private static void TakeOffTheBlocksLook(object document, int position)
+        {
+            object? at = null;
+            object? paragraphs = null;
+            object? paragraph = null;
+            object? borders = null;
+            try
+            {
+                at = ((dynamic)document).Range(position, position);
+                paragraphs = ((dynamic)at!).Paragraphs;
+                paragraph = ((dynamic)paragraphs!).Item(1);
+                ((dynamic)paragraph!).Reset();
+                borders = ((dynamic)paragraph).Borders;
+                ((dynamic)borders!).Enable = 0;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // As it says.
+            }
+            finally
+            {
+                ComObjects.Release(borders);
+                ComObjects.Release(paragraph);
+                ComObjects.Release(paragraphs);
+                ComObjects.Release(at);
             }
         }
 
@@ -1477,14 +1499,11 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static int EndOfDraftAboveQuote(object document, int originalStart)
         {
+            originalStart = GiveTheQuoteItsOwnParagraph(document, originalStart);
             int headerStart = ParagraphStartAt(document, originalStart);
-            if (headerStart == 0 || headerStart < originalStart)
-            {
-                return PrepareSlotAboveQuote(document, originalStart);
-            }
-
-            (int lastStart, string? last) = ParagraphAt(document, headerStart - 1);
-            return QuoteSlotRules.IsBlankParagraphText(last) ? lastStart : headerStart;
+            bool endsRightAboveIt = headerStart > 0 && headerStart == originalStart
+                && QuoteSlotRules.Decide(headerStart, ParagraphAt(document, headerStart - 1).Text) == QuoteSlotAction.SplitLastParagraph;
+            return endsRightAboveIt ? headerStart : PrepareSlotAboveQuote(document, originalStart);
         }
 
         private static void InsertParagraphMark(object document, int position)
@@ -1583,27 +1602,32 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static void TryRestoreBookmark(object? bookmarksObject, string? name, int start, int end)
+        /// <summary>
+        /// Puts the marker of <paramref name="boundary"/> back when it is gone, over what it marked. That ends where it did,
+        /// counted from the document's end, and starts either there too (<paramref name="movedAlong"/>: only the draft above it
+        /// was written) or where it did, counted from the start (it was itself replaced). Best effort.
+        /// </summary>
+        private static void TryRestoreBookmark(object document, object? bookmarksObject, DraftBoundary boundary, bool movedAlong)
         {
-            if (bookmarksObject == null || name == null || start < 0 || end < start)
+            if (bookmarksObject == null || boundary.Marker == null)
             {
                 return;
             }
 
             object? range = null;
-            object? parentDoc = null;
             object? restored = null;
             try
             {
                 dynamic bm = (dynamic)bookmarksObject;
-                if ((bool)bm.Exists(name))
+                if ((bool)bm.Exists(boundary.Marker))
                 {
                     return;
                 }
 
-                parentDoc = bm.Parent;
-                range = ((dynamic)parentDoc!).Range(start, end);
-                restored = bm.Add(name, range);
+                int moved = GetDocumentEnd(document) - boundary.DocumentEnd;
+                int start = Math.Max(0, boundary.Start + (movedAlong ? moved : 0));
+                range = ((dynamic)document).Range(start, Math.Max(start, boundary.End + moved));
+                restored = bm.Add(boundary.Marker, range);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
@@ -1612,7 +1636,6 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(restored);
                 ComObjects.Release(range);
-                ComObjects.Release(parentDoc);
             }
         }
 

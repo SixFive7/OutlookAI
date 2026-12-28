@@ -231,7 +231,74 @@ public sealed class LiveDraftFormatTests
                 }
 
                 Say(OpenDraftDocument.Whole(document));
+                RunsIntoTheQuotedMail(document);
             });
+    }
+
+    /// <summary>
+    /// Then the line between the text and the quoted mail taken out, and a table put right above that mail: the answer goes
+    /// in the text's place, and the separator line stays the quoted mail's.
+    /// </summary>
+    private void RunsIntoTheQuotedMail(object document)
+    {
+        Answers(document, "Agreed!\nUntil Monday");
+        string thread = ComposeDocument.ReadThreadText(document);
+        (_, int end) = OpenDraftDocument.Find(document, "Until Monday");
+        Say("the mark behind the text goes: " + Delete(document, end, end + 1));
+        Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
+        Reads(document, "Agreed!\nUntil Monday", "the draft that runs into the quoted mail");
+        Answers(document, "Agreed!\nUntil Friday");
+        Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
+        Check(ComposeDocument.ReadThreadText(document) == thread, "the quoted mail is as it was");
+        Check(TopLines(document) == "a line above paragraph 3", "the separator line is the quoted mail's, and there is one");
+
+        (int start, int last) = OpenDraftDocument.Find(document, "Until Friday");
+        Say("a table in the place of the last line: " + On(document, start, last, range => _ = range.Tables.Add(range, 1, 2)));
+        int below = ComposeDocument.FindDraftEnd(document);
+        Say("the empty line below it goes: " + Delete(document, below - 1, below));
+        Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
+        (bool inserted, string? error) = ComposeDocument.WriteDraftText(
+            document, "See this:\n[[table:1]]\nUntil then", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+        Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
+        string read = ComposeDocument.ReadDraftText(document);
+        Say("reads: " + OpenDraftDocument.Escaped(read));
+        Check(inserted, "a draft whose table touches the quoted mail is written into: " + (error ?? "no error"));
+        Check(read.StartsWith("See this:\n[[table:1", StringComparison.Ordinal) && read.EndsWith("\nUntil then", StringComparison.Ordinal), "text above and below the table");
+        Check(ComposeDocument.ReadThreadText(document) == thread, "the quoted mail is as it was below the table too");
+    }
+
+    /// <summary>Which of the first paragraphs have a line above them, as the quoted mail's first has.</summary>
+    private static string TopLines(object document)
+    {
+        List<int> with = new();
+        for (int i = 1; i <= 8; i++)
+        {
+            object? paragraph = null;
+            object? borders = null;
+            object? top = null;
+            try
+            {
+                paragraph = ((dynamic)document).Paragraphs.Item(i);
+                borders = ((dynamic)paragraph!).Borders;
+                top = ((dynamic)borders!)[-1]; // wdBorderTop
+                if ((int)((dynamic)top!).LineStyle != 0)
+                {
+                    with.Add(i);
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                break;
+            }
+            finally
+            {
+                ComObjects.Release(top);
+                ComObjects.Release(borders);
+                ComObjects.Release(paragraph);
+            }
+        }
+
+        return with.Count == 0 ? "no line above any of the first paragraphs" : "a line above paragraph " + string.Join(" and ", with);
     }
 
     /// <summary>Makes a draft, has <paramref name="work"/> done in its open window, and takes it away again.</summary>
