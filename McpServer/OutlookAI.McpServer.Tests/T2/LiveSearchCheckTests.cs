@@ -7,8 +7,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// The search check (question 260) against a guest's real Outlook and real index: on a machine whose index is done,
-/// every folder holds as many mails in the index as in Outlook. Read-only. It runs on the PST guests alone, whose
-/// folders and mails are generated, so its output may name a folder.
+/// every folder holds as many mails in the index as in Outlook. Read-only. On the Exchange machine one of the mailboxes
+/// is real, so the output names no mailbox, and a folder only of the test hub.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -78,6 +78,32 @@ public sealed class LiveSearchCheckTests
         }
     }
 
+    /// <summary>
+    /// The same on Exchange, where a mailbox also has folders nobody made and nothing else tests how the index counts
+    /// them. The numbers are compared whatever the verdict is: a mailbox of which Outlook keeps one year here cannot be
+    /// judged, and still holds in the index what it holds in Outlook.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "CachedExchange")]
+    [Trait("Writes", "Nothing")]
+    public void EveryFolderOfACachedExchangeMailbox_HoldsAsManyMailsInTheIndexAsInOutlook()
+    {
+        List<string?> cached = _fixture.Service.ListAccounts().Stores.Where(s => s.IsCachedExchange == true).Select(s => s.StoreId).ToList();
+        SearchCheckView check = Settled();
+
+        Assert.NotEmpty(cached);
+        Assert.NotNull(check.Mailboxes);
+        foreach (string? id in cached)
+        {
+            MailboxCheckView mailbox = Assert.Single(check.Mailboxes!, m => m.StoreId == id);
+            Assert.True(mailbox.FoldersCompared > 0, "no folder of a cached mailbox was compared");
+            Assert.True(
+                mailbox.FoldersDiffering == null && mailbox.InOutlook == mailbox.InIndex,
+                $"{mailbox.FoldersDiffering} of {mailbox.FoldersCompared} folders differ: outlook={mailbox.InOutlook} index={mailbox.InIndex}");
+            Assert.True(mailbox.Verdict == "complete" || mailbox.Obstacles is { Count: > 0 }, mailbox.Verdict);
+        }
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "PstStore")]
@@ -116,7 +142,7 @@ public sealed class LiveSearchCheckTests
         {
             check = _fixture.Service.CheckSearch();
             Report(check);
-            if (check.Verdict == "complete" || check.Verdict == "cannotJudge")
+            if (check.Mailboxes == null || check.Mailboxes.All(m => m.FoldersDiffering == null))
             {
                 return check;
             }
@@ -132,7 +158,7 @@ public sealed class LiveSearchCheckTests
     {
         WindowsSearchView? windows = check.WindowsSearch;
         _output.WriteLine($"verdict={check.Verdict} ms={check.ElapsedMs} windows={windows?.Condition}/{windows?.Status} waiting={windows?.Waiting} "
-            + $"patience={windows?.PatienceSeconds}s error={windows?.Error} askAgainIn={check.AskAgainInSeconds} message={check.Message}");
+            + $"patience={windows?.PatienceSeconds}s error={windows?.Error} askAgainIn={check.AskAgainInSeconds} message={Nameless(check.Message, check)}");
         if (check.Failure != null)
         {
             _output.WriteLine(check.Failure.ToString());
@@ -140,11 +166,24 @@ public sealed class LiveSearchCheckTests
         foreach (MailboxCheckView mailbox in check.Mailboxes ?? Array.Empty<MailboxCheckView>())
         {
             _output.WriteLine($"  {mailbox.Verdict}: folders={mailbox.FoldersCompared} outlook={mailbox.InOutlook} index={mailbox.InIndex} "
-                + $"missing={mailbox.Missing} leftover={mailbox.Leftover} obstacles={string.Join(" ", mailbox.Obstacles ?? Array.Empty<string>())}");
+                + $"missing={mailbox.Missing} leftover={mailbox.Leftover} obstacles={Nameless(string.Join(" ", mailbox.Obstacles ?? Array.Empty<string>()), check)}");
+            bool isHub = string.Equals(mailbox.Store, _fixture.Settings.TestHubStoreDisplayName, StringComparison.OrdinalIgnoreCase);
             foreach (FolderCheckView folder in mailbox.Folders ?? Array.Empty<FolderCheckView>())
             {
-                _output.WriteLine($"    {folder.Verdict}: {folder.Folder} outlook={folder.InOutlook} index={folder.InIndex}");
+                _output.WriteLine($"    {folder.Verdict}: {(isHub ? folder.Folder : "a folder")} outlook={folder.InOutlook} index={folder.InIndex}");
             }
         }
+    }
+
+    /// <summary>The text with every mailbox's name replaced by its place in the list.</summary>
+    private static string? Nameless(string? text, SearchCheckView check)
+    {
+        IReadOnlyList<MailboxCheckView> mailboxes = check.Mailboxes ?? Array.Empty<MailboxCheckView>();
+        for (int i = 0; i < mailboxes.Count; i++)
+        {
+            text = text?.Replace("'" + mailboxes[i].Store + "'", "mailbox " + (i + 1), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return text;
     }
 }
