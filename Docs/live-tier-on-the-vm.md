@@ -5603,14 +5603,15 @@ not hold, is passed over.
 behalf).** A release has three runs - the whole run on a build VM (4), a live run (6) and the rehearsal on a clean
 machine (6) - which make exactly 16, so with 12 one of them always waited. The 12 had been chosen because a VM's virtual
 processors run above every normal program. They do that for about half the time they work, so what counts is what a
-normal program still gets. Measured that night on what ran anyway, the host 100 % busy in every round: four busy
-threads of normal priority for 6 s a round.
+normal program still gets. Measured that night on what ran anyway, the host 98 to 100 % busy: four busy threads
+of normal priority for 6 s a round.
 
 | Rounds | the work of all VMs on the PC meanwhile | each normal thread got | its longest stop |
 | --- | --- | --- | --- |
 | five, 05:29 to 05:30, two build runs going | 1.5 to 2.6 processors | 92 to 97 % of a processor | 3 to 30 ms |
 | six, 05:38 to 05:39, a build run and a live run going | 1.6 to 6.0 processors, the PC's container VM in it | 92 to 97 % of a processor | 5 to 18 ms |
 | seven, 05:45 to 05:47, the same two runs | 1.2 to 2.9 processors, all of it the two test VMs | 95 to 97 % of a processor | 5 to 13 ms |
+| five, 07:00 to 07:02, two build runs and a live run going, 14 processors of the budget | 3.2 to 5.9 processors, all of it the three test VMs | 95 to 99 % of a processor | 8 to 16 ms |
 
 What the threads got did not go down as the VMs did more: 97 % beside 3.3 processors' work, 94 % beside 6.0, 92 %
 beside 2.0. On a full host a VM also gets far less than its size, since it gives way to low-priority work as well: one
