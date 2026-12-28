@@ -97,6 +97,21 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>The whole document's text: the draft region, the signature and the quoted mail.</summary>
+        internal static string ReadWholeText(object document)
+        {
+            object? content = null;
+            try
+            {
+                content = ((dynamic)document).Content;
+                return (string?)((dynamic)content!).Text ?? string.Empty;
+            }
+            finally
+            {
+                ComObjects.Release(content);
+            }
+        }
+
         /// <summary>
         /// What the draft region holds that a new draft would replace: its text, its pictures and other objects, its
         /// tables. The signature and the quoted mail are not part of it.
