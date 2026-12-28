@@ -273,30 +273,22 @@ public static partial class OutlookTools
         });
     }
 
-    // FRESHNESS was added when thread gained the contract search already had (gap C1): it
-    // used to walk Outlook only when the index held nothing, so one indexed row hid every
-    // reply newer than the index frontier, and the payload had no degraded/freshness field
-    // to say so. The paragraph pays for itself out of the old text - the sentence explaining
-    // that the COM walk is a FALLBACK is gone, because it no longer is one - and the whole
-    // description still sits far inside the 2048-code-unit client truncation budget that
-    // DescriptionBudgetCiTests measures from the wire (measured client behaviour, 2.1.234,
-    // 2026-08-18 - see DescriptionBudgetCiTests.ClientTruncationBudget).
     [McpServerTool(Name = "thread")]
-    [Description("Fetch the full conversation of a mail. Two complementary lookup keys - pass BOTH when available: "
-        + "conversation_id is the fast index path (every search hit already carries it, no locate cost), and id anchors "
-        + "the LIVE check - COM cannot look up a conversation by id string, it needs a concrete mail item to walk "
-        + "Outlook's conversation graph from.\n\n"
-        + "FRESHNESS: given id, the indexed members and a live walk of Outlook's own conversation are merged, so replies "
-        + "that arrived after the last index update are included. Given conversation_id alone there is no live check: "
-        + "degraded=true with freshness=\"index-only\", and the newest replies may be missing - SAY SO TO THE USER, or "
-        + "call again with id. degraded is also true when the live walk covered only part of the conversation "
-        + "(freshness=\"partial\"; live.coverageGaps says which, advice says what to do).\n\n"
-        + "Members are oldest-first; truncated=true means the conversation has more members than 'top'.")]
+    [Description("Fetch the whole conversation of a mail, from every mailbox and folder Outlook has open. Two complementary "
+        + "lookup keys - pass BOTH when available: conversation_id is the fast index path (every search hit already carries it), "
+        + "and id has Outlook itself read the conversation in the mailbox that mail stands in - COM cannot look up a "
+        + "conversation by id string, it needs a mail to start from. With id, thread also answers while Windows Search is "
+        + "still taking in mail of that mailbox.\n\n"
+        + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete. "
+        + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
+        + "then. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
+        + "notSearched names mailboxes the user left out of searches: say so with the answer. Members are oldest-first; "
+        + "truncated=true means the conversation has more members than 'top', and the oldest are left out.")]
     public static async Task<CallToolResult> Thread(
         [Description("ConversationId from a search hit or read result - the fast index path. Pass when you have it.")] string? conversation_id = null,
-        [Description("Hit id (e.g. h12) or EntryID of any mail in the conversation - anchors the live conversation-graph walk. Pass it whenever you have one: without it the answer is index-only.")] string? id = null,
-        [Description("storeId (from list_accounts, or the hit's own storeId) to scope the index lookup (faster). A store that cannot be looked up widens the lookup to the whole profile and reports scopeWidened:true; a value that is not a store ID - a name - is refused.")] string? store_id = null,
-        [Description("Max thread members (default 50, max 200). It caps the live walk too, so raise it when live.coverageGaps reports member_cap.")] int top = 50,
+        [Description("Hit id (e.g. h12) or EntryID of any mail in the conversation. Pass it whenever you have one: without it thread is refused more often, because only the index can answer then.")] string? id = null,
+        [Description("storeId (from list_accounts, or the hit's own storeId) to have the index asked about that mailbox alone. Leave it out for the whole conversation: with it, mails in other mailboxes are not looked for, and scopeStore says so. It is also the way on when another mailbox makes thread refuse. A store that cannot be looked up widens the lookup to every mailbox and reports scopeWidened:true; a value that is not a store ID - a name - is refused.")] string? store_id = null,
+        [Description("Max thread members (default 50, max 200); the newest are kept.")] int top = 50,
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Thread(conversation_id, id, store_id, top));

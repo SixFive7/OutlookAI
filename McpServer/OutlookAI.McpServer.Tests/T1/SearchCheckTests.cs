@@ -21,13 +21,13 @@ public sealed class SearchCheckTests
 
     private static readonly DateTime Noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
 
-    private static string DataFileId(string name) => Convert.ToHexString(TestFolders.PstStoreEntryId(@"C:\Data\" + name + ".pst"));
+    internal static string DataFileId(string name) => Convert.ToHexString(TestFolders.PstStoreEntryId(@"C:\Data\" + name + ".pst"));
 
     /// <summary>A data file as Outlook lists it: its own name is what ties it to the index, together with the hash of its ID.</summary>
-    private static ComStoreDetail DataFile(string name) => new(name, DataFileId(name), 3, false, ownName: name);
+    internal static ComStoreDetail DataFile(string name) => new(name, DataFileId(name), 3, false, ownName: name);
 
     /// <summary>The store's place in the index: its name and the hash of its ID, as Windows Search writes it.</summary>
-    private static string PrefixOf(string name) => IndexSearchService.CurrentUserMapiRoot() + name + "($"
+    internal static string PrefixOf(string name) => IndexSearchService.CurrentUserMapiRoot() + name + "($"
         + StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Data\" + name + ".pst")).ToString("x", CultureInfo.InvariantCulture) + ")";
 
     /// <summary>An index of these stores that answers the count of every folder, and one folder's rows.</summary>
@@ -64,7 +64,7 @@ public sealed class SearchCheckTests
 
                 bool older = sql.Contains("System.Message.DateReceived", StringComparison.Ordinal);
                 OlderAskedBy = older ? sql : OlderAskedBy;
-                return (older ? Older : Folders).Select(f => Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", f.Key), (WsSqlBuilder.FolderCountColumn, f.Value))).ToList();
+                return (older ? Older : Folders).Select(f => IndexRows.Columns(("SYSTEM.ITEMFOLDERPATHDISPLAY", f.Key), (WsSqlBuilder.FolderCountColumn, f.Value))).ToList();
             }
 
             if (sql.Contains("DIRECTORY=", StringComparison.Ordinal))
@@ -75,15 +75,12 @@ public sealed class SearchCheckTests
             if (sql.Contains("System.DateModified", StringComparison.Ordinal))
             {
                 RowsAskedOf = sql;
-                return Rows.Select(r => Columns(
+                return Rows.Select(r => IndexRows.Columns(
                     ("SYSTEM.SUBJECT", r.Subject), ("SYSTEM.SIZE", (decimal)r.Size), ("SYSTEM.MESSAGE.DATERECEIVED", Noon), ("SYSTEM.DATEMODIFIED", Noon))).ToList();
             }
 
             return base.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
         }
-
-        private static IReadOnlyDictionary<string, object?> Columns(params (string Name, object? Value)[] columns)
-            => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);
     }
 
     private sealed class FakeWindowsSearch : IWindowsSearch
@@ -110,9 +107,9 @@ public sealed class SearchCheckTests
     private static WindowsSearchReading Busy() => new() { Status = 5, Waiting = 40, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(1) };
 
     /// <summary>A folder as Outlook has it. A contacts folder is not for mail, and Deleted Items is, though it can hold nothing but contacts.</summary>
-    private sealed record StandInFolder(string Path, string EntryId, long Items, bool ForMail, bool HasMail);
+    internal sealed record StandInFolder(string Path, string EntryId, long Items, bool ForMail, bool HasMail);
 
-    private static StandInFolder Folder(string store, string path, long items) => new(path, TestFolders.FolderEntryId(store, path), items, true, items > 0);
+    internal static StandInFolder Folder(string store, string path, long items) => new(path, TestFolders.FolderEntryId(store, path), items, true, items > 0);
 
     private static StandInFolder Contacts(string store, string path, long items) => Folder(store, path, items) with { ForMail = false, HasMail = false };
 
@@ -152,7 +149,7 @@ public sealed class SearchCheckTests
     /// What Outlook answers to a count: a whole store, or one folder with or without what is below it, by paths from
     /// there; or, asked whether there is any mail, the folders up to the first that has one.
     /// </summary>
-    private static ComFolderCounts Count(StandInFolder[] folders, string? folderEntryId, bool below, bool untilMail)
+    internal static ComFolderCounts Count(StandInFolder[] folders, string? folderEntryId, bool below, bool untilMail)
     {
         string? top = folderEntryId == null ? null : folders.Single(f => f.EntryId == folderEntryId).Path;
         List<StandInFolder> asked = folders

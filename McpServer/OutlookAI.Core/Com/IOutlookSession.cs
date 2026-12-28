@@ -111,8 +111,11 @@ namespace OutlookAI.Core.Com
             out string? error,
             bool includeHtml = false);
 
-        /// <summary>Members of an item's conversation.</summary>
-        IReadOnlyList<ComMailBrief>? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error);
+        /// <summary>
+        /// The conversation of one item as Outlook gives it: its newest <paramref name="maxItems"/> members, and what of it
+        /// Outlook did not give. Null with <paramref name="error"/> set when it could not be read.
+        /// </summary>
+        ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error);
 
         /// <summary>Attachment metadata for one item.</summary>
         IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId);

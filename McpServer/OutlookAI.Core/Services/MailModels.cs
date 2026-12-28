@@ -1187,237 +1187,73 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// What the LIVE tier of one <c>thread</c> lookup did - the conversation walk, which is
-    /// to <c>thread</c> what the freshness sweep is to <c>search</c>.
-    /// <para>
-    /// The walk asks Outlook for the conversation itself rather than sweeping folders, and
-    /// that is why <c>thread</c> can afford to be live on every call: the scope IS one
-    /// conversation, so there is no window to open, no folder set to choose and no per-folder
-    /// cap to hit. It needs an anchor item though - COM cannot look up a conversation by id
-    /// string - so it is the one live tier here that can be unavailable for a reason the
-    /// caller can fix, by passing <c>id</c>.
-    /// </para>
+    /// What Outlook's own view of the conversation gave one <c>thread</c> call. It needs a mail to start from: COM cannot
+    /// look up a conversation by its id. The answer is whole without it too, or it would have been refused.
     /// </summary>
     public sealed class ThreadLiveInfo
     {
-        /// <summary>Whether the live conversation walk ran. False means <see cref="Error"/> says why.</summary>
+        /// <summary>Whether Outlook gave the conversation.</summary>
         public bool Performed { get; set; }
 
         /// <summary>
-        /// Content-free reason the walk did not run: <c>NoAnchorItem</c> (only
-        /// <c>conversation_id</c> was passed, and COM needs a concrete item to walk from),
-        /// <c>AnchorNotLocatable</c> (the anchor could not be opened in Outlook), or a COM
-        /// failure token. Null when it ran.
+        /// Why it did not - <c>NoAnchorItem</c> when only <c>conversation_id</c> was passed - or what kept it from being all
+        /// of the conversation in that mailbox (<see cref="Com.ComConversation.NotWhole"/>). One word, never mail content.
         /// </summary>
         public string? Error { get; set; }
 
-        /// <summary>Store display name the walk covered (Outlook walks the anchor's store only).</summary>
+        /// <summary>The mailbox Outlook read: the one the mail passed as <c>id</c> stands in.</summary>
         public string? AnchorStore { get; set; }
 
-        /// <summary>Conversation members the walk returned.</summary>
+        /// <summary>The members it gave.</summary>
         public int MembersWalked { get; set; }
 
-        /// <summary>
-        /// True when the walk stopped at the requested member cap, so it did not see the
-        /// whole conversation (<see cref="FreshMerge.ThreadGapMemberCap"/>). Determined by
-        /// over-fetching one member past <c>top</c>, so true is definite.
-        /// </summary>
-        public bool MemberCapReached { get; set; }
-
-        /// <summary>Members the walk contributed that the index did not already hold.</summary>
+        /// <summary>Those of them the index did not give.</summary>
         public int MembersAdded { get; set; }
 
-        /// <summary>Walk wall-clock cost, including locating the anchor.</summary>
+        /// <summary>What it took, finding the mail included.</summary>
         public long ElapsedMs { get; set; }
-
-        /// <summary>
-        /// Stores the profile HAS, the local index holds no mail for, and this walk did not
-        /// cover - so a member of this conversation sitting in one of them is in NEITHER
-        /// tier (<see cref="FreshMerge.ThreadGapUnindexedStore"/>, gap C4's silent half).
-        /// Null when there are none.
-        /// <para>
-        /// The same fact <c>search</c> reports as <c>sweep.storesWithoutIndex</c>, said here
-        /// because it changes the answer here too: Outlook walks a conversation inside ONE
-        /// store, and every other store is index-only for this lookup.
-        /// </para>
-        /// <para>
-        /// CAPPED at <see cref="MailService.UnindexedStoreListCap"/> - the same cap, from the
-        /// same constant, the sweep's list carries. See
-        /// <see cref="StoresWithoutIndexTruncated"/> and <see cref="StoresWithoutIndexTotal"/>.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string>? StoresWithoutIndex { get; set; }
-
-        /// <summary>
-        /// True when <see cref="StoresWithoutIndex"/> lists fewer stores than were found;
-        /// null when it is complete.
-        /// </summary>
-        public bool? StoresWithoutIndexTruncated { get; set; }
-
-        /// <summary>
-        /// How many such stores were found, when that is more than the list shows. Null
-        /// otherwise - the list is then its own total.
-        /// </summary>
-        public int? StoresWithoutIndexTotal { get; set; }
-
-        /// <summary>
-        /// Stores the profile HAS that this lookup asked NEITHER tier about: the index query
-        /// was narrowed to one store and the walk covered one store, so about these two
-        /// there is no evidence in either direction (<see cref="FreshMerge.ThreadGapUnqueriedStore"/>,
-        /// gap C5). Null when there are none, and null whenever the index query ran
-        /// profile-wide - there the stronger <see cref="FreshMerge.ThreadGapUnwalkedStore"/>
-        /// can speak for itself.
-        /// <para>
-        /// It exists because a <c>store</c> scope narrows the very index rows
-        /// <c>unwalked_store</c> is computed from, so the parameter silences the code that
-        /// would have reported its own cost - and <c>thread</c> DERIVES that store from the
-        /// referenced hit whenever <c>id</c> is passed without <c>conversation_id</c>, which
-        /// is the shape an agent reaches for straight out of a search. So the narrowing, and
-        /// the silence, both arrive unrequested. Stores already named in
-        /// <see cref="StoresWithoutIndex"/> are left out: that code's remedy works and this
-        /// one's would not.
-        /// </para>
-        /// <para>
-        /// CAPPED at <see cref="MailService.UnindexedStoreListCap"/> - the same cap, from the
-        /// same constant, that both other store lists in this server carry. See
-        /// <see cref="StoresNotQueriedTruncated"/> and <see cref="StoresNotQueriedTotal"/>.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string>? StoresNotQueried { get; set; }
-
-        /// <summary>
-        /// True when <see cref="StoresNotQueried"/> lists fewer stores than were found; null
-        /// when it is complete.
-        /// </summary>
-        public bool? StoresNotQueriedTruncated { get; set; }
-
-        /// <summary>
-        /// How many such stores were found, when that is more than the list shows. Null
-        /// otherwise - the list is then its own total.
-        /// </summary>
-        public int? StoresNotQueriedTotal { get; set; }
-
-        /// <summary>
-        /// Coverage holes of this lookup, in the same vocabulary as
-        /// <see cref="SweepInfo.CoverageGaps"/> (<see cref="FreshMerge.DescribeThreadCoverageGaps"/>).
-        /// Null when the answer is whole.
-        /// </summary>
-        public IReadOnlyList<string>? CoverageGaps { get; set; }
     }
 
-    /// <summary>thread outcome.</summary>
+    /// <summary>
+    /// thread outcome: every member in the mailboxes it read. A conversation of which a member could be missing is no outcome
+    /// but a <see cref="SearchCheck.SearchRefusedException"/> (question 260).
+    /// </summary>
     public sealed class ThreadOutcome
     {
         /// <summary>Conversation id the thread was resolved for.</summary>
         public string? ConversationId { get; set; }
 
         /// <summary>
-        /// True when this conversation is NOT fully fresh, so replies newer than the index
-        /// may be missing - the same flag, with the same meaning and the same obligation to
-        /// relay it, that <see cref="SearchOutcome.Degraded"/> carries.
-        /// <para>
-        /// <c>thread</c> had no freshness fields at all, which made it the one tool that
-        /// could not express a partial answer while being the one whose description promises
-        /// "the FULL conversation". With a single index row for the conversation the COM walk
-        /// never ran, so a reply that arrived after the index frontier was simply absent and
-        /// nothing in the payload said so.
-        /// </para>
-        /// </summary>
-        public bool? Degraded { get; set; }
-
-        /// <summary>
-        /// <c>"live"</c> when the conversation walk ran and covered the conversation,
-        /// <c>"partial"</c> when it ran but left a hole (see
-        /// <see cref="ThreadLiveInfo.CoverageGaps"/>), <c>"index-only"</c> when it could not
-        /// run at all. Same three values, same meanings, as on a search.
-        /// </summary>
-        public string? Freshness { get; set; }
-
-        /// <summary>
-        /// Which tier the member list RESTS on: "index" (the ConversationID query returned
-        /// rows) or "com" (it did not, so the Outlook Conversation walk is the whole answer).
-        /// <para>
-        /// It is no longer a statement that only one tier ran - since C1 both do, and their
-        /// members are merged. Read <see cref="Live"/> for what the live tier did and each
-        /// hit's own <c>source</c> for where that member came from.
-        /// </para>
+        /// What the member list rests on: "index" when the index gave members, "com" when only Outlook's own conversation
+        /// did. Each hit's own <c>source</c> says where that member came from.
         /// </summary>
         public string Source { get; set; } = "index";
 
-        /// <summary>Thread members, oldest first - index rows and live walk members, deduped.</summary>
+        /// <summary>Thread members, oldest first - from the index and from Outlook's own conversation, each once.</summary>
         public IReadOnlyList<HitSummary> Hits { get; set; } = Array.Empty<HitSummary>();
 
-        /// <summary>
-        /// True when the 'top' cap cut the member list - the conversation HAS more
-        /// members (over-fetch-by-one, same contract as search.truncated).
-        /// </summary>
+        /// <summary>True when the conversation has more members than 'top'; the oldest are the ones left out.</summary>
         public bool Truncated { get; set; }
 
         /// <summary>
-        /// True when the requested <c>store</c> did not resolve to an index scope and the
-        /// lookup ran over the WHOLE profile instead (gap C3). Over-returning is the safe
-        /// direction, so the widening stays - but silently widening a scope the caller chose
-        /// is not, so it is reported. Null when the scope was honoured or none was asked for.
+        /// True when the mailbox named by <c>store_id</c> could not be looked up in the index, so every mailbox was read
+        /// instead. Null when that did not happen.
         /// </summary>
         public bool? ScopeWidened { get; set; }
 
         /// <summary>
-        /// The store display name the index half of this lookup was narrowed to, when it was
-        /// narrowed at all. Null means the conversation query ran over the whole profile.
-        /// <para>
-        /// Only a store the CALLER named narrows this lookup. <c>thread</c> still derives a
-        /// store from the referenced hit when <c>id</c> is passed without
-        /// <c>conversation_id</c> - it needs the hit anyway, to recover the conversation id -
-        /// but since 2026-08-24 it no longer applies it: a narrowing nobody asked for made the
-        /// default call shape return a partial conversation on every multi-store profile.
-        /// </para>
-        /// <para>
-        /// It is stated even when nothing was lost by it - a single-store profile raises no
-        /// coverage code - because "which stores did this answer come from" is a question the
-        /// payload should answer without the caller reconstructing it from the hits.
-        /// </para>
+        /// The mailbox <c>store_id</c> named, when only that one was looked up in the index: a member in another mailbox is
+        /// here only when Outlook's own conversation gave it. Null when every mailbox was read.
         /// </summary>
         public string? ScopeStore { get; set; }
 
-        /// <summary>
-        /// True when <c>thread</c> DERIVED a store from the referenced hit and deliberately did
-        /// NOT narrow this lookup to it. Null when nothing was derived: a call carrying
-        /// <c>conversation_id</c>, a call whose <c>id</c> matches no hit this session handed
-        /// out, and any call that named a <c>store</c> itself.
-        /// <para>
-        /// It never appears beside <see cref="ScopeStore"/>, and the two answer different
-        /// questions. A store is derived only when the caller named none, and only a store the
-        /// caller NAMED narrows anything - so <c>scopeStore</c> says which store this answer
-        /// was narrowed to, while this says a store was there to narrow to and was passed over.
-        /// </para>
-        /// <para>
-        /// PURELY INFORMATIONAL: it reports a narrowing that did not happen, so no members are
-        /// missing on account of it and there is nothing to remedy - which is why no advice
-        /// sentence accompanies it. It earns its place by explaining an answer a caller may not
-        /// expect (members from accounts other than the referenced hit's, and the cost of the
-        /// profile-wide query that found them), and by telling a caller who WANTS the narrowing
-        /// that asking for it is what passing <c>store</c> does - at the coverage cost
-        /// <c>unqueried_store</c> then reports.
-        /// </para>
-        /// <para>
-        /// It meant the opposite until 2026-08-24: "the scope applied here was derived rather
-        /// than asked for", which chose the remedy printed in the <c>unqueried_store</c>
-        /// sentence. A derived store stopped scoping that day, which left that reading
-        /// structurally unreachable - a scope exists only when the caller named a store, and a
-        /// named store is not derived - so the field could never be set and its advice branch
-        /// could never print. The FACT underneath it survived the behaviour change intact, so
-        /// the field was re-pointed at it rather than deleted.
-        /// </para>
-        /// </summary>
-        public bool? ScopeStoreDerived { get; set; }
+        /// <summary>The mailboxes the user left out of searches, which this answer would have covered; null when there are none.</summary>
+        public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
-        /// <summary>The live conversation walk's own report. Always present.</summary>
+        /// <summary>What Outlook's own view of the conversation gave. Always present.</summary>
         public ThreadLiveInfo? Live { get; set; }
 
-        /// <summary>Index staleness snapshot, same block and same meaning as on a search.</summary>
-        public StalenessInfo? Staleness { get; set; }
-
-        /// <summary>Agent-facing advice when the conversation may be incomplete.</summary>
+        /// <summary>What the caller has to know about the mailboxes that were read; null when there is nothing to say.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
 
         /// <summary>Wall-clock cost of the thread lookup.</summary>
