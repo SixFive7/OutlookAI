@@ -423,23 +423,13 @@ public sealed class LiveWindowPlaceMeasurementTests
         using Q149WindowWatch? watch = pids.Count == 1 ? new Q149WindowWatch(pids[0]) : null;
         Stopwatch clock = Stopwatch.StartNew();
         JsonElement answer = await client.CallToolAsync(tool, arguments);
-        int retries = 0;
-        while (ToolShapes.OutlookStartsFor(answer) is int seconds && retries < 8)
-        {
-            // Outlook was not running and is being started: the answer says when to ask again, and an agent does.
-            retries++;
-            await Task.Delay(TimeSpan.FromSeconds(seconds));
-            clock.Restart();
-            answer = await client.CallToolAsync(tool, arguments);
-        }
-
         long took = clock.ElapsedMilliseconds;
         await Task.Delay(WatchMs);
         Observe(
             step,
             known,
             watch?.Events,
-            Brief(answer) + " in " + took.ToString(CultureInfo.InvariantCulture) + " ms" + (retries == 0 ? string.Empty : ", asked again " + retries.ToString(CultureInfo.InvariantCulture) + " time(s) while Outlook started"));
+            Brief(answer) + " in " + took.ToString(CultureInfo.InvariantCulture) + " ms");
         return answer;
     }
 

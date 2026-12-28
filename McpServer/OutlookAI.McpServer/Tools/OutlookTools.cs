@@ -1282,13 +1282,12 @@ public static partial class OutlookTools
         }
         catch (ComHostStartingException ex)
         {
+            // A call waits for a start, so this is one that did not come to an end.
             return Error("OutlookStarting", ex.Message,
-                "Nothing is wrong. Outlook was not running (or is still coming up) and is being started in the "
-                + "background; this returned at once instead of making you wait. Retry after the stated delay. search "
-                + "works meanwhile and returns indexed mail.",
+                "This call waited for Outlook to finish starting, and it did not. That has to happen first: ask the user to "
+                + "look at Outlook for a window that waits for an answer. outlook_health says what the start waits for.",
                 // Provable: this is raised WITHOUT contacting Outlook, so no call was made.
-                outcome: MutationOutcome.Unchanged,
-                retryAfterSeconds: ex.RetryAfterSeconds);
+                outcome: MutationOutcome.Unchanged);
         }
         catch (OutlookNotRespondingException ex)
         {
@@ -1296,14 +1295,14 @@ public static partial class OutlookTools
             // is the whole report - what is stuck and why, the process, how to end it and what that risks -
             // and the type is the one agents already know for an unresponsive Outlook.
             return Error("OutlookUnresponsive", ex.Message, OutlookNotRespondingException.AgentAdvice,
-                // Refused before anything was dispatched, at the gate or before a connection opened a mailbox.
-                outcome: MutationOutcome.Unchanged,
-                retryAfterSeconds: ex.RetryAfterSeconds);
+                // Refused before anything was dispatched, at the gate or before a connection opened a mailbox. No time to
+                // come back after: nobody can say when such an Outlook answers again, or whether it does.
+                outcome: MutationOutcome.Unchanged);
         }
         catch (OutlookBusyException ex)
         {
-            // An earlier request had Outlook until this one's time was up. A request that changes something raises
-            // it only before it was sent, so "unchanged" is provable.
+            // Earlier requests had Outlook until this one's wait for its turn was up. A request that changes something
+            // raises it only before it was sent, so "unchanged" is provable.
             return Error("OutlookBusy", ex.Message, OutlookBusyException.AgentAdvice, outcome: MutationOutcome.Unchanged);
         }
         catch (ComHostUnresponsiveException ex)
@@ -1398,9 +1397,12 @@ public static partial class OutlookTools
         }
         catch (OutlookUnavailableException ex)
         {
+            // Setup keeps Outlook closed, or Outlook could not be started; the message says which.
             return Error("OutlookUnavailable", ex.Message,
-                "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. search still "
-                + "works meanwhile (index results with a freshness warning), as does outlook_health.",
+                ex.Message == OutlookComSession.BeingUpdatedMessage
+                    ? "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. search still "
+                        + "works meanwhile (index results with a freshness warning), as does outlook_health."
+                    : "This call did not reach Outlook. Outlook has to run first: ask the user to start it.",
                 // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
                 // something by then answers per item instead (MailService.MoveBatch).
                 outcome: MutationOutcome.Unchanged);

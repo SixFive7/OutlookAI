@@ -194,7 +194,7 @@ public sealed class OpenedWindowsTests
         // make Outlook keep that place for the next window again.
         int hidden = body.LastIndexOf("HideTheDraftsWindow(before, draftWindow)", StringComparison.Ordinal);
         int back = body.IndexOf("OpenedWindows.BringBackStranded()", StringComparison.Ordinal);
-        int editor = body.IndexOf(".WordEditor", StringComparison.Ordinal);
+        int editor = body.IndexOf("ReadEditorDirectly(", StringComparison.Ordinal);
         Assert.True(back > hidden && editor > back, "the promotion must bring stranded windows back after its second hide and before it reads the editor");
     }
 

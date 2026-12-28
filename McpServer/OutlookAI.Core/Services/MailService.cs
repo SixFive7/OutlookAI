@@ -4746,8 +4746,8 @@ namespace OutlookAI.Core.Services
             + "composed by the HTMLBody fallback: "
             + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
             + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
-            + "The draft was still created and nothing was lost. Retry once. If it keeps happening, composeSurfaceError carries "
-            + "Outlook's own error code, and outlook_health says whether Outlook is starting or busy. An open Outlook window "
+            + "The draft was still created and nothing was lost. To have it composed anew, discard_draft it first: the same call "
+            + "again makes a second draft. composeSurfaceError carries Outlook's own error code. An open Outlook window "
             + "(goto_folder) helps only while it stays open: the editor was measured to come back with a window and to be lost "
             + "again when that window closed.";
 
@@ -5314,8 +5314,8 @@ namespace OutlookAI.Core.Services
                 case Com.ComErrorTokens.NoWordEditor:
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
-                        + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
-                        + "moment, and close any compose window that already has this draft open.");
+                        + "The draft is unchanged. First a compose window that has this draft open has to be closed, or a "
+                        + "message that Outlook shows and waits on; outlook_health says whether Outlook answers.");
                 case Com.ComErrorTokens.EditNotKept:
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
@@ -6960,8 +6960,7 @@ namespace OutlookAI.Core.Services
             }
             else if (start.State == OutlookStartState.Settling)
             {
-                problems.Add("Outlook is still starting up (" + start.Reason + "). Requests needing it return retry "
-                    + "guidance instead of waiting; search returns indexed mail meanwhile.");
+                problems.Add("Outlook is still starting up (" + start.Reason + "). A call that needs it waits for it by itself.");
             }
 
             // Which Office hive every registry-backed answer below is coming out of. Reported
@@ -8349,8 +8348,8 @@ namespace OutlookAI.Core.Services
         {
             if (ex is Com.OutlookBusyException busy)
             {
-                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; "
-                    + Com.OutlookBusyException.SearchWaitsToo;
+                return "Outlook's stores were not read: " + busy.Message + " Nothing is wrong: a call that needs Outlook "
+                    + "waits for its turn, search too.";
             }
 
             switch (SortStoreListFailure(ex, out string cause))

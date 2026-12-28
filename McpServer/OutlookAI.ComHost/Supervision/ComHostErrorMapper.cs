@@ -197,26 +197,20 @@ namespace OutlookAI.ComHost.Supervision
     }
 
     /// <summary>
-    /// Raised immediately when Outlook is starting up, instead of making the caller wait
-    /// for it.
-    /// <para>
-    /// A cold Outlook start can take tens of seconds. Blocking a tool call for that long
-    /// is indistinguishable, from the caller's side, from the hang this whole design
-    /// exists to remove - so the caller is told what is happening and roughly how long to
-    /// wait, and can do something useful meanwhile.
-    /// </para>
+    /// Raised at the gate while Outlook is starting up, before anything is sent. A tool's request waits for the start and
+    /// tries again (<c>ComHostSupervisor.InvokeWhenReadyAsync</c>), so an agent sees this only where that wait came to its
+    /// end. outlook_health, which has to answer within seconds, reports it at once.
     /// </summary>
     public sealed class ComHostStartingException : OutlookNotReadyException
     {
         /// <summary>Creates the exception.</summary>
         public ComHostStartingException(int retryAfterSeconds, string reason)
-            : base($"Outlook is starting up ({reason}); this answered straight away rather than making you wait for it. "
-                 + $"Retry in about {retryAfterSeconds} seconds.")
+            : base($"Outlook is starting up ({reason}).")
         {
             RetryAfterSeconds = retryAfterSeconds;
         }
 
-        /// <summary>How long the caller should wait before retrying.</summary>
+        /// <summary>After how many seconds the start is worth looking at again, for a caller that does not wait for it.</summary>
         public int RetryAfterSeconds { get; }
     }
 

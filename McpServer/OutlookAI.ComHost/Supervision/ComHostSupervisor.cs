@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using OutlookAI.Core.AddIn;
+using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
 
@@ -37,7 +38,6 @@ namespace OutlookAI.ComHost.Supervision
         private readonly bool _allowStartingOutlook;
         private readonly Func<bool> _setupIsRunning;
         private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
-        private readonly OutlookLivenessState? _forcedLiveness;
 
         /// <summary>
         /// Held by the one request that is with the child, from before the child is started for it until it is
@@ -71,6 +71,7 @@ namespace OutlookAI.ComHost.Supervision
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
         private int _warmUpInFlight;
+        private string? _warmUpFailure;
         private volatile string? _runningOperation;
         private string _lastLivenessDetail = string.Empty;
         private string? _lastGateLogged;
@@ -89,8 +90,11 @@ namespace OutlookAI.ComHost.Supervision
             _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
             _allowStartingOutlook = allowStartingOutlook;
             _childEnvironment = childEnvironment;
-            _forcedLiveness = forcedLiveness ?? LivenessOverride;
+            ForcedLiveness = forcedLiveness ?? LivenessOverride;
         }
+
+        /// <summary>Test seam: the state Outlook is taken to be in, or null to ask Windows. A test changes it while a request waits.</summary>
+        internal OutlookLivenessState? ForcedLiveness { get; set; }
 
         /// <summary>Raised when the child reports its Outlook went away.</summary>
         internal event Action? OutlookGone;
@@ -195,7 +199,7 @@ namespace OutlookAI.ComHost.Supervision
             OutlookStartVerdict? start = null;
             OutlookStartObservation? observation = null;
 
-            if (_forcedLiveness is OutlookLivenessState forced)
+            if (ForcedLiveness is OutlookLivenessState forced)
             {
                 // The test override decides from Windows' plain verdict, as it always has: the supervision
                 // tests run where no Outlook exists, and the start checks below would see none.
@@ -250,7 +254,7 @@ namespace OutlookAI.ComHost.Supervision
                     throw new ComHostUnresponsiveException(reason, retryAfter);
 
                 case LivenessVerdict.Starting:
-                    BeginWarmUp();
+                    BeginWarmUp(startsOutlook: false);
                     throw new ComHostStartingException(retryAfter, reason);
 
                 case LivenessVerdict.StartSuppressed:
@@ -259,13 +263,19 @@ namespace OutlookAI.ComHost.Supervision
                         throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
                     }
 
+                    if (Volatile.Read(ref _warmUpFailure) is string failure)
+                    {
+                        // An Outlook that cannot be started was "being started" for as long as anybody asked.
+                        throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
+                    }
+
                     throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
 
                 case LivenessVerdict.MayStart:
                 default:
                     Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
                     OutlookStartLog.Write("gate.start", OutlookStartLog.Field("reason", "not-running"));
-                    BeginWarmUp();
+                    BeginWarmUp(startsOutlook: true);
                     throw new ComHostStartingException(
                         ComHostPolicy.StartingRetryAfterSeconds, "Outlook was not running and is being started");
             }
@@ -302,16 +312,18 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// Starts the COM host and warms up its Outlook connection in the background, so
-        /// no caller ever waits out a cold start. At most one warm-up runs at a time.
+        /// Starts the COM host and warms up its Outlook connection in the background: the callers wait for Outlook at
+        /// the gate, and outlook_health answers at once. At most one warm-up runs at a time.
         /// </summary>
-        private void BeginWarmUp()
+        /// <param name="startsOutlook">Whether Outlook does not run, so that a warm-up that fails is a start that failed.</param>
+        private void BeginWarmUp(bool startsOutlook)
         {
             if (Interlocked.CompareExchange(ref _warmUpInFlight, 1, 0) != 0)
             {
                 return;
             }
 
+            Volatile.Write(ref _warmUpFailure, null);
             _ = Task.Run(async () =>
             {
                 try
@@ -326,10 +338,16 @@ namespace OutlookAI.ComHost.Supervision
                             throughGates: false)
                         .ConfigureAwait(false);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // A failed warm-up is not an error in itself: the caller was already
-                    // told to retry, and the next attempt re-evaluates from scratch.
+                    // Of a start, this is what the callers that wait for it are told, and the next start is a cooldown away
+                    // from the end of this one. Of an Outlook that ran, it says nothing: the gate looks again, and starts
+                    // Outlook when it had been closing.
+                    if (startsOutlook)
+                    {
+                        Volatile.Write(ref _warmUpFailure, ex.Message);
+                        Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
+                    }
                 }
                 finally
                 {
@@ -371,6 +389,45 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
+        /// The same request from a caller that set no limit of its own, which is every tool but outlook_health. What comes
+        /// by itself is waited for (question 267): an Outlook that is starting, and the turn behind an earlier request.
+        /// Until 2026-12-28 both were answers, and the agent had to make the call again. Neither wait counts as time the
+        /// request itself used.
+        /// <para>
+        /// The gate ends the wait for a start: with Outlook up, with what went wrong, or, once
+        /// <see cref="OutlookStartPolicy.StartingLimitMilliseconds"/> have passed, with the report of an Outlook that does
+        /// not respond. The limit here (<see cref="ComHostPolicy.LongestWaitFor"/>) is for a start that none of these ends.
+        /// </para>
+        /// </summary>
+        internal async Task<ComHostInvocationResult> InvokeWhenReadyAsync(
+            string operation,
+            object? arguments,
+            ComHostOperationClass operationClass,
+            long deadlineMilliseconds,
+            bool allowConnectFloor,
+            CancellationToken cancellationToken)
+        {
+            for (long waited = 0; ;)
+            {
+                try
+                {
+                    return await InvokeAsync(
+                            operation, arguments, operationClass, deadlineMilliseconds, allowConnectFloor, cancellationToken, waitsForItsTurn: true)
+                        .ConfigureAwait(false);
+                }
+                catch (ComHostStartingException) when (waited < ComHostPolicy.LongestWaitFor(deadlineMilliseconds))
+                {
+                    // Raised at the gate, so nothing was sent.
+                    long since = Stopwatch.GetTimestamp();
+                    await Task.Delay(OutlookStartPolicy.SettlePollMilliseconds, cancellationToken).ConfigureAwait(false);
+                    long paused = MillisecondsSince(since);
+                    waited += paused;
+                    ComHostRequestContext.DoNotCount(paused);
+                }
+            }
+        }
+
+        /// <summary>
         /// Invokes a contract operation on the child, bounded by its deadline - after the gates: the liveness
         /// check, the breaker, and the half-open probe. The supervisor's own warm-up and that probe pass
         /// <paramref name="throughGates"/> false: the gates call the probe, and the warm-up starts the child they
@@ -380,6 +437,7 @@ namespace OutlookAI.ComHost.Supervision
         /// <exception cref="ComHostTimeoutException">The deadline expired; the child was killed.</exception>
         /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
         /// <exception cref="OutlookBusyException">An earlier request kept the child busy until this one's time was up.</exception>
+        /// <exception cref="ComHostStartingException">Outlook is starting; nothing was sent.</exception>
         internal async Task<ComHostInvocationResult> InvokeAsync(
             string operation,
             object? arguments,
@@ -387,7 +445,8 @@ namespace OutlookAI.ComHost.Supervision
             long? deadlineOverrideMilliseconds,
             bool allowConnectFloor,
             CancellationToken cancellationToken,
-            bool throughGates = true)
+            bool throughGates = true,
+            bool waitsForItsTurn = false)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -422,12 +481,17 @@ namespace OutlookAI.ComHost.Supervision
             {
                 busyWith = _runningOperation;
                 long queuedSince = Stopwatch.GetTimestamp();
-                if (!await _turn.WaitAsync(TimeSpan.FromMilliseconds(deadline), cancellationToken).ConfigureAwait(false))
+                long turnWait = waitsForItsTurn ? ComHostPolicy.LongestWaitFor(deadline) : deadline;
+                if (!await _turn.WaitAsync(TimeSpan.FromMilliseconds(turnWait), cancellationToken).ConfigureAwait(false))
                 {
-                    throw new OutlookBusyException(operation, busyWith, deadline);
+                    throw new OutlookBusyException(operation, busyWith, turnWait);
                 }
 
                 queuedMilliseconds = Math.Max(1, MillisecondsSince(queuedSince));
+                if (waitsForItsTurn)
+                {
+                    ComHostRequestContext.DoNotCount(queuedMilliseconds);
+                }
             }
 
             bool leftToWatchdog = false;
@@ -467,9 +531,9 @@ namespace OutlookAI.ComHost.Supervision
                     deadline = ComHostPolicy.ConnectFloorMilliseconds;
                 }
 
-                // How long the CALLER still waits, its time in the queue counted: a request that only reads never takes
-                // longer than its budget - outlook_health's 5 s are 5 s of health.
-                long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queuedMilliseconds);
+                // How long the CALLER still waits. Where it set the limit its time in the queue counts, and a request that
+                // only reads never takes longer - outlook_health's 5 s are 5 s of health.
+                long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, waitsForItsTurn ? 0 : queuedMilliseconds);
                 if (patience <= 0)
                 {
                     throw new OutlookBusyException(operation, busyWith, deadline);
@@ -729,7 +793,7 @@ namespace OutlookAI.ComHost.Supervision
 
                 case DispatchVerdict.RefuseUnavailable:
                     throw new ComHostUnavailableException(
-                        "Outlook may not be started right now (the OutlookAI installer is running, or autostart is disabled). Retry shortly.");
+                        "Outlook is not running and this server may not start it, so Outlook has to be started first.");
 
                 case DispatchVerdict.StartThenDispatch:
                 default:

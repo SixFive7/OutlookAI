@@ -123,8 +123,9 @@ published under the MIT License and stay under it.
   a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
   one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
   words and numbers: the contract between the two, in eleven points and decided by the maintainer on
-  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
-  `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
+  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests`
+  hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the server with a stand-in
+  for Outlook that is slow or hangs.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -1800,8 +1801,8 @@ published under the MIT License and stay under it.
   add-ins were still loading; the Teams Meeting add-in called back into Outlook and its main thread
   deadlocked. The wait narrows that race; another add-in's own calls are outside OutlookAI's reach,
   so it cannot close it. Only one OutlookAI connection starts or attaches to Outlook at a time,
-  across every server of the user, and the others wait for it (Q175 (e)). Meanwhile mail tools
-  answer `OutlookStarting` at once and, after a start, say to try again in 25 seconds. An Outlook
+  across every server of the user, and the others wait for it (Q175 (e)). A mail tool called
+  meanwhile waits too, and then does what it was asked. An Outlook
   that started more than two minutes ago counts as settled, so connecting to it costs one look. The
   add-in writes a start-up stamp, `HKCU\Software\OutlookAI\AddIn`, at the end of its start; an older
   add-in is recognised by its tuning reconcile. A folder search of an Exchange mailbox that starts
@@ -2080,11 +2081,13 @@ published under the MIT License and stay under it.
   failure: that says the mailbox is large, not that Outlook is stuck. The first request half a
   minute later has it ask Outlook once more, so it recovers on its own when Outlook responds again.
 
-- ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
-  If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
-  how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
-  meanwhile, and searches keep working from the index. The answer says that nothing was changed, for
-  a draft, a send and each mail of a batch of moves alike.
+- ⚡ **A mail tool waits for Outlook by itself while Outlook starts up.**
+  If Outlook is closed or still starting, a mail tool starts it, waits until it is ready and then does
+  what it was asked. It waits in the same way when Outlook is still busy with an earlier call. So the
+  AI never has to make a call again only because Outlook was not ready yet; an answer that takes long
+  comes as described under "Every tool answers within 45 seconds". When Outlook cannot be
+  started, or hangs while it starts, the answer says why and what has to happen first, and that
+  nothing was changed, for a draft, a send and each mail of a batch of moves alike.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
