@@ -1,0 +1,85 @@
+using OutlookAI.Core.AddIn;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>What the pane tells the AI about the markers in a draft, and what it reads in an answer (<see cref="DraftAnswer"/>).</summary>
+public sealed class DraftAnswerTests
+{
+    [Fact]
+    public void ARequest_ExplainsTheMarkers_OnlyWhenTheDraftHasOne()
+    {
+        Assert.Empty(DraftAnswer.Rules(null));
+        Assert.Empty(DraftAnswer.Rules("Dear all, see [1] and [[2]]"));
+
+        string rules = DraftAnswer.Rules("Dear all,\r[[picture:1]]\rBye");
+
+        // Every kind a draft can hold is explained, and the removal the rules teach is the one an answer is read by.
+        foreach (string word in new[] { "picture", "object", "chart", "drawing", "table" })
+        {
+            Assert.Contains("[[" + word + ":", rules, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(new[] { "picture:1" }, DraftAnswer.Read(rules, sent: null).Remove);
+    }
+
+    [Theory]
+    [InlineData("One\n[[remove picture:1]]\nTwo", "One\nTwo", "picture:1")]
+    [InlineData("One\r\n[[Remove Table:2 holding: a | b]]\r\nTwo", "One\r\nTwo", "table:2")]
+    [InlineData("One [[remove chart:3]]two\n[[remove chart:3]]", "One two\n", "chart:3")]
+    [InlineData("One\n[[picture:1]]\nTwo", "One\n[[picture:1]]\nTwo", null)]
+    [InlineData("[[remove the picture]]", "[[remove the picture]]", null)]
+    [InlineData(null, "", null)]
+    public void AnAnswer_IsItsText_AndWhatItTakesOut(string? answer, string text, string? removed)
+    {
+        DraftAnswer read = DraftAnswer.Read(answer, sent: null);
+
+        Assert.Equal(text, read.Text);
+        Assert.Equal(removed == null ? Array.Empty<string>() : new[] { removed }, read.Remove);
+    }
+
+    [Fact]
+    public void WhatTheAnswerTakesOut_Goes_ANameItMiscountedDoesNotWithholdItsText_AndThePaneSaysWhatWent()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Hello|{P}|{T a;b}|Bye|", "Name|");
+        string before = document.Everything;
+        DraftAnswer read = DraftAnswer.Read(
+            "New\n[[picture:1]]\n[[remove table:2]]\n[[remove chart:7]]\nEnd", ComposeDocument.ReadDraftText(document));
+
+        (bool inserted, string? error) = ComposeDocument.WriteDraftText(
+            document, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
+
+        Assert.True(inserted, error);
+        Assert.Equal("New\r/\rEnd\rName\r\r", document.Content.Text);
+        Assert.Equal("Done. The AI took 1 table out of your draft; Ctrl+Z brings it back.", DraftAnswer.Done(report));
+        Assert.Equal("Done!", DraftAnswer.Done(DraftWriteReport.Nothing));
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void NothingIsTakenOut_WhenTheDraftGotAnotherTableWhileTheAIWasAtWork()
+    {
+        // What the AI read as table 1 is table 2 by now, and the number is all it named.
+        string sent = ComposeDocument.ReadDraftText(FakeWordDocument.Draft("Hello|{T a;b}|Bye|", "Name|"));
+        FakeWordDocument document = FakeWordDocument.Draft("Hello|{T own;own}|{T a;b}|Bye|", "Name|");
+
+        (bool inserted, string? error) = ComposeDocument.WriteDraftText(
+            document, "New", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+            DraftAnswer.Read("[[remove table:1]]\nNew", sent).Options, out DraftWriteReport report);
+
+        Assert.True(inserted, error);
+        Assert.Empty(report.Removed);
+        Assert.Equal(2, report.Kept.Count);
+    }
+
+    [Fact]
+    public void AFailedWrite_SaysWhy_AndHowTheDraftStandsNow()
+    {
+        Assert.Equal(
+            "Could not update the draft: the selected text changed. It is as it was.", DraftWriteReport.Nothing.Explain("the selected text changed."));
+        Assert.Equal(
+            "Could not update the draft: Outlook refused a step (COMException 0x800A1066). It may be partly changed: check it before you send it.",
+            DraftWriteReport.Failed(partlyChanged: true).Explain("COMException 0x800A1066"));
+    }
+}

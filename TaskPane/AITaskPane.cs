@@ -1147,7 +1147,7 @@ namespace OutlookAI.TaskPane
 
                     return doc =>
                     {
-                        if (!WriteDraftToDocument(result, doc))
+                        if (!WriteAnswerToDocument(result, doc, draftText, out string done))
                             return false;
 
                         _editHistory.Add(new EditTurn
@@ -1162,7 +1162,7 @@ namespace OutlookAI.TaskPane
                         // successful reply can be hiding, and ClaudeService only hands it over
                         // once per session per distinct warning.
                         string modelNotice = ClaudeService.TakeModelNotice();
-                        ShowStatus(modelNotice == null ? "Done!" : "Done - " + modelNotice, false);
+                        ShowStatus(modelNotice == null ? done : done.TrimEnd('!', '.') + " - " + modelNotice, false);
                         return true;
                     };
                 });
@@ -1282,50 +1282,39 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Replaces the draft region with <paramref name="newDraftText"/>, through OutlookAI.Core's
-        /// <see cref="ComposeDocument.WriteDraftText"/>: the region before the signature or the quoted
-        /// thread, or the whole document when there is neither, with the boundary marker recreated
-        /// over the region below it. One paragraph a line, as the pane has always written; the MCP
-        /// server writes soft line breaks instead, and which of the two the pane should write is
-        /// measured on a test machine before it changes (Q165 (c)).
+        /// Puts the AI's answer in the draft through OutlookAI.Core, in place of the whole draft region
+        /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
+        /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
+        /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
+        /// says. One step for Ctrl+Z, and a write that fails is taken back. One paragraph a line, as the pane
+        /// has always written; the MCP server writes soft line breaks instead, and which of the two the pane
+        /// should write is measured on a test machine before it changes (Q165 (c)).
         /// </summary>
-        private bool WriteDraftToDocument(string newDraftText, object capturedDoc = null)
+        private bool WriteAnswerToDocument(string answer, object doc, string draftText, out string done)
         {
-            object doc = capturedDoc;
-            bool ownDoc = false;
+            done = null;
             try
             {
-                if (doc == null)
-                {
-                    doc = GetWordDocument();
-                    ownDoc = true;
-                }
-                if (doc == null)
-                {
-                    ShowStatus("Could not access email editor.", true);
-                    return false;
-                }
-
+                DraftAnswer read = DraftAnswer.Read(answer, sent: draftText);
                 DebugLog("WriteDraft BEFORE", doc);
                 var written = ComposeDocument.WriteDraftText(
-                    doc, newDraftText, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+                    doc, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
                 DebugLog("WriteDraft AFTER", doc);
                 if (written.Inserted)
+                {
+                    done = DraftAnswer.Done(report);
                     return true;
+                }
 
-                Debug.WriteLine("WriteDraftToDocument: " + written.Error);
-                ShowStatus("Could not update email (" + written.Error + ").", true);
+                Debug.WriteLine("WriteAnswerToDocument: " + written.Error);
+                ShowStatus(report.Explain(written.Error), true);
                 return false;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is InvalidOperationException)
             {
-                Debug.WriteLine("WriteDraftToDocument error: " + ex.Message);
+                Debug.WriteLine("WriteAnswerToDocument error: " + ex.Message);
                 ShowStatus("Could not update email: " + ex.Message, true);
                 return false;
-            }
-            finally
-            {
-                if (ownDoc) ThisAddIn.ReleaseCom(doc);
             }
         }
 

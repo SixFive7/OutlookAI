@@ -3159,7 +3159,8 @@ published under the MIT License and stay under it.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
   of them as a marker such as `[[picture:1]]`, a table with the text of its cells in it, and its
   answer can put text above and below a marker. A thing the answer leaves out stays, and one it
-  names in another order stays where it was. `update_draft` lists what stayed, in
+  names in another order stays where it was. The pane's AI is told what the markers are, and takes
+  one out only by saying so; the pane then names what went. `update_draft` lists what stayed, in
   `objectsKept`, and takes one out only when the new `remove_objects` names it. A table that an
   earlier `body_html` brought goes with that body, unless somebody has changed it since; after a
   restart of the server such a table counts as yours, and stays. A draft with a drawing that floats

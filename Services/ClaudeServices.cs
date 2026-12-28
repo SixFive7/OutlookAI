@@ -639,6 +639,15 @@ namespace OutlookAI.Services
             else
             {
                 Fence(sb, draftText);
+
+                // What the markers in it stand for, when it has any. Not one of the editable sections: it is
+                // the format the pane reads the answer by.
+                string rules = DraftAnswer.Rules(draftText);
+                if (rules.Length > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(rules);
+                }
             }
             sb.AppendLine();
 

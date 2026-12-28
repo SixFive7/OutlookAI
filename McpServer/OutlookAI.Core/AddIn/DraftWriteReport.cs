@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -20,8 +21,12 @@ namespace OutlookAI.Core.AddIn
         /// What the pane says about a write that failed with <paramref name="error"/>: why, and how the draft stands now.
         /// </summary>
         public string Explain(string error) =>
-            "Could not update the draft: " + error.TrimEnd('.')
+            "Could not update the draft: " + (FailedCall.IsMatch(error) ? "Outlook refused a step (" + error + ")" : error.TrimEnd('.'))
             + (PartlyChanged ? ". It may be partly changed: check it before you send it." : ". It is as it was.");
+
+        /// <summary>What <see cref="ComObjects.DescribeFailure"/> writes.</summary>
+        private static readonly Regex FailedCall =
+            new Regex(@"^\w+Exception( 0x[0-9A-F]{8})?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>Creates a report: public because it crosses from the server's Outlook process to its own.</summary>
         public DraftWriteReport(
