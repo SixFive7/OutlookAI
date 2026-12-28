@@ -7198,8 +7198,9 @@ namespace OutlookAI.Core.Com
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
         /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), optionally swap the signature
         /// region, optionally REPLACE the draft region with the new body, then commit the way that route
-        /// was measured to keep the edit - <c>Close(olSave)</c> after the form page (direct), or
-        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted). Any failure closes the
+        /// was measured to keep the edit - the open mail changed and <c>Close(olSave)</c> (direct), or
+        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted) - and open the draft again to see
+        /// that it did (<see cref="DraftEdit.WasKept"/>). Any failure closes the
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
         /// <para>
@@ -7211,7 +7212,7 @@ namespace OutlookAI.Core.Com
         /// above is not read as unconditional at the place it is written.
         /// </para>
         /// </summary>
-        private static (bool Ok, string? Error) ReviseHeldDocument(
+        private (bool Ok, string? Error) ReviseHeldDocument(
             object draftObject,
             ComDraftBody? body,
             ComSignatureOverride? signatureOverride,
@@ -7235,6 +7236,9 @@ namespace OutlookAI.Core.Com
             object? document = null;
             string? error = null;
             bool flushed = false;
+            string? storedBefore = null;
+            string wordBefore = string.Empty;
+            string wordAfter = string.Empty;
             DraftEditorRoute route = DraftEditorRoute.Promote;
             try
             {
@@ -7261,6 +7265,9 @@ namespace OutlookAI.Core.Com
                 {
                     textBeforeTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
                 }
+
+                // What the draft holds now, for the look at the end whether the edit was kept.
+                storedBefore = (string?)draft.Body;
 
                 try
                 {
@@ -7289,11 +7296,10 @@ namespace OutlookAI.Core.Com
                 // THE EDITOR, BY ONE OF TWO MEASURED ROUTES (Q208 B, decided 2026-11-18 on Q149 (d)'s measurement).
                 // On an ALREADY-SAVED draft - every compose since 2026-10-04 - an edit made through an inspector that
                 // was never activated went nowhere when it was committed the old way (D46: 3 of 3; runbook 4.6
-                // variant m30c: 400 of 400 on Office LTSC 2024; cells B1 and B2, 0 of 80). It is kept when the
-                // "Message" form page is added before the read and the inspector closed with olSave (cell B3, 40 of
-                // 40, no message class or form property changed). So:
+                // variant m30c: 400 of 400 on Office LTSC 2024; cells B1 and B2, 0 of 80). It is kept when a
+                // property of the inspector's own item is changed before Close(olSave) (DraftEdit.MarkChanged). So:
                 //  - DIRECT, whenever Outlook shows a window, and in a window-less Outlook once it has been promoted:
-                //    no Activate at all, the form page, the editor read, the edit, Close(olSave) (B3; W7, 60 of 60);
+                //    no Activate at all, the editor read, the edit, the item changed, Close(olSave);
                 //  - PROMOTE, once per Outlook process: in a window-less Outlook the editor is refused until a compose
                 //    window has been activated there (cells L2, W2-W5: 0 of 66), so the first draft activates its
                 //    window and hides it again - the one moment a window can show - and commits the old way.
@@ -7309,6 +7315,7 @@ namespace OutlookAI.Core.Com
                     // What the audit line's composeSurface means by "wordEditorPromoted": Outlook had no
                     // window a person could see, and the promotion is what produced the editor.
                     promotedWindowless = route == DraftEditorRoute.Promote && windowless;
+                    wordBefore = ComposeDocument.ReadWholeText(document!);
                 }
 
                 if (error == null && removeSignature)
@@ -7345,18 +7352,22 @@ namespace OutlookAI.Core.Com
                     // override above) is embedded now, so this re-render is the last one
                     // that could drop it.
                     _ = ComposeDocument.EmbedLinkedPictures(document!);
+                    wordAfter = ComposeDocument.ReadWholeText(document!);
                 }
 
                 if (error == null && route == DraftEditorRoute.Direct)
                 {
-                    // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the "Message"
-                    // form page was added before the editor was read (ComposeSurface.ReadEditorDirectly) - cell B3,
-                    // 40 of 40; W7, 60 of 60. Without the form page the same close keeps nothing (B2, 0 of 40), and
-                    // neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
+                    // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the inspector's own
+                    // item was changed first (DraftEdit.MarkChanged). Without that the same close keeps nothing (B2,
+                    // 0 of 40), and neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
                     try
                     {
-                        ((dynamic)inspector!).Close(ComposeSurface.OlSave);
-                        flushed = true;
+                        error = DraftEdit.MarkChanged(inspector!);
+                        if (error == null)
+                        {
+                            ((dynamic)inspector!).Close(ComposeSurface.OlSave);
+                            flushed = true;
+                        }
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
@@ -7410,10 +7421,23 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
+                if (flushed && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
+                {
+                    if (route == DraftEditorRoute.Direct)
+                    {
+                        ComposeSurface.DirectEditNotKept(editorGate);
+                    }
+
+                    return (false, ComErrorTokens.EditNotKept);
+                }
+
                 return (flushed, error);
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
+                // Only while nothing is saved: past that, the one step left is reading the draft back, and when that fails
+                // nobody knows whether the text is in it. The caller then answers with an error; "not placed" would have a
+                // creator put the text in a second time.
                 return (false, DescribeComFailure(ex));
             }
             finally
@@ -7440,6 +7464,21 @@ namespace OutlookAI.Core.Com
 
                 Release(document);
                 Release(inspector);
+            }
+        }
+
+        /// <summary>The text of <paramref name="item"/>'s saved draft, from the item opened again by its EntryID - never from the held object.</summary>
+        private string? ReadStoredText(object item)
+        {
+            object? stored = null;
+            try
+            {
+                stored = OpenItem((string)((dynamic)item).EntryID, TryGetItemStoreId(item));
+                return (string?)((dynamic)stored!).Body;
+            }
+            finally
+            {
+                Release(stored);
             }
         }
 
@@ -7975,7 +8014,7 @@ namespace OutlookAI.Core.Com
         /// object being released - and composed there the way update_draft revises a draft
         /// (<see cref="ReviseHeldDocument"/>: one held inspector, its editor read directly or through the one
         /// promotion of the Outlook process, the signature and the body placed in Word, and the route's commit -
-        /// <c>Close(olSave)</c> after the form page, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
+        /// the item changed and <c>Close(olSave)</c>, or <c>CurrentItem.Save</c> and <c>Close(olDiscard)</c>). When
         /// the Word path cannot be had, the body goes in by the HTML splice instead, on the same re-opened item.
         /// <para>
         /// ⚠ WHY: IT IS A CRASH (2026-10-04, from the test guests' first crash dumps - runbook section

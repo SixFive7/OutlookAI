@@ -320,8 +320,8 @@ namespace OutlookAI.Core.Com
     public enum DraftEditorRoute
     {
         /// <summary>
-        /// Read straight from the inspector, never activated: <c>ModifiedFormPages.Add("Message")</c> first, the
-        /// edit committed by <c>Close(olSave)</c> (cells B3 and W7, 100 of 100 on Office LTSC 2024).
+        /// Read straight from the inspector, never activated; the edit committed by changing the open mail and
+        /// <c>Close(olSave)</c> (<see cref="DraftEdit.MarkChanged"/>).
         /// </summary>
         Direct = 0,
 

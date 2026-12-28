@@ -80,6 +80,14 @@ public sealed record WireMail(IReadOnlyDictionary<string, string> Headers, WireM
     /// <summary>The pictures the mail carries as parts of its own.</summary>
     public IReadOnlyList<WireMailPart> Pictures => Root.All().Where(p => p.ContentType.StartsWith("image/", StringComparison.Ordinal)).ToList();
 
+    /// <summary>Whether the mail's HTML text shows <paramref name="part"/> in its place, by the part's content id.</summary>
+    public bool ShowsInItsText(WireMailPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        return !string.IsNullOrEmpty(part.ContentId)
+            && Root.All().Any(p => p.ContentType == "text/html" && p.Text.Contains("cid:" + part.ContentId, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Whether one of the mail's own texts - plain or HTML, not what lies inside a TNEF part - holds <paramref name="word"/>.</summary>
     public bool TextHolds(string word)
     {

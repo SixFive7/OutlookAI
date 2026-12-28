@@ -143,12 +143,13 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// Sends a mail from <paramref name="smtpAddress"/> to itself (refuses to run when
     /// that account is not in the profile - the D20 grant is hub-to-hub
-    /// only). Returns the UTC send timestamp.
+    /// only). Returns the UTC send timestamp. With <paramref name="plainText"/> the mail is a plain-text one; without it
+    /// Outlook makes it in the format it writes new mail in, HTML on every test guest.
     /// </summary>
-    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath)
+    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath });
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText);
     }
 
     /// <summary>
@@ -156,7 +157,7 @@ public static class LiveOutlookTestMailer
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -190,6 +191,11 @@ public static class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
+                    if (plainText)
+                    {
+                        mail.BodyFormat = 1; // olFormatPlain
+                    }
+
                     mail.Body = body;
                     mail.To = smtpAddress;
                     if (attachmentPaths != null && attachmentPaths.Count > 0)

@@ -2,29 +2,27 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
-using OutlookAI.Core.Text;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What a draft looks like when it leaves Outlook, read from the mail server that took it (<see cref="SinkWatch"/>) and
-/// not from what Outlook makes of it on arrival. The question: the product adds Outlook's "Message" page to a draft's
-/// inspector so that an edit is kept without a window (Q208 B), and the copies of such mails arrive with marks only
-/// Outlook's own TNEF part carries - so do they leave with a winmail.dat, which every other mail program shows as an
-/// attachment it cannot open?
+/// What the product's drafts look like when they leave Outlook, many times over and in the states a person has: with
+/// Outlook's window open and without one, sent by the product and from Outlook's own window after something was typed
+/// there, revised by update_draft, and with a file attached. The regular check is one of each
+/// (<see cref="LiveDraftsLeaveAsNormalMailTests"/>); this gives the numbers behind it, and holds the reader and the
+/// product's own look at a saved draft to two controls that must go wrong.
 /// <para>
-/// Every mail is one row: a kind (a new mail, a reply, a forward, a reply to a plain-text mail), who made it (the product,
-/// with the page; the same steps with the product's older promotion and no page; a person's own typing in Outlook's
-/// window), what was done to the draft before it left, and how it was sent (the product's send, or the Send button of
-/// Outlook's window). The rows, the raw mails and a saved copy of the drafts go to the test's output.
+/// Its first run, on 2026-12-28 at commit 98f8b854, found that Outlook's "Message" page, which OutlookAI then added to a
+/// draft so that an edit was kept without a window, makes the mail leave as plain text with a winmail.dat - 72 of 72, and
+/// nothing set on the draft afterwards undid it.
 /// </para>
-/// Nothing is sent to anyone but the hub itself (Q110), and every item carries the tag and the run's marker.
+/// The rows, the raw mails and saved copies of some drafts go to the test's output. Nothing is sent to anyone but the hub
+/// itself (Q110), and every item carries the tag and the run's marker.
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
@@ -32,33 +30,41 @@ public sealed class LiveDraftOnTheWireTests
 {
     private const string Common = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
     private const string Tag = "http://schemas.microsoft.com/mapi/proptag/0x";
-    private const string UseTnef = Common + "8582000B";
-    private const string SignatureWord = "testhandtekening";
+    private const string TypedByHand = "Nog iets getypt. ";
+    private const string AttachedName = "bijlage.txt";
 
-    private static readonly string[] Kinds = { "new", "reply", "forward", "plainreply" };
+    /// <summary>PidLidCustomFlag, which a draft with a page of its own carries.</summary>
+    private const string CustomForm = "0x85420003";
 
-    /// <summary>What is tried on a draft the product made with the page, the ones that keep the page first.</summary>
-    private static readonly string[] Remedies = { "useTnefFalse", "sendFormat", "richInfoFalse", "tracesRemoved", "bodyAssigned", "allTogether" };
+    /// <summary>How the product comes to its drafts; each of these must leave as normal mail.</summary>
+    private const string Sent = "sent by the tool";
+    private const string Typed = "typed in and sent from the window";
+    private const string Revised = "revised by update_draft";
+    private const string Resigned = "signature taken out and put back by update_draft";
+    private const string Attached = "with a file attached";
 
-    /// <summary>What is tried while the draft is written: each a way to commit the edit, by the harness's own steps.</summary>
-    private static readonly string[] Commits =
-    {
-        "page", "pageRemovedBeforeClose", "pageUseTnefBeforeClose", "pageAddedAndRemovedFirst", "noPageItemTouched", "noPageDocumentUnsaved", "noPageSaveThenClose",
-    };
+    /// <summary>The controls: the harness's own steps, each with one thing left out or put in.</summary>
+    private const string WithThePage = "control: with the Message page";
+    private const string NotMarked = "control: the open mail not changed before the close";
+
+    /// <summary>A rich-text draft a person made, sent as it is and after update_draft: looked at, held to nothing.</summary>
+    private const string Rich = "a person's rich-text draft";
+    private const string RichRevised = "a person's rich-text draft, revised by update_draft";
 
     private readonly LiveQ149Fixture _fixture;
     private readonly ITestOutputHelper _output;
     private readonly List<string> _rows = new();
-    private readonly Dictionary<string, SortedDictionary<string, string>> _withoutThePage = new(StringComparer.Ordinal);
+    private readonly List<string> _wrong = new();
+    private readonly SortedDictionary<string, (int Right, int All)> _tally = new(StringComparer.Ordinal);
     private Q149OutlookClient? _client;
-    private SinkWatch? _sink;
-    private TestSignature? _signature;
+    private DraftsOnTheWire? _wire;
+    private Q149WindowWatch? _windows;
     private string _storeId = string.Empty;
     private string _htmlSource = string.Empty;
     private string _plainSource = string.Empty;
     private string _scratch = string.Empty;
+    private string _attached = string.Empty;
     private int _mails;
-    private int _captured;
     private int _failures;
 
     public LiveDraftOnTheWireTests(LiveQ149Fixture fixture, ITestOutputHelper output)
@@ -75,7 +81,7 @@ public sealed class LiveDraftOnTheWireTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
-    public void WhatEachDraftLooksLikeWhenItLeaves()
+    public void EachDraftOfTheProduct_LeavesAsNormalMail_WithAWindowAndWithout()
     {
         if (!_fixture.Begin(_output))
         {
@@ -85,164 +91,207 @@ public sealed class LiveDraftOnTheWireTests
         LiveComposeProbe.EnsureWindowedOutlook(Run.Settings, Run.Log);
         _scratch = Path.Combine(Path.GetTempPath(), "oai-wire-" + Run.Marker);
         Directory.CreateDirectory(_scratch);
-        using TestSignature signature = TestSignature.Create(Run.Marker);
-        using SinkWatch sink = new(Run.HubAddress);
-        _signature = signature;
-        _sink = sink;
+        _attached = Path.Combine(_scratch, AttachedName);
+        File.WriteAllText(_attached, "Inhoud van de bijlage.");
+        using DraftsOnTheWire wire = new(Run.HubAddress, Run.Marker);
+        _wire = wire;
         try
         {
             _client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
             _storeId = Q149Drafts.HubStoreId(Run, _client);
             _htmlSource = Source(plain: false);
             _plainSource = Source(plain: true);
-            for (int round = 1; round <= 2; round++)
+            WithAWindow();
+            for (int start = 1; start <= 5; start++)
             {
-                Round(round);
+                WithoutAWindow(start);
             }
         }
         finally
         {
+            _windows?.Dispose();
             _client?.Dispose();
             _client = null;
-            Say("WIRE sink: " + sink.Missed + " mail(s) listed and gone before they were read; last failure: " + (sink.LastFailure ?? "none"));
+            Say("WIRE sink: " + wire.SinkFacts);
             foreach (string row in _rows)
             {
                 Say(row);
             }
 
+            foreach ((string what, (int right, int all)) in _tally)
+            {
+                Say("TALLY " + what + ": " + right + " of " + all);
+            }
+
             Directory.Delete(_scratch, recursive: true);
         }
 
-        Assert.True(_captured >= 24, "only " + _captured + " of " + _mails + " mails were read as they left");
+        Assert.True(_wrong.Count == 0, string.Join(Environment.NewLine, _wrong));
     }
 
-    private void Round(int round)
+    private void WithAWindow()
     {
-        // Without the page first: its drafts are what "the page's traces" are told from.
-        foreach (string kind in Kinds)
+        for (int round = 1; round <= 10; round++)
         {
-            Mail(round, kind, "promoted", "none", window: false);
-        }
-
-        foreach (string kind in Kinds)
-        {
-            Mail(round, kind, "product", "none", window: false);
-        }
-
-        foreach (string kind in Kinds)
-        {
-            Mail(round, kind, "hand", "none", window: true);
-        }
-
-        foreach (string kind in Kinds)
-        {
-            Mail(round, kind, "product", "none", window: true);
-        }
-
-        // Once each; the second round repeats what a person would get.
-        foreach (string commit in round == 1 ? Commits : Array.Empty<string>())
-        {
-            foreach (string kind in new[] { "new", "reply" })
+            foreach (string kind in DraftsOnTheWire.Kinds)
             {
-                Mail(round, kind, commit, "none", window: false);
+                Mail("window", round, kind, Sent);
             }
         }
 
-        foreach (string remedy in round == 1 ? Remedies : Array.Empty<string>())
+        for (int round = 1; round <= 3; round++)
         {
-            foreach (string kind in Kinds)
+            foreach (string kind in DraftsOnTheWire.Kinds)
             {
-                Mail(round, kind, "product", remedy, window: false);
+                Mail("window", round, kind, Typed);
+                Mail("window", round, kind, Revised);
             }
+
+            Mail("window", round, DraftsOnTheWire.New, Attached);
+            Mail("window", round, DraftsOnTheWire.Forward, Attached);
+            Mail("window", round, DraftsOnTheWire.New, Resigned);
+            Mail("window", round, DraftsOnTheWire.Reply, Resigned);
         }
 
-        foreach (string remedy in Remedies)
+        foreach (string kind in new[] { DraftsOnTheWire.New, DraftsOnTheWire.Reply })
         {
-            foreach (string kind in new[] { "new", "reply" })
-            {
-                Mail(round, kind, "product", remedy, window: true);
-            }
+            Mail("window", 1, kind, WithThePage);
+            Mail("window", 1, kind, NotMarked);
         }
 
-        foreach (string kind in new[] { "new", "reply" })
+        Mail("window", 1, DraftsOnTheWire.New, Rich);
+        Mail("window", 1, DraftsOnTheWire.New, RichRevised);
+    }
+
+    /// <summary>
+    /// One fresh start without a window, by the product itself: the first draft has its editor by the promotion, every
+    /// later one directly. Each kind has the first place once, a new mail twice.
+    /// </summary>
+    private void WithoutAWindow(int start)
+    {
+        string state = "no window, start " + start.ToString(CultureInfo.InvariantCulture);
+        _windows?.Dispose();
+        _windows = null;
+        _client?.Dispose();
+        _client = null;
+        _fixture.ReleaseService();
+        _failures = 0;
+        LiveComposeProbe.StopOutlook(Run.Settings, Run.Log);
+        _ = Service.ListAccounts();
+        using Q149ProcessWatch outlook = Q149ProcessWatch.AttachToTheOnlyOutlook(Stopwatch.StartNew())
+            ?? throw new InvalidOperationException("wire: not exactly one OUTLOOK.EXE after a cold start");
+        Assert.True(outlook.Embedding && ComposeSurface.CountUserVisibleWindows() == 0, "wire: the product's start of Outlook shows a window - this would not be a start without one");
+        _windows = new Q149WindowWatch(outlook.Pid);
+        _client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
+        for (int i = 0; i < DraftsOnTheWire.Kinds.Count && _failures == 0; i++)
         {
-            Mail(round, kind, "promoted", "none", window: true);
+            Mail(state, i + 1, DraftsOnTheWire.Kinds[(start - 1 + i) % DraftsOnTheWire.Kinds.Count], Sent);
         }
+
+        if (_failures == 0)
+        {
+            Mail(state, 5, DraftsOnTheWire.New, Revised);
+        }
+
+        Run.Log("wire: " + state + ": windows of Outlook a person could see at its end: " + ComposeSurface.CountUserVisibleWindows());
     }
 
     // ------------------------------------------------------------------ one mail
 
-    private void Mail(int round, string kind, string maker, string remedy, bool window)
+    private void Mail(string state, int round, string kind, string how)
     {
-        if (_failures >= 8)
+        if (_failures >= 6)
         {
             return;
         }
 
-        _mails++;
-        int n = _mails;
-        string cell = kind + " | " + maker + " | " + remedy + " | " + (window ? "window" : "tool");
+        int n = ++_mails;
+        bool windowless = state != "window";
+        string row = "ROW " + n + " | " + state + " | " + round + " | " + kind + " | " + how + " | ";
         Q149Attempt attempt = new("WIRE", n);
-        attempt.Set("round", round).Set("kind", kind).Set("maker", maker).Set("remedy", remedy).Set("sender", window ? "window" : "tool");
+        attempt.Set("state", state).Set("round", round).Set("kind", kind).Set("how", how);
         string token = "WIRE" + n.ToString("000", CultureInfo.InvariantCulture) + Run.Marker;
+        string? wrong = null;
         try
         {
-            string entryId = Make(attempt, kind, maker, token, "wire-" + n.ToString("000", CultureInfo.InvariantCulture));
-            SortedDictionary<string, string> made = Facts(entryId, export: round == 1 && kind is "new" or "reply" && remedy == "none" && !window ? "draft-" + n + "-" + maker + "-" + kind : null);
-            attempt.Set("draft", made);
-            if (maker == "promoted" && !window)
+            (string entryId, string note, string? unlike) = Make(attempt, state, round, kind, how, token, "wire-" + n.ToString("000", CultureInfo.InvariantCulture));
+            row += note + " | ";
+            if (how == NotMarked)
             {
-                _withoutThePage[kind] = made;
-            }
-
-            if (maker != "hand" && !Holds(entryId, token))
-            {
-                attempt.Set("result", "the edit was not kept");
-                _rows.Add("ROW " + round + " | " + cell + " | the edit was not kept");
+                // The edit is not in the draft, and the product's own look at it says so: that is the control.
+                wrong = Holds(entryId, token) ? "the edit was kept without the open mail being changed" : unlike;
+                row += wrong ?? "not kept, and the product's look sees it";
                 return;
             }
 
-            if (remedy != "none")
+            SortedDictionary<string, string> made = Facts(entryId, export: round == 1 && how is Sent or WithThePage && !windowless ? "draft-" + n + "-" + kind : null);
+            attempt.Set("draft", made);
+            string? customForm = made.TryGetValue(CustomForm, out string? flag) && flag != "0" ? "the draft carries a form of its own (" + flag + ")" : null;
+            (string subject, SinkMail? mail) = Leave(attempt, entryId, fromTheWindow: how == Typed);
+            WireMail? left = mail == null ? null : WireMail.Parse(mail.Raw);
+            if (left != null)
             {
-                attempt.Set("remedyResult", Remedy(remedy, kind, entryId, made));
-                attempt.Set("draftAfterRemedy", Difference(made, Facts(entryId, export: round == 1 && kind == "new" && !window ? "remedied-" + n + "-" + remedy : null)));
+                Say("WIRERAW " + n + " " + Pack(mail!.Raw));
             }
 
-            (string subject, WireMail? left, int bytes) = Leave(attempt, entryId, window, byHand: maker == "hand", kind, token, n);
-            string what = left == null ? "not read" : Describe(attempt, left, bytes, token, kind);
+            row += left == null ? "not read" : (left.HasTnef ? "WINMAIL.DAT" : "normal") + " | " + left.Root.Describe();
+            attempt.Set("wire", left?.Root.Describe());
+            wrong = left == null
+                ? "no mail came to the sink"
+                : how switch
+                {
+                    WithThePage => left.HasTnef ? null : "the control left without a winmail.dat: the reader proves nothing",
+                    Rich or RichRevised => null,
+                    _ => string.Join("; ", new[] { unlike, customForm, DraftsOnTheWire.WhatIsWrong(left, kind, token), Lacks(left, how, token) }.Where(w => w != null)),
+                };
+            wrong = string.IsNullOrEmpty(wrong) ? null : wrong;
             string? arrived = Arrival(subject);
-            if (arrived == null)
-            {
-                attempt.Set("arrived", false);
-            }
-            else
+            if (arrived != null)
             {
                 SortedDictionary<string, string> received = Facts(arrived, export: null);
                 attempt.Set("received", received);
-                what += " | received: " + string.Join(" ", received.Where(f => f.Key.StartsWith("attachment", StringComparison.Ordinal)).Select(f => f.Value));
+                row += " | received: " + string.Join(" ", received.Where(f => f.Key.StartsWith("attachment", StringComparison.Ordinal)).Select(f => f.Value));
             }
 
-            string? sent = SentCopy(subject);
-            if (sent != null)
-            {
-                attempt.Set("sentCopy", Difference(made, Facts(sent, export: round == 1 && kind == "new" && remedy == "none" ? "sent-" + n + "-" + maker : null)));
-            }
-
-            _rows.Add("ROW " + round + " | " + cell + " | " + what);
+            row += wrong == null ? string.Empty : " | WRONG: " + wrong;
             _failures = 0;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _failures++;
-            attempt.Set("failure", ex.GetType().Name + ": " + ex.Message);
-            _rows.Add("ROW " + round + " | " + cell + " | FAILED " + ex.GetType().Name + ": " + ex.Message);
-            Recover(ex);
+            wrong = "FAILED " + ex.GetType().Name + ": " + ex.Message;
+            row += wrong;
+            if (!windowless)
+            {
+                Recover(ex);
+            }
         }
         finally
         {
-            _sink!.Rest();
+            string what = (windowless ? "no window" : state) + " | " + kind + " | " + how;
+            (int right, int all) = _tally.TryGetValue(what, out (int Right, int All) so) ? so : (0, 0);
+            _tally[what] = (right + (wrong == null ? 1 : 0), all + 1);
+            if (wrong != null)
+            {
+                _wrong.Add(row);
+            }
+
+            _rows.Add(row);
+            attempt.Set("wrong", wrong);
             Run.Write(attempt);
         }
+    }
+
+    /// <summary>What this row alone asks of the mail, beside the rule every draft is held to.</summary>
+    private static string? Lacks(WireMail left, string how, string token)
+    {
+        return how switch
+        {
+            Typed when !left.TextHolds(TypedByHand.Trim()) => "what was typed in the window is not in it",
+            Revised when left.TextHolds("eerst" + token) => "the text update_draft replaced is still in it",
+            Attached when !left.Root.All().Any(p => p.Name == AttachedName && p.Bytes.Length > 0) => "the attached file is not in it",
+            _ => null,
+        };
     }
 
     /// <summary>After a failed mail: a client whose thread is stuck is left alone, and an Outlook that is gone is started again.</summary>
@@ -271,138 +320,133 @@ public sealed class LiveDraftOnTheWireTests
 
     // ------------------------------------------------------------------ making a draft
 
-    private string Make(Q149Attempt attempt, string kind, string maker, string token, string label)
+    /// <summary>The draft, a note for its row, and what about its making was not as it should be.</summary>
+    private (string EntryId, string Note, string? Unlike) Make(Q149Attempt attempt, string state, int round, string kind, string how, string token, string label)
     {
-        bool plain = kind == "plainreply";
-        string? text = plain ? "Regel een " + token + "\nRegel twee." : null;
-        string? html = plain ? null : HtmlFragmentNormalizer.Normalize("<p>Beste lezer,</p><p>Tekst " + token + " met <strong>nadruk</strong>.</p>").Html;
-        string source = plain ? _plainSource : _htmlSource;
-        if (maker == "product")
+        string? source = kind == DraftsOnTheWire.PlainReply ? _plainSource : kind == DraftsOnTheWire.New ? null : _htmlSource;
+        if (how is WithThePage or NotMarked)
         {
-            LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire product draft");
-            DraftOutcome draft = kind switch
+            string draft = kind == DraftsOnTheWire.New
+                ? Q149Drafts.CreateTaggedDraft(Run, _client!, label, htmlBody: null, addressToHub: true).EntryId
+                : Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, source!, _storeId, forward: false, label).EntryId;
+            bool kept = WriteThroughWord(draft, kind, token, page: how == WithThePage);
+            return (draft, "the product's look: " + (kept ? "kept" : "not kept"), kept == (how == WithThePage) ? null : "the product's look at the saved draft is wrong: " + (kept ? "kept" : "not kept"));
+        }
+
+        if (how is Rich or RichRevised)
+        {
+            string draft = Q149Drafts.CreateTaggedDraft(Run, _client!, label, htmlBody: null, addressToHub: true).EntryId;
+            MakeRichText(draft, token);
+            if (how == RichRevised)
             {
-                "new" => Service.NewDraft(Run.Hub, Run.Hub, cc: null, Run.TaggedSubject(label), text, display: false, signature: _signature!.Name, bodyHtml: html),
-                "forward" => Service.ForwardDraft(source, text, to: Run.Hub, display: false, signature: _signature!.Name, bodyHtml: html),
-                _ => Service.ReplyDraft(source, text, replyAll: false, display: false, signature: _signature!.Name, bodyHtml: html),
-            };
-            Run.Allow(draft.EntryId);
-            attempt.Set("placement", draft.BodyPlacement).Set("signatureApplied", draft.SignatureApplied).Set("composeError", draft.ComposeSurfaceError);
-            return draft.EntryId;
+                LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
+                UpdateDraftOutcome update = Service.UpdateDraft(draft, bodyHtml: DraftsOnTheWire.Body(kind, token).Html, display: false);
+                Run.Allow(update.EntryId);
+                return (update.EntryId, "placed by " + update.BodyPlacement, null);
+            }
+
+            return (draft, "as it was made", null);
         }
 
-        string entryId = kind == "new"
-            ? Q149Drafts.CreateTaggedDraft(Run, _client!, label, htmlBody: null, addressToHub: true).EntryId
-            : Q149Drafts.CreateDerivedWithoutInspector(Run, _client!, source, _storeId, kind == "forward", label).EntryId;
-        if (maker != "hand")
+        int shows = _windows?.Shows ?? 0;
+        int foreground = _windows?.ForegroundToOutlook ?? 0;
+        DraftOutcome made = _wire!.Make(Service, kind, source, how == Revised ? "eerst" + token : token, Run.TaggedSubject(label), how == Attached ? new[] { _attached } : null);
+        Run.Allow(made.EntryId);
+        string entryId = made.EntryId;
+        string? placement = made.BodyPlacement;
+        if (how == Revised)
         {
-            WriteThroughWord(attempt, entryId, maker, text, html);
+            (string? text, string? html) = DraftsOnTheWire.Body(kind, token);
+            LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
+            UpdateDraftOutcome update = Service.UpdateDraft(entryId, body: text, bodyHtml: html, display: false);
+            entryId = update.EntryId;
+            placement = placement == "wordEditor" ? update.BodyPlacement : placement;
+        }
+        else if (how == Resigned)
+        {
+            LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire update_draft");
+            UpdateDraftOutcome without = Service.UpdateDraft(entryId, signature: "none", display: false);
+            Assert.False(Holds(without.EntryId, DraftsOnTheWire.SignatureWord), "wire: update_draft left the signature in");
+            entryId = Service.UpdateDraft(without.EntryId, signature: _wire.Signature.Name, display: false).EntryId;
         }
 
-        return entryId;
+        Run.Allow(entryId);
+        List<string> unlike = new();
+        if (placement != "wordEditor")
+        {
+            unlike.Add("the text went in by " + (placement ?? "nothing") + " (" + (made.ComposeSurfaceError ?? "no reason given") + ")");
+        }
+
+        if (_windows == null)
+        {
+            attempt.Set("placement", placement).Set("signatureApplied", made.SignatureApplied).Set("composeError", made.ComposeSurfaceError);
+            return (entryId, "direct", unlike.Count == 0 ? null : string.Join("; ", unlike));
+        }
+
+        // A window shown at the very end of the compose reaches the watch's own message loop a moment later.
+        Thread.Sleep(300);
+        shows = _windows.Shows - shows;
+        foreground = _windows.ForegroundToOutlook - foreground;
+        bool promoted = made.ComposeSurfacePromoted == true;
+        if (promoted != (round == 1))
+        {
+            unlike.Add(state + ", draft " + round + ": " + (promoted ? "promoted again" : "not promoted"));
+        }
+
+        if (round > 1 && shows > 0)
+        {
+            unlike.Add(shows + " window(s) shown for a draft after the first");
+        }
+
+        attempt.Set("placement", placement).Set("signatureApplied", made.SignatureApplied).Set("composeError", made.ComposeSurfaceError)
+            .Set("promoted", promoted).Set("windowShows", shows).Set("foregroundToOutlook", foreground);
+        return (
+            entryId,
+            (promoted ? "promoted" : "direct") + ", windows shown " + shows + ", foreground taken " + foreground,
+            unlike.Count == 0 ? null : string.Join("; ", unlike));
     }
 
     /// <summary>
-    /// The product's own steps on a saved draft - signature, text, pictures embedded - with the one thing under test
-    /// changed: how the editor is had and how the edit is committed.
-    /// <para>
-    /// PROMOTED ON PURPOSE for the maker "promoted": it is what OutlookAI 3.1.0.325 did with every draft, before the
-    /// page, and so the comparison this test is for.
-    /// </para>
+    /// The product's own steps on a saved draft - the editor read directly, signature, text, pictures embedded - but closed
+    /// without <see cref="DraftEdit.MarkChanged"/>, and with <paramref name="page"/> after adding Outlook's "Message" page, as
+    /// OutlookAI did until 2026-12-28. Gives what the product's look at the saved draft says of it.
     /// </summary>
-    private void WriteThroughWord(Q149Attempt attempt, string entryId, string maker, string? text, string? html)
+    private bool WriteThroughWord(string entryId, string kind, string token, bool page)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire draft through Word");
-        string outcome = _client!.Run((_, ns) =>
+        (_, string? html) = DraftsOnTheWire.Body(kind, token);
+        return _client!.Run((_, ns) =>
         {
             dynamic? item = null;
             dynamic? inspector = null;
             object? document = null;
-            dynamic? current = null;
+            dynamic? stored = null;
             bool closed = false;
-            List<string> steps = new();
             try
             {
                 item = ns.GetItemFromID(entryId, _storeId);
                 Q149Drafts.RequireOwnUnsentDraft(Run, item);
+                string storedBefore = (string)item.Body;
                 inspector = item.GetInspector;
-                string? error;
-                if (maker == "promoted")
+                if (page)
                 {
-                    document = ComposeSurface.PromoteForWordEditor((object)inspector, out error);
-                }
-                else if (maker.StartsWith("page", StringComparison.Ordinal))
-                {
-                    if (maker == "pageAddedAndRemovedFirst")
-                    {
-                        steps.Add("page added: " + Page(inspector, add: true));
-                        steps.Add("page removed: " + Page(inspector, add: false));
-                        Q149EditorRead read = Q149Editor.ReadEditor((object)inspector, 2_000, 250);
-                        document = read.Document;
-                        error = read.Ok ? null : Q149Editor.DescribeRead(read);
-                    }
-                    else
-                    {
-                        document = ComposeSurface.ReadEditorDirectly((object)inspector, out error);
-                    }
-                }
-                else
-                {
-                    Q149EditorRead read = Q149Editor.ReadEditor((object)inspector, 2_000, 250);
-                    document = read.Document;
-                    error = read.Ok ? null : Q149Editor.DescribeRead(read);
+                    AddThePage(inspector);
                 }
 
-                if (document == null)
-                {
-                    throw new InvalidOperationException("wire: no editor (" + error + ")");
-                }
-
-                (bool applied, string? signatureError) = ComposeDocument.ApplySignature(document, _signature!.FilePath);
-                steps.Add("signature " + (applied ? "in" : signatureError));
-                (bool written, string? writeError) = html != null
-                    ? ComposeDocument.WriteDraftHtml(document, html, replaceToEndWhenNoBoundary: true)
-                    : ComposeDocument.WriteDraftText(document, text!, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
-                steps.Add("text " + (written ? "in" : writeError));
-                steps.Add("pictures embedded " + ComposeDocument.EmbedLinkedPictures(document));
-                current = inspector.CurrentItem;
-                switch (maker)
-                {
-                    case "promoted":
-                        current.Save();
-                        inspector.Close(LiveComposeProbe.OlDiscard);
-                        break;
-                    case "pageRemovedBeforeClose":
-                        steps.Add("page removed: " + Page(inspector, add: false));
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                    case "pageUseTnefBeforeClose":
-                        steps.Add(SetProperty((object)current, UseTnef, false));
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                    case "noPageItemTouched":
-                        int importance = (int)current.Importance;
-                        current.Importance = importance == 1 ? 2 : 1;
-                        current.Importance = importance;
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                    case "noPageDocumentUnsaved":
-                        ((dynamic)document).Saved = false;
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                    case "noPageSaveThenClose":
-                        ((dynamic)document).Saved = false;
-                        current.Save();
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                    default:
-                        inspector.Close(LiveComposeProbe.OlSave);
-                        break;
-                }
-
+                document = ComposeSurface.ReadEditorDirectly((object)inspector, out string? error)
+                    ?? throw new InvalidOperationException("wire: no editor (" + error + ")");
+                string wordBefore = ComposeDocument.ReadWholeText(document);
+                (bool applied, string? signatureError) = ComposeDocument.ApplySignature(document, _wire!.Signature.FilePath);
+                Assert.True(applied, "wire: the signature did not go in: " + signatureError);
+                (bool written, string? writeError) = ComposeDocument.WriteDraftHtml(document, html!, replaceToEndWhenNoBoundary: true);
+                Assert.True(written, "wire: the text did not go in: " + writeError);
+                _ = ComposeDocument.EmbedLinkedPictures(document);
+                string wordAfter = ComposeDocument.ReadWholeText(document);
+                inspector.Close(LiveComposeProbe.OlSave);
                 closed = true;
-                return string.Join("; ", steps);
+                stored = ns.GetItemFromID(entryId, _storeId);
+                return DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, (string)stored.Body);
             }
             finally
             {
@@ -417,116 +461,42 @@ public sealed class LiveDraftOnTheWireTests
                     }
                 }
 
-                Q149Com.Release((object?)current);
+                Q149Com.Release((object?)stored);
                 Q149Com.Release(document);
                 Q149Com.Release((object?)inspector);
                 Q149Com.Release((object?)item);
             }
         });
-        attempt.Set("written", outcome);
     }
 
-    private static string Page(dynamic inspector, bool add)
+    private static void AddThePage(dynamic inspector)
     {
-        dynamic? pages = null;
+        object pages = inspector.ModifiedFormPages;
         try
         {
-            pages = inspector.ModifiedFormPages;
-            if (add)
-            {
-                object page = pages.Add("Message");
-                Q149Com.Release(page);
-            }
-            else
-            {
-                pages.Remove("Message");
-            }
-
-            return "yes, " + (int)pages.Count + " left";
-        }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-        {
-            return OutlookComSession.DescribeComFailure(ex);
+            Q149Com.Release((object)((dynamic)pages).Add("Message"));
         }
         finally
         {
-            Q149Com.Release((object?)pages);
+            Q149Com.Release(pages);
         }
     }
 
-    // ------------------------------------------------------------------ what is tried on a saved draft
-
-    private string Remedy(string remedy, string kind, string entryId, SortedDictionary<string, string> made)
+    private void MakeRichText(string entryId, string token)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
-        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire remedy");
-        bool all = remedy == "allTogether";
-        bool plain = kind == "plainreply";
-        return _client!.Run((_, ns) =>
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire rich-text draft");
+        _ = _client!.Run<object?>((_, ns) =>
         {
             dynamic? item = null;
-            List<string> steps = new();
             try
             {
                 item = ns.GetItemFromID(entryId, _storeId);
                 Q149Drafts.RequireOwnUnsentDraft(Run, item);
-                object target = item;
-                if (remedy == "tracesRemoved" || all)
-                {
-                    steps.AddRange(RemoveTraces(target, made, _withoutThePage.TryGetValue(kind, out SortedDictionary<string, string>? plainFacts) ? plainFacts : null));
-                }
-
-                if (remedy == "useTnefFalse" || all)
-                {
-                    steps.Add(SetProperty(target, UseTnef, false));
-                }
-
-                if (remedy == "sendFormat" || all)
-                {
-                    steps.Add(SetProperty(target, Tag + "59090003", plain ? 1 : 2));
-                    steps.Add(SetProperty(target, Tag + "59020003", plain ? 0x00060000 : 0x00160000));
-                }
-
-                if (remedy == "richInfoFalse" || all)
-                {
-                    dynamic recipients = item.Recipients;
-                    try
-                    {
-                        for (int i = 1; i <= (int)recipients.Count; i++)
-                        {
-                            object recipient = recipients[i];
-                            try
-                            {
-                                steps.Add(SetProperty(recipient, Tag + "3A40000B", false));
-                            }
-                            finally
-                            {
-                                Q149Com.Release(recipient);
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        Q149Com.Release((object)recipients);
-                    }
-                }
-
-                if (remedy == "bodyAssigned")
-                {
-                    if (plain)
-                    {
-                        item.Body = (string)item.Body;
-                    }
-                    else
-                    {
-                        item.HTMLBody = (string)item.HTMLBody;
-                    }
-
-                    steps.Add("body assigned to itself");
-                }
-
+                item.BodyFormat = 3; // olFormatRichText
+                item.Body = "Tekst van een mens " + token;
                 item.Save();
-                return string.Join("; ", steps);
+                return null;
             }
             finally
             {
@@ -535,83 +505,9 @@ public sealed class LiveDraftOnTheWireTests
         });
     }
 
-    /// <summary>Puts every named property the page's draft has, and the one without it lacks or holds otherwise, back as that one has it.</summary>
-    private static List<string> RemoveTraces(object item, SortedDictionary<string, string> made, SortedDictionary<string, string>? without)
-    {
-        List<string> steps = new();
-        if (without == null)
-        {
-            steps.Add("no draft without the page to compare with");
-            return steps;
-        }
-
-        foreach ((string key, string value) in made.Where(f => f.Key.StartsWith("0x85", StringComparison.Ordinal)))
-        {
-            bool there = without.TryGetValue(key, out string? other);
-            if (there && other == value)
-            {
-                continue;
-            }
-
-            string name = Common + key[2..];
-            if (!there)
-            {
-                steps.Add(DeleteProperty(item, name) + " (was " + value + ")");
-            }
-            else if (key.EndsWith("000B", StringComparison.Ordinal))
-            {
-                steps.Add(SetProperty(item, name, bool.Parse(other!)));
-            }
-            else if (key.EndsWith("0003", StringComparison.Ordinal))
-            {
-                steps.Add(SetProperty(item, name, int.Parse(other!, CultureInfo.InvariantCulture)));
-            }
-        }
-
-        return steps;
-    }
-
-    private static string SetProperty(object owner, string name, object value)
-    {
-        dynamic accessor = ((dynamic)owner).PropertyAccessor;
-        string what = name[(name.LastIndexOf('/') + 1)..] + "=" + Convert.ToString(value, CultureInfo.InvariantCulture);
-        try
-        {
-            accessor.SetProperty(name, value);
-            return what;
-        }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-        {
-            return what + " refused: " + OutlookComSession.DescribeComFailure(ex);
-        }
-        finally
-        {
-            Q149Com.Release((object)accessor);
-        }
-    }
-
-    private static string DeleteProperty(object owner, string name)
-    {
-        dynamic accessor = ((dynamic)owner).PropertyAccessor;
-        string what = "delete " + name[(name.LastIndexOf('/') + 1)..];
-        try
-        {
-            accessor.DeleteProperty(name);
-            return what;
-        }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-        {
-            return what + " refused: " + OutlookComSession.DescribeComFailure(ex);
-        }
-        finally
-        {
-            Q149Com.Release((object)accessor);
-        }
-    }
-
     // ------------------------------------------------------------------ sending and reading what left
 
-    private (string Subject, WireMail? Left, int Bytes) Leave(Q149Attempt attempt, string entryId, bool window, bool byHand, string kind, string token, int n)
+    private (string Subject, SinkMail? Left) Leave(Q149Attempt attempt, string entryId, bool fromTheWindow)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(entryId, Run.Created));
         string subject = _client!.Run((_, ns) =>
@@ -629,41 +525,16 @@ public sealed class LiveDraftOnTheWireTests
                 Q149Com.Release((object?)item);
             }
         });
-        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Send, "wire send to self");
-        _sink!.Arm();
-        if (window)
-        {
-            attempt.Set("sentBy", _client.Run((_, ns) => SendFromTheWindow((object)ns, entryId, byHand, kind, token)));
-        }
-        else
-        {
-            SendOutcome issued = Service.Send(entryId);
-            Assert.False(string.IsNullOrEmpty(issued.ConfirmToken), "wire: the product gave no confirm code");
-            attempt.Set("sentBy", "send tool, sent " + Service.Send(entryId, issued.ConfirmToken).Sent);
-        }
-
-        SinkMail? mail = _sink.Take(TimeSpan.FromSeconds(5));
-        for (int i = 0; mail == null && i < 6; i++)
-        {
-            LiveOutlookTestMailer.RequestDelivery();
-            mail = _sink.Take(TimeSpan.FromSeconds(10));
-        }
-
-        if (mail == null)
-        {
-            return (subject, null, 0);
-        }
-
-        _captured++;
-        Say("WIRERAW " + n + " " + Pack(mail.Raw));
-        return (subject, WireMail.Parse(mail.Raw), mail.Raw.Length);
+        return (subject, fromTheWindow
+            ? _wire!.Catch(() => attempt.Set("sentBy", _client.Run((_, ns) => SendFromTheWindow((object)ns, entryId))))
+            : _wire!.Send(Service, entryId));
     }
 
     /// <summary>
-    /// As a person sends: the draft opened in Outlook's own window, something typed at the insertion point - the whole
-    /// mail and a picture when nothing made it before - and the window's Send button pressed. Says how it went.
+    /// As a person sends: the draft opened in Outlook's own window, something typed at the insertion point, and the
+    /// window's Send button pressed. Says how it went.
     /// </summary>
-    private string SendFromTheWindow(object nameSpace, string entryId, bool byHand, string kind, string token)
+    private string SendFromTheWindow(object nameSpace, string entryId)
     {
         dynamic ns = nameSpace;
         dynamic? item = null;
@@ -684,30 +555,7 @@ public sealed class LiveDraftOnTheWireTests
             windows = ((dynamic)document).Windows;
             typing = windows.Item(1);
             selection = typing.Selection;
-            selection.TypeText(byHand ? "Tekst " + token + " getypt." : "Nog iets getypt. ");
-            if (byHand)
-            {
-                selection.TypeParagraph();
-                selection.TypeText("Groet, " + SignatureWord);
-                selection.TypeParagraph();
-                if (kind != "plainreply")
-                {
-                    dynamic shapes = ((dynamic)document).InlineShapes;
-                    dynamic range = selection.Range;
-                    try
-                    {
-                        string picture = Path.Combine(Path.GetDirectoryName(_signature!.FilePath)!, _signature.Name + "_files", "sigimg.png");
-                        object shape = shapes.AddPicture(picture, false, true, range);
-                        Q149Com.Release(shape);
-                    }
-                    finally
-                    {
-                        Q149Com.Release((object)range);
-                        Q149Com.Release((object)shapes);
-                    }
-                }
-            }
-
+            selection.TypeText(TypedByHand);
             PumpedStaRunner.PumpedWait(300);
             string how;
             try
@@ -757,20 +605,6 @@ public sealed class LiveDraftOnTheWireTests
         }
     }
 
-    private static string Describe(Q149Attempt attempt, WireMail left, int bytes, string token, string kind)
-    {
-        attempt.Set("wireBytes", bytes)
-            .Set("wire", left.Root.Describe())
-            .Set("wireTnef", left.HasTnef)
-            .Set("wireHtml", left.HasHtml)
-            .Set("wirePictures", left.Pictures.Count)
-            .Set("wireText", left.TextHolds(token))
-            .Set("wireSignature", left.TextHolds(SignatureWord))
-            .Set("wireTnefHeader", left.Header("X-MS-TNEF-Correlator") != null);
-        return (left.HasTnef ? "WINMAIL.DAT" : "normal") + " | " + left.Root.Describe()
-            + " | text " + (left.TextHolds(token) ? "yes" : "NO") + ", signature " + (left.TextHolds(SignatureWord) ? "yes" : "NO") + (kind == "plainreply" ? " (plain)" : string.Empty);
-    }
-
     // ------------------------------------------------------------------ reading items
 
     /// <summary>The next mail of this run in the hub's Inbox with <paramref name="subject"/> that no earlier row had; null after two minutes.</summary>
@@ -792,23 +626,6 @@ public sealed class LiveDraftOnTheWireTests
             }
 
             Thread.Sleep(700);
-        }
-
-        return null;
-    }
-
-    private string? SentCopy(string subject)
-    {
-        for (int i = 0; i < 6; i++)
-        {
-            string? found = Newest(5, "[SentOn]", subject);
-            if (found != null)
-            {
-                Run.Allow(found);
-                return found;
-            }
-
-            Thread.Sleep(500);
         }
 
         return null;
@@ -895,7 +712,7 @@ public sealed class LiveDraftOnTheWireTests
                 read["bodyFormat"] = ((int)item.BodyFormat).ToString(CultureInfo.InvariantCulture);
                 read["size"] = ((int)item.Size).ToString(CultureInfo.InvariantCulture);
                 List<(string Key, string Name)> asked = new();
-                foreach (string tag in new[] { "0E1F000B", "10160003", "59090003", "59020003", "0E070003", "3FDE0003", "0E1B000B", "10800003", "007F0102", "10090102" })
+                foreach (string tag in new[] { "10160003", "59090003", "59020003", "0E070003" })
                 {
                     asked.Add(("tag " + tag, Tag + tag));
                 }
@@ -911,7 +728,6 @@ public sealed class LiveDraftOnTheWireTests
 
                 ReadProperties((object)item, asked, read);
                 ReadAttachments((object)item, read);
-                ReadRichInfo((object)item, read);
                 if (export != null)
                 {
                     try
@@ -1019,86 +835,14 @@ public sealed class LiveDraftOnTheWireTests
         }
     }
 
-    private static void ReadRichInfo(object item, SortedDictionary<string, string> read)
-    {
-        dynamic recipients = ((dynamic)item).Recipients;
-        try
-        {
-            for (int i = 1; i <= (int)recipients.Count; i++)
-            {
-                object recipient = recipients[i];
-                try
-                {
-                    SortedDictionary<string, string> of = new(StringComparer.Ordinal);
-                    ReadProperties(recipient, new List<(string, string)> { ("richInfo", Tag + "3A40000B"), ("encoding", Tag + "3A710003") }, of);
-                    read["recipient" + i] = string.Join("; ", of.Select(f => f.Key + " " + f.Value));
-                }
-                finally
-                {
-                    Q149Com.Release(recipient);
-                }
-            }
-        }
-        finally
-        {
-            Q149Com.Release((object)recipients);
-        }
-    }
-
     // ------------------------------------------------------------------ shared
 
-    /// <summary>A mail to reply to: written with no window, sent to the hub by the product's send, and received.</summary>
+    /// <summary>A mail to reply to and to forward, sent to the hub and received.</summary>
     private string Source(bool plain)
     {
-        string token = (plain ? "WIREPLAINSOURCE" : "WIREHTMLSOURCE") + Run.Marker;
-        string entryId = Q149Drafts.CreateTaggedDraft(
-            Run, _client!, plain ? "wire-source-plain" : "wire-source-html",
-            plain ? null : "<html><body><p>Origineel bericht " + token + "</p><p>Tweede regel.</p></body></html>", addressToHub: true).EntryId;
-        if (plain)
-        {
-            _ = _client!.Run<object?>((_, ns) =>
-            {
-                dynamic? item = null;
-                try
-                {
-                    item = ns.GetItemFromID(entryId, _storeId);
-                    Q149Drafts.RequireOwnUnsentDraft(Run, item);
-                    item.BodyFormat = 1;
-                    item.Body = "Origineel bericht " + token + "\r\nTweede regel.";
-                    item.Save();
-                    return null;
-                }
-                finally
-                {
-                    Q149Com.Release((object?)item);
-                }
-            });
-        }
-
-        Q149Attempt attempt = new("WIRE-SOURCE", plain ? 2 : 1);
-        (string subject, WireMail? left, _) = Leave(attempt, entryId, window: false, byHand: false, plain ? "plainreply" : "new", token, plain ? 902 : 901);
-        _sink!.Rest();
-        string arrived = Arrival(subject) ?? throw new TimeoutException("wire: the mail to reply to did not arrive");
-        attempt.Set("wire", left?.Root.Describe()).Set("received", Facts(arrived, export: null));
-        Run.Write(attempt);
-        return arrived;
-    }
-
-    /// <summary>What <paramref name="after"/> holds otherwise than <paramref name="before"/>, as "before -> after".</summary>
-    private static SortedDictionary<string, string> Difference(SortedDictionary<string, string> before, SortedDictionary<string, string> after)
-    {
-        SortedDictionary<string, string> changed = new(StringComparer.Ordinal);
-        foreach (string key in before.Keys.Union(after.Keys, StringComparer.Ordinal))
-        {
-            string was = before.TryGetValue(key, out string? b) ? b : "absent";
-            string now = after.TryGetValue(key, out string? a) ? a : "absent";
-            if (was != now)
-            {
-                changed[key] = was + " -> " + now;
-            }
-        }
-
-        return changed;
+        string subject = Run.TaggedSubject(plain ? "wire-source-plain" : "wire-source-html");
+        _ = LiveOutlookTestMailer.SendSelfMail(Run.HubAddress, subject, "Origineel bericht " + Run.Marker + "\r\nTweede regel.", attachmentPath: null, plainText: plain);
+        return Arrival(subject) ?? throw new TimeoutException("wire: the mail to reply to did not arrive");
     }
 
     private static string Pack(byte[] bytes)
