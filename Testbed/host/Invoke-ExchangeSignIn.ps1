@@ -10,6 +10,15 @@
     RUN ON THE HOST, as the Windows user who stored the credential (DPAPI, CurrentUser), with a lease
     on the VM (Testbed/host/Set-TestbedLease.ps1). Windows PowerShell 5.1 or PowerShell 7.
 
+    EVERY MODE LOOKS AT THE GUEST'S NETWORK FIRST: whether it reaches the two Microsoft 365 servers a
+    sign-in and a mailbox need. When it does not, its network adapter is restarted, once, and when that does
+    not help the run ends there and says so. Hyper-V's Default Switch takes another range of addresses when
+    the host restarts, and a VM that was saved across it wakes with its old one, which leads nowhere: both
+    accounts then stand disconnected (ExchangeConnectionMode 400) with no sign-in page to answer, which reads
+    as a lapsed sign-in and is none. Measured 2026-12-28: a new address asked for (ipconfig /renew, and
+    /release before it) got no answer in two minutes; the adapter restarted had one in 6 s, and both accounts
+    were connected at the next look, 5 minutes later, with nothing typed.
+
     WHAT IT DOES, step by step, each one a call into the guest's Testbed/guest/Connect-ExchangeAccount.ps1
     in session 1 at -RunLevel Limited (the level the Outlook it drives runs at):
 
@@ -240,6 +249,19 @@ function Test-OldCopyAlert {
     return ([string]$Text) -match '(?i)\bold copy of your Outlook data file\b'
 }
 
+# What one look from the guest at its network ($NetworkLook, below) says: '' when it reached every server it
+# asked, or what it did not reach, and with which address of its own. A look that brought nothing back is no
+# network either. Pure.
+function Get-NetworkProblem {
+    param([object] $Look)
+    if ($null -eq $Look -or @($Look.Servers).Count -eq 0) { return 'the guest did not say what it reaches' }
+    $missed = @(@($Look.Servers) | Where-Object { -not $_.Reached } | ForEach-Object { [string]$_.Name })
+    if ($missed.Count -eq 0) { return '' }
+    $address = [string]$Look.Address
+    if (-not $address) { $address = 'none' }
+    return "the guest does not reach $($missed -join ' or ') (its own address: $address)"
+}
+
 # The ExchangeConnectionMode a Verify status names - 'account <a>: type 0, ExchangeConnectionMode 400, ...' -
 # or $null when it names none. Pure.
 function Get-VerifyConnectionMode {
@@ -359,6 +381,20 @@ if ($SelfTest) {
     $addText = if ($addAt -ge 0 -and $addEnd -gt $addAt) { $connectText.Substring($addAt, $addEnd - $addAt) } else { '' }
     $addAttaches = [regex]::Matches($addText, [regex]::Escape('$attach = Connect-RunningOutlook')).Count
     Assert-SelfTestEqual 'the guest''s OpenAddAccount step attaches through the shared Connect-RunningOutlook, in its process and in its helper''s, and never asks the Running Object Table alone' @(2, $true, $false) @($addAttaches, $addText.Contains('$helper = (Get-RunningOutlookAttachText) + '), $addText.Contains('GetActiveObject'))
+    $bothReached = [pscustomobject]@{ Address = '10.0.0.2'; Servers = @([pscustomobject]@{ Name = 'a.example'; Reached = $true }, [pscustomobject]@{ Name = 'b.example'; Reached = $true }) }
+    Assert-SelfTestEqual 'a guest that reaches every server has a network' '' (Get-NetworkProblem $bothReached)
+    $bothReached.Servers[1].Reached = $false
+    Assert-SelfTestEqual 'one that misses a server has not, and the server and its own address are named' 'the guest does not reach b.example (its own address: 10.0.0.2)' (Get-NetworkProblem $bothReached)
+    $bothReached.Servers[0].Reached = $false
+    $bothReached.Address = ''
+    Assert-SelfTestEqual 'both, and no address' 'the guest does not reach a.example or b.example (its own address: none)' (Get-NetworkProblem $bothReached)
+    Assert-SelfTestEqual 'a look that brought nothing back is no network' @('the guest did not say what it reaches', 'the guest did not say what it reaches') @((Get-NetworkProblem $null), (Get-NetworkProblem ([pscustomobject]@{ Address = '10.0.0.2'; Servers = @() })))
+    # Every mode looks at the network before it does anything else on the guest, and restarts the adapter once.
+    $own = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1'))
+    $own = $own.Substring($own.LastIndexOf('# THE RUN'))
+    $lookAt = $own.IndexOf('$look = Invoke-Command -Session $session -ScriptBlock $NetworkLook')
+    Assert-SelfTestEqual 'the network is looked at before the preflight, the first page and the browser' @($true, $true, $true) @(($lookAt -gt 0 -and $lookAt -lt $own.IndexOf("if (`$Mode -eq 'Preflight') {")), ($lookAt -lt $own.IndexOf("'preflight 1: ")), ($lookAt -lt $own.IndexOf('$r = Invoke-TypedStep ')))
+    Assert-SelfTestEqual 'and the adapter restarted once at most' 1 ([regex]::Matches($own, 'ArgumentList \d+, \$true')).Count
     $attachErrors = $null
     $attachAst = [System.Management.Automation.Language.Parser]::ParseInput((Get-RunningOutlookAttachText), [ref] $null, [ref] $attachErrors)
     $attachNames = @($attachAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { $_.Name })
@@ -477,6 +513,41 @@ try {
         Set-ItemProperty -LiteralPath $key -Name DelegationTerminal -Value '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}'
     }
 
+    # The network, before anything that needs it - Defender's update, a sign-in page, the mailboxes (above).
+    $NetworkLook = {
+        param([int] $Seconds, [bool] $RestartAdapter)
+        if ($RestartAdapter) { Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Restart-NetAdapter -Confirm:$false }
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        while ($true) {
+            $servers = @(foreach ($name in 'login.microsoftonline.com', 'outlook.office365.com') {
+                    $client = New-Object System.Net.Sockets.TcpClient
+                    $reached = $false
+                    try { $reached = $client.ConnectAsync($name, 443).Wait(5000) } catch { $reached = $false } finally { $client.Close() }
+                    [pscustomobject]@{ Name = $name; Reached = $reached }
+                })
+            if (@($servers | Where-Object { -not $_.Reached }).Count -eq 0 -or (Get-Date) -ge $deadline) { break }
+            Start-Sleep -Seconds 3
+        }
+        $own = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -ne '127.0.0.1' } | ForEach-Object { [string]$_.IPAddress })
+        [pscustomobject]@{ Address = ($own -join ', '); Servers = $servers }
+    }
+    # How long preflight 2 waits for an account to be connected: longer when the network has only just come back.
+    $connectWaitSeconds = 60
+    Say 'network: does the guest reach Microsoft 365?'
+    $look = Invoke-Command -Session $session -ScriptBlock $NetworkLook -ArgumentList 15, $false
+    $networkProblem = Get-NetworkProblem $look
+    if ($networkProblem) {
+        Say "  no: $networkProblem - restarting its network adapter, which makes it ask for a new address"
+        $look = Invoke-Command -Session $session -ScriptBlock $NetworkLook -ArgumentList 90, $true
+        $networkProblem = Get-NetworkProblem $look
+        if ($networkProblem) {
+            Say "  NO NETWORK: $networkProblem, also after its adapter was restarted. No sign-in can work, and none has to have lapsed: -Mode Reauth cannot fix this. Look at the host's own internet and at the VM's switch ('Default Switch')."
+            exit 1
+        }
+        $connectWaitSeconds = 300
+    }
+    Say "  yes (its own address: $($look.Address))"
+
     if ($Mode -eq 'Preflight') {
         Say 'preflight 1: Defender signatures, so that Outlook''s Object Model Guard does not prompt'
         $av = Invoke-Command -Session $session -ScriptBlock {
@@ -507,7 +578,7 @@ try {
         foreach ($recordedAccount in $known) {
             $recorded = $recordedAccount.Address
             Say "preflight 2: is the $($recordedAccount.Role) ($recorded) still signed in?"
-            $v = Invoke-GuestStep "-Step Verify -Account '$recorded' -WaitSeconds 60"
+            $v = Invoke-GuestStep "-Step Verify -Account '$recorded' -WaitSeconds $connectWaitSeconds" ($connectWaitSeconds + 240)
             Say "  $($v.State) $($v.Detail -join ' | ')"
             if ($v.State -ne 'SIGNED-IN') {
                 # Office's alerts since the running Outlook started, read once (session 0, read only): an old-copy

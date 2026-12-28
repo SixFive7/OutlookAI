@@ -69,6 +69,39 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
+  A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
+  said so. Health now compares how many mails Outlook and the index hold in each folder and answers
+  under `searchCheck`: `complete`; `behind`, while Windows is still working or may not have heard of
+  the change yet; `stopped`, when its service does not run, was paused or has stood still for longer
+  than 8 minutes, and then equal numbers count for nothing; `noAnswer`, when it
+  did not say in time what it is doing; `unreadableMails`, when Windows is done and mails are missing,
+  with the folders they are missing from; `moreInIndex`, when the index still lists mail that is
+  gone from a folder that holds other mail, which can go on for weeks and is no sign that any is
+  missing; or `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from
+  its server, an Exchange mailbox of which no mail is here yet, an IMAP or Outlook.com mailbox, of
+  which Outlook does not say how much is here, one that is not connected, one that Windows Search
+  leaves out or has not taken in yet, a data file that was moved after it was indexed, or a count
+  that failed or was not done in the 8 seconds health has for it, with the reason.
+  Only folders for mail are compared, and a data file without a single mail, one that
+  holds only contacts say, is complete whether or not the index knows it. Windows Search calls
+  itself idle until Outlook has told it of a change, so missing mail is final only once the numbers
+  have stood still for 40 seconds; until then the answer says when to ask again, first after 20
+  seconds, by when every change that was measured had come through. No mail is opened
+  for it: the index counts every folder in one query and Outlook reads each folder's own count. This
+  is the first part of the maintainer's decision 260 of 2026-12-26, that a search either works or
+  says that it does not. It only reports: searches answer as before, and `status` does not change
+  with it. The check can also be asked about the folders of one search alone, with the mail that
+  search read from Outlook itself counted in, which is what a search will ask before it answers.
+  An Online Archive or another mailbox that is read from its server is asked for its first mail once,
+  not at every check.
+  The check compares how many mails there are and reads none of their words, so it does not prove that
+  Windows read the text of every mail and attachment; the answer says so.
+  Outlook does not say whether an Exchange mailbox has finished downloading, so the answer names the
+  mailboxes of which this was not checked. A lookup that names the missing mails of one folder, by
+  pairing Outlook's list of the folder with the index's, is in the server's code, and no tool offers
+  it yet. It names no mail for having been read twice when mail came in while it read the folder.
+
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
   Decided by the maintainer: "make everything either fast or async for slow calls so they become
   fast as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps
@@ -449,8 +482,8 @@ published under the MIT License and stay under it.
   of the product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts
   without one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`,
   so the test does see one. Two more read replies and forwards of a plain-text mail and of a mail
-  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on Office
-  LTSC 2024. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
+  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on both
+  versions. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
   with a `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones
   by hand first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of
   v3.1.0.325 and 14 of 16 as OutlookAI makes them now left with one, all but the two forwards with
@@ -1771,27 +1804,29 @@ published under the MIT License and stay under it.
   OutlookAI starts; the two-minute limit ends the wait regardless.
 
 - 🔧 **The window a draft is written in shows once per Outlook start, no longer with every draft.**
-  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window of
-  its own, Word lends that window its editor only after a compose window has been activated in the
-  process, and the activation put the window on screen at the top left for 130 to 650 ms: for every
-  draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B), only the
-  first draft after each Outlook start activates its window now, and every later one reads its
-  editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts. While
-  Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not notice
-  an edit made that way, so OutlookAI changes the open mail before it saves and closes it: the
-  mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
+  OutlookAI writes every draft in a compose window it does not show. In an Outlook with no window
+  of its own, Word lends that window its editor only after a compose window has been activated in
+  the process, and the activation put the window on screen at the top left for 130 to 650 ms: for
+  every draft, 50 of 50 measured on Office LTSC 2024 (Q149). As the maintainer decided (Q208 B),
+  only the first draft after each Outlook start activates its window now, and every later one reads
+  its editor straight away, which Q149 measured to work after one activation in 120 of 120 drafts.
+  While Outlook has a window open, no draft activates anything at all (40 of 40). Outlook does not
+  notice an edit made that way, so OutlookAI changes the open mail before it saves and closes it:
+  the mail's importance is set to another value and back. Until 2026-12-28 it added Outlook's own
   Message page to the mail instead, which kept every edit too, but stays in the draft as a form of
   its own, and Outlook sends such a mail as plain text with a `winmail.dat`: 72 of 72, read at the
-  test machine's mail server, so that everyone without Outlook would have missed the formatting, the
-  links and the signature's picture. No release had it. Should Outlook refuse the editor of a draft
-  that activates nothing, that same draft's window is activated after all, where until then the next
-  one's was. The activation is recorded per Outlook process for every OutlookAI session of the user,
-  and decided under a shared lock, so agents drafting at the same moment make one between them.
-  Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each of the
-  18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one, every
-  edit was kept, and a person typing in another program throughout 30 of the drafts lost none of
-  1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and 2021:
-  the first draft of each start showed its window, and none of the 40 after them did. Windows
+  test machine's mail server, so that everyone without Outlook would have missed the formatting,
+  the links and the signature's picture. It also took the keyboard from a person typing in
+  Outlook's own window for about a second, and what he typed became a recipient of the draft (6 of
+  6); now neither happens (0 of 6). No release had it. Should Outlook refuse the editor of a draft
+  that activates nothing, that same draft's window is activated after all, where until then the
+  next one's was. The activation is recorded per Outlook process for every OutlookAI session of the
+  user, and decided under a shared lock, so agents drafting at the same moment make one between
+  them. Measured on the change itself, 170 drafts in 22 starts of Outlook: the first draft of each
+  of the 18 starts with no window showed its window, for 81 to 410 ms, no other draft showed one,
+  every edit was kept, and a person typing in another program throughout 30 of the drafts lost none
+  of 1,090 keys. As it is now, on 2026-12-28, in five such starts each on Office LTSC 2024 and
+  2021: the first draft of each start showed its window, and none of the 40 after them did. Windows
   announced Outlook's windows as the foreground during most drafts, but never made one the
   foreground window. With Windows' default foreground lock of 200 s in effect, which the test
   machines do not have, the window took the foreground once in 12 first drafts made after more than
@@ -3192,6 +3227,13 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
+  A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is and
+  a data file on this PC never is. A file with only contacts in it got the word, and so did a new
+  account whose mailbox Outlook keeps on this PC and Windows Search had not taken in yet.
+  `onlineOnly` now means that Outlook reads the store from its server; `locallySearchable` and
+  `inLocalIndex` still say that the index holds nothing of it.
+
 - 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
   OutlookAI took everything above the signature for your draft. When you moved the signature below the
   quoted mail, that was the quoted mail too, and a new text from the AI pane or from `update_draft`
@@ -4050,6 +4092,24 @@ published under the MIT License and stay under it.
   (`live.storesNotQueried`), is marked incomplete, and says to drop the account. When the index
   shows the conversation going on in an account the live check did not walk, the answer says that
   too.
+
+- ✅ **A live test that waits for a mail it sent says where the mail is when it stays away.**
+  On 2026-12-28 one test of 161 on the Exchange test machine ended because the mail it had sent itself was
+  not in the Inbox after 180 seconds; the next run of that test alone passed. Whether Outlook had not sent
+  it or the mail server was late could not be told: the test's own clean-up had taken the mail away. The
+  wait now prints how long a mail took. After 180 seconds on a machine whose mail goes over the internet it
+  prints which folder holds the mail, asks Outlook to deliver again and waits on, ten minutes in all; and
+  when that time runs out too, the test's message names the folder.
+
+- ✅ **The Exchange test machine gets its network back by itself before a sign-in or a test run.**
+  On 2026-12-28 both its mail accounts stood disconnected, which looked like a lapsed sign-in. There was
+  no network: Hyper-V had taken another range of addresses when the PC restarted two days before, and the
+  machine, saved to disk all that time, woke with its old address. Asking for a new one got no answer in
+  two minutes; restarting its network adapter gave one in 6 seconds, and both accounts connected with
+  nothing typed. The sign-in script and the check before every live run now look at the network first,
+  restart the adapter once when Microsoft 365 is out of reach, and say so when that does not help. A live
+  run that waited for this machine behind another one also reads again which earlier runs left mail to
+  clear up, so it knows of the run it waited for.
 
 - ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
   The live tests compare how many windows a person can see before and after a draft is composed

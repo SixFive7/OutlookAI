@@ -464,8 +464,8 @@ have expired or been rotated since: `guest/Connect-ExchangeAccount.ps1 -Step Ver
 says `SIGNED-IN` or `NOT-SIGNED-IN`, and `host/Invoke-ExchangeSignIn.ps1 -Mode Reauth` answers the
 sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after it was taken, read `SIGNED-IN`; how long a token inside a checkpoint stays good is not measured yet.
 
-**Six things this VM found about the guests' Windows**, worth knowing on any of them (5 and 6 on
-2026-10-08):
+**Eight things this VM found about the guests' Windows**, worth knowing on any of them (5 and 6 on
+2026-10-08, 7 on 2026-11-17, 8 on 2026-12-28):
 
 1. **Windows Terminal is the default console host on this build, and it ignores `-WindowStyle
    Hidden`.** Every `guest/Register-InteractiveTask.ps1` job showed a visible terminal window and
@@ -517,6 +517,17 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
    and 8 min after a boot it did not - so the runner starts Outlook here no sooner than 240 s after the
    boot (`-MinUptimeSeconds 240`), with Defender's preflight first. The maintainer keeps that preflight
    as the only remedy, no auto-approve policy (Q139 (a), 2026-10-11).
+8. **Look at the network first: after a restart of the host the VM can wake without one.** Hyper-V's
+   Default Switch takes another range of addresses when the host restarts, and a VM saved across the
+   restart wakes with its old address, which leads nowhere. Outlook then holds both accounts disconnected
+   (`ExchangeConnectionMode` 400) and shows no sign-in page: it reads as a lapsed sign-in and is none.
+   Found 2026-12-28, two days after a restart of the host: the address was that of 2026-12-16. `ipconfig
+   /renew`, and `/release` before it, got no answer in two minutes; `Restart-NetAdapter -Name Ethernet`
+   on the guest had a new address in 6 s, and both accounts were connected at the next look with nothing
+   typed. Since then `host/Invoke-ExchangeSignIn.ps1` looks at the network before anything else, in every
+   mode, the preflight of a live run included: when the guest does not reach Microsoft 365 it restarts the
+   adapter once, and when that does not help it says `NO NETWORK` and ends. PowerShell Direct does not use
+   the guest's network, so the restart cuts nothing off.
 
 ---
 
@@ -1425,8 +1436,8 @@ profile that day (§1d, E12). Its settings declare `machineProfile`
 VM as its last run left it, because a restored .ost is older than the server (`-Checkpoint <name>`
 restores one, restarts Windows and sets the .ost files aside first). It stages the commit with Outlook
 left running - or, when Outlook is not running, brings Defender's signatures up to date and starts it
-NOT elevated, at least 240 s after the boot, closing Office's activation wizard (item 7 below) - runs
-`host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, records the marker and runs the suite:
+NOT elevated, at least 240 s after the boot, closing Office's activation wizard (§1d, item 7) - runs
+`host/Invoke-ExchangeSignIn.ps1 -Mode Preflight`, which looks at the network first (§1d, item 8), records the marker and runs the suite:
 
 ```powershell
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange [<commit-or-branch>]
