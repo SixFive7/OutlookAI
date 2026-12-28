@@ -117,7 +117,7 @@
       * importing the certificate from the PFX_BASE64 secret. It is in this user's store.
       * downloading the VSTO runtime on every release. It is staged media here (Testbed/MEDIA.md)
         and Publish-AddInPayload.ps1 holds it to the same SHA-256 and length. So is RegisterAI, the
-        registrar that keeps the mail server registered in Claude Code and the ChatGPT app (Q246),
+        registrar that keeps the mail server registered in the AI apps on the PC (Q246),
         which no workflow ever carried.
 
     WHAT THIS DOES THAT THE WORKFLOW DID NOT: the six guards, D7 (c), the security step and the

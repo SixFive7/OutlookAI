@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 public sealed class SoakToolSurfaceCiTests
 {
-    /// <summary>The 24 advertised tools after Q134/Q136 added find_folder and create_folder (exact - a change here is a reviewed surface decision).</summary>
+    /// <summary>The 25 advertised tools since question 265 added wait_for_result (exact - a change here is a reviewed surface decision).</summary>
     private static readonly string[] ExpectedTools =
     [
         "search", "thread", "read", "save_attachment",
@@ -26,11 +26,11 @@ public sealed class SoakToolSurfaceCiTests
         "open_in_outlook", "goto_folder", "show_search_results",
         "new_draft", "reply_draft", "replyall_draft", "forward_draft",
         "update_draft", "discard_draft",
-        "send", "outlook_health", "audit_log",
+        "send", "outlook_health", "audit_log", "wait_for_result",
     ];
 
     [Fact]
-    public async Task ToolCount_IsExactlyTwentyFour_WithTheExpectedRoster()
+    public async Task ToolCount_IsExactlyTwentyFive_WithTheExpectedRoster()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
@@ -41,7 +41,7 @@ public sealed class SoakToolSurfaceCiTests
             .ToArray();
 
         Assert.Equal(ExpectedTools.OrderBy(n => n, StringComparer.Ordinal).ToArray(), names);
-        Assert.Equal(24, names.Length);
+        Assert.Equal(25, names.Length);
     }
 
     [Fact]

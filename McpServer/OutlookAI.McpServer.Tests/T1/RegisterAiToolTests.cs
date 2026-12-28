@@ -70,8 +70,8 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
             Assert.Null(run.ExitCode);
             Assert.Null(run.Failure);
             Assert.True(returnedAfter < TimeSpan.FromSeconds(2), "Run waited " + returnedAfter + " for a wait of 300 ms");
-            Assert.False(RegisterAiDocument.TryRead(run, out _, out string problem));
-            Assert.Contains("left to finish on its own", problem, StringComparison.Ordinal);
+            Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
+            Assert.Contains("left to finish on its own", problem!.Text, StringComparison.Ordinal);
 
             // Ended, it would never write the marker; abandoned, it does.
             var deadline = Stopwatch.StartNew();
@@ -151,8 +151,8 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
         Assert.False(run.TimedOut);
         Assert.Contains("was refused", run.Failure, StringComparison.Ordinal);
         Assert.False(File.Exists(marker), "a program that is not RegisterAI.exe was started");
-        Assert.False(RegisterAiDocument.TryRead(run, out _, out string problem));
-        Assert.Contains("could not be started", problem, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
+        Assert.Contains("could not be started", problem!.Text, StringComparison.Ordinal);
     }
 
     [Theory]
