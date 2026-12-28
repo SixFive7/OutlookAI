@@ -6,14 +6,13 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The one-mailbox profile the suites around the sweep and the exhaustive scan search: <c>alice@example.com</c>,
+/// The one-mailbox profile the suites around the sweep search: <c>alice@example.com</c>,
 /// indexed under one <c>mapi16</c> prefix whose freshness frontier stands at a fixed instant, and what they
-/// fabricate around it - a mail, the freshness sweep that finds it or finds nothing, an exhaustive search of
-/// its Inbox, the index, and a session that answers the store list, the sweep and the scan. The one copy
-/// (Q154): <c>ScanDepthAndSweepScopeTests</c>, <c>TierSemanticsReportingTests</c> and
+/// fabricate around it - a mail, the freshness sweep that finds it or finds nothing, the index,
+/// and a session that answers the store list and the sweep. The one copy
+/// (Q154): <c>SweepScopeShapeTests</c>, <c>TierSemanticsReportingTests</c> and
 /// <c>SearchCoverageClaimTests</c> search this profile as it is, through <c>using static</c>;
-/// <c>SweepBodyCapTests</c>, <c>SweepCacheKeyTests</c> and <c>ResumableScanTests</c>, whose profiles add a
-/// store or index it under another prefix, name the parts they share.
+/// <c>SweepBodyCapTests</c> and <c>SweepCacheKeyTests</c>, whose profiles add a store or index it under another prefix, name the parts they share.
 /// </summary>
 internal static class AliceMailbox
 {
@@ -76,24 +75,6 @@ internal static class AliceMailbox
             perStore: new[] { new ComStoreSweepCounters(Store, 4, 0, 0, 0) });
     }
 
-    /// <summary>An exhaustive search of the mailbox's Inbox, from <paramref name="from"/> when it is given.</summary>
-    public static SearchRequest ExhaustiveRequest(string? from = null)
-    {
-        return new SearchRequest
-        {
-            Query = "test",
-            StoreId = TestFolders.StoreId(Store),
-
-            // An exhaustive scan refuses to run unbounded, so the request carries the bound
-            // its own validation demands.
-            FolderId = TestFolders.FolderId(Store, "Inbox"),
-            Exhaustive = true,
-            From = from,
-            Top = 25,
-            SnippetChars = 0,
-        };
-    }
-
     /// <summary>The index of the mailbox, answering both probes for whatever they name.</summary>
     public static StubIndexClient Index() => new(new[] { StorePrefix }, Frontier, everyScope: true);
 
@@ -109,19 +90,15 @@ internal static class AliceMailbox
         new(Array.Empty<string>(), Frontier) { SearchRows = searchRows ?? IndexRows.None };
 
     /// <summary>
-    /// The product over the profile: <paramref name="index"/> or <see cref="Index"/>, a session whose sweep is
-    /// <paramref name="sweep"/> or <see cref="Sweep"/>, and whose exhaustive scan is <paramref name="scan"/> -
-    /// or refused, when there is none.
+    /// The product over the profile: <paramref name="index"/> or <see cref="Index"/>, and a session whose sweep
+    /// is <paramref name="sweep"/> or <see cref="Sweep"/>.
     /// </summary>
     public static MailService Service(
         StubIndexClient? index = null,
-        Func<string?, ComSweepResult>? sweep = null,
-        Func<string?, ComExhaustiveResult>? scan = null)
+        Func<string?, ComSweepResult>? sweep = null)
     {
         return new MailService(
-            new DirectGateway(StandInSession.Create(ProfileStores, sweep ?? Sweep, scan == null ? null
-                // Argument 0 is storeDisplayName; see IOutlookSession.ExhaustiveScan.
-                : standIn => standIn.Answering(nameof(IOutlookSession.ExhaustiveScan), args => scan(args?[0] as string)))),
+            new DirectGateway(StandInSession.Create(ProfileStores, sweep ?? Sweep, null)),
             null,
             index ?? Index());
     }

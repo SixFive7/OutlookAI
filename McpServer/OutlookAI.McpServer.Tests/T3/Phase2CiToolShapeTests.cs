@@ -36,17 +36,17 @@ public sealed class Phase2CiToolShapeTests
     }
 
     [Fact]
-    public async Task Search_Exhaustive_WithoutStore_ReturnsBoundingError()
+    public async Task Search_AskedForTheFullScan_IsRefusedOverTheWire()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
-        // Exhaustive bounding rules (store + folder/after) are validated before any
-        // COM/index access, so this stays CI-safe (D34: exhaustive is a boolean flag).
+        // The SDK drops an argument no tool has without a word, so the refusal is the server's own filter
+        // (RetiredArguments), before any COM or index access.
         JsonElement result = await client.CallToolAsync("search", new { query = "anything", exhaustive = true });
 
         JsonElement error = result.GetProperty("error");
         Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("store", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("search no longer takes 'exhaustive'", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

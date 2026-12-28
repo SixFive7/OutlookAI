@@ -181,8 +181,9 @@ store is the hub gets a guard that censuses, reports zero failures, and is struc
 reporting anything else - and the tier refuses to start on it (`NO STORE THIS CENSUS WATCHES CAN
 PRODUCE A FAILURE`). The bystander must therefore be a store **no test ever touches**, and it must hold
 a few hundred items rather than none, because an empty store exercises the item-by-item identity path
-over nothing. A corpus is the wrong shape for that: the identity budget is 500 items per folder and
-3,000 per store, and a corpus is over both in every populated folder, so it falls back to bare counts.
+over nothing. A corpus is the wrong shape for that: the identity budget is 5,000 items per folder and
+25,000 per store (500 and 3,000 until `QUESTIONS.md` Q9 (b), 2026-12-21), and each of the four
+folders of the 160,000-item corpus holds more than 5,000, so that corpus falls back to bare counts.
 
 **It is populated by the generator** (`corpus-build --population bystander`, section 3b) - 300 dated
 items in four mail folders, every one inside the identity budget, two of them subfolders of the one
@@ -4654,6 +4655,9 @@ Outlook dump as a crash even when its event was missed, and puts `host/Read-Cras
 `summary.txt`. Proved on both guests (`-ProveCrashDumps`): a throwaway copy of `rundll32.exe`, crashed on
 `DebugBreak` in session 1 NOT elevated, as Outlook runs, left a 30 MB full dump within seconds. Outlook's
 own dumps are about 1 GB (989 MB the first); every one of the 30 taken here was fetched and read.
+*Since 2026-12-26 a run keeps one dump a crash, the first, and the reading of every one
+(`Select-SpareDump` in the runner says why). The dumps this runbook calls kept were deleted that night,
+44 files and 40 GB, when the disk was nearly full; their readings, `<dump>.txt`, stay in each run.*
 
 **2. Reading them with what ships with Windows.** `host/Read-CrashDump.ps1` parses the minidump itself and
 unwinds the faulting thread with `dbghelp.dll`'s `StackWalk64`, fed the dump's memory and each module's
@@ -5433,7 +5437,8 @@ runner, the live-tier runner and the start of a clone alike; and a pause switch 
 needs the PC, under which runs already going finish and no new one starts until it is flipped back.
 `Testbed/host/TestbedLoad.ps1` is the gate every runner reads, `Testbed/host/Set-TestbedPause.ps1` the
 switch, `Testbed/README.md` section 5b the contract. Raw logs: `.work\q-load\` of the worktree
-`stream-q-testbed-load-limit`.
+`stream-q-testbed-load-limit`. **Since 2026-12-28 the limit is on work at normal priority or above
+only** (question 268): the last part of this section.
 
 **What "busy" is measured with, and why.** Measured on this host on 2026-11-18, with other agents'
 runs and builds going, every reading over the same window:
@@ -5539,6 +5544,41 @@ start only; it gives the processor budget its sizes too. The leases' liveness ch
 by id since the same day (238 (b)): 0.4 ms a call under Windows PowerShell 5.1 where `Get-Process -Id` took
 21 ms, and the gate asks it for every live lease at every start. Less memory for the VMs themselves (236
 (a) to (c)) waits for the next base rebuild or refreeze.
+
+**Only work at normal priority or above counts (question 268, decided by the maintainer 2026-12-28).** From
+about 02:00 that night a program of another chat, 18 workers at below-normal priority, kept the host at 96 to
+99 % busy, and no test run started: more than a dozen waited, the first since 00:51. Windows takes a processor away from
+such work as soon as anything at normal priority wants one, so it slows neither the maintainer nor a VM, whose
+virtual processors run at priority 15. The limit is now on Windows' own counter `\Processor
+Information(_Total)\% Priority Time`: the share of time the processors ran threads that are not low priority,
+added up by the kernel as it runs them. `% Processor Time`, busy in all, is read beside it and stands in every
+line about the load.
+
+Where "low" ends, measured that night: one busy thread pinned to one processor of this host, 5 s for each
+priority, with the host 74 to 100 % busy meanwhile.
+
+| The busy thread | its priority | it got | that processor busy in all | `% Priority Time` there |
+| --- | --- | --- | --- | --- |
+| normal process, idle thread | 1 | 61 % | 100 % | 22 % |
+| idle process | 4 | 66 % | 100 % | 27 % |
+| below-normal process | 6 | 49 % | 100 % | 38 % |
+| normal process, lowest thread | 6 | 48 % | 100 % | 32 % |
+| normal process, below-normal thread | 7 | 81 % | 100 % | 16 % |
+| below-normal process, above-normal thread | 7 | 87 % | 100 % | 11 % |
+| **normal process** | **8** | 92 % | 100 % | **100 %** |
+| below-normal process, highest thread | 8 | 95 % | 100 % | 100 % |
+| above-normal process | 10 | 99 % | 100 % | 100 % |
+
+What it read below 8 is what other programs did on that processor. So the line is between 7 and 8: a
+below-normal or idle process does not count, a normal one does.
+
+**Why not add up the processes instead.** Subtracting the low-priority processes' own times from the busy time
+needs a list of all processes at both ends of the window, and loses every one that ended inside it: in 30 s
+1,085 ended here, 1,067 of them low priority - the agents' short-lived shells and tools, Claude Code starting
+all of its commands below normal - and 18 points of the host's 97 % belonged to no process on either list. At
+that moment the subtraction read 69.9 %, where every run would have waited at 70. Looking ten times a second, some
+minutes later, it found 43 points at low priority, 45 at normal and 3 of interrupts in a window in which
+`% Priority Time` read 41 %. The list took 44 to 185 ms a look; the counter takes 2 to 6 ms.
 
 ### 4.14 Signature settings an administrator makes, set before Outlook starts - the Outlook guests, 2026-11-18 (Q200, Q201)
 
@@ -6915,13 +6955,11 @@ Six guards arm themselves; none needs remembering.
 * `PROVED NOTHING:` - a test that ran but found no population to test. On a machine declaring
   `machineProfile: "Portable"`
   that is expected for the handful of tests that discover their own population; on a Production
-  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes all four
-  `LiveResumableScanTests`**, on a hub whose exhaustive scan fits one page of two: they need a
-  chain of pages, so at least five mail items in the hub, which the rebuilt hub population has -
-  on a guest, read it first as a hub nobody rebuilt. It also includes `LiveStaleIndexRowTests`
+  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes `LiveStaleIndexRowTests`**
   when the delegate's folder tree does not list the probe folder nested at that moment, a
-  delegate test and so in practice a refusal on a Production machine. Both used to return green
-  with a line that did not say so.
+  delegate test and so in practice a refusal on a Production machine. It used to return green
+  with a line that did not say so. (The four `LiveResumableScanTests` that were part of it went with
+  the full scan on 2026-12-26, question 260.)
 * **A non-empty Outbox fails `LiveDisconnectRecoveryTests` on every profile** - not a skip and
   not a `PROVED NOTHING:` (Q76, 2026-09-27). The test closes Outlook, which S7 forbids while
   anything is queued, and on a guest nothing but a test ever queues mail, so a count above zero

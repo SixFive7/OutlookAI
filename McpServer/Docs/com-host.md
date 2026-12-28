@@ -94,18 +94,16 @@ matters most would only be observable by wedging a real Outlook — neither repr
 nor CI-safe.
 
 Deadlines, by operation CLASS (`ComHostPolicy.DeadlineFor`, raised 2026-08-19): **300 s**
-for an ordinary operation, **180 s** for connect (which may cold-start Outlook), **615 s**
-for an exhaustive scan, and **5 s for the health probe** - the one budget deliberately left
+for an ordinary operation, **180 s** for connect (which may cold-start Outlook), **675 s**
+for the check of recent mail and `thread`'s walk, and **5 s for the health probe** - the one budget deliberately left
 short, because health must answer while Outlook is wedged and that is exactly when it is
 asked. Exceeding the probe budget degrades the report rather than failing it.
 
-The exhaustive scan has a class of its own precisely so that giving it ten minutes does not
-give every other tool ten minutes: it is the one operation a caller picks BECAUSE
-completeness matters more than speed, and the one whose budget expiry is a documented
-partial-results answer rather than an incident. Every other tool keeps a 300 s hang
-detector. The ordinary budgets are sized against measurement rather than habit - on a real
-5-store profile a whole-store 7-day sweep is 36.6 s and an Inbox-with-subfolders exhaustive
-scan 66.5 s, so the previous 120 s was under 2x the slowest HEALTHY operation observed,
+The check of recent mail has a class of its own precisely so that giving it ten minutes does
+not give every other tool ten minutes: its budget expiry is a documented partial answer
+rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real
+5-store profile a whole-store 7-day sweep is 36.6 s and a scan of an Inbox with its
+subfolders, a mode since removed, 66.5 s, so the previous 120 s was under 2x the slowest HEALTHY operation observed,
 which is a second work limit rather than a hang detector.
 
 Failure of a request is not failure of the server: the child is killed, the caller gets a

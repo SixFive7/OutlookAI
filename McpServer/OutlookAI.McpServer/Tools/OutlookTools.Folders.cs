@@ -97,6 +97,11 @@ public static partial class OutlookTools
 /// <c>folder</c> would fail on the missing folder_id with no word about why. Every call passes through
 /// <see cref="Filter"/> first; one carrying a retired name is refused, naming what replaced it - and,
 /// for a folder, the find_folder call that gets its ID.
+/// <para>
+/// Search's full scan is retired the same way (question 260): <c>exhaustive</c> and the <c>resume_token</c>
+/// that continued one are refused, so that a caller who asked for a scan of every folder never takes an
+/// ordinary search for one. <c>exhaustive: false</c> asked for an ordinary search and gets one.
+/// </para>
 /// </summary>
 internal static class RetiredArguments
 {
@@ -104,7 +109,7 @@ internal static class RetiredArguments
     internal static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ByTool =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
         {
-            ["search"] = new[] { "store", "folder" },
+            ["search"] = new[] { "store", "folder", "exhaustive", "resume_token" },
             ["thread"] = new[] { "store" },
             ["move_mail"] = new[] { "folder", "create_folder", "store" },
             ["list_folders"] = new[] { "store" },
@@ -138,7 +143,9 @@ internal static class RetiredArguments
 
         foreach (string name in retired)
         {
-            if (arguments.TryGetValue(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null)
+            if (arguments.TryGetValue(name, out JsonElement value)
+                && value.ValueKind != JsonValueKind.Null
+                && !(name == "exhaustive" && value.ValueKind == JsonValueKind.False))
             {
                 return Describe(tool, name, value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString());
             }
@@ -149,6 +156,14 @@ internal static class RetiredArguments
 
     private static string Describe(string tool, string argument, string? value)
     {
+        if (argument == "exhaustive" || argument == "resume_token")
+        {
+            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers from the "
+                + "Windows Search index, and reads through Outlook only the mail newer than it. Nothing was searched. "
+                + "Search again without '" + argument + "', and read advice, which names mail the answer does not "
+                + "cover; outlook_health says whether the index can be relied on.";
+        }
+
         string opening = tool + " no longer takes '" + argument + "' - it was removed when folders and stores became "
             + "addressed by ID; names and paths are for display only. ";
         switch (argument)

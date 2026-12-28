@@ -18,13 +18,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// matched it (gap B5), and that the freshness sweep it reports may have run seconds ago
 /// rather than now (gap E3). Plus the last silent clamp on this surface, <c>snippet_chars</c>.
 /// <para>
-/// B4 - <c>search_in: "body"</c> named three different bodies. The index matches
+/// B4 - <c>search_in: "body"</c> names two different bodies. The index matches
 /// <c>System.Search.Contents</c>, which is the body stream PLUS attachment text; the sweep
-/// reads <c>MailItem.Body</c> through Outlook; the exhaustive scan restricts on
-/// <c>urn:schemas:httpmail:textdescription</c>, the plain-text body property alone. Only the
-/// README said so, and the narrowest of the three belongs to the mode a caller chooses BECAUSE
-/// it is the complete one - so an agent switching to <c>exhaustive:true</c> to find a term the
-/// sweep could not see inside an attachment was switching to the tier least able to find it.
+/// reads <c>MailItem.Body</c> through Outlook, and no attachment. Only the README said so.
 /// </para>
 /// <para>
 /// B5 - the index matches whole words and the sweep matches substrings. It over-matches, which
@@ -48,16 +44,14 @@ public sealed class TierSemanticsReportingTests
     // ======================================================= B4: what each tier read
 
     [Fact]
-    public void TheThreeTiers_NameThreeDIFFERENTBodies()
+    public void TheTwoTiers_NameTwoDIFFERENTBodies()
     {
-        // The row's whole claim in one assertion: if any two of these ever became equal the
-        // field would be noise, and if they were dropped the difference would be invisible
-        // again.
-        Assert.Equal(3, new HashSet<string>(StringComparer.Ordinal)
+        // The row's whole claim in one assertion: if these ever became equal the field
+        // would be noise, and if they were dropped the difference would be invisible again.
+        Assert.Equal(2, new HashSet<string>(StringComparer.Ordinal)
         {
             FreshMerge.BodyScopeBodyAndAttachments,
             FreshMerge.BodyScopeItemBody,
-            FreshMerge.BodyScopePlainTextBody,
         }.Count);
     }
 
@@ -109,52 +103,6 @@ public sealed class TierSemanticsReportingTests
         Assert.Null(outcome.Sweep!.BodyTextScope);
     }
 
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveSearch_SaysItReadThePlainTextBodyAndNoAttachment()
-    {
-        using MailService service = Service(Index(), Sweep, ScanOf);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest());
-
-        Assert.Equal(FreshMerge.BodyScopePlainTextBody, outcome.Exhaustive!.BodyTextScope);
-        Assert.False(outcome.Exhaustive.AttachmentTextCovered);
-    }
-
-    [Fact]
-    public void TheExhaustiveSentence_SaysWhichTwoThingsItCannotSee_AndWhereToGoInstead()
-    {
-        string line = MailService.DescribeExhaustiveBodyTextGap(
-            new ExhaustiveInfo { BodyTextScope = FreshMerge.BodyScopePlainTextBody })!;
-
-        Assert.Contains("attachment", line, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("HTML", line, StringComparison.Ordinal);
-
-        // The remedy is the opposite of the instinct: the complete-looking mode is the one
-        // that cannot read attachment text, so the answer is to search WITHOUT it.
-        Assert.Contains("WITHOUT exhaustive:true", line, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheExhaustiveSentence_IsSilentWhenNoTermMetABody()
-    {
-        // Generated FROM the field, so it cannot claim a hole the payload does not carry.
-        Assert.Null(MailService.DescribeExhaustiveBodyTextGap(new ExhaustiveInfo()));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveSearch_CarriesTheSentenceItsFieldImplies()
-    {
-        using MailService service = Service(Index(), Sweep, ScanOf);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest());
-
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("WITHOUT exhaustive:true", StringComparison.Ordinal));
-    }
-
     // ======================================================= B5: how each tier matched
 
     [Fact]
@@ -182,35 +130,6 @@ public sealed class TierSemanticsReportingTests
 
         Assert.Null(outcome.Index!.TermMatch);
         Assert.Null(outcome.Sweep!.TermMatch);
-    }
-
-    [Theory]
-    [InlineData("ci_phrasematch", FreshMerge.TermMatchWholeWord)]
-    [InlineData("like", FreshMerge.TermMatchSubstring)]
-    [InlineData("ci_phrasematch+like", FreshMerge.TermMatchSubstring)]
-    public void TheExhaustiveAnswerIsReadOffTheEngineItActuallyUsed(string engine, string expected)
-    {
-        // The mixed case answers "substring", which is the honest reading of a result set
-        // that is broader than whole-word somewhere and cannot say where.
-        Assert.Equal(expected, FreshMerge.ExhaustiveTermMatch(engine, hasTerms: true));
-    }
-
-    [Fact]
-    public void TheExhaustiveAnswerIsAbsentWithoutTerms()
-    {
-        Assert.Null(FreshMerge.ExhaustiveTermMatch("ci_phrasematch", hasTerms: false));
-        Assert.Null(FreshMerge.ExhaustiveTermMatch(null, hasTerms: false));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveSearch_ReportsItsOwnMatchingInTheSameVocabulary()
-    {
-        using MailService service = Service(Index(), Sweep, ScanOf);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest());
-
-        Assert.Equal(FreshMerge.TermMatchWholeWord, outcome.Exhaustive!.TermMatch);
     }
 
     // ================================================== E3: the sweep that already ran
@@ -324,24 +243,6 @@ public sealed class TierSemanticsReportingTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveSearch_SaysItDroppedTheSnippetLengthAltogether()
-    {
-        // Found by the C5 asymmetry scan: the ordinary search honours and reports this
-        // argument, the exhaustive one drops it whole - and hits with no snippet look
-        // identical to mail with an empty body.
-        using MailService service = Service(Index(), Sweep, ScanOf);
-
-        SearchRequest request = ExhaustiveRequest();
-        request.SnippetChars = 200;
-        SearchOutcome outcome = service.Search(request);
-
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("snippet_chars=200 was ignored", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ASnippetLengthInsideTheRange_SaysNothing()
     {
         using MailService service = Service(Index(), Sweep);
@@ -365,13 +266,5 @@ public sealed class TierSemanticsReportingTests
     private static SearchRequest ScopedRequest()
     {
         return new SearchRequest { Query = "test", StoreId = TestFolders.StoreId(Store), Top = 25, SnippetChars = 0 };
-    }
-
-    /// <summary>A scan that covered its scope with the whole-word engine.</summary>
-    private static ComExhaustiveResult ScanOf(string? store)
-    {
-        return new ComExhaustiveResult(
-            new[] { Mail("EX1") }, foldersScanned: 3, foldersSkipped: 0, engine: "ci_phrasematch",
-            instantSearchEnabled: true, truncated: false, timedOut: false);
     }
 }

@@ -226,7 +226,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Sender filter, matched with CONTAINS over the sender ADDRESS and the sender
         /// display NAME - the same "address or name fragment" the tool description promises
-        /// and the same thing the freshness sweep and the exhaustive scan have always
+        /// and the same thing the freshness sweep has always
         /// matched. Phase-1 probe result: equality and LIKE on either column are
         /// multi-second property scans; per-column CONTAINS is the only index-backed shape.
         /// <para>

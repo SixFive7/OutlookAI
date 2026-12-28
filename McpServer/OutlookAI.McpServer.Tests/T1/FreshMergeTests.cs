@@ -591,6 +591,37 @@ public sealed class FreshMergeTests
             StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, null, false, "read the last 7 days at most, in Inbox, Sent Items, Deleted Items and Junk Email.")]
+    [InlineData(true, null, true, "read the last 7 days at most, in the folder you named.")]
+    [InlineData(false, true, false, "read NOTHING: without the index it reaches the last 7 days only, and you asked for older mail.")]
+    [InlineData(false, null, false, "read NOTHING: its live check of the last 7 days in Outlook did not run.")]
+    public void TheNoIndexFrontierSentence_SaysWhatWasReadInstead(
+        bool performed, bool? notNeeded, bool folderScoped, string expected)
+    {
+        // The full scan is gone (question 260), so this sentence is all a person has about such a mailbox: it may
+        // not claim a look at the last week that the search never took.
+        SweepInfo sweep = new SweepInfo
+        {
+            Performed = performed,
+            NotNeeded = notNeeded,
+            Error = performed || notNeeded == true ? null : "Outlook did not answer",
+            IndexFrontierMissing = true,
+            StoresWithoutIndex = new[] { "Archive Old.pst" },
+            CoverageGaps = new[] { FreshMerge.GapNoIndexFrontier },
+        };
+
+        string line = Assert.Single(MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped));
+
+        Assert.StartsWith(
+            "NOT IN THE SEARCH INDEX - TELL THE USER: Windows Search holds no mail for store(s) Archive Old.pst, so of that mail this search "
+                + expected,
+            line,
+            StringComparison.Ordinal);
+        Assert.Contains("does NOT mean the mail does not exist", line, StringComparison.Ordinal);
+        Assert.EndsWith(MailService.IndexTheStoreRemedy, line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ASweepWithAFrontier_NeverRaisesTheNoIndexCode()
     {
@@ -693,6 +724,10 @@ public sealed class FreshMergeTests
         // partial result an agent can see but not explain to the user; a sentence with no
         // code is the original defect. This walks the codes declared on the type, so a new
         // one added without prose fails here rather than shipping silent.
+        //
+        // Every code but one is a hole in the freshness sweep, and its sentence says so. The
+        // one is a mailbox the index does not hold: a hole in the INDEX, whatever the sweep
+        // did, so its sentence opens with that and is the one the user has to hear.
         foreach (string code in AllGapCodes())
         {
             SweepInfo sweep = new SweepInfo
@@ -712,7 +747,10 @@ public sealed class FreshMergeTests
 
             IReadOnlyList<string> advice = MailService.DescribeSweepCoverage(sweep, "12 minutes", folderScoped: false);
             string line = Assert.Single(advice);
-            Assert.StartsWith("Freshness sweep", line, StringComparison.Ordinal);
+            Assert.StartsWith(
+                code == FreshMerge.GapNoIndexFrontier ? "NOT IN THE SEARCH INDEX - TELL THE USER:" : "Freshness sweep",
+                line,
+                StringComparison.Ordinal);
             Assert.DoesNotContain("no further detail available", line, StringComparison.Ordinal);
         }
     }

@@ -59,8 +59,7 @@ public sealed class StalenessAndUnindexedStoreTests
     [Fact]
     public void NoPerStoreFrontierMeasured_ReportsNothing_RatherThanTheProfileMaximum()
     {
-        // An exhaustive search (no index scope by design) or an unscoped search whose store
-        // catalog could not be read. Substituting the profile maximum would put a number in
+        // An unscoped search whose store catalog could not be read. Substituting the profile maximum would put a number in
         // the field that no store's index actually stands at - absence means "not measured",
         // which is a different and honest answer.
         Assert.Null(MailService.OldestStoreFrontier(

@@ -42,6 +42,10 @@
          and TRX file one at a time, each read with sharing - restores the base checkpoint again,
          which leaves the VM SAVED, holding no RAM, releases the lease and the lock, and writes
          summary.txt and summary.json.
+      8. When it passed, removes its copies of what the commit can make again - the archive and the
+         staged package feed - and says in the summary how much that freed. A run that did not pass
+         keeps everything; the next run in any checkout of the repository clears its copies once it
+         ended 60 minutes ago or more: every run does that before it starts (RunCopies.ps1, 2026-12-26).
 
     FRESH STATE: A CHECKPOINT PER RUN, NOT A WORK DIRECTORY RESET - decided here, and why. Every
     run starts from the base checkpoint, restored by Hyper-V, and the run's changes are thrown away
@@ -104,12 +108,13 @@
     With every member busy the host read 82 to 100 % busy, his own work slowed and every run took
     twice as long. So every turn of the queue looks at the gate (Testbed/host/TestbedLoad.ps1) BEFORE
     it touches any member: while the pause switch is on (Testbed/host/Set-TestbedPause.ps1 -On), or
-    the host's processors were 70 % busy or more over the last 30 seconds, the run waits - holding no
-    lock and no lease - and says what for, and since when, once a minute. The first look takes those
-    30 seconds; later ones read the run's own readings at once. When a member's lock is had, the start
-    itself is decided once more under the gate's claim, for that moment only: the switch again, and
-    the VMs other runs took in the last 120 s counted at their size, since their load cannot show yet;
-    a run told to wait lets the lock go. A run that starts writes its own start there for the runs
+    the host's processors were 70 % busy or more over the last 30 seconds - work at low priority not
+    counted (question 268, 2026-12-28) - the run waits, holds no lock and no lease meanwhile, and says
+    what for, and since when, once a minute. The first look takes those 30 seconds; later ones read
+    the run's own readings at once. When a member's lock is had, the start itself is decided once more
+    under the gate's claim, for that moment only: the switch again, and the VMs other runs took in the
+    last 120 s counted at their size, since their load cannot show yet; a run told to wait lets the lock
+    go. A run that starts writes its own start there for the runs
     after it. Waiting on the gate counts against -QueueTimeoutMinutes like any wait in the queue, and
     summary.txt's time line gives it as 'gate', apart from the 'queue' for a member.
 
@@ -265,6 +270,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 # THE GATE (Q195 (e)): the pause switch and the load limit, looked at before any member is touched.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
+# WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
+. (Join-Path $PSScriptRoot 'RunCopies.ps1')
 $BuildVmPool = @($TestbedPools['build'])
 $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
@@ -1762,6 +1769,8 @@ if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\build-vm-runs' }
 $made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId -When $tStart -Sha $sha)
 $runId = $made.RunId
 $runDir = $made.Path
+# Held open until this process ends, so that no other run takes this one for over (RunCopies.ps1).
+$runLock = Lock-RunFolder $runDir
 $archive = Join-Path $runDir 'Source.zip'
 
 Say "== Invoke-TestsOnBuildVm: run $runId =="
@@ -1782,6 +1791,10 @@ if (-not $SkipSelfTests) {
     else { Say "  personal  NO private list at $($privateListLookedIn -join ' or ') - the known identifiers will NOT be checked" }
 }
 Say "  results   $runDir"
+
+# The copies earlier runs left, in every checkout of the repository, before this one makes its own.
+$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
+if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $t0 = Get-Date
 Invoke-NativeCommand { & git -C $repo archive --format=zip -o $archive $sha 2>&1 } | Out-Null
@@ -2186,6 +2199,11 @@ $selfTestSkips = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
 $hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx
+# The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit
+# can make again, and one that did not keeps them for whoever looks at it.
+$ownCopies = $null
+$passed = ($hostVerdict.Verdict -eq 'PASS')
+if ($passed) { $ownCopies = Remove-RunCopies -RunDir $runDir -Repo $repo }
 $timings['total'] = [math]::Round(((Get-Date) - $tStart).TotalSeconds, 1)
 $exitCode = $ExitCodes[$hostVerdict.Verdict]
 
@@ -2232,6 +2250,7 @@ $lines.Add("time       $(Format-Seconds $timings['total']) in all: $($timeParts 
 if ($guestPhases.Count -gt 0) {
     $lines.Add("           in the VM: $((@($guestPhases.Keys | ForEach-Object { "$_ $(Format-Seconds $guestPhases[$_])" })) -join ', ')")
 }
+foreach ($l in @(Format-RunCopyLines $ownCopies $earlierCopies)) { $lines.Add($l) }
 if ($packagesStaged) { $lines.Add('packages   staged for this revision on the host and added to the VM''s feed for this run (the base checkpoint''s feed predates them)') }
 # A revision that does not build: its compiler or NuGet errors, once each, so the summary alone says why.
 $buildErrors = @()
@@ -2279,9 +2298,11 @@ Set-Content -LiteralPath (Join-Path $runDir 'summary.txt') -Value $lines -Encodi
 $summaryFilter = $filterShown
 if ($SkipSuite) { $summaryFilter = '' }
 $summary = New-RunSummary -RunId $runId -Verdict $hostVerdict -Revision ([ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }) -Filter $summaryFilter -Trx $trx -SelfTests $selfTests -SelfTestSkips $selfTestSkips -GuestVerdict $guestVerdict -HostError $infraError -BuildErrors $buildErrors -PackagesStaged $packagesStaged -Timings $timings -GuestPhases $guestPhases -Results $runDir -Vm $BuildVmName -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -PersonalData $personalData.State
+$summary['disk'] = New-RunCopyRecord $ownCopies $earlierCopies
 ($summary | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $runDir 'summary.json') -Encoding UTF8
 Write-History ("end    $runId  $($hostVerdict.Verdict)  $(Format-Seconds $timings['total'])  $BuildVmName")
 
 Write-Host ''
 foreach ($l in $lines) { Write-Host $l }
+$runLock.Dispose()
 exit $exitCode

@@ -33,10 +33,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// was reported; the DEFAULT case said nothing, so a term inside an attachment of mail that
 /// arrived after the index frontier was invisible under
 /// <c>freshness: "live"</c>.</description></item>
-/// <item><description><b>F3</b> - <c>from</c> / <c>unread_only</c> / <c>has_attachments</c>
-/// are applied to what the exhaustive scan's result cap already kept, so a scan can return 2
-/// rows with <c>truncated: true</c> while thousands match, and nothing said the filter ran
-/// after the cap.</description></item>
 /// </list>
 /// <para>
 /// Driven through the real <see cref="MailService"/> against a stand-in Outlook session and a
@@ -339,75 +335,6 @@ public sealed class SearchCoverageClaimTests
             new SweepInfo { Performed = true, ItemsSeen = 9, AttachmentTextCovered = false }));
     }
 
-    // ================================================================== F3
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnExhaustiveScanCappedBeforeItsFilterRan_SaysSo()
-    {
-        // 25 candidates matched the subject/body filter, the cap closed the walk, and 'from'
-        // then discarded 24 of them. `truncated: true` beside ONE result reads as "a couple
-        // more exist"; what it means is "the scan stopped after 25 candidates and most were
-        // thrown away afterwards", and far more may lie further into the tree.
-        using MailService service = Service(Index(), Sweep, CappedScan);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest(from: "bob@example.com"));
-
-        Assert.Single(outcome.Hits);
-        Assert.True(outcome.Truncated);
-        Assert.Equal(new[] { "from" }, outcome.Exhaustive!.PostCapFilters);
-        Assert.Equal(24, outcome.Exhaustive.ItemsFilteredOut);
-        Assert.Contains(FreshMerge.ScanGapPostCapFilter, outcome.Exhaustive.CoverageGaps!);
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains("counted CANDIDATES", StringComparison.Ordinal)
-                && a.Contains("from", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void AnUncappedScan_RaisesNothing_EvenWithAPostFilter()
-    {
-        // With no cap the filter saw the whole matched set and removed exactly what the
-        // caller asked to remove. Reporting that would be crying wolf on the mode working.
-        using MailService service = Service(Index(), Sweep, s => Scan(s, truncated: false));
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest(from: "bob@example.com"));
-
-        Assert.NotNull(outcome.Exhaustive!.PostCapFilters);
-        Assert.DoesNotContain(
-            FreshMerge.ScanGapPostCapFilter,
-            outcome.Exhaustive.CoverageGaps ?? Array.Empty<string>());
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ACappedScanWithNoPostFilter_RaisesOnlyTheResultCap()
-    {
-        // Nothing thinned the list after the cap, so the cap truncated results rather than
-        // candidates and the existing sentence is the whole story.
-        using MailService service = Service(Index(), Sweep, CappedScan);
-
-        SearchOutcome outcome = service.Search(ExhaustiveRequest(from: null));
-
-        Assert.Null(outcome.Exhaustive!.PostCapFilters);
-        Assert.Equal(0, outcome.Exhaustive.ItemsFilteredOut);
-        Assert.Contains(FreshMerge.ScanGapResultCap, outcome.Exhaustive.CoverageGaps!);
-        Assert.DoesNotContain(FreshMerge.ScanGapPostCapFilter, outcome.Exhaustive.CoverageGaps!);
-    }
-
-    [Fact]
-    public void ThePostCapFilterNames_AreTheCallersOwnParameters_InRequestOrder()
-    {
-        // The names are the remedy, so they have to be what the caller typed. before/after
-        // are absent by design: they go into the DASL filter and bound the scan itself.
-        Assert.Null(FreshMerge.PostCapFilters(false, false, false));
-        Assert.Equal(
-            new[] { "from", "unread_only", "has_attachments" },
-            FreshMerge.PostCapFilters(true, true, true));
-        Assert.Equal(new[] { "unread_only" }, FreshMerge.PostCapFilters(false, true, false));
-    }
-
     // =============================================================== fixtures
 
     private static SearchRequest Request()
@@ -466,22 +393,6 @@ public sealed class SearchCoverageClaimTests
             itemCappedFolders: new[] { Store + "/Inbox" },
             perStore: new[] { new ComStoreSweepCounters(Store, 4, 0, 0, 0) },
             itemCappedFoldersUnsorted: unsorted ? new[] { Store + "/Inbox" } : null);
-    }
-
-    /// <summary>A scan the result cap stopped, carrying one match plus 24 other senders.</summary>
-    private static ComExhaustiveResult CappedScan(string? store) => Scan(store, truncated: true);
-
-    private static ComExhaustiveResult Scan(string? store, bool truncated)
-    {
-        List<ComMailBrief> items = new List<ComMailBrief> { Mail("EX0", "bob@example.com") };
-        for (int i = 1; i < 25; i++)
-        {
-            items.Add(Mail("EX" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), "carol@example.com"));
-        }
-
-        return new ComExhaustiveResult(
-            items, foldersScanned: 3, foldersSkipped: 0, engine: "ci_phrasematch",
-            instantSearchEnabled: true, truncated: truncated, timedOut: false);
     }
 
     /// <summary>

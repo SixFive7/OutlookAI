@@ -42,8 +42,8 @@ public sealed class McpStdioClient : IAsyncDisposable
     /// listed here: <c>search</c>, <c>read</c>, <c>thread</c>, the draft tools,
     /// <c>move_mail</c> and the show-me tools all have a refusal that fires before any COM
     /// work, which is what the CI-safe half of this tier is built on. This guard reads the
-    /// tool NAME only; it cannot tell a bounded exhaustive <c>search</c> (which does reach
-    /// Outlook) from an unbounded one (which is refused), so that judgement stays with the
+    /// tool NAME only; it cannot tell a <c>search</c> that reaches
+    /// Outlook from one that is refused, so that judgement stays with the
     /// class-level classification and with review.
     /// </para>
     /// </summary>

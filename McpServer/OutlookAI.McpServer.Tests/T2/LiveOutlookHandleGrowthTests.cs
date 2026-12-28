@@ -284,7 +284,7 @@ public sealed class LiveOutlookHandleGrowthTests
             await Task.Delay(12_000);
             return await server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, top = 25 });
         });
-        await Tool(leg, "search of one folder through Outlook", 10, _ => server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, exhaustive = true, folder_id = inbox, include_subfolders = false }));
+        await Tool(leg, "search of one folder", 10, _ => server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, folder_id = inbox, include_subfolders = false }));
         if (hits.Count > 0)
         {
             await Tool(leg, "read, a mail each", hits.Count, i => server.CallToolAsync("read", new { id = hits[i] }));

@@ -486,8 +486,8 @@ public sealed class CorpusPopulation
     /// <summary>
     /// Words only an UNDATED item's subject carries. Disjoint - as substrings, which is stricter
     /// than the word breaker - from every word a DATED item carries anywhere, in both directions:
-    /// the live tests that derive terms from the hub's mail (the oracle, the exhaustive known
-    /// answer, the subject/body separation) must never hit an undated row, because some of them
+    /// the live tests that derive terms from the hub's mail (the oracle, the
+    /// subject/body separation) must never hit an undated row, because some of them
     /// compare against ground truth drawn from received mail only.
     /// </summary>
     private static readonly string[] UndatedSubjectWords =
