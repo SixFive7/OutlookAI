@@ -3075,6 +3075,21 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
+  In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
+  background of OutlookAI's. In such a theme every colour is now the theme's own. In the light look
+  the grey of all explanations stood out from its background by 3.76 to 1 and the links by 4.31 and
+  3.78, where WCAG 2.1, the standard for readable text, asks for 4.5. They are darker now, and
+  `T1/ThemePaletteTests` holds every text to that number, the tabs of OutlookAI Settings too. The
+  tabs that are not selected are written in the colour of any other text: in grey they looked
+  switched off.
+
+- 🐛 **The AI pane no longer asks for Node.js when Claude Code fails.**
+  Only a Claude Code installed with npm needs Node.js, and OutlookAI starts the native program and no
+  other, so installing Node.js could never help. The message is gone, with its section in README.md.
+  The one about signing in now begins with "You are not signed in to Claude Code" and no longer with
+  "not authenticated".
+
 - 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
   OutlookAI took everything above the signature for your draft. When you moved the signature below the
   quoted mail, that was the quoted mail too, and a new text from the AI pane or from `update_draft`
@@ -3933,6 +3948,15 @@ published under the MIT License and stay under it.
   (`live.storesNotQueried`), is marked incomplete, and says to drop the account. When the index
   shows the conversation going on in an account the live check did not walk, the answer says that
   too.
+
+- 📝 **README.md says what leaves your PC, and its steps and links are right again.**
+  Read as somebody who has never seen OutlookAI. New: which texts go to Claude and when, where to
+  begin, that Windows may warn about the installer and what to choose then, and that OutlookAI is
+  not tested on the classic Outlook of a Microsoft 365 subscription. Put right: the pane opens by
+  itself beside a mail and the button in the ribbon hides it, where the steps said that the button
+  opens it; the Settings button is on Outlook's Home tab; the box that lets the AI apps work without
+  asking was missing from the list of what the AI apps tab holds; and the link to the licence of the
+  project OutlookAI began from led nowhere.
 
 - ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
   The live tests compare how many windows a person can see before and after a draft is composed

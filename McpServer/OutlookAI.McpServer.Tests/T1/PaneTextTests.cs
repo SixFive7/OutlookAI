@@ -46,7 +46,6 @@ public sealed class PaneTextTests : IDisposable
         ClaudeFailure.NotInstalled(@"D:\Programs\in-a-folder-with-a-long-name\.local\bin\claude.exe"),
         ClaudeFailure.TooOld("--no-session-persistence"),
         ClaudeFailure.OfResult(null, LongAnswer, null),
-        ClaudeFailure.WithoutResult("node: not found", 1, null),
         ClaudeFailure.WithoutResult(null, null, (LongAnswer + " " + LongAnswer).Substring(0, 500)),
         ClaudeProgressText.WaitsForOutlook,
         ClaudeProgressText.LeftWithItsReply,

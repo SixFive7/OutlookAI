@@ -97,7 +97,7 @@ public sealed class ClaudeRequestTests
     }
 
     [Theory]
-    [InlineData("""{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}""", 1, "not authenticated")]
+    [InlineData("""{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}""", 1, "not signed in")]
     [InlineData("""{"type":"result","subtype":"success","is_error":true,"result":"API Error: Repeated 529 Overloaded errors."}""", 1, "Overloaded")]
     [InlineData("""{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["Reached maximum number of turns (1)"]}""", 1, "turn limit reached")]
     [InlineData("""{"type":"result","subtype":"error_during_execution","result":"half a mail"}""", 0, "could not complete")]
