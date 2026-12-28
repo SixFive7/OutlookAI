@@ -148,7 +148,6 @@ namespace OutlookAI.Core.Services
         {
             FolderScopeResolution? folderScope = ground.FolderScope;
             IndexQuery query = AskForConversation(conversationId, ground.Scope, top + 1);
-            query.ExcludedStorePrefixes = ground.ExcludedStorePrefixes;
             query.FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths;
             GivenByOutlook? given = walk == null ? null : new GivenByOutlook(
                 walk.StoreEntryId, (mailbox, judgedBy, newMail) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy, newMail));

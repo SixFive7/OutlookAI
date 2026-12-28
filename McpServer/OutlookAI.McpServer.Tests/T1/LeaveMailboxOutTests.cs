@@ -80,7 +80,8 @@ public sealed class LeaveMailboxOutTests
                 Connect(world, mailbox, 300);
                 break;
             case "two places in the index":
-                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                // Of which nothing says that one is its own: the signature their numbers are made of does not read.
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b", signature: string.Empty));
                 Holding(world, world.OldCopy(mailbox, "3c4d"));
                 break;
             case "kept only partly":

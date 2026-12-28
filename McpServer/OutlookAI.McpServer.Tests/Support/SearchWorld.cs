@@ -308,11 +308,13 @@ internal sealed class SearchWorld
     }
 
     /// <summary>
-    /// An Exchange account's mailbox, kept whole on this PC. <paramref name="signature"/> is what its hash is made of, where
-    /// the profile gives it; without it the mailbox is found in the index by its name.
+    /// An Exchange account's mailbox, kept whole on this PC and tied to its place in the index by its name and by this hash.
+    /// Another <paramref name="signature"/> than the hash is made of, or an empty one, which is one that does not read, leaves
+    /// that place somebody else's.
     /// </summary>
     internal Mailbox Account(string address, string storeEntryId, string hash, string? signature = null)
     {
+        signature ??= SignatureOf(hash);
         Mailbox account = Add(new Mailbox(
             new ComStoreDetail(address, storeEntryId, 0, true, filePath: @"C:\Data\" + address + ".ost", mappingSignatureHex: signature), IndexSearchService.CurrentUserMapiRoot() + address + "($" + hash + ")", address, null));
         Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 0, 0, false);
@@ -320,6 +322,10 @@ internal sealed class SearchWorld
             700, _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 700)).ToList());
         return account;
     }
+
+    /// <summary>The mapping signature of which the index makes this hash: one of four bytes is its own hash.</summary>
+    internal static string SignatureOf(string hash) =>
+        Convert.ToHexString(BitConverter.GetBytes(uint.Parse(hash, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)));
 
     /// <summary>A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account.</summary>
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)

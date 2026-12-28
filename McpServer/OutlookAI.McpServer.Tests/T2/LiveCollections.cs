@@ -63,6 +63,13 @@ public static class LiveCollections
     public const string ComposeSurface = "LiveComposeSurface";
 
     /// <summary>
+    /// The repairs of a refused search (question 260), each shown to work on a Windows Search that was broken on purpose.
+    /// They stop, freeze and restart it, so they run only in a run that selects them alone
+    /// (<see cref="LiveTierRunPlan.SelectsOnly"/>) and in any other run report themselves NOT RUN.
+    /// </summary>
+    public const string SearchRepairs = "LiveSearchRepairs";
+
+    /// <summary>
     /// Every guarded collection. Order is irrelevant here - the RUN's order is what decides
     /// which one verifies, and that comes from the collection orderer.
     /// </summary>
@@ -78,6 +85,7 @@ public static class LiveCollections
         McpToolShape,
         Lifecycle,
         ComposeSurface,
+        SearchRepairs,
     };
 
     /// <summary>True when <paramref name="collectionName"/> names a guarded live collection.</summary>

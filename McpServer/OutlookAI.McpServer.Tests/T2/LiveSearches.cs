@@ -152,13 +152,7 @@ internal static class LiveSearches
             _refusals.Add((reason, seconds));
             if (last)
             {
-                // A refusal names mails, and no test may print the subject of a mail that is not its own.
-                foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
-                {
-                    refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
-                }
-
-                Assert.Fail($"asked {_refusals.Count} time(s) and refused, the last time with: {refusal}");
+                Assert.Fail($"asked {_refusals.Count} time(s) and refused, the last time with: {WithoutOthersSubjects(refusal, subjects)}");
             }
 
             return TimeSpan.FromSeconds(seconds);
@@ -172,5 +166,16 @@ internal static class LiveSearches
                     ", ", _refusals.GroupBy(r => r.Reason).Select(r => $"{r.Key} {r.Count()} time(s) and {r.Sum(one => one.Seconds):F0} s waited")));
             }
         }
+    }
+
+    /// <summary>A refusal names mails, and no test may print the subject of a mail that is not its own.</summary>
+    internal static string WithoutOthersSubjects(string refusal, IEnumerable<string?>? subjects)
+    {
+        foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
+        {
+            refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
+        }
+
+        return refusal;
     }
 }

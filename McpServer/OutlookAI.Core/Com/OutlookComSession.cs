@@ -1834,13 +1834,12 @@ namespace OutlookAI.Core.Com
                             }
 
                             // What ties the store to its slice of the index (Q99; StoreHash). The
-                            // file path for every store: a .pst is the one store family whose hash
-                            // rule is measured, and a cached Exchange store's entry-ID variant hashes
+                            // file path for every store: a cached Exchange store's entry-ID variant hashes
                             // its .ost path in. The inputs Microsoft documents for a cached EXCHANGE
                             // store - its PR_MAPPING_SIGNATURE and the profile section holding the
-                            // account's copy of it - for Exchange stores only: every other store's
+                            // account's copy of it - for every store that may be one: a data file's
                             // hash input is its StoreID, read above. All three are optional: a store
-                            // that will not report them is still listed, and left to the name rule.
+                            // that will not report them is still listed, and tied by what it does report.
                             string? filePath = null;
                             string? mappingSignature = null;
                             string? profileSection = null;
@@ -1852,7 +1851,7 @@ namespace OutlookAI.Core.Com
                                     filePath = null;
                                 }
 
-                                if (exchangeType.HasValue && exchangeType.Value != OlNotExchange)
+                                if (exchangeType != OlNotExchange)
                                 {
                                     mappingSignature = TryGetPropertyBinaryHex(store, MappingSignatureSchema);
                                     profileSection = TryGetPropertyBinaryHex(store, ExchangeProfileSectionSchema);
@@ -1862,13 +1861,10 @@ namespace OutlookAI.Core.Com
                             {
                             }
 
-                            // The store's OWN name - its root folder's, the name the index files it
-                            // under (Q92/Q99) - which the name-and-hash rule matches on (Q113 (a)).
-                            // Only for a store Outlook reports as not Exchange: the rule applies to
-                            // those alone (an Exchange store keeps its pre-Q113 match until Q113 (b)
-                            // is measured), and an Exchange store's root folder can cost a round trip
-                            // to the server. Optional like the rest: a store whose root folder will
-                            // not answer is still listed, and is then tied to no index store.
+                            // The store's OWN name - its root folder's, the name the index files a data
+                            // file under (Q92/Q99) - which the name-and-hash rule matches on (Q113 (a)).
+                            // Optional like the rest: a data file whose root folder will not answer is
+                            // still listed, and is then tied to no index store.
                             //
                             // The same read gives the root folder's entry id, which the store's ID is
                             // built from (Q133) - for EVERY store since 2026-11-18, an Exchange store
@@ -1881,14 +1877,12 @@ namespace OutlookAI.Core.Com
                             // entry's root, as for the cached stores'. A store whose root will not read
                             // keeps T (OutlookIds.StoreIdOf), and so does an online-only one while Outlook
                             // says it is offline, when its root is not asked for (ReadsTopFolder).
-                            string? rootName = null;
+                            string? ownName = null;
                             string? rootFolderEntryId = null;
                             if (ReadsTopFolder(exchangeType, cached, connectionMode))
                             {
-                                TryReadRootFolder((object)store, out rootName, out rootFolderEntryId);
+                                TryReadRootFolder((object)store, out ownName, out rootFolderEntryId);
                             }
-
-                            string? ownName = exchangeType == OlNotExchange ? rootName : null;
 
                             result.Add(new ComStoreDetail(
                                 displayName, storeId, exchangeType, cached, nameUnreadable, filePath, mappingSignature, profileSection,

@@ -466,4 +466,4 @@ try {
     }
 }
 catch { Write-ReportLine ('FAILED: ' + $_.Exception.Message); Write-ReportLine ('  at ' + (($_.ScriptStackTrace -split "`n") -join ' <- ')) }
-finally { [System.IO.File]::WriteAllLines($resultPath, $ReportLines); [System.IO.File]::WriteAllLines((Join-Path $Root 'last.txt'), $lines) }
+finally { [System.IO.File]::WriteAllLines($resultPath, $ReportLines); [System.IO.File]::WriteAllLines((Join-Path $Root 'last.txt'), $ReportLines) }

@@ -4033,7 +4033,7 @@ public static class LiveOutlookTestMailer
     /// Folders.Remove (index resolved by EntryID); anywhere else it is soft-deleted
     /// (the next pass hard-removes the Deleted Items copy). Returns actions performed.
     /// </summary>
-    private static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
+    internal static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
     {
         bool underDeletedItems = false;
         dynamic? parent = null;
