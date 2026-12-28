@@ -84,6 +84,24 @@ namespace OutlookAI.Core.Com
                 quote == null ? string.Empty : TextOf(document, quoteEnd, end));
         }
 
+        /// <summary>
+        /// Whether <paramref name="document"/> still holds what was read here, every part of it: false as well when it does
+        /// not answer.
+        /// </summary>
+        internal bool IsStillIn(object document)
+        {
+            try
+            {
+                DraftAsOpened now = Read(document, OnScreen);
+                return now.Text == Text && now.Signature == Signature && now.BelowSignature == BelowSignature
+                    && now.Quote == Quote && now.BelowQuote == BelowQuote;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+        }
+
         private static (int Start, int End)? SpanOf(object bookmarks, string name)
         {
             return (bool)((dynamic)bookmarks).Exists(name) ? ComposeDocument.BookmarkSpan(bookmarks, name) : ((int, int)?)null;

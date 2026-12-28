@@ -7206,6 +7206,11 @@ namespace OutlookAI.Core.Com
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
         /// <para>
+        /// The one inspector that is not closed then is the window a person has the draft open in, while its document is
+        /// as it was: what they typed since it was last saved is nowhere else. One that was changed halfway is closed, and
+        /// the error says what went with it (<see cref="OpenWindowLost"/>).
+        /// </para>
+        /// <para>
         /// <b>That guarantee holds only while this process lives.</b> It is a
         /// <c>finally</c>, and the failure update_draft is most often killed by -
         /// <c>TerminateProcess</c> on a deadline expiry - is exactly the one that skips
@@ -7240,6 +7245,9 @@ namespace OutlookAI.Core.Com
             object? document = null;
             string? error = null;
             bool flushed = false;
+            bool openOnScreen = false;
+            bool changed = false;
+            DraftAsOpened? opened = null;
             DraftEditorRoute route = DraftEditorRoute.Promote;
             try
             {
@@ -7279,6 +7287,10 @@ namespace OutlookAI.Core.Com
                 {
                     return (false, "NoInspector");
                 }
+
+                // Outlook hands out the window the person has the draft open in, when there is one. Only an update can meet
+                // one: nobody has seen a draft its creator is still writing.
+                openOnScreen = stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
 
                 if (measureSignatureInjection)
                 {
@@ -7329,16 +7341,19 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && stored != null)
                 {
-                    // Outlook hands out the window the person has the draft open in, when there is one, and there he may have
-                    // taken a part out himself. In a hidden one a part that is not marked is still there, and the writing below
-                    // would take its place.
-                    bool openOnScreen = NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
-                    string? notShown = openOnScreen ? null : stored.NotShownIn(DraftAsOpened.Read(document!, openOnScreen));
+                    // What the document holds before anything is written: what an update that fails has to have left there.
+                    opened = DraftAsOpened.Read(document!, openOnScreen);
+
+                    // In his own window the person may have taken a part out; in a hidden one a part that is not marked is
+                    // still there, and the writing below would take its place.
+                    string? notShown = openOnScreen ? null : stored.NotShownIn(opened);
                     error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
                 }
 
                 if (error == null && removeSignature)
                 {
+                    changed = true;
+
                     // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
                     // own, on a new draft whatever Outlook injected itself.
                     (bool removedOk, bool removed, string? removeError) = ComposeDocument.RemoveSignature(document!);
@@ -7348,6 +7363,7 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && signatureOverride != null)
                 {
+                    changed = true;
                     (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document!, signatureOverride.FilePath);
                     error = sigOk ? null : sigError ?? "SignatureInsertFailed";
                     accountDefaultApplied = sigOk && signatureIsAccountDefault;
@@ -7355,6 +7371,8 @@ namespace OutlookAI.Core.Com
 
                 if (error == null && body != null)
                 {
+                    changed = true;
+
                     // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
                     // body even when the draft carries neither a signature nor a quoted
                     // original to bound the region.
@@ -7366,6 +7384,8 @@ namespace OutlookAI.Core.Com
 
                 if (error == null)
                 {
+                    changed = true;
+
                     // D47, belt to the create-path braces: any picture still LINKED in this
                     // document (an older draft, or a signature just re-inserted by the
                     // override above) is embedded now, so this re-render is the last one
@@ -7436,15 +7456,21 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                return (flushed, error);
+                if (!flushed && openOnScreen && changed && document != null)
+                {
+                    // A write that was refused before it did anything has cost nothing: the window stays then too.
+                    changed = !opened!.IsStillIn(document);
+                }
+
+                return (flushed, flushed || !(openOnScreen && changed) ? error : error + OpenWindowLost);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return (false, DescribeComFailure(ex));
+                return (false, DescribeComFailure(ex) + (openOnScreen && changed ? OpenWindowLost : string.Empty));
             }
             finally
             {
-                if (!flushed && inspector != null)
+                if (!flushed && inspector != null && !(openOnScreen && !changed))
                 {
                     // Discard, never save: the draft must survive a failed revision
                     // untouched rather than half-rewritten. (On the success path the
@@ -7468,6 +7494,10 @@ namespace OutlookAI.Core.Com
                 Release(inspector);
             }
         }
+
+        /// <summary>What a failed revision adds when it had to close the window the draft was open in, changed halfway.</summary>
+        private const string OpenWindowLost =
+            "; the draft was open in a window, which had to be closed, without what was typed there since it was last saved";
 
         /// <summary>
         /// REPLACE semantics for one recipient class (D46/C1): every existing recipient of

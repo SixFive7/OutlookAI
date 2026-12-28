@@ -6905,7 +6905,8 @@ it is proven.
 
 A draft whose editor does not show where its quoted mail or signature begins, though the stored draft has it, is refused
 before anything is written (`PartNotInEditor`). No Outlook did that in a measurement, so T1 alone holds it
-(`DraftAsOpenedTests`, `ComposeOnReopenedDraftTests`).
+(`DraftAsOpenedTests`, `ComposeOnReopenedDraftTests`). An update that fails leaves the window the person has the draft open
+in as it was when it had changed nothing yet; T1 holds the order of the steps.
 
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
   mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a

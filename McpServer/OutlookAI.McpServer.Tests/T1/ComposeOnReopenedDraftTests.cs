@@ -175,14 +175,44 @@ public sealed class ComposeOnReopenedDraftTests
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
         int marked = body.IndexOf("UnmarkedSignature.Mark(", StringComparison.Ordinal);
-        int refused = body.IndexOf("stored.NotShownIn(DraftAsOpened.Read(", StringComparison.Ordinal);
-        Assert.True(marked >= 0 && refused > marked && refused < FirstWrites(body).Min(), "a part the editor does not show must be missed before anything is written over it");
+        int read = body.IndexOf("opened = DraftAsOpened.Read(document!, openOnScreen);", StringComparison.Ordinal);
+        int refused = body.IndexOf("openOnScreen ? null : stored.NotShownIn(opened)", StringComparison.Ordinal);
+        Assert.True(marked >= 0 && read > marked && refused > read && refused < FirstWrites(body).Min(), "a part the editor does not show must be missed before anything is written over it");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         Assert.True(
-            update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int read && read >= 0
-            && read < update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
+            update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal) is int stored && stored >= 0
+            && stored < update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal),
             "TryUpdateDraft must read the stored draft before its editor is had");
         Assert.Contains("justDerived: false, before)", update, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The window a person has the draft open in holds what he typed since the last save, and nothing else does. So an update
+    /// that fails before it wrote anything leaves the window open, and one that had to close it says what went with it.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThatFailsBeforeItWrote_LeavesThePersonsWindowOpen()
+    {
+        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
+
+        // Every write says so first: the condition below rests on it.
+        int[] writes = FirstWrites(body).ToArray();
+        Assert.Equal(5, writes.Length);
+        foreach (int write in writes)
+        {
+            int block = body.LastIndexOf("if (error == null", write, StringComparison.Ordinal);
+            Assert.Contains("changed = true;", body[block..write], StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, Count(body, "changed = !opened!.IsStillIn(document);"));
+        int last = body.LastIndexOf("finally", StringComparison.Ordinal);
+        int kept = body.IndexOf("if (!flushed && inspector != null && !(openOnScreen && !changed))", last, StringComparison.Ordinal);
+        int closed = body.IndexOf(".Close(ComposeSurface.OlDiscard)", last, StringComparison.Ordinal);
+        Assert.True(kept > last && closed > kept, "a failed update must leave a window open that it did not change");
+        Assert.Equal(1, Count(body[last..], ".Close("));
+        Assert.Equal(3, Count(body, "openOnScreen && changed"));
+        Assert.Equal(1, Count(body, "error + OpenWindowLost"));
+        Assert.Equal(1, Count(body, "changed ? OpenWindowLost"));
     }
 
     /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>

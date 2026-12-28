@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -58,6 +59,23 @@ public sealed class DraftAsOpenedTests
         Assert.Null(plain.NotShownIn(all));
         Assert.Equal("signature", plain.NotShownIn(noSignature));
         Assert.Equal("quoted mail", plain.NotShownIn(nothing));
+    }
+
+    /// <summary>What decides whether an update that failed may leave the person's window open.</summary>
+    [Fact]
+    public void AWindowWhoseTextWasNotTouched_IsStillAsItWas()
+    {
+        PlainDocument document = new("Typed.\r\rJ. Voorbeeld\r") { Refuses = () => new COMException("no", unchecked((int)0x800A1759)) };
+        _ = UnmarkedSignature.Mark(document, Signatures);
+        DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
+
+        Assert.True(opened.IsStillIn(document));
+        Assert.False(ComposeDocument.RemoveSignature(document).Ok);
+        Assert.True(opened.IsStillIn(document));
+
+        document.Refuses = null;
+        _ = ComposeDocument.WriteDraftText(document, "New.", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
+        Assert.False(opened.IsStillIn(document));
     }
 
     private static DraftAsOpened Opened(string text, bool onScreen)

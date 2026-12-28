@@ -5298,7 +5298,7 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
                         + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
-                        + "moment, and close any compose window that already has this draft open.");
+                        + "moment. If the draft is open in a window, save it there and close it first.");
                 case string unmarked when Com.ComErrorTokens.TryRead(unmarked, Com.ComErrorTokens.PartNotInEditor, out string part):
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
                         "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken "

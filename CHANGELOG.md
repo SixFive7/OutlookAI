@@ -3278,6 +3278,13 @@ published under the MIT License and stay under it.
   signature or the quoted mail. A write that Word or the disk refuses halfway leaves Outlook's marks
   as they were, so a signature that is still there is still known to be one.
 
+- 🐛 **A change that fails leaves the draft you have open on screen as it was.**
+  When `update_draft` met a draft you had open and could not finish, it closed your window without
+  saving, and what you had typed there since the last save was gone. Now the window stays open, with
+  your text in it, when nothing had been written yet, and the error says what went wrong. Only when
+  the change broke off half way is the window still closed, because it then holds a draft that is
+  neither yours nor what was asked, and the error says that your unsaved text went with it.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
