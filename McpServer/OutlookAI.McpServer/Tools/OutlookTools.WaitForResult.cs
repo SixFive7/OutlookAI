@@ -92,6 +92,19 @@ public static partial class OutlookTools
         };
     }
 
+    /// <summary>
+    /// The answer to the value of a change that was told to stop before that value was given out: its first caller
+    /// had left, and one that joined it was told that it still runs. A batch of moves can end half way so.
+    /// </summary>
+    internal static CallToolResult StoppedCall()
+    {
+        return Error(
+            "Cancelled",
+            "The call was stopped before it was done, because the request that started it was cancelled. What it had done by then stays done.",
+            "Read audit_log to see what it changed, then make the call again for the rest.",
+            outcome: MutationOutcome.Unknown);
+    }
+
     private static string AnswerWithinSeconds { get; } =
         (ComOperationBudgets.AnswerWithinMs / 1000).ToString(CultureInfo.InvariantCulture);
 }

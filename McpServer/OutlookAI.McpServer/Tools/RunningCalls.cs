@@ -191,7 +191,9 @@ internal sealed class RunningCalls
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CallToolResult? answer = await WaitForAsync(call, value, Task.Delay(_answerWithin, _time, answered.Token), cancellationToken).ConfigureAwait(false);
         await answered.CancelAsync().ConfigureAwait(false);
-        return answer;
+
+        // Not started again, as a call that joined it is: the request this value came from is over.
+        return answer ?? OutlookTools.StoppedCall();
     }
 
     /// <summary>
@@ -315,13 +317,8 @@ internal sealed class RunningCalls
         await ((Task)call.Work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         lock (_lock)
         {
-            if (WasStopped(call))
-            {
-                LetGo(call);
-                return;
-            }
-
-            if (call.IsRead)
+            // A stopped one is kept under its values alone: whoever has one is told so.
+            if (call.IsRead || WasStopped(call))
             {
                 Forget(call);
             }

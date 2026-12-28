@@ -427,6 +427,38 @@ public sealed class RunningCallsTests
     }
 
     [Fact]
+    public async Task AStoppedChange_SaysSo_ToOneThatJoinedItAndWasGivenAValue()
+    {
+        // A batch of moves whose first caller left: it ends at its next step, 45 s after the second caller came.
+        var work = new Work { GoesOnWhenStopped = true };
+        using var gaveUp = new CancellationTokenSource();
+        Task<CallToolResult> first = Ask("move_mail", work, cancellationToken: gaveUp.Token);
+        await work.Started;
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(first));
+        Task<CallToolResult> second = Ask("move_mail", work);
+        _time.Advance(AnswerWithin);
+        string value = ValueIn(await Ends(second), "move_mail", 45);
+        work.Fail(new OperationCanceledException());
+        await Until(() => _time.Counts(RunningCalls.KeptFor));
+
+        CallToolResult answer = (await Ends(_calls.WaitAsync(value, default)))!;
+        Assert.True(answer.IsError);
+        using JsonDocument json = JsonDocument.Parse(Text(answer));
+        JsonElement error = json.RootElement.GetProperty("error");
+        Assert.Equal("Cancelled", error.GetProperty("type").GetString());
+        Assert.Equal("unknown", error.GetProperty("outcome").GetString());
+        Assert.Equal(
+            "The call was stopped before it was done, because the request that started it was cancelled. What it had done by then stays done.",
+            error.GetProperty("message").GetString());
+        Assert.Contains("audit_log", error.GetProperty("advice").GetString(), StringComparison.Ordinal);
+
+        Assert.Null(await _calls.WaitAsync(value, default));
+        Assert.Equal((0, 0), _calls.Held);
+        Assert.False(_time.Counts(RunningCalls.KeptFor));
+    }
+
+    [Fact]
     public async Task ACallIsNotStopped_WhileSomebodyElseWaitsForIt()
     {
         var work = new Work();
