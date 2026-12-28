@@ -63,6 +63,7 @@ public sealed class SearchTruthHarnessTests
     [InlineData("\"walnut-finch\"", "CONTAINS(*, '\"walnut finch\"')")]
     [InlineData("\"it's\"", "CONTAINS(*, '\"it s\"')")]
     [InlineData("1.234,56", "CONTAINS(*, '\"1.234,56*\"')")]
+    [InlineData("3.5.", "CONTAINS(*, '\"3.5*\"')")]
     [InlineData("28-12-2026", "CONTAINS(*, '\"28*\"') AND CONTAINS(*, '\"12*\"') AND CONTAINS(*, '\"2026*\"')")]
     [InlineData("v1.2", "CONTAINS(*, '\"v1*\"') AND CONTAINS(*, '\"2*\"')")]
     [InlineData("?", "CONTAINS(*, '\"qnothingtoask\"')")]

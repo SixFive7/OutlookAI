@@ -135,9 +135,9 @@ public sealed partial class LiveSearchTruthMeasurementTests
             foreach (string words in asked.Where(w => w.Contains("#G0", StringComparison.Ordinal)))
             {
                 Compare(query, "Outlook's words, the 17 named properties", InGroup(scope, words), shown[i], labels);
-                foreach (string language in new[] { string.Empty, ", 1033", ", 1043", ", 0", ", 127" })
+                foreach (string language in Languages)
                 {
-                    Compare(query, "Outlook's words, " + (language.Length == 0 ? "no language" : "language" + language[1..]), InGroup(scope, words.Replace(", 8192)", language + ")", StringComparison.Ordinal)), shown[i], labels);
+                    Compare(query, "Outlook's words, " + LanguageName(language), InGroup(scope, words.Replace(", 8192)", language + ")", StringComparison.Ordinal)), shown[i], labels);
                 }
 
                 Compare(query, "Outlook's words, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND "
@@ -148,6 +148,52 @@ public sealed partial class LiveSearchTruthMeasurementTests
             {
                 Compare(query, "our rule, the 17 named properties", InGroup(scope, SearchBoxRule.Condition(query, "#G0")), shown[i], labels);
                 Compare(query, "our rule, every property", "SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND " + SearchBoxRule.Condition(query, "*"), shown[i], labels);
+            }
+
+            Halves(scope, query, labels);
+        }
+    }
+
+    private static readonly string[] Languages = { string.Empty, ", 1033", ", 1043", ", 1031", ", 8192", ", 0", ", 127" };
+
+    private static string LanguageName(string language) => language.Length == 0 ? "no language" : "language" + language[1..];
+
+    /// <summary>
+    /// A word with marks, asked as typed in one piece, as our rule's pieces, and cut at every mark: whether the one piece finds
+    /// a mail the pieces do not, in each language. Outlook asks for both halves, and only this tells whether ours needs both.
+    /// </summary>
+    private void Halves(string scope, string query, Dictionary<string, string> labels)
+    {
+        bool quoted = query.Length > 2 && query[0] == '"' && query[^1] == '"';
+        string typed = quoted ? query[1..^1] : query;
+        if (Regex.IsMatch(typed, "^\\w+$|\\s|^-|^\\w+:[^/0-9]|\"", RegexOptions.CultureInvariant))
+        {
+            return;
+        }
+
+        string whole = "CONTAINS(#G0, '\"" + IndexAsks.Quote(typed) + (quoted ? string.Empty : "*") + "\"')";
+        string cut = SearchBoxRule.Condition(quoted ? "\"" + Regex.Replace(typed, "[^\\w]+", " ") + "\"" : Regex.Replace(typed, "[^\\w]+", " "), "#G0");
+        foreach (string language in Languages)
+        {
+            HashSet<string>? Found(string condition)
+            {
+                try
+                {
+                    return IndexAsks.Rows(InGroup(scope, condition.Replace("\"')", "\"'" + language + ")", StringComparison.Ordinal)))
+                        .Select(r => LabelOfUrl(IndexAsks.Text(r, "System.ItemUrl"), labels)).Where(l => l != "OTHER").ToHashSet(StringComparer.Ordinal);
+                }
+                catch (Exception ex) when (ex is OleDbException or InvalidOperationException or COMException)
+                {
+                    Say("Q5 [" + query + "]   halves, " + LanguageName(language) + ": ERROR 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " for " + condition);
+                    return null;
+                }
+            }
+
+            HashSet<string>? one = Found(whole), pieces = Found(SearchBoxRule.Condition(query, "#G0")), all = Found(cut);
+            if (one != null && pieces != null && all != null)
+            {
+                Say("Q5 [" + query + "]   halves, " + LanguageName(language) + ": as typed " + one.Count + ", our pieces " + pieces.Count + ", cut at every mark " + all.Count
+                    + "; as typed adds to our pieces " + List(one.Except(pieces).ToList()) + "; to every mark cut " + List(one.Except(all).ToList()) + "; every mark cut adds to our pieces " + List(all.Except(pieces).ToList()));
             }
         }
     }
@@ -276,7 +322,7 @@ public sealed partial class LiveSearchTruthMeasurementTests
     {
         "1.234,56", "1.234", "234", "\"1.234,56\"", "3.5", "3,5", "192.0.2.10", "192.0", "v1.2.3", "1.2.3", "28-12-2026", "\"28-12-2026\"", "2026-12-28", "28/12/2026", "12:30",
         "+31 20 1234567", "C#", "O'Brien", "\"O'Brien\"", "OBrien", "45%", "\u20AC50", "50", "4711-0815", "\"4711-0815\"", "#hashtag", "\"zebra-finch\"", "\"zebrafinch.txt\"",
-        "\"zebrafinch@example.com\"", "zebra-finch", "12:30 sharp", "\"zebrafinch\"",
+        "\"zebrafinch@example.com\"", "zebra-finch", "12:30 sharp", "\"zebrafinch\"", "zebrafinch.txt", "zebrafinch@example.com", "https://example.com/zebrafinch/page", "zebrafinch#1",
     };
 
     /// <summary>Numbers, dates and other words with marks in the MAIL, each beside a mail that holds only the pieces.</summary>
@@ -523,5 +569,5 @@ internal static class SearchBoxRule
 
     /// <summary>What a mark cuts <paramref name="text"/> into; a number keeps the points and commas between its digits, as Outlook's own statement did. Pure.</summary>
     private static IEnumerable<string> Pieces(string text) =>
-        Regex.Matches(text, @"(?<![\p{L}\p{M}\p{N}_.,])\p{Nd}+(?:[.,]\p{Nd}+)+(?![\p{L}\p{M}\p{N}_.,])|[\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Select(p => p.Value);
+        Regex.Matches(text, @"(?<![\p{L}\p{M}\p{N}_.,])\p{Nd}+(?:[.,]\p{Nd}+)+(?![.,]?[\p{L}\p{M}\p{N}_])|[\p{L}\p{M}\p{N}_]+", RegexOptions.CultureInvariant).Select(p => p.Value);
 }
