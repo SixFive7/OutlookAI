@@ -1890,6 +1890,20 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **Builds that agents start on the maintainer's PC compile below normal priority.**
+  He asked for it on 2026-12-28 (question 268): "run our load as low prio as well where possible". What
+  an agent starts on that PC already runs below normal priority and gives way to his own programs. Two
+  things did not: the C# compiler server, which Roslyn starts at normal priority whoever asks for it, and
+  the build runner's janitor, which WMI starts at normal. A build of the mail server's projects outside
+  Visual Studio now compiles in processes of its own, which inherit the priority of the build, and the
+  janitor is started below normal. The price is time: on a full PC the test project took 98, 71 and 73 s
+  to build with the compiler server and 140, 120 and 116 s without it.
+  Two lower settings were measured and left: at idle priority a build that took 28 s at normal took
+  396 s, because every other low-priority program goes before it, and Windows' efficiency mode is not
+  handed down to the programs a build starts. For the virtual machines nothing works and nothing is
+  needed: Windows accepts a lower priority for a machine's two processes and goes on as before, and a
+  busy machine took nothing measurable from a normal program beside it (runbook section 4.13).
+
 - 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
   test runners had left in each checkout: archives of the commit, package feeds, published payloads,
@@ -2042,9 +2056,9 @@ published under the MIT License and stay under it.
   a run has it going: a build machine 6 GB, the Exchange machine 8 GB, an Outlook machine about 6 GB of its
   dynamic memory, which held 3.9 to 5.0 GB in the runs measured on 2026-12-15. What the machines hold now
   comes from one narrow Hyper-V query at the start, about 16 ms where `Get-VM` took 3 s, which gives the
-  processor budget its sizes too; a run that waits asks nothing. The maintainer chose this budget
-  (236 (d)); how it counts - realistic sizes, one query a start, 16 GB free - was decided on his behalf by
-  the coordinating chat on 2026-12-15, as a technical detail he had delegated. The runners' own memory
+  processor budget its sizes too; a run that waits asks nothing. This budget
+  (236 (d)) and how it counts - realistic sizes, one query a start, 16 GB free - were decided on the
+  maintainer's behalf, on 2026-11-30 and 2026-12-15. The runners' own memory
   check is gone; the pause switch's self-test pins the sizes and the decision, and the runners' theirs.
 
 - ⚡ **The testbed's check that a run's process still lives takes 0.4 ms instead of 21 ms (238 (b)).**
@@ -3678,6 +3692,29 @@ published under the MIT License and stay under it.
   folder - Calendar, Quick Step Settings, the mailbox's top level, emptied folders in Deleted
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
+
+- ✅ **A test run no longer waits for ever because Hyper-V once failed to answer.**
+  Before it takes a test machine, a live run asks Hyper-V whether the machine exists and has the checkpoint
+  the run starts from, and keeps the answer. In the night of 2026-12-28, with the PC's processors all busy,
+  that question failed for both machines a run could use. The runner read the failure as "there is no such
+  machine" and kept that. The run could never start, stood first in the queue, and held up the runs behind
+  it until it was ended by hand. A question that fails is now asked twice more, 2 and 4 seconds later, over
+  a new connection, and after that again on the run's next turn; only an answer is kept. "There is no such
+  machine" counts as an answer only when Hyper-V's list holds this PC itself, which every true list does. A
+  run whose machines are all refused ends at once with exit 4. A run that waits says why again every ten
+  minutes when nothing changes. The runner of the build machines, the restart of a guest, the frozen-clock
+  check and the trust probe ask the same way; they had read a failed question as "none" too.
+
+- ✅ **A finished test run is no longer lost when the connection to its test machine fails.**
+  In the night of 2026-12-28 a live run's tests had ended with exit 0 after 8 min 35 s. The connection its
+  results were to come back over did not open ("State Broken"), the runner put the machine back, and the run
+  counted as not tested, half an hour of a test machine lost. The next connection to the same machine, a
+  second later, opened; the PC was 99 % busy at that hour, and neither its event logs nor the run's say why
+  one connection failed. The runner of the live tests (`Testbed/host/Invoke-LiveTierOnGuest.ps1`) now
+  fetches the results and the crash events again over a new connection, with a growing pause, for as long
+  as its lease on the machine lasts, half an hour. Results that cannot be fetched by then stay not tested.
+  The build machines' runner tried five times but every time over the same connection; it opens a new one
+  now when the old one has broken, for every call it makes.
 
 - ✅ **The live test that closes Outlook waits until Outlook says it quits.**
   It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the
