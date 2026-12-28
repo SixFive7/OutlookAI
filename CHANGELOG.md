@@ -3232,6 +3232,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A finished answer no longer waits 10 seconds for a program Claude Code left running.**
+  A program that Claude Code starts, for a hook of yours for example, holds Claude Code's output open
+  for as long as it runs. The pane had the answer and still waited up to 10 seconds for the end of that
+  output. With a small program in Claude Code's place that answers at once, the answer came after 10.4
+  and 10.7 seconds, and Stop did nothing meanwhile. Now the answer goes in as soon as it is there and
+  Claude Code has exited, and Stop works while the pane still waits for one. The program itself is left
+  running, as before. And where Windows can neither group Claude Code with what it started nor start its
+  own `taskkill`, Stop now ends at least Claude Code itself, which went on running until now.
+
 - 🐛 **A line from Claude Code that OutlookAI cannot read no longer ends Outlook.**
   While Claude works, the pane reads what Claude Code prints on a thread where an error that nobody
   catches ends the whole program, and nothing caught one there. A number too large for .NET, such as

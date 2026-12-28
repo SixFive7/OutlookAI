@@ -241,6 +241,18 @@ namespace OutlookAI.Core.AddIn
                     break;
                 }
 
+                // It has exited, and its last lines may still be on their way. The end of its output is not worth waiting for
+                // once the answer is in or on Stop: a process that a hook left behind can hold it open for good.
+                TimeSpan exited = clock.Elapsed;
+                while (!silent && !stop.IsCancellationRequested && !outputEnded.Wait(PollMs))
+                {
+                    lock (gate)
+                    {
+                        if (stream.HasResult || clock.Elapsed - exited >= Grace)
+                            break;
+                    }
+                }
+
                 stopped = stopped || stop.IsCancellationRequested;
                 if (stopped || silent)
                 {
@@ -249,8 +261,6 @@ namespace OutlookAI.Core.AddIn
                         ClaudeAnswer.Failed(stopped ? ClaudeProgressText.Stopped : ClaudeProgressText.NoSignOfLife(silence)), stopped, null, Text(gate, error));
                 }
 
-                // Bounded: a process a hook left behind can hold the pipe open for good.
-                outputEnded.Wait(Grace);
                 int? exitCode = answered.HasValue || !process.HasExited ? (int?)null : process.ExitCode;
                 job.LetGo();
                 lock (gate)
@@ -295,31 +305,50 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Ends Claude Code and every process it started.</summary>
         private static void End(Process process, ChildJobObject job, bool inJob)
         {
+            End(process, inJob ? job.End : (Func<bool>)(() => TaskKill(process)));
+        }
+
+        /// <summary>Ends a process and what it started by <paramref name="endAll"/>, and the process alone where that fails.</summary>
+        internal static void End(Process process, Func<bool> endAll)
+        {
             try
             {
-                if (inJob)
-                    job.End();
-                else if (!process.HasExited)
+                bool asked;
+                try
                 {
-                    using (Process? taskkill = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
-                        Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    }))
-                    {
-                        taskkill?.WaitForExit((int)Grace.TotalMilliseconds);
-                    }
+                    asked = endAll();
+                }
+                catch (Win32Exception)
+                {
+                    // There is no taskkill here, or Windows would not start it.
+                    asked = false;
                 }
 
-                if (!process.WaitForExit((int)Grace.TotalMilliseconds))
+                if (!asked || !process.WaitForExit((int)Grace.TotalMilliseconds))
                     process.Kill();
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
             {
                 // Gone already.
             }
+        }
+
+        private static bool TaskKill(Process process)
+        {
+            if (process.HasExited)
+                return true;
+            using (Process? taskkill = Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
+                Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }))
+            {
+                taskkill?.WaitForExit((int)Grace.TotalMilliseconds);
+            }
+
+            return true;
         }
     }
 }

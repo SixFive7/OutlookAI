@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
@@ -433,6 +434,46 @@ public sealed class ClaudeProcessTests : IClassFixture<ClaudeStub>
         AssertGone(run.Error);
     }
 
+    /// <summary>
+    /// A process that Claude Code starts inherits its output, so the end of that output does not come while the process
+    /// runs. The answer does not wait for it, and it is not ended: it is the person's own.
+    /// </summary>
+    [Fact]
+    public void AnAnswerIsGivenAtOnce_ThoughAProcessClaudeCodeStartedHoldsItsOutput()
+    {
+        _stub.ForgetProcesses();
+        Stopwatch clock = Stopwatch.StartNew();
+        ClaudeRun run = Ask("leaves a process", Long);
+        TimeSpan took = clock.Elapsed;
+
+        string ids = _stub.WaitForProcesses(TimeSpan.FromSeconds(5))!;
+        using Process left = Process.GetProcessById(int.Parse(ids.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture));
+        left.Kill();
+        Assert.Equal("the answer", run.Answer.Text);
+        Assert.True(took < TimeSpan.FromSeconds(8), "the answer took " + took);
+    }
+
+    [Fact]
+    public void StopIsHeard_WhileAProcessClaudeCodeStartedHoldsItsOutput()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        Stopwatch clock = Stopwatch.StartNew();
+        ClaudeRun run = Ask("leaves a process and no answer", Long, stop.Token);
+
+        Assert.True(run.Stopped);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), "Stop took " + clock.Elapsed);
+        AssertGone(run.Error);
+    }
+
+    [Fact]
+    public void ClaudeCodeIsEnded_AlsoWhereTaskkillCannotStart()
+    {
+        using Process claude = Process.Start(new ProcessStartInfo(_stub.Executable, "sleep") { UseShellExecute = false, CreateNoWindow = true })!;
+        ClaudeProcess.End(claude, () => throw new Win32Exception(2));
+
+        Assert.True(claude.WaitForExit(5000), "it is still running");
+    }
+
     [Fact]
     public void WhatClaudeCodePrints_AndAProgressThatThrows_EndNothing_AndOnlyTheStartOfStderrIsKept()
     {
@@ -541,7 +582,7 @@ public sealed class ClaudeStub : IDisposable
                     }
                 }
                 Console.WriteLine("{\"type\":\"system\",\"subtype\":\"status\"}");
-                if (prompt == "silent")
+                if (prompt == "silent" || prompt.StartsWith("leaves a process"))
                 {
                     ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "sleep");
                     start.UseShellExecute = false;
@@ -551,7 +592,8 @@ public sealed class ClaudeStub : IDisposable
                     File.Delete(Path.Combine(here, "ids.txt"));
                     File.WriteAllText(Path.Combine(here, "ids.tmp"), ids);
                     File.Move(Path.Combine(here, "ids.tmp"), Path.Combine(here, "ids.txt"));
-                    Thread.Sleep(60000);
+                    if (prompt == "silent") Thread.Sleep(60000);
+                    if (prompt.EndsWith("no answer")) return 0;
                 }
                 if (prompt == "slow")
                 {
