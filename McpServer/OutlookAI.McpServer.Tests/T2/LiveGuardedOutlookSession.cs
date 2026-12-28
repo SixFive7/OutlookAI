@@ -305,8 +305,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
 
     /// <inheritdoc/>
-    public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
-        => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows, maxRows);
+    public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
+        => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
 
     // ---------------------------------------------------------------- writes: checked first
 

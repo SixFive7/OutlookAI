@@ -143,7 +143,8 @@ public sealed class SearchCheckTests
 
     private static IOutlookSession Session(
         IReadOnlyList<ComStoreDetail> stores, IReadOnlyDictionary<string, StandInFolder[]> folders, ComConnectionModes? connection = null,
-        IReadOnlyDictionary<string, ComFolderRow[]>? rows = null, List<string?>? counted = null, List<(int? Position, int BudgetMs)>? calls = null)
+        IReadOnlyDictionary<string, ComFolderRow[]>? rows = null, List<string?>? counted = null, List<(int? Position, int BudgetMs)>? calls = null,
+        Func<string, int, ComFolderRows>? page = null)
     {
         return StandInSession.Create(stores, null, s =>
         {
@@ -156,18 +157,16 @@ public sealed class SearchCheckTests
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args => TestFolders.Describe(args, stores[0].StoreId));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
 
-            if (rows != null)
+            page ??= rows == null ? null : (folder, skip) => Page(rows[folder], skip);
+            if (page != null)
             {
-                s.Answering(nameof(IOutlookSession.ReadFolderRows), args =>
-                {
-                    // One row at a time, so a folder of two needs a second call.
-                    ComFolderRow[] all = rows[(string)args![0]!];
-                    int skip = (int)args[2]!;
-                    return new ComFolderRows(all.Skip(skip).Take(1).ToList(), all.Length > skip + 1);
-                });
+                s.Answering(nameof(IOutlookSession.ReadFolderRows), args => page((string)args![0]!, (int)args[2]!));
             }
         });
     }
+
+    /// <summary>A folder's table two rows at a time, so a folder of three needs a second call.</summary>
+    private static ComFolderRows Page(ComFolderRow[] all, int skip) => new(all.Skip(skip).Take(2).ToList(), all.Length > skip + 2);
 
     /// <summary>
     /// What Outlook answers to a count: a whole store, or one folder with or without what is below it, by paths from
@@ -1052,6 +1051,38 @@ public sealed class SearchCheckTests
         Assert.Contains("SCOPE='" + PrefixOf(Mail), index.RowsAskedOf, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(1, 6)]
+    [InlineData(2, 7)]
+    [InlineData(int.MaxValue, 8)]
+    public void AFolderThatShiftsBetweenTwoPages_IsReadAgainOnce_AndNoMailIsEverNamedForBeingReadTwice(int shifts, int calls)
+    {
+        // Two equal mails need two entries in the index, so a mail that was read twice would be named as missing.
+        ComFolderRow Of(string id) => new(id, "Mail " + id, "IPM.Note", 100, Noon, Noon);
+        ComFolderRow[] mails = { Of("1"), Of("2"), Of("3"), Of("4") };
+        CountedIndex index = TwoIndexedFiles();
+        index.Rows.AddRange(mails.Select(m => (m.Subject!, 100L)));
+        List<int> asked = new();
+        using MailService service = Service(
+            Session(
+                new[] { DataFile(Mail) }, new Dictionary<string, StandInFolder[]> { [DataFileId(Mail)] = new[] { Folder(Mail, "Inbox", 4) } },
+                page: (_, skip) =>
+                {
+                    // Before a later page is read, a mail has come in at the top and pushed every row one place down.
+                    asked.Add(skip);
+                    bool shifted = skip > 0 && asked.Count(s => s > 0) <= shifts;
+                    return Page(shifted ? mails.Prepend(Of("0")).ToArray() : mails, skip);
+                }),
+            index, new FakeWindowsSearch(Idle()));
+
+        MissingMailsView found = service.FindMissingMails(TestFolders.FolderId(Mail, "Inbox"));
+
+        Assert.Empty(found.Missing);
+        Assert.Equal((4, 4, 0), (found.InOutlook, found.InIndex, found.Leftovers));
+        Assert.Equal((2, calls), (asked.Count(s => s == 0), asked.Count));
+    }
+
     [Fact]
     public void WhatTheCheckReadsFromOutlook_CrossesToTheServerUnchanged()
     {
@@ -1078,10 +1109,17 @@ public sealed class SearchCheckTests
     [Fact]
     public void AFullPageOfTheLongestRows_FitsOneMessageToTheOutlookHelper()
     {
-        // The bound FolderRowsPerCall is derived from: every subject at the table's limit, in characters that are escaped.
-        ComFolderRow longest = new(new string('A', 140), new string('\u4E00', OutlookComSession.TableTextLimit), "IPM.Note", long.MaxValue, DateTime.MaxValue, DateTime.MaxValue);
-        int oneRow = JsonSerializer.SerializeToUtf8Bytes(longest, ComHostProtocol.Json).Length + 1;
-        Assert.True((long)oneRow * MailService.FolderRowsPerCall < ComHostProtocol.MaxFrameBytes, oneRow + " bytes a row");
+        // Every text at the table's limit, in characters that are escaped, and numbers and dates of the greatest length.
+        string text = new('\u4E00', OutlookComSession.TableTextLimit);
+        DateTime last = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+        ComFolderRow longest = new(text, text, text, long.MinValue, last, last);
+        long counted = OutlookComSession.EncodedRowByteCeiling(longest);
+        int sent = JsonSerializer.SerializeToUtf8Bytes(longest, ComHostProtocol.Json).Length + 1;
+        Assert.True(sent <= counted, sent + " bytes sent, " + counted + " counted");
+
+        // A page ends after the read of the table that reaches the budget, so it is over by one such read at most.
+        Assert.True(
+            OutlookComSession.SweepBodyBytesBudget + (OutlookComSession.TableRowsPerCall * counted) < ComHostProtocol.MaxFrameBytes, counted + " bytes a row");
     }
 
     private static T RoundTrip<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, ComHostProtocol.Json), ComHostProtocol.Json)!;

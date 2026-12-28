@@ -323,9 +323,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
-        /// <paramref name="skipRows"/> rows are passed over, then at most <paramref name="maxRows"/> are read. No item
-        /// is opened. Throws when no folder has the id.
+        /// <paramref name="skipRows"/> rows are passed over, and the page ends with the folder, or where the answer would
+        /// come near the largest one the Outlook helper may send. No item is opened. Each call reads the folder's table
+        /// anew, so a mail that comes in or goes between two calls shifts the rows. Throws when no folder has the id.
         /// </summary>
-        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows);
+        ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows);
     }
 }

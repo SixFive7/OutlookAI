@@ -17,7 +17,7 @@ namespace OutlookAI.Core.Com
         /// Rows asked for in one call of the table. 110,000 rows took 2.5 s (measured 2026-12-26), so a thousand keep
         /// Outlook busy for about 25 ms, under the tenth of a second after which a person notices a window waiting.
         /// </summary>
-        private const int TableRowsPerCall = 1_000;
+        internal const int TableRowsPerCall = 1_000;
 
         private const string DeliveryTimeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
         private const string MessageSizeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E080003";
@@ -453,7 +453,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <inheritdoc />
-        public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows, int maxRows)
+        public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(folderEntryId))
@@ -464,11 +464,6 @@ namespace OutlookAI.Core.Com
             if (skipRows < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(skipRows));
-            }
-
-            if (maxRows < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxRows));
             }
 
             return _runner.Run(() =>
@@ -490,9 +485,12 @@ namespace OutlookAI.Core.Com
                     }
 
                     List<ComFolderRow> rows = new List<ComFolderRow>();
-                    while (rows.Count < maxRows && !(bool)t.EndOfTable)
+                    long bytes = 0;
+                    while (bytes < SweepBodyBytesBudget && !(bool)t.EndOfTable)
                     {
-                        rows.AddRange(FolderRowsOf(ReadTableRows(t, Math.Min(maxRows - rows.Count, TableRowsPerCall))));
+                        List<ComFolderRow> read = FolderRowsOf(ReadTableRows(t, TableRowsPerCall));
+                        rows.AddRange(read);
+                        bytes += read.Sum(EncodedRowByteCeiling);
                     }
 
                     return new ComFolderRows(rows, !(bool)t.EndOfTable);
@@ -503,6 +501,22 @@ namespace OutlookAI.Core.Com
                     Release(folder);
                 }
             });
+        }
+
+        /// <summary>
+        /// A row's names, numbers, dates and quotes in an answer of the Outlook helper take 170 bytes; T1 holds the longest
+        /// row that can be to <see cref="EncodedRowByteCeiling"/>.
+        /// </summary>
+        private const int RowBytesBesideTheTexts = 200;
+
+        /// <summary>
+        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends once these reach half of what
+        /// one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep): at some 300 to 400 bytes a mail that is
+        /// about a hundred thousand mails, so nearly every folder is one page. Pure.
+        /// </summary>
+        internal static long EncodedRowByteCeiling(ComFolderRow row)
+        {
+            return RowBytesBesideTheTexts + EncodedBodyByteCeiling(row.EntryId) + EncodedBodyByteCeiling(row.Subject) + EncodedBodyByteCeiling(row.MessageClass);
         }
 
         /// <summary>

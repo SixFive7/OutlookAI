@@ -79,8 +79,9 @@ published under the MIT License and stay under it.
   with it. The check can also be asked about the folders of one search alone, with the mail that
   search read from Outlook itself counted in, which is what a search will ask before it answers.
   Outlook does not say whether an Exchange mailbox has finished downloading, so the answer names the
-  mailboxes of which this was not checked. A lookup that names the missing mails of one folder, by pairing Outlook's
-  list of the folder with the index's, is in the server's code, and no tool offers it yet.
+  mailboxes of which this was not checked. A lookup that names the missing mails of one folder, by
+  pairing Outlook's list of the folder with the index's, is in the server's code, and no tool offers
+  it yet. It names no mail for having been read twice when mail came in while it read the folder.
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
   Decided by the maintainer: "make everything either fast or async for slow calls so they become fast

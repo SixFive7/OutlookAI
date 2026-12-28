@@ -18,13 +18,6 @@ namespace OutlookAI.Core.Services
     // OutlookAI.Core.SearchCheck, which asks nothing; what it asks is here.
     public sealed partial class MailService
     {
-        /// <summary>
-        /// Rows of a folder's table per call to Outlook. An answer must fit the 64 MB one message to the Outlook helper
-        /// may carry, and a row takes at most about 2,000 bytes there: 255 characters of subject at 6 bytes each when
-        /// they are escaped, and some 400 for the rest. That is 33,000 rows, rounded down.
-        /// </summary>
-        internal const int FolderRowsPerCall = 30_000;
-
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
         private readonly DifferenceWatch _differences = new DifferenceWatch();
 
@@ -261,21 +254,7 @@ namespace OutlookAI.Core.Services
                 together.Add(folder.EntryId);
             }
 
-            List<ComFolderRow> mails = new List<ComFolderRow>();
-            foreach (string id in together)
-            {
-                int read = 0;
-                ComFolderRows page;
-                do
-                {
-                    int skip = read;
-                    page = _gateway.Run(s => s.ReadFolderRows(id, store.StoreId, skip, FolderRowsPerCall));
-                    mails.AddRange(page.Rows);
-                    read += page.Rows.Count;
-                }
-                while (page.More);
-            }
-
+            List<ComFolderRow> mails = together.SelectMany(id => ReadMails(id, store.StoreId)).ToList();
             IReadOnlyList<IndexFolderRow> entries = _index.Value.ReadFolderRows(
                 mailbox.IndexStore.StorePrefix, "/" + mailbox.IndexStore.StoreDisplayName + "/" + indexPath, SearchIndexTimeoutSeconds);
             MissingMailsResult pairs = MissingMails.Pair(mails, entries);
@@ -289,6 +268,39 @@ namespace OutlookAI.Core.Services
                 IndexedAsTheyWere = pairs.IndexedAsItWas.Select(DescribeMissing).ToList(),
                 Leftovers = pairs.Leftovers,
             };
+        }
+
+        /// <summary>
+        /// Every mail of one folder as Outlook's table shows it, each once. A mail that comes in or goes between two pages
+        /// shifts the rows, and then one is read twice or not at all; so a page begins with the last row of the one before
+        /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too,
+        /// the answer can lack a mail, but it never holds one twice: that would make a mail look missing that is not.
+        /// </summary>
+        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId)
+        {
+            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, out bool shifted);
+            return shifted ? ReadPages(folderEntryId, storeEntryId, out _) : mails;
+        }
+
+        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, out bool shifted)
+        {
+            List<ComFolderRow> mails = new List<ComFolderRow>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            shifted = false;
+            int read = 0;
+            string? last = null;
+            ComFolderRows page;
+            do
+            {
+                int skip = Math.Max(0, read - 1);
+                page = _gateway.Run(s => s.ReadFolderRows(folderEntryId, storeEntryId, skip));
+                shifted |= last != null && !string.Equals(page.Rows.FirstOrDefault()?.EntryId, last, StringComparison.OrdinalIgnoreCase);
+                mails.AddRange(page.Rows.Where(row => seen.Add(row.EntryId)));
+                read = skip + page.Rows.Count;
+                last = page.Rows.LastOrDefault()?.EntryId;
+            }
+            while (page.More);
+            return mails;
         }
 
         private static MissingMailView DescribeMissing(ComFolderRow mail)
