@@ -30,6 +30,7 @@ namespace OutlookAI.TaskPane
             this.btnEditDraft = new System.Windows.Forms.Button();
             this.btnEditSelection = new System.Windows.Forms.Button();
             this.lblStatus = new System.Windows.Forms.Label();
+            this.btnStop = new System.Windows.Forms.Button();
             this.lblVersion = new System.Windows.Forms.Label();
             this.lnkUpdateError = new System.Windows.Forms.LinkLabel();
             this.lnkCheckUpdates = new System.Windows.Forms.LinkLabel();
@@ -154,6 +155,19 @@ namespace OutlookAI.TaskPane
             this.lblStatus.Size = new System.Drawing.Size(240, 32);
             this.lblStatus.Visible = false;
 
+            // btnStop
+            // Shown only while a request runs. Y comes from LayoutPane(): it sits under the status line.
+            this.btnStop.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            this.btnStop.Font = new System.Drawing.Font("Segoe UI", 8F);
+            this.btnStop.Location = new System.Drawing.Point(PaneMargin, 0);
+            this.btnStop.Name = "btnStop";
+            this.btnStop.Size = new System.Drawing.Size(240, 26);
+            this.btnStop.TabIndex = 2;
+            this.btnStop.Text = "Stop";
+            this.btnStop.UseVisualStyleBackColor = true;
+            this.btnStop.Visible = false;
+            this.btnStop.Click += new System.EventHandler(this.btnStop_Click);
+
             // lnkUpdateError
             this.lnkUpdateError.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.lnkUpdateError.Font = new System.Drawing.Font("Segoe UI", 7F);
@@ -208,6 +222,7 @@ namespace OutlookAI.TaskPane
             this.Controls.Add(this.grpQuickActions);
             this.Controls.Add(this.grpInstruction);
             this.Controls.Add(this.lblStatus);
+            this.Controls.Add(this.btnStop);
             this.Name = "AITaskPane";
             // DesignWidth, not a literal 260: PreferredHostWidth adds the host's chrome to this
             // same number to work out how wide to make the CustomTaskPane, so the two must be
@@ -233,6 +248,7 @@ namespace OutlookAI.TaskPane
         private System.Windows.Forms.Button btnEditDraft;
         private System.Windows.Forms.Button btnEditSelection;
         private System.Windows.Forms.Label lblStatus;
+        private System.Windows.Forms.Button btnStop;
         private System.Windows.Forms.Label lblVersion;
         private System.Windows.Forms.LinkLabel lnkUpdateError;
         private System.Windows.Forms.LinkLabel lnkCheckUpdates;

@@ -465,7 +465,11 @@ namespace OutlookAI
 
                 var pane = FindPaneForWindow(explorer);
                 if (pane != null)
+                {
+                    // The reply is gone, the pane is only hidden: its request must not outlive it.
+                    (pane.Control as AITaskPane)?.StopRequest();
                     pane.Visible = false;
+                }
             }
             catch (Exception ex)
             {

@@ -93,6 +93,17 @@ When using **Edit current draft**, each AI interaction is recorded in an edit hi
 
 Each step builds on the last, with full context of the conversation.
 
+### Typing While Claude Works
+
+You can go on working in the draft while a request runs. When Claude's answer comes, OutlookAI first looks whether the text of the draft, the quoted mail or your selection has changed since Claude was given it:
+
+- Nothing changed: the answer goes into the draft.
+- Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
+
+This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not count as changes, and neither does formatting alone: Claude is given text.
+
+After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since.
+
 ### Editable Prompts and Quick Buttons
 
 Every instruction OutlookAI sends to the AI is yours to change. **OutlookAI Settings** is one resizable window with tabs, two of which are yours to edit:
@@ -104,9 +115,9 @@ Prompt and button edits are held until you press **Apply now**, so closing witho
 
 ### Choosing the model
 
-The **Claude Code** tab has a **Model** group. Out of the box OutlookAI chooses nothing: it sends no `--model` argument, so Claude Code uses whatever you have configured - its own `model` setting, then `ANTHROPIC_MODEL`, then your account's default. That means OutlookAI follows your choice and picks up new Claude models without an update.
+The **Claude Code** tab has a **Model** group. Out of the box OutlookAI asks for the newest Opus, by the alias `opus`, so it picks up a new Opus without an update. Every request runs at the highest effort, whatever effort your own Claude Code settings name.
 
-To override it, pick a family alias (`opus`, `sonnet`, `haiku`, `fable`, `opusplan`, or an extended-context variant) - aliases always resolve to the newest model in that family, so the list cannot go stale. **Custom** lets you type a specific model id.
+To change it, pick **Let Claude Code decide** - its own `model` setting, then `ANTHROPIC_MODEL`, then your account's default - or a family alias (`opus`, `sonnet`, `haiku`, `fable`, `opusplan`, or an extended-context variant) - aliases always resolve to the newest model in that family, so the list cannot go stale. **Custom** lets you type a specific model id.
 
 Two things worth knowing. If you type an id OutlookAI does not recognise, it says it cannot verify what that model supports rather than guessing - it has no way to check. And if Claude Code rejects your choice, it warns and quietly answers on its own default instead; OutlookAI surfaces that warning on the first reply it affects, so a silently substituted model does not go unnoticed.
 
@@ -456,19 +467,14 @@ OutlookAI invokes the Claude Code CLI (`claude`) as a subprocess. Several integr
 | MCP server mode (`claude mcp serve`) | Designed for tool integration, not prompt-response — adds ~300 lines of JSON-RPC client code for no benefit in this use case |
 | Fire-and-forget subprocess (`claude -p`) | Simple, but pays ~500 ms CLI startup cost on every request |
 
-OutlookAI uses a **pre-warmed fire-and-forget** approach:
-
-1. The first action after Outlook starts spawns a `claude -p` process, writes the prompt to its stdin and reads the response from stdout. Nothing is started when Outlook starts: Outlook also starts for agents, without a window, and each start used to run a whole Claude Code session for nothing
-2. After every request, a new process is pre-warmed in the background for the next one
-3. The next action writes its prompt to that already-warm process when it is still running, and starts a fresh one when it is not
-
-This gives the zero-latency benefit of a persistent process with the simplicity of fire-and-forget — no protocol implementation, no process lifecycle management, no extra dependencies.
+OutlookAI uses the **fire-and-forget** approach: each request starts its own `claude -p` process, writes the prompt to its stdin and reads the events it prints until the answer. No process is started ahead of time or left running.
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p - --output-format json --max-turns 1`, with ` --model "<value>"` appended only when you have chosen a model in [OutlookAI Settings](#outlook-tuning-and-settings). With no choice stored, no `--model` argument is sent at all and Claude Code resolves the model itself - its own `model` setting, then `ANTHROPIC_MODEL`, then your account default
-- Timeout: 2 minutes per request (overridable via `HKCU\Software\OutlookAI\RequestTimeoutSeconds`)
-- Output: JSON response parsed for the `result` field (with `text` field as fallback for older CLI versions)
+- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --max-turns 1 --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}} --effort max`, and ` --model <value>` unless you let Claude Code decide
+- No tools, no MCP servers, no saved transcript, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
+- Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
+- Output: one JSON event a line; the answer is the `result` of the last one
 - By default the system prompt instructs Claude to return plain text only — no markdown, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
 
 ---
