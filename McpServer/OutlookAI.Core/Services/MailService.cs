@@ -623,7 +623,6 @@ namespace OutlookAI.Core.Services
                 // The very place that is counted. Without a scope a statement lists the kinds of item it asks for, to stay off the
                 // files on the disk, and an attachment of any other kind would match without being found.
                 Scope = ground.Scope,
-                ExcludedStorePrefixes = ground.ExcludedStorePrefixes,
 
                 // A list of folder names that is known to be short would leave mail out. Without it the whole mailbox is asked,
                 // and what stands in other folders is no hit (SearchedPlaces).
@@ -764,14 +763,11 @@ namespace OutlookAI.Core.Services
             /// </summary>
             internal bool IndexAddressable { get; set; }
 
-            /// <summary>Copies of a mailbox's place in the index that are no longer it.</summary>
-            internal IReadOnlyList<StoreIndexCopies> CopiesLeftOut { get; set; } = Array.Empty<StoreIndexCopies>();
-
             /// <summary>
-            /// Those, and the places that belong to no mailbox alone. The comparison refuses for a mailbox whose own place
-            /// cannot be told.
+            /// The places in the index that carry an open mailbox's name and are not its own, for the answer to name.
+            /// <see cref="SearchedPlaces"/> is what keeps them out, with every other place no open mailbox is tied to.
             /// </summary>
-            internal IReadOnlyList<string>? ExcludedStorePrefixes { get; set; }
+            internal IReadOnlyList<StoreIndexCopies> CopiesLeftOut { get; set; } = Array.Empty<StoreIndexCopies>();
 
             /// <summary>
             /// The newest mail the index has. It is measured over the SCOPE being searched, not over the profile
@@ -804,15 +800,12 @@ namespace OutlookAI.Core.Services
             FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
             bool indexAddressable = folderScope == null || folderScope.IndexAddressable;
             StoreIndexMap? map = request.ScopeStoreName == null ? TryGetStoreIndexMap(SearchIndexTimeoutSeconds) : null;
-            IReadOnlyList<StoreIndexCopies> copiesLeftOut = map?.Copies ?? Array.Empty<StoreIndexCopies>();
-            List<string> excluded = copiesLeftOut.SelectMany(c => c.Copies).Select(r => r.StorePrefix).ToList();
             return new SearchGround
             {
                 FolderScope = folderScope,
                 FolderFoundVia = folderFoundVia,
                 IndexAddressable = indexAddressable,
-                CopiesLeftOut = copiesLeftOut,
-                ExcludedStorePrefixes = excluded.Count == 0 ? null : excluded,
+                CopiesLeftOut = map?.Copies ?? Array.Empty<StoreIndexCopies>(),
                 Staleness = indexAddressable
                     ? OrRefuse("the index's newest mail", () => _index.Value.GetStaleness(StalenessScopeFor(folderScope), SearchIndexTimeoutSeconds))
                     : IndexStalenessReport.NoRows(),

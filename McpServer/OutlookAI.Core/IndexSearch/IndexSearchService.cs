@@ -89,8 +89,8 @@ namespace OutlookAI.Core.IndexSearch
         /// the mapi namespace (only reachable without a SCOPE), and rows of the wrong SHAPE
         /// for the requested <see cref="KindFilter"/> - an attachment row under
         /// <see cref="KindFilter.MessagesOnly"/>, a message row under
-        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows of an index store the query
-        /// excludes (<see cref="IndexQuery.ExcludedStorePrefixes"/>, Q113).
+        /// <see cref="KindFilter.AttachmentsOnly"/> - plus the rows its caller does not admit
+        /// (<see cref="IndexQuery.Admits"/>).
         /// <para>
         /// It no longer counts message rows dropped for their item class, because no search
         /// drops any (gap B3). Since 2026-08-18 it reaches the payload as <c>index.rowsDropped</c> instead
@@ -327,10 +327,7 @@ namespace OutlookAI.Core.IndexSearch
             // trim below happens after the ordering guard has run, and a row it never looked
             // at cannot be ranked. This is also what makes RowsScanned mean what it says.
             List<IndexHit> mapped = MapRows(rows);
-            HashSet<string>? excluded = query.ExcludedStorePrefixes == null || query.ExcludedStorePrefixes.Count == 0
-                ? null
-                : new HashSet<string>(query.ExcludedStorePrefixes, StringComparer.OrdinalIgnoreCase);
-            List<IndexHit> admitted = Admit(mapped, query, excluded);
+            List<IndexHit> admitted = Admit(mapped, query);
             IReadOnlyList<IndexHit> candidates = admitted;
             int scanned = mapped.Count;
             int dropped = scanned - admitted.Count;
@@ -350,7 +347,7 @@ namespace OutlookAI.Core.IndexSearch
                     IReadOnlyList<IReadOnlyDictionary<string, object?>> refetchRows =
                         _client.ExecuteRows(WsSqlBuilder.Build(query, sqlTop, true), sqlTop, commandTimeoutSeconds);
                     List<IndexHit> refetchMapped = MapRows(refetchRows);
-                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query, excluded);
+                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query);
                     scanned += refetchMapped.Count;
                     dropped += refetchMapped.Count - refetchAdmitted.Count;
                     candidates = IndexOrderGuard.Merge(admitted, refetchAdmitted);
@@ -396,23 +393,9 @@ namespace OutlookAI.Core.IndexSearch
             return mapped;
         }
 
-        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, IndexQuery query, HashSet<string>? excludedStorePrefixes)
+        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, IndexQuery query)
         {
-            List<IndexHit> admitted = new List<IndexHit>(mapped.Count);
-            for (int i = 0; i < mapped.Count; i++)
-            {
-                // A row of an index store the query excludes (IndexQuery.ExcludedStorePrefixes)
-                // is dropped like a row of the wrong shape: counted, never returned.
-                bool excluded = excludedStorePrefixes != null
-                    && mapped[i].StorePrefix != null
-                    && excludedStorePrefixes.Contains(mapped[i].StorePrefix!);
-                if (!excluded && IndexRowFilter.Keep(mapped[i], query.Kinds) && (query.Admits == null || query.Admits(mapped[i])))
-                {
-                    admitted.Add(mapped[i]);
-                }
-            }
-
-            return admitted;
+            return mapped.Where(hit => IndexRowFilter.Keep(hit, query.Kinds) && (query.Admits == null || query.Admits(hit))).ToList();
         }
 
         /// <summary>
@@ -638,12 +621,6 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Whether <paramref name="url"/> is a store ROOT directly under
-        /// <paramref name="userRoot"/>: one non-empty segment, nothing below it. A store's own
-        /// name never holds a <c>/</c> - the index spells it <c>%2F</c> - so the first one ends
-        /// the store segment.
-        /// </summary>
-        /// <summary>
         /// The store roots of this user's index whose items carry <paramref name="providerUidHex"/> - the
         /// provider UID at bytes 4..19 of every entry id in a store (a PST's record key) - read off the
         /// item ids in a sample of each root's row URLs (Q132 (i), measured on the indexed guest: Q115,
@@ -708,6 +685,12 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Rows asked for by one provider-item-id lookup: one is the answer, more is a refusal.</summary>
         private const int ProviderItemIdRows = 5;
 
+        /// <summary>
+        /// Whether <paramref name="url"/> is a store ROOT directly under
+        /// <paramref name="userRoot"/>: one non-empty segment, nothing below it. A store's own
+        /// name never holds a <c>/</c> - the index spells it <c>%2F</c> - so the first one ends
+        /// the store segment.
+        /// </summary>
         internal static bool TryReadStoreRoot(string url, string userRoot, out MapiItemUrl? parsed)
         {
             parsed = null;
