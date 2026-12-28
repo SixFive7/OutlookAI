@@ -313,7 +313,9 @@ public sealed class ComHostProtocolTests
             perStore: new[]
             {
                 new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0),
-                new ComStoreSweepCounters("bob@example.com", 3, 1, 1, 1),
+                new ComStoreSweepCounters(
+                    "bob@example.com", 3, 1, 1, 1, storeEntryId: "00B0", sweptFolders: new[] { "bob@example.com/Inbox" },
+                    itemCappedFolders: new[] { "bob@example.com/Sent Items" }, itemCappedFoldersUnsorted: new[] { "bob@example.com/Junk Email" }),
             });
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
@@ -330,6 +332,9 @@ public sealed class ComHostProtocolTests
         Assert.Equal(1, bob.FoldersSkipped);
         Assert.Equal(1, bob.FoldersFailed);
         Assert.Equal(1, bob.FoldersAbsent);
+        Assert.Equal("00B0", bob.StoreEntryId);
+        Assert.Equal(("bob@example.com/Inbox", "bob@example.com/Sent Items", "bob@example.com/Junk Email"),
+            (Assert.Single(bob.SweptFolders), Assert.Single(bob.ItemCappedFolders), Assert.Single(bob.ItemCappedFoldersUnsorted)));
     }
 
     [Fact]

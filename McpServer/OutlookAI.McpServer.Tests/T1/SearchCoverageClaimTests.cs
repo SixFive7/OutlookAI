@@ -172,8 +172,8 @@ public sealed class SearchCoverageClaimTests
                     new ComStoreSweepCounters(Store, 4, 0, 0, 0),
                     new ComStoreSweepCounters("Other Store", 4, 0, 0, 0),
                 },
-                itemCappedFoldersUnsorted: new[] { Store + "/Inbox", "Other Store/Inbox" }),
-            Store);
+                itemCappedFoldersUnsorted: new[] { Store + "/Inbox", "Other Store/Inbox" }).ById(),
+            SweepResults.IdOf(Store));
 
         Assert.Equal(new[] { Store + "/Inbox" }, info.ItemCappedFolders);
         Assert.Equal(new[] { Store + "/Inbox" }, info.ItemCappedFoldersUnsorted);

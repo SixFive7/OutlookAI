@@ -76,6 +76,7 @@ internal static class LiveInboxArrival
     internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc)
     {
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(DeadlineSeconds);
+        string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         int polls = 0;
         while (wait.HasTimeLeft)
         {
@@ -90,7 +91,7 @@ internal static class LiveInboxArrival
                 sentUtc.AddMinutes(-WindowLeadMinutes),
                 perFolderCap: PerFolderCap,
                 includeBodies: false,
-                onlyStoreDisplayName: hubStore);
+                onlyStoreEntryId: hubStoreId);
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
                 i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)

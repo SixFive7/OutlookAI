@@ -53,7 +53,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>: a sweep of this class's own shape.</summary>
-        internal static NewMailRead NewMailOf(ComSweepResult sweep, Func<string, DateTime> sinceUtc)
+        internal static NewMailRead NewMailOf(ComSweepResult sweep, Func<string?, DateTime> sinceUtc)
         {
             return NewMailRead.Of(sweep, sinceUtc, SweepPerFolderCap, ToUtc);
         }

@@ -75,9 +75,10 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index
         /// has not caught up with. <paramref name="perStoreSinceUtc"/> overrides that start
-        /// per store (each store's own index frontier); <paramref name="sinceUtc"/> is what
-        /// a store not named in it gets.
+        /// per store, by its entry id (each store's own index frontier); <paramref name="sinceUtc"/>
+        /// is what a store not named in it gets.
         /// </summary>
+        /// <param name="onlyStoreEntryId">The one store to sweep, or null for all: by its entry id, as two can carry one name.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
         /// boundary and returns what it covered, with
@@ -95,8 +96,7 @@ namespace OutlookAI.Core.Com
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
-            string? onlyStoreDisplayName,
-            IReadOnlyList<string>? folderPath = null,
+            string? onlyStoreEntryId,
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,

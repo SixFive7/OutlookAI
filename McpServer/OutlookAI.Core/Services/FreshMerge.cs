@@ -804,7 +804,11 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(hit));
             }
 
-            if (!string.Equals(item.StoreDisplayName, ResolveHitStore(hit), StringComparison.OrdinalIgnoreCase))
+            // By the stores' ids where both are known: one mail to two people whose mailboxes carry one name is two mails.
+            bool sameStore = string.IsNullOrEmpty(item.StoreId) || string.IsNullOrEmpty(hit.StoreEntryId)
+                ? string.Equals(item.StoreDisplayName, ResolveHitStore(hit), StringComparison.OrdinalIgnoreCase)
+                : string.Equals(item.StoreId, hit.StoreEntryId, StringComparison.OrdinalIgnoreCase);
+            if (!sameStore)
             {
                 return false;
             }

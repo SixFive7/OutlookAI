@@ -291,7 +291,7 @@ public sealed class UnindexedStoreReportingTests
                 new ComMailBrief(
                     entryId: "AA1",
                     storeDisplayName: stores[stores.Count - 1],
-                    storeId: "store-pst",
+                    storeId: stores[stores.Count - 1] == PstStore ? "store-pst" : "store-alice",
                     folderName: "Inbox",
                     folderKind: "inbox",
                     subject: "a test mail",

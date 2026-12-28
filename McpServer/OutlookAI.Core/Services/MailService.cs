@@ -1679,7 +1679,7 @@ namespace OutlookAI.Core.Services
             /// </summary>
             internal DateTime CacheKeyBaseUtc { get; set; }
 
-            /// <summary>Per-store window starts (unclamped), empty for a store-scoped search.</summary>
+            /// <summary>Per-store window starts (unclamped), by the store's entry id; empty for a store-scoped search.</summary>
             internal Dictionary<string, DateTime>? PerStoreBaseUtc { get; set; }
 
             /// <summary>A scope in this search had no index frontier at all.</summary>
@@ -1766,13 +1766,9 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                // Each of the profile's stores by its OWN index store (Q92/Q99), keyed by the name
-                // the sweep's counters carry - Outlook's. Without a map, the index's stores by the
-                // index's names, as before: other profiles' stores then cost a probe each and key
-                // nothing, and a store whose index name differs from Outlook's keeps the widest
-                // window, which over-covers.
+                // Each of the profile's stores by its OWN index store (Q92/Q99).
                 StoreIndexMap? map = TryGetStoreIndexMap(SearchIndexTimeoutSeconds);
-                foreach ((string storeName, string storePrefix) in StoreFrontierScopes(map))
+                foreach ((string storeEntryId, string storeName, string storePrefix) in StoreFrontierScopes(map))
                 {
                     IndexStalenessReport scoped =
                         _index.Value.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
@@ -1784,13 +1780,13 @@ namespace OutlookAI.Core.Services
                     }
 
                     plan.PerStoreBaseUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                    if (!plan.PerStoreBaseUtc.TryGetValue(storeName, out DateTime existing)
+                    if (!plan.PerStoreBaseUtc.TryGetValue(storeEntryId, out DateTime existing)
                         || scoped.NewestIndexedReceivedUtc.Value < existing)
                     {
-                        // Two prefixes keyed by one store name cannot both be this store's
+                        // Two places in the index found for one store by its name cannot both be its
                         // frontier; the earlier one is the window that cannot hide mail, so it
                         // wins.
-                        plan.PerStoreBaseUtc[storeName] = scoped.NewestIndexedReceivedUtc.Value;
+                        plan.PerStoreBaseUtc[storeEntryId] = scoped.NewestIndexedReceivedUtc.Value;
                     }
                 }
             }
@@ -1886,6 +1882,12 @@ namespace OutlookAI.Core.Services
             // Keyed by the folder's entry id: the one name of a folder a rename does not change.
             string? folderKey = request.ScopeFolderEntryId;
 
+            // The mailbox goes by its entry id too: two can carry one name, and the other one's mail is no answer. One without
+            // an id that reads is swept by nothing, and then the comparison of the numbers says what is missing. A folder
+            // stands in one mailbox, so everything that is read of it counts.
+            string? onlyStore = request.ScopeStoreName == null ? null : request.ScopeStoreEntryId ?? string.Empty;
+            string? countedStore = folderKey == null ? onlyStore : null;
+
             // The default folder set is shallow by construction (SweepFolder, not
             // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
             bool sweepRecursive = folderKey != null && request.IncludeSubfolders;
@@ -1922,7 +1924,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<ComMailBrief> sweptItems;
             if (!again
                 && _sweepCache.TryGet(
-                    cacheKeyBase, request.ScopeStoreName, folderKey, sweepRecursive, nowUtc,
+                    cacheKeyBase, onlyStore, folderKey, sweepRecursive, nowUtc,
                     out SweepCache.CachedSweep? cachedSweep, perStoreBase)
                 && cachedSweep != null)
             {
@@ -1930,7 +1932,7 @@ namespace OutlookAI.Core.Services
                 info.Cached = true;
                 info.CacheAgeSeconds = Math.Round((nowUtc - cachedSweep.FetchedAtUtc).TotalSeconds, 1);
                 info.ElapsedMs = 0;
-                ApplySweepCounters(info, cachedSweep.Result, request.ScopeStoreName);
+                ApplySweepCounters(info, cachedSweep.Result, countedStore);
                 effectiveResult = cachedSweep.Result;
                 sweptItems = cachedSweep.Result.Items;
             }
@@ -1947,7 +1949,7 @@ namespace OutlookAI.Core.Services
                     // partial coverage rather than as a timeout and a killed host.
                     sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
-                        baseGapStart, SweepPerFolderCap, includeBodies: true, request.ScopeStoreName, null, sweepRecursive,
+                        baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
                         perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId),
                     SweepBudgetMs,
                     allowConnectFloor: true);
@@ -1989,23 +1991,22 @@ namespace OutlookAI.Core.Services
                 stopwatch.Stop();
                 info.Performed = true;
                 info.ElapsedMs = stopwatch.ElapsedMilliseconds;
-                ApplySweepCounters(info, sweepResult, request.ScopeStoreName);
+                ApplySweepCounters(info, sweepResult, countedStore);
                 effectiveResult = sweepResult;
                 sweptItems = sweepResult.Items;
 
                 _sweepCache.Store(
-                    cacheKeyBase, request.ScopeStoreName, folderKey, sweepRecursive, sweepResult, info.ElapsedMs, nowUtc,
+                    cacheKeyBase, onlyStore, folderKey, sweepRecursive, sweepResult, info.ElapsedMs, nowUtc,
                     perStoreBase);
             }
 
-            check.Read = NewMailOf(
-                effectiveResult, store => perStoreBase != null && perStoreBase.TryGetValue(store, out DateTime since) ? since : baseGapStart);
+            check.Read = NewMailOf(effectiveResult, store => WindowOf(store, perStoreBase, baseGapStart));
 
             // What the sweep ACTUALLY looked back to, now that the stores it visited are
             // known: the planned value has to assume the fallback window applies to someone,
             // and on a fully catalogued profile it applies to no one. Reporting the plan
             // would say "swept back 7 days" over a sweep that swept back eleven minutes.
-            info.GapStartUtc = WindowActuallyUsed(effectiveResult, request.ScopeStoreName, baseGapStart, perStoreBase)
+            info.GapStartUtc = WindowActuallyUsed(effectiveResult, countedStore, baseGapStart, perStoreBase)
                 ?? plannedGapStart;
 
             // A store the sweep visited and the index catalog has never heard of. Its window
@@ -2022,7 +2023,7 @@ namespace OutlookAI.Core.Services
             // one, in the same method.
             NoteStoresWithoutIndex(
                 info,
-                effectiveResult.PerStore.Select(counters => counters.StoreDisplayName).ToList(),
+                effectiveResult.PerStore.Select(counters => (counters.StoreDisplayName, counters.StoreEntryId)).ToList(),
                 request.ScopeStoreName,
                 perStoreBase);
 
@@ -2038,14 +2039,7 @@ namespace OutlookAI.Core.Services
             int bodiesCappedUnmatched = 0;
             foreach (ComMailBrief item in sweptItems)
             {
-                // A folder-scoped sweep covered that one folder, opened by its ID - its store is
-                // the folder's own, whatever name the index gave it. Two stores can share a name, and then
-                // the id decides.
-                if (request.ScopeStoreName != null
-                    && request.ScopeFolderEntryId == null
-                    && (!string.Equals(item.StoreDisplayName, request.ScopeStoreName, StringComparison.OrdinalIgnoreCase)
-                        || (request.ScopeStoreEntryId != null && !string.IsNullOrEmpty(item.StoreId)
-                            && !string.Equals(item.StoreId, request.ScopeStoreEntryId, StringComparison.OrdinalIgnoreCase))))
+                if (countedStore != null && !string.Equals(item.StoreId, countedStore, StringComparison.OrdinalIgnoreCase))
                 {
                     continue; // Cached all-stores sweep serving a store-scoped request.
                 }
@@ -2277,7 +2271,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The widest window over the stores the sweep ACTUALLY visited, or null when it
         /// visited none it can name (a folder-scoped sweep of an unnameable store, or a sweep
-        /// that reached nothing). Pure over the COM result, so T1 pins it without a mailbox.
+        /// that reached nothing). Stores go by their entry ids. Pure over the COM result, so T1 pins it without a mailbox.
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
@@ -2293,16 +2287,12 @@ namespace OutlookAI.Core.Services
             DateTime? widest = null;
             foreach (ComStoreSweepCounters counters in result.PerStore)
             {
-                if (requestedStore != null
-                    && !string.Equals(counters.StoreDisplayName, requestedStore, StringComparison.OrdinalIgnoreCase))
+                if (requestedStore != null && !string.Equals(counters.StoreEntryId, requestedStore, StringComparison.OrdinalIgnoreCase))
                 {
                     continue; // A cached all-stores sweep serving a store-scoped request.
                 }
 
-                DateTime window = perStoreUtc != null
-                    && perStoreUtc.TryGetValue(counters.StoreDisplayName, out DateTime since)
-                    ? since
-                    : fallbackUtc;
+                DateTime window = WindowOf(counters.StoreEntryId, perStoreUtc, fallbackUtc);
                 if (widest == null || window < widest.Value)
                 {
                     widest = window;
@@ -2310,6 +2300,12 @@ namespace OutlookAI.Core.Services
             }
 
             return widest;
+        }
+
+        /// <summary>From when on a store was swept: its own start, by its entry id, or the one for every store without.</summary>
+        private static DateTime WindowOf(string? storeEntryId, IReadOnlyDictionary<string, DateTime>? perStoreUtc, DateTime fallbackUtc)
+        {
+            return storeEntryId != null && perStoreUtc != null && perStoreUtc.TryGetValue(storeEntryId, out DateTime since) ? since : fallbackUtc;
         }
 
         /// <summary>
@@ -2324,7 +2320,7 @@ namespace OutlookAI.Core.Services
         /// that could not be settled is reported neither way.
         /// </para>
         /// <para>
-        /// <paramref name="storeNames"/> is the profile's stores from whichever source this
+        /// <paramref name="stores"/> is the profile's stores from whichever source this
         /// call has cheaply in hand - the sweep's own per-store counters after it ran, and
         /// Outlook's store list when it did not (<see cref="NoteProfileStoresWithoutIndex"/>).
         /// Null means "could not be established", which reports nothing at all: inventing a
@@ -2343,7 +2339,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private void NoteStoresWithoutIndex(
             SweepInfo info,
-            IReadOnlyList<string>? storeNames,
+            IReadOnlyList<(string Name, string? EntryId)>? stores,
             string? requestedStore,
             IReadOnlyDictionary<string, DateTime>? perStoreBase)
         {
@@ -2354,11 +2350,10 @@ namespace OutlookAI.Core.Services
 
             Stopwatch clock = Stopwatch.StartNew();
             IReadOnlyList<string> missing = StoresMissingFromIndex(
-                storeNames,
-
                 // A store with a per-store window HAS a frontier, so the index demonstrably
                 // knows it and no probe is worth spending on it.
-                perStoreBase?.Keys.ToList(),
+                stores?.Where(s => s.EntryId == null || perStoreBase?.ContainsKey(s.EntryId) != true).Select(s => s.Name).ToList(),
+                null,
 
                 // A store left unprobed because the budget ran out answers null, never false:
                 // "not established" must not become "not indexed".
@@ -2429,7 +2424,7 @@ namespace OutlookAI.Core.Services
         {
             if (requestedStore == null)
             {
-                NoteStoresWithoutIndex(info, TryGetProfileStoreNames(), requestedStore, perStoreBase);
+                NoteStoresWithoutIndex(info, TryGetProfileStores(), requestedStore, perStoreBase);
             }
 
             return info;
@@ -2891,39 +2886,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The folders the sweep covered IN SCOPE: all of them, or only the requested
-        /// store's when a cached all-stores sweep is serving a store-scoped request.
-        /// Never null - the list cap is applied by the caller, so "too long to carry" and
-        /// "nothing in scope" stay distinguishable.
-        /// </summary>
-        private static IReadOnlyList<string> SweptFoldersInScope(ComSweepResult result, string? store)
-        {
-            if (store == null)
-            {
-                return result.SweptFolders;
-            }
-
-            List<string> folders = new List<string>(result.SweptFolders.Count);
-            foreach (string entry in result.SweptFolders)
-            {
-                int separator = entry.IndexOf('/');
-                if (separator >= 0
-                    && string.Equals(entry.Substring(0, separator), store, StringComparison.OrdinalIgnoreCase))
-                {
-                    folders.Add(entry);
-                }
-            }
-
-            return folders;
-        }
-
-        /// <summary>
         /// Copies the sweep's coverage counters onto the response block, including the
         /// ones added by soak fix 15 (failed folders, per-folder item truncation, folder
         /// cap, and whether the folder LIST was dropped by its own cap). Every one of
         /// these was previously either absent or indistinguishable from success.
         /// <para>
-        /// EVERYTHING HERE IS SCOPED TO <paramref name="store"/>. The sweep result may be
+        /// EVERYTHING HERE IS SCOPED TO <paramref name="store"/>, a store's entry id. The sweep result may be
         /// broader than the request - a cached all-stores sweep serves store-scoped
         /// searches (SweepCache), which is safe for the DATA because a superset contains
         /// what was asked - but the counters describe COVERAGE, and coverage of another
@@ -3001,7 +2969,7 @@ namespace OutlookAI.Core.Services
             int absent = perStore ? scoped?.FoldersAbsent ?? 0 : result.FoldersAbsent;
             info.FoldersAbsent = absent > 0 ? absent : (int?)null;
 
-            IReadOnlyList<string> inScope = SweptFoldersInScope(result, store);
+            IReadOnlyList<string> inScope = perStore ? scoped?.SweptFolders ?? Array.Empty<string>() : result.SweptFolders;
             info.Folders = inScope.Count == 0 || inScope.Count > SweptFolderListCap ? null : inScope;
             info.FolderListOmitted = inScope.Count > SweptFolderListCap ? true : (bool?)null;
 
@@ -3019,30 +2987,14 @@ namespace OutlookAI.Core.Services
             // there" instead of "we ran out of time before reaching you".
             info.SweepBudgetExpired = result.SweepBudgetExpired ? true : (bool?)null;
 
-            List<string> capped = new List<string>();
-            foreach (string entry in result.ItemCappedFolders)
-            {
-                if (InStoreScope(entry, store))
-                {
-                    capped.Add(entry);
-                }
-            }
-
+            IReadOnlyList<string> capped = perStore ? scoped?.ItemCappedFolders ?? Array.Empty<string>() : result.ItemCappedFolders;
             info.ItemCappedFolders = capped.Count == 0 ? null : capped;
 
-            // The H2 subset, filtered by the SAME store rule as the list it is a subset of -
+            // The H2 subset, attributed by the SAME rule as the list it is a subset of -
             // any other rule and the difference the advice is built from would stop being a
             // subset at all, and one of the two sentences would name a folder the other
             // never saw.
-            List<string> arbitrary = new List<string>();
-            foreach (string entry in result.ItemCappedFoldersUnsorted)
-            {
-                if (InStoreScope(entry, store))
-                {
-                    arbitrary.Add(entry);
-                }
-            }
-
+            IReadOnlyList<string> arbitrary = perStore ? scoped?.ItemCappedFoldersUnsorted ?? Array.Empty<string>() : result.ItemCappedFoldersUnsorted;
             info.ItemCappedFoldersUnsorted = arbitrary.Count == 0 ? null : arbitrary;
 
             // NOT store-filtered, unlike the two lists above, and deliberately: it is a
@@ -3052,35 +3004,10 @@ namespace OutlookAI.Core.Services
             info.SortRefusedFolders = result.SortRefusedFolders > 0 ? result.SortRefusedFolders : (int?)null;
         }
 
-        /// <summary>
-        /// Whether a <c>store/folder</c> sweep label belongs to the requested store, or to
-        /// any store when the request named none. The store filter both capped-folder lists
-        /// share, so the H2 subset cannot be filtered by a rule its superset was not.
-        /// </summary>
-        private static bool InStoreScope(string entry, string? store)
-        {
-            if (store == null)
-            {
-                return true;
-            }
-
-            int separator = entry.IndexOf('/');
-            return separator >= 0
-                && string.Equals(entry.Substring(0, separator), store, StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>This store's counters, or null when the sweep never reached it.</summary>
+        /// <summary>This store's counters, by its entry id, or null when the sweep never reached it.</summary>
         private static ComStoreSweepCounters? FindStoreCounters(ComSweepResult result, string store)
         {
-            foreach (ComStoreSweepCounters entry in result.PerStore)
-            {
-                if (string.Equals(entry.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
-                {
-                    return entry;
-                }
-            }
-
-            return null;
+            return result.PerStore.FirstOrDefault(entry => string.Equals(entry.StoreEntryId, store, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -8115,7 +8042,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store display names OUTLOOK reports, or null when Outlook could not be
+        /// The stores OUTLOOK reports, by name and entry id, or null when Outlook could not be
         /// reached. The same list <c>list_folders</c> refuses an unknown store against
         /// (gap G1), from the same <see cref="StoreDetailsCacheTtl"/> cache.
         /// <para>
@@ -8124,12 +8051,12 @@ namespace OutlookAI.Core.Services
         /// Outlook produce a confident "that store does not exist".
         /// </para>
         /// </summary>
-        private IReadOnlyList<string>? TryGetProfileStoreNames()
+        private IReadOnlyList<(string Name, string? EntryId)>? TryGetProfileStores()
         {
             try
             {
                 // A second view of an indexed mailbox (decision 207 (b)) is covered through its kept entry.
-                return WithoutSecondViews(_gateway.Run(s => GetStoreDetails(s))).Select(d => d.DisplayName).ToList();
+                return WithoutSecondViews(_gateway.Run(s => GetStoreDetails(s))).Select(d => (d.DisplayName, (string?)d.StoreId)).ToList();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -8558,39 +8485,47 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index scopes whose frontiers set an unscoped search's per-store sweep windows, each
-        /// keyed by the store name the sweep's counters carry. With a map: a tied store by its own
-        /// index store under Outlook's name; a store the index does not hold, or whose mail it cannot
-        /// attribute, by nothing, so it keeps the widest window rather than another store's clock;
-        /// and the name rule's stores (the Exchange exception, delegates) by the index stores of
-        /// their name. Without a map, the whole catalog under the index's names.
+        /// The index scopes whose frontiers set an unscoped search's per-store sweep windows, each with
+        /// the entry id of the store it is for. With a map: a tied store by its own index store; a store
+        /// the index does not hold, or whose mail it cannot attribute, by nothing, so it keeps the widest
+        /// window rather than another store's clock; and the name rule's stores (the Exchange exception,
+        /// delegates) by the index stores of their name. Without a map, every open store by the index
+        /// stores of its name, and one whose index name differs keeps the widest window. Two stores of
+        /// one name that only their name ties then have each other's place too, and the earlier of the
+        /// two frontiers, which over-covers.
         /// </summary>
-        private IEnumerable<(string Store, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
+        private IEnumerable<(string StoreEntryId, string Store, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
         {
+            var scopes = new List<(string StoreEntryId, string Store, string Prefix)>();
+            var byName = new List<(string? EntryId, string Name)>();
             if (map == null)
             {
-                return GetCatalog(SearchIndexTimeoutSeconds).Select(s => (s.StoreDisplayName, s.StorePrefix)).ToList();
+                byName.AddRange((LastKnownStoreDetails() ?? Array.Empty<ComStoreDetail>()).Select(d => ((string?)d.StoreId, d.DisplayName)));
             }
 
-            var scopes = new List<(string Store, string Prefix)>();
-            HashSet<string>? byName = null;
-            foreach (StoreIndexMatch m in map.Stores)
+            foreach (StoreIndexMatch m in map?.Stores ?? Array.Empty<StoreIndexMatch>())
             {
                 if ((m.Kind == StoreIndexMatchKind.NameAndHash || m.Kind == StoreIndexMatchKind.StoreHash) && m.Root != null)
                 {
-                    scopes.Add((m.Store.DisplayName, m.Root.StorePrefix));
+                    if (!string.IsNullOrEmpty(m.Store.StoreEntryId))
+                    {
+                        scopes.Add((m.Store.StoreEntryId!, m.Store.DisplayName, m.Root.StorePrefix));
+                    }
                 }
                 else if (m.Kind == StoreIndexMatchKind.NameRule || m.Kind == StoreIndexMatchKind.Delegate)
                 {
-                    (byName ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(m.Store.DisplayName);
+                    byName.Add((m.Store.StoreEntryId, m.Store.DisplayName));
                 }
             }
 
-            if (byName != null)
+            if (byName.Count > 0)
             {
-                scopes.AddRange(IndexStoresOf(map)
-                    .Where(s => byName.Contains(s.StoreDisplayName))
-                    .Select(s => (s.StoreDisplayName, s.StorePrefix)));
+                IReadOnlyList<StoreScopeInfo> indexStores = map == null ? GetCatalog(SearchIndexTimeoutSeconds) : IndexStoresOf(map);
+                scopes.AddRange(byName
+                    .Where(s => !string.IsNullOrEmpty(s.EntryId))
+                    .SelectMany(s => indexStores
+                        .Where(i => string.Equals(i.StoreDisplayName, s.Name, StringComparison.OrdinalIgnoreCase))
+                        .Select(i => (s.EntryId!, s.Name, i.StorePrefix))));
             }
 
             return scopes;
@@ -8598,7 +8533,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Rewrites each hit's store name from the INDEX's name for the store to the name Outlook
-        /// gives it - the name every tool takes back as <c>store</c> - when the map ties the hit's
+        /// gives it, and gives the hit that store's entry id, when the map ties the hit's
         /// store prefix to a store. Delegate hits (store type 1) are left alone: their store is
         /// named by their first folder segment, not by the prefix.
         /// <para>
@@ -8630,10 +8565,11 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                string? outlookName = map.StoreNameForPrefix(hit.StorePrefix);
-                if (outlookName != null)
+                StoreIndexIdentity? store = map.StoreForPrefix(hit.StorePrefix);
+                if (store != null)
                 {
-                    hit.StoreDisplayName = outlookName;
+                    hit.StoreDisplayName = store.DisplayName;
+                    hit.StoreEntryId = store.StoreEntryId;
                 }
             }
         }

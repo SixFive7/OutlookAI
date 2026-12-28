@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.Com;
 
@@ -9,7 +10,8 @@ namespace OutlookAI.Core.Services
     /// Short-lived cache for freshness gap-sweep results (D34): since the sweep is
     /// ALWAYS on (the fast/fresh mode split was dropped), rapid-fire iterative searches
     /// would otherwise pay a COM sweep per call. Entries are keyed on the sweep window
-    /// base (the index frontier minus the safety margin) plus the store scope plus the
+    /// base (the index frontier minus the safety margin) plus the store scope (the store's
+    /// entry id everywhere here: two stores can carry one name) plus the
     /// SWEPT FOLDER SET, so a cached sweep is reused only while the frontier has not
     /// advanced and only for a request whose coverage it actually satisfies; entries
     /// expire after <see cref="DefaultTimeToLive"/> (~10 s, T1-pinned). Swept items are
@@ -139,8 +141,8 @@ namespace OutlookAI.Core.Services
         /// Looks up a reusable sweep for a request. Reuse requires: entry younger than
         /// the TTL, the SAME window base (a frontier advance invalidates - the index
         /// ingested something, so re-sweeping keeps the cache honest), the SAME folder
-        /// scope, and a compatible store scope: the exact store entry, or the all-stores
-        /// entry (whose items the caller filters down by store display name - sound only
+        /// scope, and a compatible store scope: the exact store entry, or an all-stores
+        /// entry that reached this store (whose items the caller filters down by store - sound only
         /// because every store gets the identical default folder set).
         /// <para>
         /// "The same window" now means the same window PER STORE
@@ -180,12 +182,14 @@ namespace OutlookAI.Core.Services
                 //
                 // A store-scoped request has ONE window - its own store's - so the entry is
                 // usable when it swept that store from the same instant, whatever windows it
-                // used for the others.
-                if (store != null && folder == null
+                // used for the others. A sweep that ran out of time, or met a store whose id did
+                // not read, says nothing of a store it does not list.
+                if (store != null && store.Length > 0 && folder == null
                     && _entries.TryGetValue(KeyFor(null, null, includeSubfolders), out CachedSweep? broad)
                     && broad != null
                     && IsFresh(broad, nowUtc)
-                    && broad.WindowFor(store) == baseGapStartUtc)
+                    && broad.WindowFor(store) == baseGapStartUtc
+                    && broad.Result.PerStore.Any(s => string.Equals(s.StoreEntryId, store, StringComparison.OrdinalIgnoreCase)))
                 {
                     cached = broad;
                     return true;
@@ -236,15 +240,15 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Cache key: store scope + folder scope + subtree flag. The unit separator cannot
-        /// occur in a store display name or a folder path, so the parts can never blur
-        /// into each other (a store literally named "x/y" must not collide with store "x",
-        /// folder "y"). The flag belongs in the key because a SHALLOW sweep must never
+        /// occur in a store's id or a folder's, so the parts can never blur
+        /// into each other. The flag belongs in the key because a SHALLOW sweep must never
         /// answer a RECURSIVE query - it would report one folder of coverage as a whole
         /// subtree's worth (v3.MD constraint C6).
         /// </summary>
         private static string KeyFor(string? store, string? folder, bool includeSubfolders)
         {
-            return (store ?? string.Empty) + "\u001F" + (folder ?? string.Empty)
+            // Every store is not the same as a store whose id did not read, which is empty and is swept by nothing.
+            return (store ?? "*") + "\u001F" + (folder ?? string.Empty)
                 + "\u001F" + (includeSubfolders ? "1" : "0");
         }
 
@@ -308,7 +312,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// A private, case-insensitive copy: the caller's map may be mutated after the call,
-        /// and store display names are matched case-insensitively wherever they are compared.
+        /// and store ids are matched case-insensitively wherever they are compared.
         /// </summary>
         private static IReadOnlyDictionary<string, DateTime> Freeze(IReadOnlyDictionary<string, DateTime>? source)
         {

@@ -131,7 +131,7 @@ public sealed class UnopenedStoreReportingTests
         Assert.Equal(4, all.FoldersSkipped);
 
         SweepInfo alice = new SweepInfo();
-        MailService.ApplySweepCounters(alice, sweep, AliceMailbox.Store);
+        MailService.ApplySweepCounters(alice, sweep.ById(), SweepResults.IdOf(AliceMailbox.Store));
         Assert.Null(alice.StoresUnopened);
         Assert.Equal(0, alice.FoldersSkipped);
 

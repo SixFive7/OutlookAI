@@ -1807,12 +1807,9 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// One store's share of a sweep's folder counters.
     /// <para>
-    /// The swept-folder LIST has always been attributable (its entries are
-    /// <c>store/path</c>), the counters were not - and a cached all-stores sweep may serve
-    /// a store-scoped search (SweepCache), which then reported another store's unreadable
-    /// folder as this search's coverage gap. Since those counters drive the coverage codes
-    /// they also drive <c>degraded</c>, the one field the search tool tells an agent to
-    /// relay, so the mis-attribution was visible to the user.
+    /// A cached all-stores sweep may serve a store-scoped search (SweepCache), which then reads
+    /// the entry of its own store and no other's. It is found by the store's entry id: two
+    /// stores can carry one name, and the names in the lists here are for showing only.
     /// </para>
     /// </summary>
     public sealed class ComStoreSweepCounters
@@ -1824,8 +1821,16 @@ namespace OutlookAI.Core.Com
             int foldersSkipped,
             int foldersFailed,
             int foldersAbsent,
-            int rowsUnreadable = 0)
+            int rowsUnreadable = 0,
+            string? storeEntryId = null,
+            IReadOnlyList<string>? sweptFolders = null,
+            IReadOnlyList<string>? itemCappedFolders = null,
+            IReadOnlyList<string>? itemCappedFoldersUnsorted = null)
         {
+            StoreEntryId = storeEntryId;
+            SweptFolders = sweptFolders ?? Array.Empty<string>();
+            ItemCappedFolders = itemCappedFolders ?? Array.Empty<string>();
+            ItemCappedFoldersUnsorted = itemCappedFoldersUnsorted ?? Array.Empty<string>();
             StoreDisplayName = storeDisplayName;
             FoldersSwept = foldersSwept;
             FoldersSkipped = foldersSkipped;
@@ -1834,8 +1839,20 @@ namespace OutlookAI.Core.Com
             RowsUnreadable = rowsUnreadable;
         }
 
-        /// <summary>The store these counters belong to.</summary>
+        /// <summary>The name of the store these counters belong to.</summary>
         public string StoreDisplayName { get; }
+
+        /// <summary>That store's entry id; empty when it did not read, and then the store answers no store-scoped search.</summary>
+        public string? StoreEntryId { get; }
+
+        /// <summary>This store's part of <see cref="ComSweepResult.SweptFolders"/>.</summary>
+        public IReadOnlyList<string> SweptFolders { get; }
+
+        /// <summary>This store's part of <see cref="ComSweepResult.ItemCappedFolders"/>.</summary>
+        public IReadOnlyList<string> ItemCappedFolders { get; }
+
+        /// <summary>This store's part of <see cref="ComSweepResult.ItemCappedFoldersUnsorted"/>.</summary>
+        public IReadOnlyList<string> ItemCappedFoldersUnsorted { get; }
 
         /// <summary>Folders of this store that were swept.</summary>
         public int FoldersSwept { get; }

@@ -150,8 +150,8 @@ public sealed class SweepCacheKeyTests
         service.Search(Unscoped());
 
         IReadOnlyDictionary<string, DateTime> perStore = Assert.Single(session.PerStoreArguments)!;
-        Assert.Equal(Frontier - SafetyMargin, perStore[IndexedStore]);
-        Assert.False(perStore.ContainsKey(PstStore));
+        Assert.Equal(Frontier - SafetyMargin, perStore["store-alice"]);
+        Assert.Single(perStore);
     }
 
     [Fact]
@@ -282,8 +282,8 @@ public sealed class SweepCacheKeyTests
             ProfileStores,
             script: standIn => standIn.Answering(
                 nameof(IOutlookSession.SweepFoldersNewerThan),
-                // Arguments 0 and 6 are sinceUtc and perStoreSinceUtc; see IOutlookSession.SweepFoldersNewerThan.
-                args => Sweep((DateTime)args![0]!, args[6] as IReadOnlyDictionary<string, DateTime>)));
+                // Arguments 0 and 5 are sinceUtc and perStoreSinceUtc; see IOutlookSession.SweepFoldersNewerThan.
+                args => Sweep((DateTime)args![0]!, args[5] as IReadOnlyDictionary<string, DateTime>)));
 
         private ComSweepResult Sweep(DateTime sinceUtc, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc)
         {
@@ -297,8 +297,8 @@ public sealed class SweepCacheKeyTests
                 sweptFolders: new[] { IndexedStore + "/Inbox", PstStore + "/Inbox" },
                 perStore: new[]
                 {
-                    new ComStoreSweepCounters(IndexedStore, 4, 0, 0, 0),
-                    new ComStoreSweepCounters(PstStore, 4, 0, 0, 0),
+                    new ComStoreSweepCounters(IndexedStore, 4, 0, 0, 0, storeEntryId: "store-alice"),
+                    new ComStoreSweepCounters(PstStore, 4, 0, 0, 0, storeEntryId: "store-pst"),
                 });
         }
 

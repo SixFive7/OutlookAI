@@ -110,7 +110,7 @@ public sealed class LiveSearchWordsTests
             _output.WriteLine($"found by its file name on arrival, source {atOnce.Hits.First(hit => hit.Subject == subject).Source}");
 
             ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
-                sentUtc.AddMinutes(-2), perFolderCap: 100, includeBodies: true, onlyStoreDisplayName: Hub);
+                sentUtc.AddMinutes(-2), perFolderCap: 100, includeBodies: true, onlyStoreEntryId: LiveIds.StoreIdOf(_fixture.VerifySession, Hub));
             ComMailBrief item = sweep.Items.First(mail => mail.Subject == subject && mail.FolderKind == "inbox");
             AssertItsFieldsWereRead(item, hasAnotherFrom);
             WaitForTheIndex(subject);
@@ -246,7 +246,7 @@ public sealed class LiveSearchWordsTests
         {
             Stopwatch clock = Stopwatch.StartNew();
             ComSweepResult sweep = _fixture.VerifySession.SweepFoldersNewerThan(
-                new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), MailService.SweepPerFolderCap, includeBodies: everything, onlyStoreDisplayName: Hub);
+                new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), MailService.SweepPerFolderCap, includeBodies: everything, onlyStoreEntryId: LiveIds.StoreIdOf(_fixture.VerifySession, Hub));
             int notWhole = sweep.Items.Count(mail => mail.SearchFields is { } fields
                 && !(fields.OthersComplete && fields.AttachmentsComplete && (fields.RecipientsComplete || fields.RecipientNames.Count > OutlookComSession.MostRecipientsRead)));
             return (sweep.Items.Count, notWhole, clock.ElapsedMilliseconds);

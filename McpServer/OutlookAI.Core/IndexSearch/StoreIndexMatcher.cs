@@ -347,25 +347,14 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The Outlook store name for an index store prefix, or null when no store was tied to it.
-        /// What turns an index hit's URL back into the name a caller passes as <c>store</c>.
+        /// The Outlook store an index store prefix belongs to, or null when no store was tied to it.
+        /// What turns an index hit's URL back into a mailbox of the profile.
         /// </summary>
-        public string? StoreNameForPrefix(string? storePrefix)
+        public StoreIndexIdentity? StoreForPrefix(string? storePrefix)
         {
-            if (string.IsNullOrEmpty(storePrefix))
-            {
-                return null;
-            }
-
-            foreach (StoreIndexMatch m in Stores)
-            {
-                if (m.Root != null && string.Equals(m.Root.StorePrefix, storePrefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    return m.Store.DisplayName;
-                }
-            }
-
-            return null;
+            return string.IsNullOrEmpty(storePrefix)
+                ? null
+                : Stores.FirstOrDefault(m => m.Root != null && string.Equals(m.Root.StorePrefix, storePrefix, StringComparison.OrdinalIgnoreCase))?.Store;
         }
     }
 

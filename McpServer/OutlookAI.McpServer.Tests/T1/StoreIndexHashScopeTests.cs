@@ -372,7 +372,7 @@ public sealed class StoreIndexHashScopeTests
         // gave last is still the right input: a store's id and own name do not change while it is
         // attached. Without it the map could not be rebuilt, and the PST would fall to the name rule.
         var index = new StubIndexClient(new[] { DecoyRoot, IdentityOwnRoot }, IdentityOwnRoot, DecoyRoot);
-        var gateway = new DirectGateway(StandInSession.Create(new[] { Identity }, Sweep));
+        var gateway = new DirectGateway(StandInSession.Create(new[] { Identity }, only => Sweep(only, new[] { Identity })));
         using MailService service = new MailService(gateway, null, index);
         service.Search(Request("identity@vm.invalid"));
 
@@ -424,10 +424,10 @@ public sealed class StoreIndexHashScopeTests
 
     private static MailService Service(StubIndexClient index, params ComStoreDetail[] stores)
     {
-        return new MailService(new DirectGateway(StandInSession.Create(stores, Sweep)), null, index);
+        return new MailService(new DirectGateway(StandInSession.Create(stores, only => Sweep(only, stores))), null, index);
     }
 
-    private static ComSweepResult Sweep(string? onlyStore)
+    private static ComSweepResult Sweep(string? onlyStore, IReadOnlyList<ComStoreDetail> stores)
     {
         string store = onlyStore ?? "identity@vm.invalid";
         return new ComSweepResult(
@@ -436,7 +436,7 @@ public sealed class StoreIndexHashScopeTests
                 new ComMailBrief(
                     entryId: "AA" + store.Length.ToString(CultureInfo.InvariantCulture),
                     storeDisplayName: store,
-                    storeId: "live-store",
+                    storeId: stores.FirstOrDefault(s => s.DisplayName == store)?.StoreId,
                     folderName: "Inbox",
                     folderKind: "inbox",
                     subject: "a test mail swept from " + store,

@@ -79,9 +79,11 @@ internal class StandInSession : DispatchProxy
             case nameof(IOutlookSession.TryDescribeFolder):
                 return TestFolders.Describe(args);
 
-            // Argument 3 is onlyStoreDisplayName; see IOutlookSession.SweepFoldersNewerThan.
+            // Argument 3 is onlyStoreEntryId; see IOutlookSession.SweepFoldersNewerThan. The scripts name a store by its name.
             case nameof(IOutlookSession.SweepFoldersNewerThan):
-                return _sweep(args?[3] as string);
+                string? only = args?[3] as string;
+                return _sweep(only == null ? null : _stores.FirstOrDefault(s => s.StoreId == only)?.DisplayName ?? only)
+                    .ById(name => _stores.FirstOrDefault(s => s.DisplayName == name)?.StoreId);
 
             default:
                 throw new NotSupportedException(

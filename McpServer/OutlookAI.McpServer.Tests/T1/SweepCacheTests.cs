@@ -93,6 +93,23 @@ public sealed class SweepCacheTests
     }
 
     [Fact]
+    public void AllStoresEntry_DoesNotServeAStoreItDidNotReach()
+    {
+        // The sweep ran out of time before that store, or the store gave no id: its new mail was not looked for, and one
+        // sweep of that store alone may well reach it.
+        SweepCache cache = new();
+        cache.Store(Frontier, store: null, folder: null, Shallow, MakeResult(2), elapsedMs: 80, Now);
+
+        Assert.False(cache.TryGet(Frontier, store: "not-reached@example.com", folder: null, Shallow, Now.AddSeconds(1), out _));
+
+        // A store whose id did not read is not "all stores", in either direction.
+        Assert.False(cache.TryGet(Frontier, store: string.Empty, folder: null, Shallow, Now.AddSeconds(1), out _));
+        SweepCache nameless = new();
+        nameless.Store(Frontier, store: string.Empty, folder: null, Shallow, MakeResult(0), elapsedMs: 80, Now);
+        Assert.False(nameless.TryGet(Frontier, store: null, folder: null, Shallow, Now.AddSeconds(1), out _));
+    }
+
+    [Fact]
     public void AllStoresEntry_ServesAStoreScopedRequest_OnlyWhenTheWindowIsTheSame()
     {
         // Why the key needed no change when the staleness frontier became scope-aware.
@@ -366,6 +383,10 @@ public sealed class SweepCacheTests
         Assert.False(cache.TryGet(Frontier.AddHours(-9), "bob@example.com", "Inbox", Recursive, Now.AddSeconds(1), out _));
     }
 
+    /// <summary>The stores a sweep of every store reached here, by the ids these tests give them.</summary>
+    private static readonly string[] Reached =
+        { "someone@example.com", "quiet@example.com", "busy@example.com", "alice@example.com", "bob@example.com", "Archive Old.pst" };
+
     private static ComSweepResult MakeResult(int items)
     {
         var list = new List<ComMailBrief>(items);
@@ -390,6 +411,6 @@ public sealed class SweepCacheTests
         return new ComSweepResult(list, foldersSwept: 2, foldersSkipped: 0, sweptFolders: new[]
         {
             "someone@example.com/Inbox", "someone@example.com/Sent Items",
-        });
+        }, perStore: Reached.Select(id => new ComStoreSweepCounters("a store", 2, 0, 0, 0, storeEntryId: id)).ToList());
     }
 }

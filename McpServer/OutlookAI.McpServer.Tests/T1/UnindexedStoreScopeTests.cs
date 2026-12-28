@@ -321,7 +321,7 @@ public sealed class UnindexedStoreScopeTests
                 new ComMailBrief(
                     entryId: "AA" + store.Length.ToString(CultureInfo.InvariantCulture),
                     storeDisplayName: store,
-                    storeId: "store-pst",
+                    storeId: store == PstStore ? "store-pst" : "store-alice",
                     folderName: "Inbox",
                     folderKind: "inbox",
                     subject: "a test mail swept from " + store,
