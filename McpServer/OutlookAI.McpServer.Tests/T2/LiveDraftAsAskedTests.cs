@@ -256,6 +256,10 @@ public sealed class LiveDraftAsAskedTests
                     + "<p class=MsoNormal><a name=\"_MailAutoSig\"><span style='mso-no-proof:yes'>" + quoted[1] + "</span></a></p>"
                     + "<p class=MsoNormal><a name=\"_MailOriginal\">" + quoted[2] + "</a></p>"
                     + "<p class=MsoNormal><span style='mso-bookmark:_MailOriginal'>" + quoted[3] + "</span></p></div></body></html>");
+            string arrived = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, source);
+            Assert.True(
+                arrived.Contains("_MailAutoSig", StringComparison.Ordinal) && arrived.Contains("_MailOriginal", StringComparison.Ordinal),
+                "the mail arrived without Outlook's marks, so nothing here was about them");
             foreach (string kind in new[] { "reply", "forward" })
             {
                 foreach (string? name in new[] { signature.Name, "none" })
@@ -287,6 +291,39 @@ public sealed class LiveDraftAsAskedTests
         }
 
         signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
+    /// A reply that was started on a phone, in a browser or in another mail program has that program's mark on the quoted
+    /// mail and none of Outlook's, and Word shows nothing of it: a new text is refused, and the draft stays as it is.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AReplyStartedInAnotherMailProgram_KeepsTheMailItQuotes()
+    {
+        try
+        {
+            Windowed();
+            foreach (string mark in new[] { "<div id=\"divRplyFwdMsg\" dir=\"ltr\">", "<div class=\"gmail_quote\">", "<blockquote type=\"cite\">" })
+            {
+                string subject = LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "elsewhere");
+                string draft = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(Hub, subject, "Mijn antwoord.", Array.Empty<string>());
+                LiveOutlookTestMailer.SetDraftHtmlBody(
+                    Hub, draft, _fixture.RunMarker, "<html><body><div>Mijn antwoord.</div>" + mark + "<p>" + QuoteToken + "</p></body></html>");
+                Exception refused = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(draft, body: "Herzien", display: false));
+                _output.WriteLine(mark + " " + refused.GetType().Name + ": " + refused.Message);
+                Assert.Contains(DraftPart.Quote, refused.Message, StringComparison.Ordinal);
+                string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft);
+                AssertHasInOrder(mark, html, new[] { "Mijn antwoord.", QuoteToken });
+                Assert.Equal(new[] { "importance" }, Service.UpdateDraft(draft, importance: "high", display: false).Changed);
+            }
+        }
+        finally
+        {
+            CleanUp();
+        }
     }
 
     /// <summary>

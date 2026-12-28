@@ -7252,6 +7252,7 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     can be read and not changed - leaves that window open with what was typed there.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
+  * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.
   * 18 calls with a person typing in Outlook's own window, a key every 40 ms: every draft goes to whom it was asked for,
     with none of the keys in its text.
 * `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
