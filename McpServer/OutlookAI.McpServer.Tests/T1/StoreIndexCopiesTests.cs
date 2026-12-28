@@ -142,50 +142,42 @@ public sealed class StoreIndexCopiesTests
     {
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox() }, new[] { OldCopy, LiveCopy });
 
-        string search = MailService.DescribeStoreCopiesLeftOut(map.CopiesLeftOut, forHealth: false);
-        Assert.StartsWith("Left out of this search:", search, StringComparison.Ordinal);
-        Assert.Contains("'alice@example.invalid' is searched through " + LiveCopy.StoreSegment, search, StringComparison.Ordinal);
-        Assert.Contains(OldCopy.StoreSegment + " left out", search, StringComparison.Ordinal);
-        Assert.Contains("outlook_health lists them per store under storeCopies", search, StringComparison.Ordinal);
+        string health = MailService.DescribeStoreCopiesLeftOut(map.CopiesLeftOut);
 
-        string health = MailService.DescribeStoreCopiesLeftOut(map.CopiesLeftOut, forHealth: true);
-        Assert.StartsWith("Unscoped searches leave out", health, StringComparison.Ordinal);
-        Assert.DoesNotContain("outlook_health", health, StringComparison.Ordinal);
+        Assert.StartsWith("Searches leave out", health, StringComparison.Ordinal);
+        Assert.Contains("'alice@example.invalid' is searched through " + LiveCopy.StoreSegment, health, StringComparison.Ordinal);
+        Assert.Contains(OldCopy.StoreSegment + " left out", health, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheWordsSearched_SayNothingTellsWhichIsLive_AndWhatResultsCanThenHold()
+    public void TheWordsInDoubt_SayNothingTellsWhichIsTheMailboxesOwn_AndThatASearchIsRefused()
     {
+        // Such a search used to read every one of them, and could give mail that is gone, or one mail twice.
         StoreScopeInfo a = IndexRoot("bob@example.invalid", 0x2468ACE0);
         StoreScopeInfo b = IndexRoot("bob@example.invalid", 0x13579BDF);
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("bob@example.invalid", "0E0F1011") }, new[] { a, b });
 
-        string search = MailService.DescribeStoreCopiesSearched(map.CopiesSearched, forHealth: false);
-        Assert.StartsWith("This search read every index store", search, StringComparison.Ordinal);
-        Assert.Contains("'bob@example.invalid': " + a.StoreSegment + ", " + b.StoreSegment + ", none tied to it", search, StringComparison.Ordinal);
-        Assert.Contains("mail moved or deleted since, or the same mail twice", search, StringComparison.Ordinal);
+        string health = MailService.DescribeStoreCopiesInDoubt(map.CopiesSearched);
 
-        string health = MailService.DescribeStoreCopiesSearched(map.CopiesSearched, forHealth: true);
-        Assert.Contains("a search scoped to such a store is refused", health, StringComparison.Ordinal);
+        Assert.Contains("'bob@example.invalid': " + a.StoreSegment + ", " + b.StoreSegment + ", none tied to it", health, StringComparison.Ordinal);
+        Assert.Contains("is refused while it holds mail", health, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheFields_CapAtTheStoreListCap_AndTravelUnderTheirWireNames()
     {
-        List<StoreScopeInfo> roots = Enumerable.Range(0, MailService.UnindexedStoreListCap + 3)
+        List<StoreScopeInfo> roots = Enumerable.Range(0, MailService.SweptFolderListCap + 3)
             .Select(i => IndexRoot("carol@example.invalid", (uint)(0x1000 + i)))
             .ToList();
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("carol@example.invalid", "0E0F1011") }, roots);
 
         IReadOnlyList<string>? segments = MailService.CopySegments(map.CopiesSearched);
-        Assert.Equal(MailService.UnindexedStoreListCap, segments!.Count);
+        Assert.Equal(MailService.SweptFolderListCap, segments!.Count);
         Assert.Null(MailService.CopySegments(Array.Empty<StoreIndexCopies>()));
 
         string index = JsonSerializer.Serialize(
-            new IndexTierInfo { StoreCopiesLeftOut = new[] { "x($1)" }, StoreCopiesSearched = new[] { "y($2)" } },
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            new IndexTierInfo { StoreCopiesLeftOut = new[] { "x($1)" } }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Contains("\"storeCopiesLeftOut\":[\"x($1)\"]", index, StringComparison.Ordinal);
-        Assert.Contains("\"storeCopiesSearched\":[\"y($2)\"]", index, StringComparison.Ordinal);
 
         string row = JsonSerializer.Serialize(
             new StoreStaleness { Store = "s", StoreCopies = new[] { "x($1)" }, StoreCopiesLeftOut = true },

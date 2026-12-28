@@ -196,9 +196,9 @@
   T12 (the live tier's helpers, audit lines and tool-surface readers, with the test tags and the
   mailer's tag checks, the drafting stream's two checks and the signature stream's tagged subject,
   added since, among them; a stream adding another folds it when it lands) and T05
-  (the sweep and scan suites' one-mailbox profile, `AliceMailbox`, and the thread suites' walks,
-  `ThreadWalks`; the six thread, unindexed-store and folder-walk suites take that mailbox's SID,
-  prefix and frontier from it too, under the names they give them beside stores of their own).
+  (the sweep and scan suites' one-mailbox profile, `AliceMailbox`; the suites that search or read a
+  thread stand on `SearchWorld` since question 260, one profile with its mails, its index and Outlook's
+  numbers).
   PowerShell, into `Testbed/guest/ScriptHelpers.ps1` (decision 215 (a)), held there by
   check-powershell-51 check 4: P01's `Invoke-NativeCommand` for all 17 of its copies, P09's
   `Format-Seconds`, the build-VM runner's copy of which rounded 119.6 s to "1 m 60 s", and the
@@ -247,9 +247,8 @@
   its mistakes. L11 stays as it is: `StressLines.cs` is one source the stress tool compiles and the
   tests link, so they recompute every line they expect from the code that wrote it without loading
   the tool's assembly. T06 is done: the setups it counted
-  are shared since T03 and T05 - no run of 15 identical lines is left between two T1 files - and the
-  two thread suites' three pairs of parallel tests assert through `ThreadWalks`, keeping their
-  names. T16 is done: the synthetic guest's values, which the settings template's tests and
+  are shared since T03 and T05 - no run of 15 identical lines is left between two T1 files.
+  T16 is done: the synthetic guest's values, which the settings template's tests and
   `Testbed/host/New-LiveTestSettings.ps1`'s self-test each wrote out, are one fixture,
   `Testbed/live-test-settings.synthetic.json`, held to the template's shape by
   check-testbed-references check 8. S5a is complete. In parallel: the PowerShell helpers (S7).
@@ -986,25 +985,19 @@
   neither of those** - one INDEXED mailbox plus one UNINDEXED data file, so that the profile-wide
   frontier probe succeeds while one store is still absent from the index catalog. That is the
   ordinary "Exchange account plus archive.pst" desktop, it is what T1
-  `UnindexedStoreReportingTests` models with a stand-in index client, and no machine to hand can
+  `SearchAnswerOrRefusalTests` models with a made-up profile, and no machine to hand can
   produce it live. What T1 cannot exercise is the real chain: a live `DiscoverStoreScopes` whose
   sample returns one store's prefixes and not the other's, and `StoreHasIndexRows` answering
   false against a real SystemIndex for a mounted PST.
 
   Mount a PST on a profile that already has an indexed account (or add an account to the VM), do
-  not add it to Indexing Options, then confirm READ-ONLY, with `search` only:
-  - a plain unscoped search names it in `sweep.storesWithoutIndex` with `no_index_frontier`
-    (this already worked - it is the regression guard);
-  - an unscoped search with `before` older than 7 days reports `sweep.notNeeded:true` **and**
-    `indexFrontierMissing:true`, `freshness:"partial"`, `degraded:true` - it used to say
-    `freshness:"live"` with nothing else;
-  - an attachment-only search reports `freshness:"index-only"` **and** `no_index_frontier`;
+  not add it to Indexing Options, then confirm READ-ONLY, with `search` only (question 260):
+  - a search over every mailbox is refused with `notInTheIndex`, or `leftOutOfWindowsSearch` where
+    Windows' settings leave Outlook out, and `refused.store` names the PST;
+  - the same with `before` older than 7 days, and with a query on attachments alone: neither answers;
+  - a search with the indexed account's `store_id` answers;
   - `outlook_health` shows the PST as `index.perStore[].inLocalIndex:false` with a problem line,
     while the indexed account still reports a frontier.
-
-  Also worth measuring on that profile: the cost of the one COM store-list read the three
-  no-sweep paths now pay (5-minute cached, so expected to be a pipe round trip), and whether
-  `StoreIndexProbeBudgetMs` (1.5 s) is ever the thing that cuts the probe short.
 
 - [ ] **An answer too big to frame: refused (done), but not yet prevented (open).** Found by the
   boundary audit on 2026-08-18. **The refusal and the measurement landed 2026-08-18; the four
@@ -1269,8 +1262,9 @@
     provokes it - a damaged profile entry, a data file that will not open, a store mid-removal are
     guesses. Worth trying: mount a PST, then rename or delete the file underneath Outlook while a
     session holds it. What to confirm read-only: the store appears in `list_folders` under
-    `(unnamed store N)` with `nameUnreadable: true`, an unscoped `search` reports
-    `sweep.storesUnnamed`, hits from it carry the label as their `store`, `outlook_health` lists it
+    `(unnamed store N)` with `nameUnreadable: true`, an unscoped `search` covers it or is refused
+    with that label as `refused.store`, hits from it carry the label as their `store`,
+    `outlook_health` lists it
     (via the same COM store list, so it should now reach `index.perStore[].inLocalIndex: false`),
     and `search(store: "(unnamed store N)")` is refused with the placeholder message rather than
     the typo one. **Also unverified in the real world:** whether a store that will not name itself
@@ -1286,43 +1280,10 @@
     shared mailbox. The dev profile has two delegate mailboxes indexing 11 and 23 folder paths, so
     the honest statement is that this flag has never fired on real data and cannot until the walk
     cap is reachable. The lowered-cap build covers it in the same pass: a delegate folder search
-    should then report `scope.folderNamesTruncated: true`, `degraded: true`, and the INCOMPLETE
-    SCOPE sentence.
+    is then refused with `foldersNotAllRead` (question 260).
 
   Read-only throughout - `list_folders`, `search`, `outlook_health`, `list_accounts`. No mailbox
   writes are needed for any of it.
-
-- [ ] **Verify the sweep's sort-failure detection against a live profile - the one half of H2 that T1 cannot reach.**
-  H2, G5, B2 and F3 of `Docs/completeness-gaps.md` were closed on 2026-08-18 and are pinned by T1
-  `SearchCoverageClaimTests` (20 tests driving the real `MailService` through a stand-in session
-  and index client, mutation-checked: five separate revert-one-line runs each fail exactly the
-  tests that own that line). Three of the four are settled by that, because the whole defect lived
-  above the COM call. H2 is not, and the gap is narrow and specific:
-
-  - **`SweepFolder`'s new `out bool sortApplied` is set inside the `catch` around
-    `Table.Sort`, and that catch has never been observed to fire on any machine here** - the
-    defect was found by reading the swallowed exception, not by hitting it. So the value the whole
-    row turns on is produced by a line no test executes. What IS pinned: the flag's journey across
-    the process boundary (`ComHostProtocolTests.ComSweepResult_CarriesTheUnsortedCappedFoldersAcrossTheWire`),
-    its per-store filtering in `ApplySweepCounters`, the code split, and both advice sentences.
-  - **What would provoke it is unknown.** `Table.Sort` needs the property present as a column, and
-    the code adds `urn:schemas:httpmail:datereceived` to `Columns` before sorting, so the ordinary
-    path cannot fail. Guesses worth trying, none verified: a folder whose `DefaultItemType` is mail
-    but whose contents are not, a folder on a store mid-reconnect, or a search folder. A cheaper
-    substitute is a temporary build that forces `sortApplied = false` and confirms the payload
-    end-to-end on the real profile.
-  - **What to confirm read-only**, once a folder can be made to both refuse the sort and exceed
-    `SweepPerFolderCap` (200 items in the freshness window - see the `EmptyIndexSweepWindow` row in
-    `Docs/magic-numbers.md` for how wide the window has to get): `sweep.itemCappedFolders` names the
-    folder, `sweep.itemCappedFoldersUnsorted` names it too, `sweep.coverageGaps` carries
-    `item_cap_unsorted` and NOT `item_cap`, and the advice contains the word ARBITRARY and neither
-    "newest-first" nor "OLDEST".
-
-  Also unmeasured, and cheap to settle on the dev profile while the above is open: how often the
-  G5 probes now run. The trigger widened from "the merged answer was empty" to "the index tier
-  returned no rows", which costs two TOP-1 statements per folder-scoped search that the index did
-  not answer. It was accepted on the standing rule that completeness outranks speed, so the number
-  is worth having rather than worth acting on.
 
 - [ ] **Add the second PST to the test VM - it is what makes the count tripwire mean anything
       there.** The tripwire exempts the hub store, so a machine whose only store IS the hub gives
@@ -1469,27 +1430,17 @@
         the default run until this change. Decide whether the live tier should force
         `allowStartingOutlook: false` for the T3 stdio tests, which would need a server-side
         switch it does not have.
-  - [ ] **Four T3 tests pass while asserting almost nothing on a machine with no Outlook**,
-        each by an early `return` that is documented where it sits. They are not new and none
-        is wrong, but together they are why "the CI tier is green" said less than it looked:
-        `OutlookAvailabilityLiveTests.SearchAlwaysAnswers_AndSaysWhetherItIsComplete` (returns
-        the moment `search` reports an error, which on an indexless machine is every run),
-        `...ATransientOutlookState_AnswersFastAndCarriesRetryGuidance` (returns when Outlook
-        is healthy, keeping only the timing assertion),
-        `ComHostSupervisionLiveTests.NoComHostSurvivesTheServer` (returns when no COM host was
-        spawned, keeping only the stdin-close assertion) and
+  - [ ] **One live T3 test still skips an assertion without a word**:
         `OutlookHealthLiveToolShapeTests.OutlookHealth_CarriesTheFreshnessBlock_WithOrWithoutAnIndex`
-        (skips the advice assertion when the index provider is unavailable). All four are now
-        `Category=Live`, so the question is what the VM run should assert INSTEAD of returning.
-        **The first three were decided and converted on 2026-10-03 (Q101)**: each return goes
-        through `T2/LivePopulationCoverage` - a refusal on `Production`, a `PROVED NOTHING:` line on
-        `Portable` - and the search test now fails on any error but an unreachable index, which it
-        recognises by `outlook_health`'s own `index.provider` verdict. **The fourth is still as
-        described**, and is the one left in this entry. Worth knowing before the next Production run:
-        the transient-state test can only exercise its check while Outlook is starting, hung or
-        unavailable, so on a workstation with a healthy Outlook it now FAILS by design; the server's
-        `OUTLOOKAI_COMHOST_LIVENESS` override could make it force such a state instead, if that is
-        ever preferred to the Q57 answer.
+        skips the advice assertion when the index provider is unavailable. It is what is left of four
+        that returned early. Two were converted on 2026-10-03 (Q101): each return goes through
+        `T2/LivePopulationCoverage` - a refusal on `Production`, a `PROVED NOTHING:` line on
+        `Portable`. The search one, `SearchAnswersOrIsRefused_AndNeverAnythingElse` since question 260,
+        asserts an answer and a refusal both. Worth knowing before the next Production run:
+        `ATransientOutlookState_AnswersFastAndCarriesRetryGuidance` can only exercise its check while
+        Outlook is starting, hung or unavailable, so on a machine with a healthy Outlook it FAILS there
+        by design; the server's `OUTLOOKAI_COMHOST_LIVENESS` override could make it force such a state
+        instead, if that is ever preferred to the Q57 answer.
   - [ ] **The pin reads tool NAMES, not arguments.** `search`, `read`, `thread`, the draft
         tools, `move_mail` and the show-me tools all have a refusal that fires before any COM
         work, which is what the protocol-only half of T3 is built on - so they cannot be

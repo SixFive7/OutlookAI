@@ -112,7 +112,7 @@ public sealed class LiveSearchCheckArrivalTests
     }
 
     private ComSweepResult Sweep(DateTime sinceUtc)
-        => _fixture.VerifySession.SweepFoldersNewerThan(sinceUtc, MailService.SweepPerFolderCap, includeBodies: false, onlyStoreDisplayName: Hub);
+        => _fixture.VerifySession.SweepFoldersNewerThan(sinceUtc, MailService.SweepPerFolderCap, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
 
     private static HashSet<string> InboxIds(ComSweepResult sweep)
         => sweep.Items.Where(m => m.FolderKind == "inbox").Select(m => m.EntryId).ToHashSet(StringComparer.Ordinal);

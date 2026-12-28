@@ -160,8 +160,7 @@ internal static class ReadOnlyProductApi
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
             + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
         ["OutlookAI.Core.Services.MailService.Dispose"] = "releases the gateway's COM session",
-        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep; its cache is in memory",
-        ["OutlookAI.Core.Services.MailService.ClearSweepCache"] = "empties the in-memory sweep cache",
+        ["OutlookAI.Core.Services.MailService.Search"] = "the search tool: index query plus a read-only sweep",
         ["OutlookAI.Core.Services.MailService.Read"] = "the read tool: reads one item; reads UnRead and never sets it",
         ["OutlookAI.Core.Services.MailService.Thread"] = "the thread tool: reads a conversation",
         ["OutlookAI.Core.Services.MailService.ListAccounts"] = "the list_accounts tool: reads the profile's accounts and stores",

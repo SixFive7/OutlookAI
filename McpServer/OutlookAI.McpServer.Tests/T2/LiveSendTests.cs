@@ -370,7 +370,7 @@ public sealed class LiveSendTests
             sentUtc.AddMinutes(-LiveInboxArrival.WindowLeadMinutes),
             perFolderCap: 100,
             includeBodies: false,
-            onlyStoreDisplayName: Hub);
+            onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
         return sweep.Items.Count(i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
     }
 

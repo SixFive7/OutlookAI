@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// D39 T3 live acceptance: move_mail and archive_mail over REAL stdio MCP against the
 /// built server exe with golden-shape asserts - a seed is found via the wire search
-/// (hit-id flow), moved into the tagged test folder (create_folder path), then
+/// (hit-id flow; by its EntryID where the index does not hold the hub), moved into the tagged test folder (create_folder path), then
 /// archived via its newEntryId; camelCase result fields, advice, and archiveFolders
 /// are pinned on the wire. HUB ONLY (S2); everything is deleted via the allowlist
 /// helpers with zero-remaining asserts (items and the test folder).
@@ -19,12 +19,6 @@ namespace OutlookAI.McpServer.Tests.T3;
 [Trait("Category", "Live")]
 public sealed class MoveArchiveLiveMcpToolTests
 {
-    /// <summary>
-    /// How long the seed may take to become visible over stdio. Covers a real mail round
-    /// trip plus the ~10 s sweep cache TTL, which can delay an arrival during rapid polling.
-    /// </summary>
-    private const int SeedVisibleSeconds = 180;
-
     private readonly LiveMoveArchiveFixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -48,44 +42,12 @@ public sealed class MoveArchiveLiveMcpToolTests
         string seedSubject = _fixture.TaggedSubject("t3 move seed");
         try
         {
-            LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 D39 seed body " + Marker, null);
+            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 D39 seed body " + Marker, null);
+            ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
 
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(8));
 
-            // Find the seed over stdio (hit-id flow; the freshness sweep catches
-            // pre-index arrivals, the cache TTL is absorbed by the deadline).
-            string? hitId = null;
-            LiveWaitBudget wait = LiveWaitBudget.OfSeconds(SeedVisibleSeconds);
-            int polls = 0;
-            while (hitId == null && wait.HasTimeLeft)
-            {
-                // A local sink delivers only when Outlook is asked to fetch (2026-10-03).
-                LiveInboxArrival.NudgeIfDue(polls++);
-                JsonElement search = await client.CallToolAsync("search", new
-                {
-                    query = Marker,
-                    store_id = WireIds.StoreId(Hub),
-                    include_attachment_hits = false,
-                    top = 25,
-                });
-                foreach (JsonElement hit in search.GetProperty("hits").EnumerateArray())
-                {
-                    bool isInbox = hit.TryGetProperty("folderKind", out JsonElement kind) && kind.GetString() == "inbox";
-                    bool subjectMatches = hit.TryGetProperty("subject", out JsonElement subj) && subj.GetString() == seedSubject;
-                    if (subjectMatches && (isInbox || !hit.TryGetProperty("folderKind", out _)))
-                    {
-                        hitId = hit.GetProperty("id").GetString();
-                        break;
-                    }
-                }
-
-                if (hitId == null)
-                {
-                    await Task.Delay(3000);
-                }
-            }
-
-            Assert.True(hitId != null, "seed mail not findable over stdio within 180 s");
+            string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
 
             // --- create_folder golden shape (Q134 (i)), then move_mail into it by its ID.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Folder, "create_folder");
@@ -118,9 +80,7 @@ public sealed class MoveArchiveLiveMcpToolTests
             Assert.True(movedItem.GetProperty("ok").GetBoolean());
             Assert.Equal(Hub, movedItem.GetProperty("store").GetString(), ignoreCase: true);
 
-            // The wire search may surface the Inbox OR the Sent copy of the self-send -
-            // either is a valid move source (Inbox-specific undo semantics are pinned in
-            // the T2 chain); what the wire shape guarantees is a non-empty undo address.
+            // What the wire shape guarantees is a non-empty undo address; undoing itself is pinned in the T2 chain.
             string fromFolder = movedItem.GetProperty("fromFolder").GetString()!;
             Assert.False(string.IsNullOrEmpty(fromFolder));
             Assert.False(string.IsNullOrEmpty(movedItem.GetProperty("fromFolderId").GetString()));
@@ -132,12 +92,13 @@ public sealed class MoveArchiveLiveMcpToolTests
             Assert.NotEqual(oldEntryId, newEntryId);
             _output.WriteLine("wire create_folder + move_mail ok: hit id flow, folder made by create_folder, moved by its ID, EntryID changed");
 
-            // The HIT ID keeps working after the move (refreshed to the new EntryID):
-            // read through it and confirm the item is intact.
-            JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 200 });
+            // The HIT ID keeps working after the move (refreshed to the new EntryID): read through it and confirm the
+            // item is intact. Without an index there was no hit, and the old EntryID names nothing any more.
+            bool byHit = LiveSearches.IndexHoldsTheHub(_fixture.Settings);
+            JsonElement read = await client.CallToolAsync("read", new { id = byHit ? hitId : newEntryId, max_body_chars = 200 });
             Assert.Equal(seedSubject, read.GetProperty("subject").GetString());
             Assert.Equal(newEntryId, read.GetProperty("entryId").GetString(), ignoreCase: true);
-            _output.WriteLine("hit id survived the move (cache refreshed to newEntryId)");
+            _output.WriteLine(byHit ? "hit id survived the move (cache refreshed to newEntryId)" : "no index here: the moved mail was read by its new EntryID");
 
             // --- archive_mail golden shape (EntryID flow). Whether the hub HAS an Archive folder
             // yet decides the createdFolders half of the shape (Q84): a PST hub - the test guests -

@@ -465,9 +465,9 @@ namespace OutlookAI.ComHost.Supervision
         /// for a full-budget request to succeed.
         /// </para>
         /// <para>
-        /// Crucially this makes SEARCH good rather than merely survivable: with the
-        /// breaker open the freshness sweep fails in microseconds, so search returns its
-        /// indexed results immediately with advice, instead of stalling two minutes first.
+        /// Crucially this makes SEARCH say at once what is wrong: with the breaker open its
+        /// questions to Outlook fail in microseconds, so it is refused immediately with the
+        /// reason, instead of stalling two minutes first.
         /// </para>
         /// </summary>
         internal static BreakerVerdict DecideBreaker(BreakerInput input)

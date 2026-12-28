@@ -7,7 +7,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>One mailbox that is left out of searches after the user's yes (question 270).</summary>
     public sealed class LeftOutMailbox
     {
-        /// <summary>Its store id as Outlook gives it, in hex: both entries of a mailbox Outlook lists twice carry it.</summary>
+        /// <summary>
+        /// Its store id as Outlook gives it, in hex: both entries of a mailbox Outlook lists twice carry it. For one that Outlook
+        /// does not open, which has none, what stands for it (<see cref="UnopenedMailbox.IdOf"/>).
+        /// </summary>
         public string StoreEntryId { get; set; } = string.Empty;
 
         /// <summary>Its name in Outlook when it was left out.</summary>

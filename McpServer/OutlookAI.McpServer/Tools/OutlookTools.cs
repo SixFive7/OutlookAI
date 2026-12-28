@@ -41,6 +41,9 @@ internal static class ServerRuntime
 
     internal static MailService Service => LazyService.Value;
 
+    /// <summary><see cref="MailService.SomebodyWaits"/>; null before the first tool that needs the service, which is not made for this.</summary>
+    internal static IDisposable? SomebodyWaits() => LazyService.IsValueCreated ? LazyService.Value.SomebodyWaits() : null;
+
     /// <summary>The COM-host gateway, for health reporting that must not go through the service layer.</summary>
     internal static RemoteComGateway Gateway => LazyGateway.Value;
 
@@ -199,8 +202,9 @@ public static partial class OutlookTools
         + "in any order and in different parts of it if need be: subject, body, sender, recipients, attachment names "
         + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
         + "voice does not. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
-        + "phrase of whole words. There are no operators and no from: or subject: prefixes: use the parameters, and "
-        + "for OR one search per alternative. Omit query to filter only by from / to, date and flags.\n\n"
+        + "phrase of whole words, and of whole numbers: \"2024\" does not find 20245. There are no operators and no from: "
+        + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, which "
+        + "shows the user a list in Outlook, does take them. Omit query to filter only by from / to, date and flags.\n\n"
         + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
         + "answer is complete, an empty one too. Mail that came in just now is read from Outlook, which is started when "
         + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
@@ -211,13 +215,14 @@ public static partial class OutlookTools
         + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
     public static async Task<CallToolResult> Search(
         [Description("The words to look for, all of them required, each the beginning of a word anywhere in the mail (see "
-            + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words. A file name, an "
-            + "e-mail address or a number can be given as it is. OR, NOT, a leading minus and prefixes such as from: are "
-            + "refused. Omit it to filter by sender, date or flags only.")]
+            + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words; put a number in "
+            + "quotes to find that number and no longer one. A file name, an e-mail address or a number can be given as it "
+            + "is. OR, NOT, a leading minus and prefixes such as from: are refused, and the refusal says what to do instead. "
+            + "Omit it to filter by sender, date or flags only.")]
         string? query = null,
         [Description("Where the words of query have to be: everywhere (default: subject, body, sender, recipients, "
-            + "attachment names and text, categories), subject, or body (with attachment text). Narrow it when a word "
-            + "is noisy elsewhere.")]
+            + "attachment names and text, categories), subject (of mails, not names of attachments), or body (with "
+            + "attachment text). Narrow it when a word is noisy elsewhere.")]
         string? search_in = null,
         [Description("The store to search, by its storeId - from list_accounts (also shown by list_folders, "
             + "find_folder and every search hit). " + StoreIdRule + " Omit for all stores. The scope is honoured "
@@ -231,21 +236,22 @@ public static partial class OutlookTools
             + "is refused.")] string? folder_id = null,
         [Description("Whether folder_id covers its subfolders. Default true. Set false to search that one folder only.")]
         bool include_subfolders = true,
-        [Description("Sender filter: words of the name, or the address whole or from its beginning, read like those of "
-            + "query. Who sent a mail on another's behalf counts too.")] string? from = null,
-        [Description("Recipient filter (To, Cc and Bcc): words of a name, or an address whole or from its beginning, read "
-            + "like those of query.")] string? to = null,
+        [Description("Sender filter: words of the name, the address whole or from its beginning, or a domain "
+            + "(example.com), read like the words of query. Who sent a mail on another's behalf counts too.")] string? from = null,
+        [Description("Recipient filter (To, Cc and Bcc): words of a name, an address whole or from its beginning, or a "
+            + "domain (example.com), read like the words of query.")] string? to = null,
         [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
         [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,
         [Description("Filter on attachment presence.")] bool? has_attachments = null,
         [Description("Include attachment-CONTENT matches. The index reads EVERY attachment type - documents, "
             + "images, embedded messages, calendar invites, media - and those matches come back as separate hits "
-            + "with isAttachmentHit=true (read on such a hit opens the parent mail). Default true. Setting it "
+            + "with isAttachmentHit=true (read on such a hit opens the parent mail). A mail found by its attachment can so "
+            + "come twice, as itself and as the attachment, and take two places of top. Default true. Setting it "
             + "false drops only those hits. The text inside an attachment of a mail that came in just now is not "
             + "searched yet; advice says so.")]
         bool include_attachment_hits = true,
-        [Description("Max hits (1-100, default 25). Keep small - iterate instead. truncated=true in the response "
+        [Description("Max hits (1-100, default 25), attachment hits counted in. Keep small - iterate instead. truncated=true in the response "
             + "means more matches exist beyond top: narrow with store_id/folder_id/from/after rather than raising it.")]
         int top = 25,
         [Description("Snippet length per hit (0-1000, default 200; 0 = no snippets).")] int snippet_chars = 200,
@@ -279,8 +285,9 @@ public static partial class OutlookTools
         + "lookup keys - pass BOTH when available: conversation_id is the fast index path (every search hit already carries it), "
         + "and id has Outlook itself read the conversation in the mailbox that mail stands in - COM cannot look up a "
         + "conversation by id string, it needs a mail to start from. With id, thread also answers while Windows Search is "
-        + "still taking in mail of that mailbox.\n\n"
+        + "still taking in mail of that mailbox. New mail in every mailbox is read from Outlook, as in a search.\n\n"
         + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete. "
+        + "Only of mail still waiting in the Outbox it can be unknown whether it belongs here: advice says so then, and you pass that on. "
         + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
         + "then. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
         + "notSearched names mailboxes the user left out of searches: say so with the answer. Members are oldest-first; "
@@ -288,7 +295,7 @@ public static partial class OutlookTools
     public static async Task<CallToolResult> Thread(
         [Description("ConversationId from a search hit or read result - the fast index path. Pass when you have it.")] string? conversation_id = null,
         [Description("Hit id (e.g. h12) or EntryID of any mail in the conversation. Pass it whenever you have one: without it thread is refused more often, because only the index can answer then.")] string? id = null,
-        [Description("storeId (from list_accounts, or the hit's own storeId) to have the index asked about that mailbox alone. Leave it out for the whole conversation: with it, mails in other mailboxes are not looked for, and scopeStore says so. It is also the way on when another mailbox makes thread refuse. A store that cannot be looked up widens the lookup to every mailbox and reports scopeWidened:true; a value that is not a store ID - a name - is refused.")] string? store_id = null,
+        [Description("storeId (from list_accounts, or the hit's own storeId) to have the index asked about that mailbox alone. Leave it out for the whole conversation: with it, mails in other mailboxes are not looked for, and scopeStore says so. It is also the way on when another mailbox makes thread refuse. An ID Outlook has no mailbox for, and a name, are errors.")] string? store_id = null,
         [Description("Max thread members (default 50, max 200); the newest are kept.")] int top = 50,
         CancellationToken cancellationToken = default)
     {
@@ -398,8 +405,8 @@ public static partial class OutlookTools
     // an agent to call it and to read the answer. Everything that explained what a value
     // MEANS moved out to where the payload already states it: outlook.state carries the
     // liveness wording itself, problems spells out a hung Outlook, a COM host restart and
-    // its lastFailure, a stopped WSearch and an unwritable audit log, and advice carries the
-    // index-freshness guidance including that search covers a gap with its own sweep. Kept
+    // its lastFailure, a stopped WSearch and an unwritable audit log, and searchCheck says of
+    // each mailbox whether a search can answer. Kept
     // deliberately small because the client truncates descriptions at 2048 UTF-16 code units
     // silently and mid-sentence (measured 2026-08-18 against client 2.1.234); this one had
     // reached 80% of that, and a later insertion had already landed mid-sentence inside the
@@ -409,16 +416,16 @@ public static partial class OutlookTools
     // officeVersion follows that same rule and is why it is only NAMED here: the field costs
     // eight words in the coverage list plus four in the degradation list, and the sentence
     // explaining what an absent one implies lives in HealthReporting.NoOfficeVersionProblem,
-    // which the payload already carries whenever it applies. Measured 2026-12-28: 1658
+    // which the payload already carries whenever it applies. Measured 2026-12-28: 1776
     // units of the 2048 client cap.
     [McpServerTool(Name = "outlook_health")]
-    [Description("One-call, read-only health and freshness report covering everything this server depends on: Outlook "
+    [Description("One-call, read-only health report covering everything this server depends on: Outlook "
         + "itself (running, installed version, its Office registry major as officeVersion, probed COM session liveness, "
         + "reachable stores, whether it runs headless "
         + "- tray icon only, no window, which a normal Outlook launch promotes - and the state/responding pair Windows "
         + "itself answers for rather than a call attempt), the helper process this server drives Outlook through and "
-        + "can restart (comHost: state, pid, restartCount, lastFailure), index freshness globally and per store, the "
-        + "Windows Search (WSearch) service, audit-log writability, the OutlookAI tuning state incl. the effective UI "
+        + "can restart (comHost: state, pid, restartCount, lastFailure), whether the index holds every mail of each mailbox "
+        + "(searchCheck) and its newest mail in all and per store, the Windows Search (WSearch) service, audit-log writability, the OutlookAI tuning state incl. the effective UI "
         + "search backend, the add-in installer mutex, and the OutlookAI sessions attached to Outlook with the hidden "
         + "window drafts keep it running by and what will end Outlook (outlook.sessions).\n\n"
         + "Attaches only to an Outlook that is ALREADY running and NEVER starts one, and it is bounded (the COM probe "
@@ -427,9 +434,9 @@ public static partial class OutlookTools
         + "READING IT: status=ok means every dependency is available; otherwise status=degraded and problems names each "
         + "degradation in words - Outlook not responding (anything needing it is then refused immediately rather than "
         + "left waiting, and restarting Outlook clears that), a COM host restart and what wedged it, a stopped WSearch, "
-        + "an unwritable audit log, no supported Office version (registry answers then read EMPTY). advice carries the "
-        + "freshness guidance. Read both and relay whatever concerns the "
-        + "user. searchCheck.notSearched names the mailboxes the user left out of searches.")]
+        + "an unwritable audit log, no supported Office version (registry answers then read EMPTY). searchCheck says of each "
+        + "mailbox whether a search over it can answer, and why not; searchCheck.notSearched names those the user left out "
+        + "of searches. Read problems, advice and searchCheck, and relay whatever concerns the user.")]
     public static async Task<CallToolResult> OutlookHealth(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
@@ -678,7 +685,8 @@ public static partial class OutlookTools
     [McpServerTool(Name = "show_search_results")]
     [Description("Show the user a result list by driving Outlook's real search UI (the search box fills in and results appear on screen). "
         + "Use this to SHOW findings - for your own searching use the search tool instead. "
-        + "query supports Outlook search syntax (free text plus e.g. from:name, hasattachments:yes). "
+        + "query is Outlook's own search syntax: words, and also what the search tool refuses, such as OR, NOT, from:name and "
+        + "hasattachments:yes. "
         + "Optional folder_id (or store_id, for that store's Inbox) navigates the window there first; scope controls the "
         + "search breadth from that folder. "
         + "When Outlook's UI search runs server-assisted (local search tuning off), the result carries an 'advice' note that "
@@ -1218,6 +1226,7 @@ public static partial class OutlookTools
         // failure that carries no operation name of its own - a bare COMException, a stray
         // cancellation - can still be told apart from a read.
         using IDisposable trace = ComHostRequestContext.TraceOperations();
+        using IDisposable? first = ServerRuntime.SomebodyWaits();
         try
         {
             // The ambient context is established here, on the caller's execution context,
@@ -1376,11 +1385,15 @@ public static partial class OutlookTools
         catch (OutlookUnavailableException ex)
         {
             return Error("OutlookUnavailable", ex.Message,
-                "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished. outlook_health works "
-                + "meanwhile; search does not, because it compares the index with Outlook.",
+                // No step of the user's: setup keeps Outlook closed, and that is over when setup is.
+                (ex.NextStep == null
+                    ? "Nothing is wrong, and this call did not reach Outlook. Retry after setup has finished."
+                    : "This call did not reach Outlook. " + ex.NextStep)
+                + " outlook_health works meanwhile; search does not, because it compares the index with Outlook.",
                 // Raised at the gate or at the connect, so before the call it answers; a batch that had moved
                 // something by then answers per item instead (MailService.MoveBatch).
-                outcome: MutationOutcome.Unchanged);
+                outcome: MutationOutcome.Unchanged,
+                retryAfterSeconds: ex.RetryAfterSeconds);
         }
         catch (ArgumentException ex)
         {

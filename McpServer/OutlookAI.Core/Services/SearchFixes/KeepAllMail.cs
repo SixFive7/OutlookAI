@@ -135,9 +135,8 @@ namespace OutlookAI.Core.Services.SearchFixes
                 throw NotDone(
                     store,
                     "sharedMailbox",
-                    "Nothing was changed: " + name + " is a shared mailbox, which has no setting of its own. How much of it Outlook keeps goes by the account that opened it. In OutlookAI "
-                    + "Settings the user can set " + SearchRefusalTexts.Quote(CachedModeSettings.Setting(CachedModeSettings.DisableSyncSliderForSharedMailbox).Caption)
-                    + " to On, and then restart Outlook.");
+                    "Nothing was changed: no account delivers to " + name + ". "
+                    + SearchRefusalTexts.ForObstacle(MailboxObstacle.KeptOnlyPartly, working: false, noAccountOfItsOwn: true));
             }
 
             return string.IsNullOrWhiteSpace(account.SmtpAddress)

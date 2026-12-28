@@ -8,6 +8,7 @@ using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
@@ -54,7 +55,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(detail));
             }
 
-            return OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
+            return UnopenedMailbox.PlaceOf(detail.StoreId) != null ? detail.StoreId : OutlookIds.StoreIdOf(detail.RootFolderEntryId, detail.StoreId);
         }
 
         /// <summary>
@@ -352,6 +353,14 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal ComStoreDetail ResolveStoreId(string storeId, string parameterName)
         {
+            if (UnopenedMailbox.PlaceOf(storeId) != null)
+            {
+                throw new ArgumentException(
+                    parameterName + " '" + storeId + "' stands for a mailbox that Outlook does not open, so nothing in it can be read or searched. Only "
+                    + SearchFixNames.Tool + " with fix=" + SearchFixNames.LeaveMailboxOut + " takes it.",
+                    parameterName);
+            }
+
             if (!OutlookIds.TryDecodeStoreId(storeId, parameterName, out StoreIdParts? parts, out string? problem) || parts == null)
             {
                 throw new ArgumentException(problem, parameterName);
@@ -377,6 +386,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private string? StoreIdForEntries(string? storeEntryId, string? anyEntryIdInStore)
         {
+            if (UnopenedMailbox.PlaceOf(storeEntryId) != null)
+            {
+                return storeEntryId;
+            }
+
             if (!string.IsNullOrEmpty(storeEntryId))
             {
                 ComStoreDetail? detail = StoreWithEntryId(LastKnownStoreDetails(), storeEntryId);
@@ -684,15 +698,6 @@ namespace OutlookAI.Core.Services
             {
                 return false;
             }
-        }
-
-        /// <summary>The advice for a folder whose path another folder shares. Pure.</summary>
-        public static string DescribeSharedFolderPath(string? folderPath)
-        {
-            return "Another folder of this store has the same path as '" + folderPath + "' (a folder of the same name "
-                + "beside it, or beside a folder above it). The search index files both under that one path, so the "
-                + "indexed results can include mail from the other folder. read gives a hit's folderId, which tells the "
-                + "two apart.";
         }
 
         /// <summary>The store whose items carry <paramref name="providerUidHex"/>, when Outlook's list has exactly one.</summary>

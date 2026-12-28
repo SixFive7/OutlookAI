@@ -284,7 +284,6 @@ public sealed class FolderIdToolTests
         Assert.NotEqual(found.Candidates[0].FolderId, found.Candidates[1].FolderId);
         Assert.Contains(found.Advice!, a => a.Contains("side by side", StringComparison.Ordinal)
             && a.Contains("'" + Name + "' in 'Work'", StringComparison.Ordinal));
-        Assert.Contains("read gives a hit's folderId", MailService.DescribeSharedFolderPath(Name), StringComparison.Ordinal);
     }
 
     [Fact]

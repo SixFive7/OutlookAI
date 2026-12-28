@@ -297,8 +297,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesItsPerStoreCountersAcrossTheWire()
     {
-        // The sweep runs in the CHILD and its counters decide degraded/freshness in the
-        // PARENT, so per-store attribution only exists if it survives this hop. Nothing
+        // The sweep runs in the CHILD and the PARENT goes by its counters: a folder that would not
+        // read refuses the search it belongs to. Per-store attribution only exists if it survives this hop. Nothing
         // hand-writes that: the proxy reflects over IOutlookSession and serializes whatever
         // the contract returns, so a shape the serializer cannot rebuild fails silently -
         // the counters would come back zeroed and every store-scoped search would report
@@ -313,7 +313,9 @@ public sealed class ComHostProtocolTests
             perStore: new[]
             {
                 new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0),
-                new ComStoreSweepCounters("bob@example.com", 3, 1, 1, 1),
+                new ComStoreSweepCounters(
+                    "bob@example.com", 3, 1, 1, 1, storeEntryId: "00B0", sweptFolders: new[] { "bob@example.com/Inbox" },
+                    itemCappedFolders: new[] { "bob@example.com/Sent Items" }, itemCappedFoldersUnsorted: new[] { "bob@example.com/Junk Email" }),
             });
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
@@ -330,13 +332,16 @@ public sealed class ComHostProtocolTests
         Assert.Equal(1, bob.FoldersSkipped);
         Assert.Equal(1, bob.FoldersFailed);
         Assert.Equal(1, bob.FoldersAbsent);
+        Assert.Equal("00B0", bob.StoreEntryId);
+        Assert.Equal(("bob@example.com/Inbox", "bob@example.com/Sent Items", "bob@example.com/Junk Email"),
+            (Assert.Single(bob.SweptFolders), Assert.Single(bob.ItemCappedFolders), Assert.Single(bob.ItemCappedFoldersUnsorted)));
     }
 
     [Fact]
     public void ComSweepResult_CarriesItsUnreadableRowCountAcrossTheWire()
     {
         // Same hop, same reason, one level finer: rows lost INSIDE a folder that was swept
-        // (gap H1) are counted in the child and decide degraded/freshness in the parent. A
+        // (gap H1) are counted in the child and told by the parent (sweep.rowsUnreadable). A
         // counter that does not survive the pipe reads as zero, which is exactly the silence
         // it was added to remove.
         ComSweepResult original = new ComSweepResult(
@@ -360,11 +365,10 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesTheUnsortedCappedFoldersAcrossTheWire()
     {
-        // The sort failure is observed in the CHILD, where the table lives, and it decides
-        // WHICH advice sentence the parent emits about the cap (gap H2). Lost on the hop, the
-        // list reads as empty, the folder falls back into the ordinary capped set, and the
-        // parent goes back to telling the caller the OLDEST mail is what is missing - which
-        // is the false statement this whole field exists to retire.
+        // The sort failure is observed in the CHILD, where the table lives, and it decides from
+        // when on the parent takes the folder for read (NewMailRead). Lost on the hop, the list
+        // reads as empty and the parent takes the oldest mail read for the border of a folder
+        // that was not sorted, so mail that is only missing here would count as compared.
         ComSweepResult original = new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,
@@ -381,27 +385,17 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ComSweepResult_CarriesTheBodyTruncationFactsAcrossTheWire()
+    public void ComSweepResult_CarriesACutBodyAcrossTheWire()
     {
-        // Both facts are measured in the CHILD, where the body bounds are applied, and both
-        // decide what the PARENT says. Lost on the hop, the per-item flag reads as "not cut"
-        // and the budget flag as "the per-item ceiling did it" - so a sweep that cut mail
-        // reports itself complete, which is the exact species of silence the bound was added
-        // WITH its reporting to avoid.
-        ComSweepResult original = new ComSweepResult(
-            new[] { CutBrief() },
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            bodiesTruncated: 3,
-            bodyBudgetExhausted: true);
+        // Measured in the CHILD, where the body bounds are applied, and the PARENT refuses by it. Lost on the hop, the flag
+        // reads as "not cut" and a search says it found nothing in a text it did not see the end of.
+        ComSweepResult original = new ComSweepResult(new[] { CutBrief() }, foldersSwept: 4, foldersSkipped: 0);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
 
         Assert.NotNull(read);
-        Assert.Equal(3, read!.BodiesTruncated);
-        Assert.True(read.BodyBudgetExhausted);
-        Assert.True(Assert.Single(read.Items).BodyTruncated);
+        Assert.True(Assert.Single(read!.Items).BodyTruncated);
     }
 
     [Fact]
@@ -487,7 +481,8 @@ public sealed class ComHostProtocolTests
             null,
             null,
             searchFields: new ComSearchFields(
-                new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" }));
+                new[] { "Office Desk" }, new[] { "desk@example.com" }, new[] { "Dave Smith" }, new[] { "dave@example.com" }, new[] { "report.pdf", "Travel" },
+                recipientsComplete: true, recipientAddressesKnown: false, attachmentsComplete: false, othersComplete: true));
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComSearchFields? read = JsonSerializer.Deserialize<ComMailBrief>(json, ComHostProtocol.Json)!.SearchFields;
@@ -498,6 +493,23 @@ public sealed class ComHostProtocolTests
         Assert.Equal(new[] { "Dave Smith" }, read.RecipientNames);
         Assert.Equal(new[] { "dave@example.com" }, read.RecipientAddresses);
         Assert.Equal(new[] { "report.pdf", "Travel" }, read.Others);
+        Assert.Equal(
+            (true, false, false, true), (read.RecipientsComplete, read.RecipientAddressesKnown, read.AttachmentsComplete, read.OthersComplete));
+    }
+
+    /// <summary>Lost on the way it would read as every mailbox.</summary>
+    [Fact]
+    public void TheOneMailboxOfASweep_CrossesTheWire()
+    {
+        string json = JsonSerializer.Serialize(new SweptStore("AA10"), ComHostProtocol.Json);
+        SweptStore? read = JsonSerializer.Deserialize<SweptStore>(json, ComHostProtocol.Json);
+
+        Assert.True(read!.Is("aa10"));
+        Assert.False(read.Is("AA20"));
+
+        // One whose id did not read is no mailbox at all, another such one either.
+        Assert.False(new SweptStore(string.Empty).Is(string.Empty));
+        Assert.False(new SweptStore(string.Empty).Is(null));
     }
 
     [Fact]
@@ -619,30 +631,6 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ComSweepResult_CarriesItsUnnameableStoreCountAcrossTheWire()
-    {
-        // Gap G2. The sweep names such a store in the child (a StoreNaming label) and the
-        // parent reports the count and the advice sentence, so this counter has the same
-        // pipe dependency as every other one beside it.
-        ComSweepResult original = new ComSweepResult(
-            Array.Empty<ComMailBrief>(),
-            foldersSwept: 4,
-            foldersSkipped: 0,
-            perStore: new[]
-            {
-                new ComStoreSweepCounters(StoreNaming.LabelForUnnamedStore(2), 4, 0, 0, 0),
-            },
-            storesUnnamed: 1);
-
-        string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
-        ComSweepResult? read = JsonSerializer.Deserialize<ComSweepResult>(json, ComHostProtocol.Json);
-
-        Assert.NotNull(read);
-        Assert.Equal(1, read!.StoresUnnamed);
-        Assert.Equal("(unnamed store 2)", Assert.Single(read.PerStore).StoreDisplayName);
-    }
-
-    [Fact]
     public void ComStoreDetail_CarriesTheUnreadableNameFlagAcrossTheWire()
     {
         // The flag decides whether list_accounts prints a label as a usable store name, and
@@ -695,7 +683,7 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void TheStoresAWalkCouldNotEnter_CrossTheWire_InTheTreeAndInTheSweep()
+    public void TheStoresAWalkCouldNotEnter_CrossTheWire()
     {
         ComFolderTree tree = RoundTrip(new ComFolderTree(
             Array.Empty<ComFolderInfo>(),
@@ -704,13 +692,33 @@ public sealed class ComHostProtocolTests
         Assert.Equal("(store 2, would not open)", unopened.DisplayName);
         Assert.Equal("COMException 0x8004011D", unopened.OpenFailure);
 
-        ComSweepResult sweep = RoundTrip(new ComSweepResult(
-            Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 4, storesUnopened: new[] { "(store 2, would not open): it answered X" }));
-        Assert.Equal("(store 2, would not open): it answered X", Assert.Single(sweep.StoresUnopened));
-
         // And absent, an empty list - every reader reads it without a null check.
         Assert.Empty(RoundTrip(new ComFolderTree(Array.Empty<ComFolderInfo>())).StoresUnopened);
-        Assert.Empty(RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0)).StoresUnopened);
+    }
+
+    [Fact]
+    public void TheFoldersASweepReadToTheirEnd_OrOnlyInPart_CrossTheWire()
+    {
+        // Lost on the hop, a folder read to its end reads as one that was not and a search refuses for nothing; and one whose
+        // time was up reads as whole, and a search answers without the mail it did not read.
+        ComSweepResult sweep = RoundTrip(new ComSweepResult(
+            Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedInTime: new[] { "0B" }, foldersReadWhole: new[] { "0A" }));
+        Assert.Equal("0A", Assert.Single(sweep.FoldersReadWhole));
+        Assert.Equal("0B", Assert.Single(sweep.FoldersStoppedInTime));
+
+        ComSweepResult none = RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0));
+        Assert.Empty(none.FoldersReadWhole);
+        Assert.Empty(none.FoldersStoppedInTime);
+    }
+
+    [Fact]
+    public void AMailsConversationAndWhenItWasMade_CrossTheWire()
+    {
+        // A waiting mail whose ID gets lost here is one of which nobody knows the conversation.
+        DateTime made = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Unspecified);
+        ComMailBrief read = RoundTrip(new ComMailBrief(
+            "ENTRY", "alice@example.com", "STOREID", "Outbox", "outbox", "subject", null, null, null, null, null, null, null, conversationId: "AB01", createdTime: made));
+        Assert.Equal(("AB01", made), (read.ConversationId, read.CreatedTime));
     }
 
     [Fact]

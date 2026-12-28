@@ -24,8 +24,15 @@ namespace OutlookAI.Core.IndexSearch
     /// which carries no subject. What a word asks for is <see cref="SearchWords"/>'s; this file only writes it.</item>
     /// <item>One CONTAINS a word, ANDed, never one CONTAINS for all of them in one column: the words may stand in
     /// different properties.</item>
-    /// <item>No language number (CONTAINS' third argument). Outlook sends the language of the PC - 8192 on the test
-    /// guest, Windows' number there for en-NL - and without one Windows takes that same language.</item>
+    /// <item>Every CONTAINS names a language, its third argument (<see cref="IndexQuery.WordLanguage"/>), which decides
+    /// where Windows cuts the words asked for. Outlook sends that of its window's keyboard and misses mail by it; without
+    /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. The system's language
+    /// was the only one that found every mail (question 260,
+    /// <c>Docs/research/q260-search-truth/guest-q8-language-numbers.txt</c>: seven numbers over 188 conditions). A word
+    /// with a digit or a mark is asked once more without a number, because no measurement says that the system's language
+    /// cuts every number as the mail was cut; for a word of letters alone all seven gave one list.</item>
+    /// <item>The conditions are counted (<see cref="MaxDepth"/>, <see cref="MaxConditions"/>): past what Windows takes it
+    /// answers "Catastrophic failure", which tells nobody to search for fewer words.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
     /// search shape emits NO Kind predicate under a mapi SCOPE (the namespace is the
     /// guard) and an enumerated kind list without one, because an attachment row carries
@@ -88,9 +95,23 @@ namespace OutlookAI.Core.IndexSearch
         /// 43 ms, x10 53 ms, x20 59 ms, x40 71 ms, x80 101 ms), which is why callers cap
         /// at a much lower value and WIDEN to the plain scope instead of truncating a set.
         /// This constant is the builder's last-resort guard: exceeding it throws rather
-        /// than emitting a statement that would fail at execution time.
+        /// than emitting a statement that would fail at execution time. <see cref="MaxDepth"/> says
+        /// what the provider really counts.
         /// </summary>
         public const int MaxFolderPaths = 64;
+
+        /// <summary>
+        /// How deep the conditions of a statement may lie in one another. Windows reads <c>a AND b AND c</c> as
+        /// <c>(a AND b) AND c</c>, so the first of a hundred conditions lies a hundred deep, and at a hundred it fails
+        /// with 0x8000FFFF. That one limit explains every probe of the review of 2026-12-28 on a PC with 270,000 mails:
+        /// with a scope 98 words ran and 99 failed; with four filters more 94 and 95; words with one mark in them 96 and
+        /// 97; one word of 97 pieces ran and one of 98 failed; 40 folder paths went with 30 words and not with 60. So 99
+        /// is what Windows takes, and the nine below it are room for a mistake in that reading.
+        /// </summary>
+        public const int MaxDepth = 90;
+
+        /// <summary>The most conditions one statement was seen to run with, in the same probes: 96 words of three each.</summary>
+        public const int MaxConditions = 288;
 
         /// <summary>The non-recursive folder column (see <see cref="IndexQuery.FolderPathsAnyOf"/>).</summary>
         private const string FolderPathColumn = "System.ItemFolderPathDisplay";
@@ -98,8 +119,11 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Subject column.</summary>
         private const string SubjectColumn = "System.Subject";
 
-        /// <summary>Body/attachment-content stream. Query-only - never appears in a SELECT list.</summary>
+        /// <summary>The text: a mail's own, and on an attachment's row the attachment's. Query-only - never appears in a SELECT list.</summary>
         private const string ContentsColumn = "System.Search.Contents";
+
+        /// <summary>The text of a mail's attachments, on the mail's own row.</summary>
+        private const string AttachmentContentsColumn = "System.Message.AttachmentContents";
 
         /// <summary>
         /// The properties Outlook's search box looks in, read out of the statements it sends (question 260). It
@@ -111,7 +135,7 @@ namespace OutlookAI.Core.IndexSearch
             SubjectColumn,
             "System.Message.FromName", "System.Message.FromAddress", "System.Message.SenderName", "System.Message.SenderAddress",
             "System.Message.BccName", "System.Message.CcName", "System.Message.ToName",
-            "System.Message.AttachmentContents",
+            AttachmentContentsColumn,
             "System.Message.ToAddress", "System.Message.CcAddress", "System.Message.BccAddress",
             ContentsColumn,
             "System.Message.AttachmentNames", "System.Keywords", "System.Calendar.Location", "System.Message.ToDoTitle",
@@ -178,9 +202,10 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public static string Build(IndexQuery query, int? topOverride, bool requireOrderKeyPresent)
         {
-            if (query == null)
+            Condition all = ConditionsOf(query, requireOrderKeyPresent);
+            if (!Fits(all, requireOrderKeyPresent))
             {
-                throw new ArgumentNullException(nameof(query));
+                throw new ArgumentException(TooManyWords);
             }
 
             if (query.Top < 1 || query.Top > MaxTop)
@@ -198,17 +223,55 @@ namespace OutlookAI.Core.IndexSearch
                     nameof(topOverride));
             }
 
+            StringBuilder sql = new StringBuilder();
+            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
+            sql.Append(' ').Append(string.Join(", ", SelectColumns));
+            sql.Append(" FROM SystemIndex WHERE ");
+            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
+            {
+                // The group has to stand before every condition: Windows Search accepts it nowhere else.
+                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
+            }
+
+            sql.Append(all.Sql);
+            sql.Append(query.OrderBy == IndexOrder.SizeDescending
+                ? " ORDER BY " + SizeColumn + " DESC"
+                : " ORDER BY " + DateReceivedColumn + " DESC");
+            return sql.ToString();
+        }
+
+        /// <summary>Whether Windows takes a statement for <paramref name="query"/>, by <see cref="MaxDepth"/> and <see cref="MaxConditions"/>.</summary>
+        public static bool Fits(IndexQuery query)
+        {
+            return Fits(ConditionsOf(query, requireOrderKeyPresent: false), withOrderKey: false);
+        }
+
+        /// <summary>One more is counted for the order key, so that a statement that runs can also be asked again with it.</summary>
+        private static bool Fits(Condition all, bool withOrderKey)
+        {
+            int orderKey = withOrderKey ? 0 : 1;
+            return all.Depth + orderKey <= MaxDepth && all.Count + orderKey <= MaxConditions;
+        }
+
+        /// <summary>Everything a statement asks of a row.</summary>
+        private static Condition ConditionsOf(IndexQuery query, bool requireOrderKeyPresent)
+        {
+            if (query == null)
+            {
+                throw new ArgumentNullException(nameof(query));
+            }
+
             if (query.ReceivedOnOrAfterUtc.HasValue && query.ReceivedBeforeUtc.HasValue
                 && query.ReceivedOnOrAfterUtc.Value >= query.ReceivedBeforeUtc.Value)
             {
                 throw new ArgumentException("ReceivedOnOrAfterUtc must lie before ReceivedBeforeUtc.", nameof(query));
             }
 
-            List<string> where = new List<string>();
+            List<Condition> where = new List<Condition>();
 
             if (query.Scope != null)
             {
-                where.Add("SCOPE='" + ValidateScope(query.Scope) + "'");
+                where.Add(new Condition("SCOPE='" + ValidateScope(query.Scope) + "'"));
             }
 
             if (query.FolderPathsAnyOf != null && query.FolderPathsAnyOf.Count > 0)
@@ -220,7 +283,7 @@ namespace OutlookAI.Core.IndexSearch
             {
                 case KindFilter.MailKindOnly:
                     // Store discovery only: 'email' is exactly the message-level mail kind.
-                    where.Add("System.Kind='email'");
+                    where.Add(new Condition("System.Kind='email'"));
                     break;
                 case KindFilter.AttachmentsOnly:
                 case KindFilter.MessagesAndAttachments:
@@ -244,50 +307,52 @@ namespace OutlookAI.Core.IndexSearch
                     throw new ArgumentException("Unknown KindFilter value.", nameof(query));
             }
 
+            int language = query.Words == null && query.Sender == null && query.Recipient == null ? 0 : LanguageOf(query);
             if (query.Words != null)
             {
-                where.Add(BuildWordsPredicate(query.Words, SearchedIn(query.SearchIn)));
+                IReadOnlyList<string> columns = SearchedIn(query.SearchIn);
+                where.AddRange(query.Words.Words.Select(word => Ask(word, language, number => BuildWord(word, columns, number))));
             }
 
             if (query.Sender != null)
             {
-                where.Add(BuildPeoplePredicate(query.Sender, SenderColumns));
+                where.AddRange(query.Sender.Words.Select(word => Ask(word, language, number => BuildPerson(word, SenderColumns, number))));
             }
 
             if (query.Recipient != null)
             {
-                where.Add(BuildPeoplePredicate(query.Recipient, RecipientColumns));
+                where.AddRange(query.Recipient.Words.Select(word => Ask(word, language, number => BuildPerson(word, RecipientColumns, number))));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
             {
-                where.Add(DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(query.ReceivedOnOrAfterUtc.Value) + "'");
+                where.Add(new Condition(DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(query.ReceivedOnOrAfterUtc.Value) + "'"));
             }
 
             if (query.ReceivedBeforeUtc.HasValue)
             {
-                where.Add(DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(query.ReceivedBeforeUtc.Value) + "'");
+                where.Add(new Condition(DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(query.ReceivedBeforeUtc.Value) + "'"));
             }
 
             if (requireOrderKeyPresent)
             {
-                where.Add(BuildOrderKeyPresence(query.OrderBy));
+                where.Add(new Condition(BuildOrderKeyPresence(query.OrderBy)));
             }
 
             if (query.IsRead.HasValue)
             {
-                where.Add("System.IsRead=" + (query.IsRead.Value ? "TRUE" : "FALSE"));
+                where.Add(new Condition("System.IsRead=" + (query.IsRead.Value ? "TRUE" : "FALSE")));
             }
 
             if (query.HasAttachments.HasValue)
             {
-                where.Add("System.Message.HasAttachments=" + (query.HasAttachments.Value ? "TRUE" : "FALSE"));
+                where.Add(new Condition("System.Message.HasAttachments=" + (query.HasAttachments.Value ? "TRUE" : "FALSE")));
             }
 
             if (query.ConversationIdEquals != null)
             {
-                where.Add("System.Message.ConversationID='"
-                    + ValidateConversationId(query.ConversationIdEquals).Replace("'", "''") + "'");
+                where.Add(new Condition("System.Message.ConversationID='"
+                    + ValidateConversationId(query.ConversationIdEquals).Replace("'", "''") + "'"));
             }
 
             if (where.Count == 0)
@@ -297,21 +362,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("A search statement needs at least one predicate.", nameof(query));
             }
 
-            StringBuilder sql = new StringBuilder();
-            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
-            sql.Append(' ').Append(string.Join(", ", SelectColumns));
-            sql.Append(" FROM SystemIndex WHERE ");
-            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
-            {
-                // The group has to stand before every condition: Windows Search accepts it nowhere else.
-                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
-            }
-
-            sql.Append(string.Join(" AND ", where));
-            sql.Append(query.OrderBy == IndexOrder.SizeDescending
-                ? " ORDER BY " + SizeColumn + " DESC"
-                : " ORDER BY " + DateReceivedColumn + " DESC");
-            return sql.ToString();
+            return Condition.Of(where, " AND ");
         }
 
         /// <summary>
@@ -476,7 +527,7 @@ namespace OutlookAI.Core.IndexSearch
         public static string BuildFolderRows(string scope, string folderPath)
         {
             return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
-                + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath })
+                + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath }).Sql
                 + " AND " + MessageClassPresent;
         }
 
@@ -490,17 +541,16 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement probing whether the index holds ANY row for a folder scope - the
-        /// non-silent zero-row guard (v3.MD probe block, constraint C7). Deliberately
+        /// Statement probing whether the index holds ANY row for a folder scope. Deliberately
         /// carries no term/date/sender predicates: it answers "does this folder scope
         /// resolve at all", never "does the search match".
         /// </summary>
         public static string BuildFolderScopeExistenceProbe(string? scope, IReadOnlyList<string>? folderPaths)
         {
-            List<string> where = new List<string>();
+            List<Condition> where = new List<Condition>();
             if (scope != null)
             {
-                where.Add("SCOPE='" + ValidateScope(scope) + "'");
+                where.Add(new Condition("SCOPE='" + ValidateScope(scope) + "'"));
             }
 
             if (folderPaths != null && folderPaths.Count > 0)
@@ -517,7 +567,7 @@ namespace OutlookAI.Core.IndexSearch
             // folder holding only meeting requests or only attachment rows resolves just as
             // well as one holding mail. Filtering here would re-create the silent zero the
             // guard exists to prevent.
-            return "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + string.Join(" AND ", where);
+            return "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + Condition.Of(where, " AND ").Sql;
         }
 
         /// <summary>
@@ -525,15 +575,9 @@ namespace OutlookAI.Core.IndexSearch
         /// on message-level and attachment-content rows (v3.MD block (q)); it keeps the
         /// provider selective, while <see cref="IndexRowFilter"/> supplies correctness.
         /// </summary>
-        private static string BuildUnscopedKindPredicate()
+        private static Condition BuildUnscopedKindPredicate()
         {
-            List<string> equalities = new List<string>(IndexRowFilter.UnscopedKinds.Count);
-            foreach (string kind in IndexRowFilter.UnscopedKinds)
-            {
-                equalities.Add("System.Kind='" + kind + "'");
-            }
-
-            return "(" + string.Join(" OR ", equalities) + ")";
+            return Condition.Either(IndexRowFilter.UnscopedKinds.Select(kind => new Condition("System.Kind='" + kind + "'")).ToList());
         }
 
         /// <summary>
@@ -552,7 +596,7 @@ namespace OutlookAI.Core.IndexSearch
         /// accordingly; nothing here encodes or decodes.
         /// </para>
         /// </summary>
-        private static string BuildFolderPathPredicate(IReadOnlyList<string> folderPaths)
+        private static Condition BuildFolderPathPredicate(IReadOnlyList<string> folderPaths)
         {
             if (folderPaths.Count > MaxFolderPaths)
             {
@@ -564,7 +608,7 @@ namespace OutlookAI.Core.IndexSearch
                     nameof(folderPaths));
             }
 
-            List<string> equalities = new List<string>(folderPaths.Count);
+            List<Condition> equalities = new List<Condition>(folderPaths.Count);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in folderPaths)
             {
@@ -574,7 +618,7 @@ namespace OutlookAI.Core.IndexSearch
                     continue; // Duplicate leaf names collapse to one equality.
                 }
 
-                equalities.Add(FolderPathColumn + "='" + EscapeSqlLiteral(validated) + "'");
+                equalities.Add(new Condition(FolderPathColumn + "='" + EscapeSqlLiteral(validated) + "'"));
             }
 
             if (equalities.Count == 0)
@@ -582,7 +626,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("Folder paths must contain at least one usable value.", nameof(folderPaths));
             }
 
-            return equalities.Count == 1 ? equalities[0] : "(" + string.Join(" OR ", equalities) + ")";
+            return Condition.Either(equalities);
         }
 
         private static string ValidateFolderPath(string folderPath)
@@ -633,53 +677,122 @@ namespace OutlookAI.Core.IndexSearch
                 case SearchIn.SubjectOnly:
                     return new[] { SubjectColumn };
                 case SearchIn.BodyOnly:
-                    return new[] { ContentsColumn };
+                    // The attachments' text as well: on a mail's row it is not in the contents, so a mail was found by a
+                    // word of its attachment only through the attachment's own row, or not at all without those.
+                    return new[] { ContentsColumn, AttachmentContentsColumn };
                 default:
                     throw new ArgumentException("Unknown SearchIn value.", nameof(searchIn));
             }
         }
 
-        /// <summary>
-        /// The condition that a row holds every word of <paramref name="words"/>, each anywhere in
-        /// <paramref name="columns"/>: what a word asks for comes from <see cref="SearchWord"/>.
-        /// </summary>
-        private static string BuildWordsPredicate(SearchWords words, IReadOnlyList<string> columns)
-        {
-            List<string> all = new List<string>();
-            foreach (SearchWord word in words.Words)
-            {
-                string pieces = string.Join(" AND ", word.AllOf.Select(asked => Contains(columns, asked)));
-                all.Add(word.OrInOnePiece == null ? pieces : "((" + pieces + ") OR " + Contains(columns, word.OrInOnePiece) + ")");
-            }
+        /// <summary>What a search with more conditions than Windows takes is told, whoever finds it out.</summary>
+        internal const string TooManyWords = "This search has more words than Windows Search takes in one question, query, from and to "
+            + "together, so it was not run. Search for fewer words: the rarest ones find the mail.";
 
-            return string.Join(" AND ", all);
+        /// <summary>The number of the language the words are asked in; a query with words and without one is the caller's mistake.</summary>
+        private static int LanguageOf(IndexQuery query)
+        {
+            return query.WordLanguage > 0
+                ? query.WordLanguage.Value
+                : throw new ArgumentException("A query with words needs the language they are asked in.", nameof(query));
         }
 
         /// <summary>
-        /// The condition that the people in <paramref name="columns"/> hold every word of <paramref name="words"/>, as Outlook
-        /// asks for its <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over
-        /// names and addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
+        /// <paramref name="build"/>'s condition for <paramref name="word"/> in <paramref name="language"/>, and for a word
+        /// with a digit or a mark that one or the same without a language.
         /// </summary>
-        private static string BuildPeoplePredicate(SearchWords words, IReadOnlyList<string> columns)
+        private static Condition Ask(SearchWord word, int language, Func<int?, Condition> build)
         {
+            return word.HoldsDigitOrMark ? Condition.Either(new[] { build(language), build(null) }) : build(language);
+        }
+
+        /// <summary>
+        /// The condition that a row holds <paramref name="word"/> anywhere in <paramref name="columns"/>: every piece of
+        /// it, or the whole as typed. What it asks for comes from <see cref="SearchWord"/>.
+        /// </summary>
+        private static Condition BuildWord(SearchWord word, IReadOnlyList<string> columns, int? language)
+        {
+            Condition pieces = Condition.Every(word.AllOf.Select(asked => Contains(columns, asked, language)).ToList());
+            return word.OrInOnePiece == null ? pieces : Condition.Either(new[] { pieces, Contains(columns, word.OrInOnePiece, language) });
+        }
+
+        /// <summary>
+        /// The condition that the people in <paramref name="columns"/> hold <paramref name="word"/>, as Outlook asks for its
+        /// <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over names and
+        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
+        /// </summary>
+        private static Condition BuildPerson(SearchWord word, IReadOnlyList<string> columns, int? language)
+        {
+            Condition whole = Contains(columns, word.InOnePlace, language);
+            if (word.IsPhrase)
+            {
+                return word.OrInOnePiece == null ? whole : Condition.Either(new[] { Contains(columns, word.AllOf[0], language), whole });
+            }
+
+            if (word.Pieces.Count == 1)
+            {
+                return whole;
+            }
+
             IReadOnlyList<string> names = columns.Where(column => column.EndsWith("Name", StringComparison.Ordinal)).ToList();
-            List<string> all = new List<string>();
-            foreach (SearchWord word in words.Words)
-            {
-                string whole = Contains(columns, word.InOnePlace);
-                all.Add(word.IsPhrase && word.OrInOnePiece != null ? "(" + Contains(columns, word.AllOf[0]) + " OR " + whole + ")"
-                    : word.IsPhrase || word.Pieces.Count == 1 ? whole
-                    : "(" + whole + " OR (" + string.Join(" AND ", word.AllOf.Select(piece => Contains(names, piece))) + "))");
-            }
-
-            return string.Join(" AND ", all);
+            return Condition.Either(new[] { whole, Condition.Every(word.AllOf.Select(piece => Contains(names, piece, language)).ToList()) });
         }
 
-        private static string Contains(IReadOnlyList<string> columns, string asked)
+        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language)
         {
-            string value = ", '\"" + EscapeSqlLiteral(asked) + "\"')";
-            string any = string.Join(" OR ", columns.Select(column => "CONTAINS(" + column + value));
-            return columns.Count == 1 ? any : "(" + any + ")";
+            string value = ", '\"" + EscapeSqlLiteral(asked) + "\"'"
+                + (language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture)) + ")";
+            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value)).ToList());
+        }
+
+        /// <summary>
+        /// A condition of a statement, with how many single ones it holds and how deep they lie in one another: what
+        /// <see cref="MaxDepth"/> and <see cref="MaxConditions"/> are held against. A statement is put together from these
+        /// alone, so none goes uncounted.
+        /// </summary>
+        private sealed class Condition
+        {
+            internal Condition(string sql)
+                : this(sql, 1, 1)
+            {
+            }
+
+            private Condition(string sql, int count, int depth)
+            {
+                Sql = sql;
+                Count = count;
+                Depth = depth;
+            }
+
+            internal string Sql { get; }
+
+            internal int Count { get; }
+
+            internal int Depth { get; }
+
+            /// <summary>All of them, in brackets.</summary>
+            internal static Condition Every(IReadOnlyList<Condition> conditions) => InBrackets(conditions, " AND ");
+
+            /// <summary>One of them or more, in brackets.</summary>
+            internal static Condition Either(IReadOnlyList<Condition> conditions) => InBrackets(conditions, " OR ");
+
+            private static Condition InBrackets(IReadOnlyList<Condition> conditions, string joint)
+            {
+                Condition joined = Of(conditions, joint);
+                return conditions.Count == 1 ? joined : new Condition("(" + joined.Sql + ")", joined.Count, joined.Depth);
+            }
+
+            /// <summary>The conditions one after another, without brackets: Windows pairs the first two, then those with the third.</summary>
+            internal static Condition Of(IReadOnlyList<Condition> conditions, string joint)
+            {
+                int depth = conditions[0].Depth;
+                for (int i = 1; i < conditions.Count; i++)
+                {
+                    depth = 1 + Math.Max(depth, conditions[i].Depth);
+                }
+
+                return new Condition(string.Join(joint, conditions.Select(one => one.Sql)), conditions.Sum(one => one.Count), depth);
+            }
         }
 
         /// <summary>

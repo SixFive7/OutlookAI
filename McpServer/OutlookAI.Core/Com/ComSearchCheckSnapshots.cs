@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.Com
 {
@@ -7,8 +8,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComConnectionModes
     {
         /// <summary>Creates a snapshot.</summary>
-        public ComConnectionModes(int? profileMode, IReadOnlyList<ComAccountConnection> accounts)
+        public ComConnectionModes(int? profileMode, IReadOnlyList<ComAccountConnection> accounts, bool allRead = true)
         {
+            AllRead = allRead;
             ProfileMode = profileMode;
             Accounts = accounts ?? Array.Empty<ComAccountConnection>();
         }
@@ -18,14 +20,40 @@ namespace OutlookAI.Core.Com
 
         /// <summary>One entry per account.</summary>
         public IReadOnlyList<ComAccountConnection> Accounts { get; }
+
+        /// <summary>False when the profile's accounts, or one of them, did not read at all.</summary>
+        public bool AllRead { get; }
+
+        /// <summary>
+        /// Whether a store that is not Exchange is a copy of what a server holds: the one an IMAP or Outlook.com account
+        /// delivers to. False for the store of a POP3 or an Exchange account and for one no account delivers to. Null when
+        /// that does not read. <c>Store.ExchangeStoreType</c> says 3 of all of them; Microsoft points to the account's type.
+        /// </summary>
+        internal bool? IsServerCopy(string storeEntryId)
+        {
+            ComAccountConnection? account = AccountOf(storeEntryId);
+            if (account != null)
+            {
+                return account.IsServerCopy;
+            }
+
+            return AllRead && Accounts.All(a => a.DeliveryStoreEntryId != null || a.IsServerCopy == false) ? false : (bool?)null;
+        }
+
+        /// <summary>The account whose mail lands in this store; null when there is none.</summary>
+        internal ComAccountConnection? AccountOf(string storeEntryId)
+        {
+            return Accounts.FirstOrDefault(a => string.Equals(a.DeliveryStoreEntryId, storeEntryId, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>One account's connection to Exchange.</summary>
     public sealed class ComAccountConnection
     {
         /// <summary>Creates an entry.</summary>
-        public ComAccountConnection(string? smtpAddress, string? deliveryStoreEntryId, int? mode)
+        public ComAccountConnection(string? smtpAddress, string? deliveryStoreEntryId, int? mode, int? accountType = null)
         {
+            AccountType = accountType;
             SmtpAddress = smtpAddress;
             DeliveryStoreEntryId = deliveryStoreEntryId;
             Mode = mode;
@@ -39,14 +67,29 @@ namespace OutlookAI.Core.Com
 
         /// <summary><c>Account.ExchangeConnectionMode</c> (OlExchangeConnectionMode); null when it would not read.</summary>
         public int? Mode { get; }
+
+        /// <summary><c>Account.AccountType</c> (OlAccountType): 0 Exchange, 1 IMAP, 2 POP3, 3 HTTP, 4 Exchange ActiveSync, 5 other; null when it would not read.</summary>
+        public int? AccountType { get; }
+
+        /// <summary>Whether this is an Exchange account. By its connection, of which 0 is "no Exchange", when the type did not read; an account of which neither read stays in.</summary>
+        internal bool UsesExchange => AccountType.HasValue ? AccountType == 0 : Mode != 0;
+
+        /// <summary>Whether its store is a copy of its server's mail: IMAP and ActiveSync. Not for POP3, nor for Exchange, whose own store says so. Null for the rest.</summary>
+        internal bool? IsServerCopy => AccountType switch
+        {
+            1 or 4 => true,
+            0 or 2 => false,
+            _ => null,
+        };
     }
 
     /// <summary>The folders a search covers, each with the number of items in it (COM-free data).</summary>
     public sealed class ComFolderCounts
     {
         /// <summary>Creates the list.</summary>
-        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead, bool mailFound = false)
+        public ComFolderCounts(IReadOnlyList<ComFolderCount> folders, bool allRead, bool mailFound = false, bool timeUsedUp = false)
         {
+            TimeUsedUp = timeUsedUp;
             MailFound = mailFound;
             Folders = folders ?? Array.Empty<ComFolderCount>();
             AllRead = allRead;
@@ -57,6 +100,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>False when a folder would not open, or there are more or deeper ones than are read: then nothing can be said of the whole.</summary>
         public bool AllRead { get; }
+
+        /// <summary>Whether the time it was given is what ended the count; <see cref="AllRead"/> is false then.</summary>
+        public bool TimeUsedUp { get; }
 
         /// <summary>
         /// Only when it was asked whether there is any mail at all: true ends the walk there, so the folders are then not
@@ -69,8 +115,11 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public ComFolderCount(string path, string name, string? entryId, long? items, bool isMailFolder = true)
+        public ComFolderCount(
+            string path, string name, string? entryId, long? items, bool isMailFolder = true, bool isSyncIssues = false, bool isOutbox = false)
         {
+            IsOutbox = isOutbox;
+            IsSyncIssues = isSyncIssues;
             IsMailFolder = isMailFolder;
             Path = path;
             Name = name;
@@ -92,6 +141,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>False for a folder of contacts, appointments, tasks, notes or journal entries, which holds no mail.</summary>
         public bool IsMailFolder { get; }
+
+        /// <summary>
+        /// True for Outlook's own folder of sync logs and conflict copies ("Sync Issues", whatever its name in Outlook's language)
+        /// and for every folder below it. Known only when a whole store was counted.
+        /// </summary>
+        public bool IsSyncIssues { get; }
+
+        /// <summary>True for the Outbox, whatever its name. Known only when a whole store was counted.</summary>
+        public bool IsOutbox { get; }
     }
 
     /// <summary>One page of a folder's own table (COM-free data).</summary>

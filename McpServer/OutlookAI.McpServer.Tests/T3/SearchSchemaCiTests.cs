@@ -8,8 +8,8 @@ namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
 /// D34 wire-schema pin (user decision 2026-07-24: "drop the fast mode. Keep everything
-/// inside of 1 tool."): the search tool advertises NO mode enum - fresh (index +
-/// freshness sweep) is THE behavior - and, since question 260, no full scan either.
+/// inside of 1 tool."): the search tool advertises NO mode enum - new mail is always
+/// read from Outlook - and, since question 260, no full scan either.
 /// CI-safe: tools/list needs no Outlook and no index.
 /// </summary>
 public sealed class SearchSchemaCiTests
@@ -42,9 +42,9 @@ public sealed class SearchSchemaCiTests
 
         Assert.DoesNotContain("exhaustive", searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
-        // The description must document the always-fresh contract + graceful degradation.
+        // New mail is looked for in every search, so there is nothing to choose.
         string description = searchTool.Value.GetProperty("description").GetString()!;
-        Assert.Contains("fresh", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Mail that came in just now is read from Outlook", description, StringComparison.Ordinal);
         Assert.Contains("advice", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("mode=", description, StringComparison.OrdinalIgnoreCase);
     }
@@ -163,12 +163,17 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("report.pdf", description, StringComparison.Ordinal);
         Assert.Contains("phrase of whole words", description, StringComparison.Ordinal);
         Assert.Contains("no operators", description, StringComparison.Ordinal);
+        Assert.Contains("\"2024\" does not find 20245", description, StringComparison.Ordinal);
+        Assert.Contains("show_search_results", description, StringComparison.Ordinal);
         foreach (string part in new[] { "subject", "body", "sender", "recipients", "attachment names", "categories" })
         {
             Assert.Contains(part, description, StringComparison.Ordinal);
         }
 
         Assert.Contains("from / to", description, StringComparison.Ordinal);
+        Assert.Contains("a domain", parameters.GetProperty("from").GetProperty("description").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("a domain", parameters.GetProperty("to").GetProperty("description").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("two places of top", parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!, StringComparison.Ordinal);
 
         // The retired claims must not come back: words no longer have to share one part, sender and recipients
         // are searched, a star says nothing any more, and no character is refused.
@@ -177,61 +182,41 @@ public sealed class SearchSchemaCiTests
         Assert.DoesNotContain("Allowed characters", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
-        // Freshness contract (D34 + soak fix 13): the always-on sweep, its headless
-        // autostart, and the sweep block that reports its coverage. The COVERAGE RULES
-        // themselves are pinned on the folder argument below - they are how-to-call
-        // detail, and the sweep block reports the realised coverage per call anyway.
-        Assert.Contains("mail that arrived after the last index update", description, StringComparison.Ordinal);
-        Assert.Contains("sweep block", description, StringComparison.Ordinal);
-        Assert.Contains("headless", description, StringComparison.OrdinalIgnoreCase);
+        // Answer or refusal (question 260): what an answer rests on, that a refusal is relayed with its reason, that
+        // waiting means waiting, that a repair needs the user's yes, and what is left out and has to be said.
+        string[] rules =
+        {
+            "answers only when Windows Search holds every mail of the folders searched",
+            "an empty one too",
+            "Mail that came in just now is read from Outlook",
+            "Otherwise it is refused and says why: relay that",
+            "'Search again in N seconds'",
+            "only after the user's yes",
+            "notSearched names mailboxes the user left out: say so with the result",
+            "'Not searchable'",
+        };
+        foreach (string rule in rules)
+        {
+            // Each has to survive the client's cut and not merely exist: IndexOf and the budget both count UTF-16 units.
+            int at = description.IndexOf(rule, StringComparison.Ordinal);
+            Assert.True(at >= 0, "the description no longer says: " + rule);
+            Assert.True(
+                at + rule.Length <= DescriptionBudgetCiTests.ClientTruncationBudget,
+                "a client that cuts at " + DescriptionBudgetCiTests.ClientTruncationBudget.ToString(CultureInfo.InvariantCulture)
+                + " drops this rule, which ends at " + (at + rule.Length).ToString(CultureInfo.InvariantCulture) + ": " + rule);
+        }
 
-        // The retired freshness claim (sweep limited to Inbox + Sent Items) is gone.
-        Assert.DoesNotContain("Inbox or Sent Items", description, StringComparison.Ordinal);
+        // No answer calls itself incomplete any more, so nothing may tell an agent to look whether it does.
+        foreach (string old in new[] { "degraded", "freshness", "index-only", "coverageGaps", "Inbox or Sent Items" })
+        {
+            Assert.DoesNotContain(old, searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        }
 
-        // DEGRADED RESULTS is the one paragraph here that is a shipped BEHAVIOR the agent
-        // must act on rather than documentation: degraded=true is a SUCCESSFUL result and
-        // the user has to be told. It was the paragraph the client's cut landed inside, so it
-        // is now pinned word for word rather than by a single keyword.
-        Assert.Contains("degraded=true", description, StringComparison.Ordinal);
-        Assert.Contains("freshness=\"index-only\"", description, StringComparison.Ordinal);
-        Assert.Contains("This is a SUCCESSFUL result, not an error", description, StringComparison.Ordinal);
-        Assert.Contains("SAY SO TO THE USER when degraded is true", description, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", description, StringComparison.Ordinal);
-
-        // ...and BOTH ways to earn degraded=true, because the flag is now wider than the
-        // one value the old sentence paired it with. A description that names only
-        // "index-only" teaches an agent to test freshness for that string, which reads a
-        // partially-covered sweep - freshness="partial", the sweep RAN - as complete.
-        Assert.Contains("freshness=\"partial\"", description, StringComparison.Ordinal);
-        Assert.Contains("sweep.coverageGaps", description, StringComparison.Ordinal);
-        Assert.Contains("covered only part of its scope", description, StringComparison.Ordinal);
-
-        // The retired pairing must not come back: degraded=true no longer implies the live
-        // check failed to run.
-        Assert.DoesNotContain("when the live check cannot run", description, StringComparison.OrdinalIgnoreCase);
-
-        // ... and it must survive the cut, not merely exist. A client that cuts at 2048
-        // UTF-16 code units must still receive the whole instruction. The comparison is in
-        // the client's own unit: IndexOf returns a UTF-16 offset and the budget is counted in
-        // UTF-16 code units, so the two are directly comparable with no conversion.
-        int degradedEnd = description.IndexOf("outlook_health gives the full picture", StringComparison.Ordinal);
-        Assert.True(degradedEnd >= 0, "the degraded-results instruction must be intact");
-        Assert.True(
-            degradedEnd < DescriptionBudgetCiTests.ClientTruncationBudget,
-            "the degraded-results instruction must land inside the client's truncation budget "
-            + $"({DescriptionBudgetCiTests.ClientTruncationBudget}); it ends at {degradedEnd}");
-
-        // D47: the freshness tier's REACH belongs to the flag that governs attachment
-        // hits. The sweep reads the mail through COM and never opens an attachment,
-        // so attachment-content matching is index-only - the fact that makes an
-        // attachment-only search index-only by construction.
+        // The text inside an attachment is the index's alone, so for new mail it is not searched yet: said where the
+        // argument is chosen.
         string attachmentFlagDescription =
             parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!;
-        Assert.Contains(
-            "The sweep never opens an attachment - its text is matched by the index alone",
-            attachmentFlagDescription,
-            StringComparison.Ordinal);
-        Assert.Contains("only once that mail is indexed", attachmentFlagDescription, StringComparison.Ordinal);
+        Assert.Contains("came in just now is not searched yet", attachmentFlagDescription, StringComparison.Ordinal);
 
         // Soak fix 16: attachment matching covers EVERY attachment type. The old wording
         // implied documents only, which is exactly what the Kind='document' filter did -
@@ -240,12 +225,7 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("EVERY attachment type", attachmentFlagDescription, StringComparison.Ordinal);
         Assert.Contains("images, embedded messages, calendar invites", attachmentFlagDescription, StringComparison.Ordinal);
         Assert.Contains("isAttachmentHit=true", attachmentFlagDescription, StringComparison.Ordinal);
-
-        // D47, the mirror image: excluding attachment hits drops ONLY those rows. The
-        // sweep keeps running - it produces message rows, which is exactly what such a
-        // caller asked for - so freshness coverage is not silently narrowed by the flag.
         Assert.Contains("drops only those hits", attachmentFlagDescription, StringComparison.Ordinal);
-        Assert.Contains("freshness sweep's, are unaffected", attachmentFlagDescription, StringComparison.Ordinal);
 
         // Results contract: the id is the currency of every follow-up tool (D39 added
         // move_mail/archive_mail), and advice is for relaying.
@@ -255,7 +235,6 @@ public sealed class SearchSchemaCiTests
         }
 
         Assert.Contains("advice", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("scope", description, StringComparison.OrdinalIgnoreCase);
 
         // Truncation is DEFINITE (over-fetch by one) and belongs to the argument that
         // causes it; the runtime advice repeats it whenever it actually happens
@@ -264,35 +243,25 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("truncated=true", topDescription, StringComparison.Ordinal);
         Assert.Contains("1-100", topDescription, StringComparison.Ordinal);
 
-        // Folder-scope contract (soak fix 15) on the folder argument: ONE rule for every
-        // mode - folder includes its subfolders unless include_subfolders=false - plus
-        // the delegate caveats (name matching, widening, same-name collisions), the scope
-        // block, and the sweep coverage that the folder bound also decides. Every one of
-        // these is re-reported at runtime by MailService (FolderScopeResolver's widening /
-        // collision advice, the scope block, and SweepInfo.Scope), so the schema states
-        // them once, where the argument is chosen.
+        // Folder scope (soak fix 15): a folder includes its subfolders unless include_subfolders=false. The way folders of a
+        // shared mailbox are found is no longer the caller's concern: a search that cannot tell them apart is refused. What
+        // is: only the folders searched have to be in the index, and one mailbox that cannot be searched refuses all.
         string folderDescription = parameters.GetProperty("folder_id").GetProperty("description").GetString()!;
         Assert.Contains("include_subfolders=false", folderDescription, StringComparison.Ordinal);
-        Assert.Contains("Delegate", folderDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("WITHOUT", folderDescription, StringComparison.Ordinal);
-        Assert.Contains("folder NAME", folderDescription, StringComparison.Ordinal);
-        Assert.Contains("widens", folderDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("same name", folderDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("scope block", folderDescription, StringComparison.Ordinal);
-        Assert.Contains("that folder and its subfolders", folderDescription, StringComparison.Ordinal);
-        Assert.Contains("Inbox, Sent Items, Deleted Items and Junk Email", folderDescription, StringComparison.Ordinal);
-
-        // The default four are swept NON-recursively (SweepFolder, not SweepFolderTree).
-        Assert.Contains("those four folders only, not their subfolders", folderDescription, StringComparison.Ordinal);
+        Assert.Contains("Only the folders searched have to be complete in the index", folderDescription, StringComparison.Ordinal);
+        string storeDescription = parameters.GetProperty("store_id").GetProperty("description").GetString()!;
+        Assert.Contains("never silently widened", storeDescription, StringComparison.Ordinal);
+        Assert.Contains("one in another mailbox still answers", storeDescription, StringComparison.Ordinal);
+        Assert.Contains("the user left out is refused by name", storeDescription, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Soak-fix-15 pin: the folder ARGUMENT states ONE recursion rule for every mode
-    /// (subfolders included unless include_subfolders=false), and the flag itself is on
-    /// the wire as an optional boolean defaulting to true.
+    /// Soak-fix-15 pin: the folder ARGUMENT states one recursion rule (subfolders included
+    /// unless include_subfolders=false), and the flag itself is on the wire as an optional
+    /// boolean defaulting to true.
     /// </summary>
     [Fact]
-    public async Task SearchFolderParameter_StatesOneSubfolderRule_ForEveryMode()
+    public async Task SearchFolderParameter_StatesOneSubfolderRule()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
@@ -323,7 +292,7 @@ public sealed class SearchSchemaCiTests
 
         string flagDescription = includeSubfolders.GetProperty("description").GetString()!;
         Assert.Contains("Default true", flagDescription, StringComparison.Ordinal);
-        Assert.Contains("every mode", flagDescription, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("that one folder only", flagDescription, StringComparison.Ordinal);
 
         // Optional argument: an existing caller that never passes it keeps working.
         if (schema.TryGetProperty("required", out JsonElement required))

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>Why a mailbox cannot be judged by comparing Outlook with the index. Each one also names what is wrong.</summary>
@@ -49,6 +51,19 @@ namespace OutlookAI.Core.SearchCheck
         IndexedAtAnotherPlace = 13,
 
         /// <summary>
+        /// An IMAP or Outlook.com mailbox. Outlook says of its store what it says of a data file
+        /// (<c>ExchangeStoreType</c> 3), but it is a copy of what the server holds, and how many months of it are here
+        /// ("Mail to keep offline") does not read.
+        /// </summary>
+        SyncedWithItsServer = 14,
+
+        /// <summary>
+        /// An Exchange mailbox of which this PC holds not one mail. It can be empty, and it can be an account that was just
+        /// added: its folders are there before its mail.
+        /// </summary>
+        NoMailHereYet = 15,
+
+        /// <summary>
         /// Outlook is set to keep all its mail on this PC, and runs since before that was set. It reads the setting when it
         /// starts, so until then only the mail of the old offline period is here.
         /// </summary>
@@ -69,6 +84,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether it is another person's or a shared mailbox, or an Online Archive (OlExchangeStoreType 1).</summary>
         public bool IsShared { get; set; }
+
+        /// <summary>
+        /// Of a store that is not Exchange: whether an account that keeps a copy of its server's mail delivers to it - IMAP
+        /// or Outlook.com - and not a POP3 account or none. Null when the accounts did not read.
+        /// </summary>
+        public bool? IsServerCopy { get; set; } = false;
 
         /// <summary>
         /// Whether Outlook keeps it on this PC: <c>Store.IsCachedExchange</c>, and for a shared mailbox also that the index
@@ -100,10 +121,13 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Whether the index store that carries its name and hash is another mailbox's too.</summary>
         public bool SharesItsIndexStore { get; set; }
 
-        /// <summary>Whether any of its mail folders is not empty.</summary>
+        /// <summary>Whether any of the mail folders asked about is not empty.</summary>
         public bool HoldsMail { get; set; }
 
-        /// <summary>Whether all its folders were read.</summary>
+        /// <summary>Whether the whole mailbox holds not one mail on this PC, outside the folders asked about too.</summary>
+        public bool IsEmpty { get; set; }
+
+        /// <summary>Whether all its folders were read, and counted.</summary>
         public bool FoldersAllRead { get; set; } = true;
     }
 
@@ -112,7 +136,8 @@ namespace OutlookAI.Core.SearchCheck
     {
         /// <summary>
         /// What the check cannot establish for an Exchange mailbox: Outlook's object model has no word for "done
-        /// downloading". Said beside the verdict, not made an obstacle, or no Exchange mailbox could ever be judged.
+        /// downloading". Said beside the verdict and in its sentence, not made an obstacle, or no Exchange mailbox could ever
+        /// be judged. Only one of which nothing is here yet is not judged (<see cref="MailboxObstacle.NoMailHereYet"/>).
         /// </summary>
         public const string DownloadNotEstablished = "Outlook does not say whether it has finished downloading this mailbox";
 
@@ -133,8 +158,22 @@ namespace OutlookAI.Core.SearchCheck
                 return found;
             }
 
-            if (facts.IsExchange != false)
+            if (facts.IsExchange == false)
             {
+                if (facts.IsServerCopy != false)
+                {
+                    found.Add(facts.IsServerCopy == true ? MailboxObstacle.SyncedWithItsServer : MailboxObstacle.OfflinePeriodUnknown);
+                }
+            }
+            else
+            {
+                // Of a mailbox Outlook reads from its server "no mail" is what the server says. It says "not cached" of a shared
+                // mailbox that is kept here too, so of that one nobody knows.
+                if (facts.IsEmpty && (facts.IsShared || facts.IsCached != false))
+                {
+                    found.Add(MailboxObstacle.NoMailHereYet);
+                }
+
                 if (facts.IsCached != true)
                 {
                     // Nothing of it is on this PC, or that cannot be shown: the other questions have no answer.
@@ -232,16 +271,17 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="foldersNotReadBecause"/>
-        /// is the reason that goes with <see cref="MailboxObstacle.FoldersNotAllRead"/>.
+        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="because"/> is the reason that
+        /// goes with <see cref="MailboxObstacle.FoldersNotAllRead"/> and with <see cref="MailboxObstacle.NotOpened"/>.
         /// </summary>
-        public static string Describe(MailboxObstacle obstacle, string mailbox, string? foldersNotReadBecause = null)
+        public static string Describe(MailboxObstacle obstacle, string mailbox, string? because = null)
         {
             string name = "'" + mailbox + "'";
+            string reason = because == null ? "." : ": " + because.TrimEnd('.', ' ') + ".";
             switch (obstacle)
             {
                 case MailboxObstacle.NotOpened:
-                    return "Outlook does not open " + name + ".";
+                    return (UnopenedMailbox.IsName(mailbox) ? "Outlook's list has " + mailbox : "Outlook does not open " + name) + reason;
                 case MailboxObstacle.NotKeptOnThisPc:
                     return name + " is not kept on this PC but read from its server, so the index does not hold it.";
                 case MailboxObstacle.KeptOnlyPartly:
@@ -268,10 +308,15 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.SharedNotInTheIndex:
                     return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive. Either Outlook reads it from the server, "
                         + "as it always does an Online Archive, or Windows Search has not taken it into the index yet; Outlook does not say which.";
+                case MailboxObstacle.SyncedWithItsServer:
+                    return name + " is an IMAP or Outlook.com mailbox. How much of it Outlook keeps on this PC could not be read.";
+                case MailboxObstacle.NoMailHereYet:
+                    return "Outlook holds no mail of " + name + " on this PC. Either the mailbox is empty, or its mail has not come from the server yet; "
+                        + "Outlook does not say which.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
-                    return "Not all folders of " + name + " could be read" + (foldersNotReadBecause == null ? "." : ": " + foldersNotReadBecause.TrimEnd('.', ' ') + ".");
+                    return "Not all folders of " + name + " could be read" + reason;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }

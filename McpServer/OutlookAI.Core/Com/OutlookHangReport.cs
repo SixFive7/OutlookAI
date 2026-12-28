@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
     /// its reason. Nothing was dispatched to Outlook when it is raised.
     /// </para>
     /// </summary>
-    public sealed class OutlookNotRespondingException : TimeoutException, IRetryAfter
+    public sealed class OutlookNotRespondingException : TimeoutException, IOutlookAway
     {
         /// <summary>
         /// What the agent is told to do with the report (Q177 (a), decided by the maintainer 2026-11-18:
@@ -40,8 +40,11 @@ namespace OutlookAI.Core.Com
             ProcessId = processId;
         }
 
+        /// <inheritdoc />
+        public string? NextStep => OutlookNextSteps.DecideAboutIt;
+
         /// <summary>When a caller should look again.</summary>
-        public int RetryAfterSeconds { get; }
+        public int? RetryAfterSeconds { get; }
 
         /// <summary>The OUTLOOK.EXE, when known. Not carried across the COM host's pipe; the message names it.</summary>
         public int? ProcessId { get; }
@@ -224,7 +227,7 @@ namespace OutlookAI.Core.Com
             if (facts.Kind == OutlookStuckKind.ConnectStuck)
             {
                 text.Append(" Outlook may be waiting for an answer in a dialog - a security prompt about a program "
-                    + "using it, say: if one is on screen, answering it may be enough.");
+                    + "using it, say: if one is on screen, answering it may be enough. " + OutlookNextSteps.NotAsAdministrator);
             }
 
             if (windowless)

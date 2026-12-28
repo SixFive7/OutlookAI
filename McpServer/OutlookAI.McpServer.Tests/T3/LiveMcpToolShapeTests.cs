@@ -32,9 +32,9 @@ public sealed class LiveMcpToolShapeTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-        // --- search: hits with ids, staleness block, sweep diagnostics (D34: always
+        // --- search: hits with ids, sweep diagnostics (D34: always
         // fresh - no mode field on the wire in either direction).
-        JsonElement search = await client.CallToolAsync("search", new
+        JsonElement search = await client.CallWhenReadyAsync("search", new
         {
             query = _settings.ProbeTerm,
             top = 10,
@@ -48,37 +48,11 @@ public sealed class LiveMcpToolShapeTests
         Assert.Matches("^h[0-9]+$", hitId);
         Assert.False(string.IsNullOrEmpty(firstIndexHit.GetProperty("store").GetString()));
         Assert.True(search.GetProperty("indexElapsedMs").GetInt64() >= 0);
-        Assert.True(search.GetProperty("staleness").TryGetProperty("outlookRunning", out _));
         JsonElement sweep = search.GetProperty("sweep");
         Assert.True(sweep.GetProperty("performed").GetBoolean(), "gap sweep must run live");
         Assert.True(sweep.GetProperty("foldersSwept").GetInt32() >= 1);
         _output.WriteLine($"search: hits={hits.GetArrayLength()} indexMs={search.GetProperty("indexElapsedMs").GetInt64()} "
             + $"sweepMs={sweep.GetProperty("elapsedMs").GetInt64()} folders={sweep.GetProperty("foldersSwept").GetInt32()}");
-
-        // --- search again (store-scoped, rapid): the D34 sweep cache serves the sweep.
-        // A frontier advance between the two calls (new mail indexed on this live
-        // machine) legitimately invalidates the cache, so retry the rapid pair.
-        bool cachedProven = false;
-        for (int attempt = 0; attempt < 3 && !cachedProven; attempt++)
-        {
-            _ = await client.CallToolAsync("search", new { query = _settings.ProbeTerm, top = 5 });
-            JsonElement cachedSearch = await client.CallToolAsync("search", new
-            {
-                query = _settings.ProbeTerm,
-                store_id = WireIds.StoreId(_settings.TestHubStoreDisplayName),
-                top = 5,
-            });
-            JsonElement cachedSweep = cachedSearch.GetProperty("sweep");
-            Assert.True(cachedSweep.GetProperty("performed").GetBoolean());
-            cachedProven = cachedSweep.TryGetProperty("cached", out JsonElement cachedFlag) && cachedFlag.GetBoolean();
-            if (cachedProven)
-            {
-                _output.WriteLine($"search (cached sweep, attempt {attempt + 1}): "
-                    + $"cacheAgeSeconds={cachedSweep.GetProperty("cacheAgeSeconds").GetDouble()}");
-            }
-        }
-
-        Assert.True(cachedProven, "a rapid follow-up search must be served from the sweep cache (D34)");
 
         // --- read: full golden shape on the first fast hit.
         JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 1500 });
@@ -96,14 +70,14 @@ public sealed class LiveMcpToolShapeTests
         object threadArgs = firstIndexHit.TryGetProperty("conversationId", out JsonElement conv)
             ? new { conversation_id = conv.GetString(), id = hitId, store_id = firstIndexHit.GetProperty("storeId").GetString() }
             : new { id = hitId };
-        JsonElement thread = await client.CallToolAsync("thread", threadArgs);
+        JsonElement thread = await client.CallWhenReadyAsync("thread", threadArgs);
         Assert.True(thread.GetProperty("hits").GetArrayLength() >= 1);
         string threadSource = thread.GetProperty("source").GetString()!;
         Assert.True(threadSource is "index" or "com");
         _output.WriteLine($"thread: source={threadSource} members={thread.GetProperty("hits").GetArrayLength()} ms={thread.GetProperty("elapsedMs").GetInt64()}");
 
         // --- save_attachment: find a mail with attachments, save the first one.
-        JsonElement withAttachments = await client.CallToolAsync("search", new
+        JsonElement withAttachments = await client.CallWhenReadyAsync("search", new
         {
             has_attachments = true,
             include_attachment_hits = false,

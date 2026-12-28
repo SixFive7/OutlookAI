@@ -271,7 +271,7 @@ $script:Catalogue = @(
     (New-Metric -Id 'search.indexQueryMs.median' -Unit 'ms' -Group 'search index' `
         -Description 'median wall clock of the index query alone. Measured healthy at 60-550 ms, which is the whole justification for SearchIndexTimeoutSeconds = 60.'),
     (New-Metric -Id 'storeIndexProbe.delegateMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
-        -Description 'per-store index probe, delegate-subtree miss. Measured 9-10 ms, which is why StoreIndexProbeBudgetMs is 1,500. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
+        -Description 'per-store index probe, delegate-subtree miss. Measured 9-10 ms. Absolute floor of 5 ms so single-millisecond jitter cannot fail it.'),
     (New-Metric -Id 'storeIndexProbe.discoveryMissMs' -Unit 'ms' -Group 'search index' -MinAbsolute 5 `
         -Description 'per-store index probe, @-discovery miss. Measured 27-30 ms.'),
 
@@ -349,12 +349,8 @@ $script:Catalogue = @(
         -Description 'index query timeout inside outlook_health.'),
     (New-SourceConstant -Id 'source.HealthPerStoreIndexBudgetMs' -File $MailService -Pattern 'HealthPerStoreIndexBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'per-store index probe budget inside outlook_health.'),
-    (New-SourceConstant -Id 'source.StoreIndexProbeBudgetMs' -File $MailService -Pattern 'StoreIndexProbeBudgetMs\s*=\s*([0-9_]+)' `
-        -Description 'per-store index probe budget on the search path.'),
     (New-SourceConstant -Id 'source.StaleIndexNoticeMinutes' -File $MailService -Pattern 'StaleIndexNoticeMinutes\s*=\s*([0-9_.]+)' -Unit 'min' `
         -Description 'p90 of the dev profile index frontier age over 177 probes. Compare against index.frontierAgeMinutes.p90.'),
-    (New-SourceConstant -Id 'source.VeryStaleAdviceMinutes' -File $MailService -Pattern 'VeryStaleAdviceMinutes\s*=\s*([0-9_.]+)' -Unit 'min' `
-        -Description 'upper rung of the staleness ladder.'),
     (New-SourceConstant -Id 'source.MoveBatchBudgetMs' -File $MailService -Pattern 'MoveBatchBudgetMs\s*=\s*([0-9_]+)' `
         -Description 'whole move/archive batch. Compare against move.batch50.elapsedMs.'),
     (New-SourceConstant -Id 'source.MinimumItemBudgetMs' -File $MailService -Pattern 'MinimumItemBudgetMs\s*=\s*([0-9_]+)' `

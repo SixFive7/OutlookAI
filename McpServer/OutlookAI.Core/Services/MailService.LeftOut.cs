@@ -13,16 +13,52 @@ namespace OutlookAI.Core.Services
     public sealed partial class MailService
     {
         /// <summary>
-        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened); null when it does not say
-        /// so of every folder.
+        /// Outlook's list of mailboxes with an id and a name for each one it does not open, which has neither: what stands for it
+        /// (<see cref="UnopenedMailbox"/>). So a search can name it, and the user can leave it out like any other.
         /// </summary>
-        internal long? CountMails(string storeEntryId)
+        private static IReadOnlyList<ComStoreDetail> WithUnopenedByPlace(IReadOnlyList<ComStoreDetail> stores)
+        {
+            return stores
+                .Select(s => s.OpenFailure == null || s.ProfilePosition == null
+                    ? s
+                    : new ComStoreDetail(
+                        UnopenedMailbox.NameOf(s.ProfilePosition.Value), UnopenedMailbox.IdOf(s.ProfilePosition.Value, ComObjects.HResultOf(s.OpenFailure)),
+                        null, null, nameUnreadable: true, openFailure: s.OpenFailure, profilePosition: s.ProfilePosition))
+                .ToList();
+        }
+
+        /// <summary>
+        /// The mailbox that is to be left out or taken back. One that Outlook does not open goes by what a refused search calls it.
+        /// Its mark can be taken back also when it opens again or fails in another way.
+        /// </summary>
+        internal ComStoreDetail MailboxToLeaveOut(string? storeId)
+        {
+            if (UnopenedMailbox.PlaceOf(storeId) == null)
+            {
+                return MailboxToRepair(storeId);
+            }
+
+            ForgetMailboxLists();
+            LeftOutMailbox? mark = LeftOut.Read().Of(storeId!);
+            return StoreWithEntryId(WithUnopenedByPlace(_gateway.Run(GetStoreListing)), storeId)
+                ?? (mark == null ? null : new ComStoreDetail(mark.Name, mark.StoreEntryId, null, null, nameUnreadable: true))
+                ?? throw new ArgumentException(
+                    "store_id '" + storeId + "' stands for a mailbox that Outlook did not open, and Outlook has none like it now: it opens again, or it "
+                    + "fails in another way. Do the search again, which names what is wrong now.",
+                    "store_id");
+        }
+
+        /// <summary>
+        /// How many mails Outlook counts in a whole mailbox (PR_CONTENT_COUNT: no mail is opened), without "Sync Issues", which no
+        /// search covers; null when it does not say so of every folder.
+        /// </summary>
+        internal long? CountMails(ComStoreDetail store)
         {
             try
             {
-                ComFolderCounts counted = _gateway.Run(s =>
-                    s.CountFolders(storeEntryId, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false));
-                List<ComFolderCount> forMail = counted.Folders.Where(f => f.IsMailFolder).ToList();
+                ComFolderCounts counted = _gateway.Run(s => s.CountFolders(
+                    store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0));
+                List<ComFolderCount> forMail = counted.Folders.Where(f => f.IsMailFolder && !f.IsSyncIssues).ToList();
                 return counted.AllRead && forMail.All(f => f.Items.HasValue) ? forMail.Sum(f => f.Items) : null;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -32,9 +68,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>The mark of a mailbox in the list; null when it is not left out. Both entries of one Outlook lists twice have it.</summary>
-        private static LeftOutOfSearchesView? MarkIn(IReadOnlyList<LeftOutMailbox> leftOut, string storeEntryId)
+        private static LeftOutOfSearchesView? MarkIn(IReadOnlyList<LeftOutMailbox> leftOut, ComStoreDetail store)
         {
-            LeftOutMailbox? mark = leftOut.Of(storeEntryId);
+            LeftOutMailbox? mark = leftOut.Of(WithUnopenedByPlace(new[] { store })[0].StoreId);
             return mark == null ? null : new LeftOutOfSearchesView { Since = mark.SinceUtc, Reason = mark.Reason };
         }
 
@@ -44,7 +80,8 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private void NameLeftOut(SearchCheckView check, IReadOnlyList<LeftOutMailbox> leftOut)
         {
-            IReadOnlyList<ComStoreDetail>? open = LastKnownStoreDetails();
+            IReadOnlyList<ComStoreDetail>? known = LastKnownStoreDetails();
+            IReadOnlyList<ComStoreDetail>? open = known == null ? null : WithUnopenedByPlace(known);
             List<NotSearchedMailbox> named = leftOut
                 .Select(m => (Mark: m, Store: StoreWithEntryId(open, m.StoreEntryId)))
                 .Where(m => open == null || m.Store != null)

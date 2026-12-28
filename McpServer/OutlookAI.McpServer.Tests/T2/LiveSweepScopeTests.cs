@@ -19,8 +19,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <item><b>Sweep folder coverage.</b> The freshness sweep follows the SEARCH scope: a
 /// folder-scoped search sweeps that folder (and its subfolders), so mail placed in a
 /// NON-default folder - the rule-filed-on-arrival case - is found before the index has
-/// it. The store-wide default set deliberately does NOT cover custom folders; that
-/// residual gap is asserted here so it stays documented rather than assumed.</item>
+/// it. The store-wide default set deliberately does NOT cover custom folders: a search of
+/// the whole store is refused until the index has the mail, and then finds it (question 260).</item>
 /// </list>
 /// All writes target the hub (S2), carry the run tag + marker (S3), are removed via the
 /// TESTED allowlist helpers only, and the fixture's whole-store reconciliation runs
@@ -87,6 +87,7 @@ public sealed class LiveSweepScopeTests
     // -------------------------- fix 1 (tool tier) + fix 2, on ONE controlled corpus
 
     [Fact]
+    [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "Transport")]
     public void ControlledCorpus_CrossColumnTermsMatch_AndTheSweepFollowsTheSearchScope()
     {
@@ -130,30 +131,8 @@ public sealed class LiveSweepScopeTests
             entryId = movedItem.NewEntryId!;
             _output.WriteLine($"seed filed into non-default folder '{_fixture.TestFolderName}'");
 
-            // A store-scoped search sweeps the arrival-path default set - NOT custom
-            // folders. That residual gap is pinned here so it cannot change silently.
-            Service.ClearSweepCache();
-            SearchOutcome storeWide = Service.Search(new SearchRequest
-            {
-                Query = probeTerm,
-                StoreId = LiveIds.StoreId(Service, Hub),
-                Top = MailService.SearchTopCap,
-                SnippetChars = 0,
-            });
-            Assert.NotNull(storeWide.Sweep);
-            Assert.True(storeWide.Sweep!.Performed, "the store-wide sweep must run");
-            Assert.Equal(MailService.DefaultSweepScopeDescription, storeWide.Sweep.Scope);
-            Assert.True(storeWide.Sweep.FoldersSwept >= 3,
-                $"the default set should cover the arrival-path folders, swept {storeWide.Sweep.FoldersSwept}");
-            Assert.DoesNotContain(storeWide.Sweep.Folders ?? Array.Empty<string>(),
-                f => f.EndsWith("/" + _fixture.TestFolderName, StringComparison.OrdinalIgnoreCase));
-            _output.WriteLine(
-                $"store-wide sweep: scope='{storeWide.Sweep.Scope}' folders={storeWide.Sweep.FoldersSwept} "
-                + $"({storeWide.Sweep.ElapsedMs} ms) - custom folder not covered, as designed");
-
             // --- folder-scoped search: the sweep follows the scope and finds it live.
-            Service.ClearSweepCache();
-            SearchOutcome folderScoped = Service.Search(new SearchRequest
+            SearchOutcome folderScoped = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
                 StoreId = LiveIds.StoreId(Service, Hub),
@@ -203,25 +182,30 @@ public sealed class LiveSweepScopeTests
                 $"THE regression: rule-filed mail found by the folder-scoped freshness sweep "
                 + $"(source={hit.Source}, duplicates={folderScoped.Sweep.Duplicates})");
 
-            // --- cache-key correctness, live: the folder-scoped sweep just populated the
-            // cache; a store-wide search within the TTL must NOT be served that narrow
-            // result (it would report one folder of coverage as the whole gap).
-            SearchOutcome afterScoped = Service.Search(new SearchRequest
+            // --- the whole store: its sweep reads the arrival-path folders, NOT custom ones, so
+            // this search is refused until the index has the filed mail and then finds it there.
+            // It also proves the cache key: the folder-scoped sweep just populated the cache, and
+            // serving that would report one folder of coverage as the whole store.
+            SearchOutcome storeWide = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
                 StoreId = LiveIds.StoreId(Service, Hub),
                 Top = MailService.SearchTopCap,
                 SnippetChars = 0,
             });
-            Assert.Equal(MailService.DefaultSweepScopeDescription, afterScoped.Sweep!.Scope);
-            Assert.True(afterScoped.Sweep.FoldersSwept >= 3,
-                $"a narrow folder sweep leaked into a store-wide search (foldersSwept={afterScoped.Sweep.FoldersSwept})");
-            Assert.DoesNotContain(afterScoped.Sweep.Folders ?? Array.Empty<string>(),
+            Assert.True(storeWide.Sweep!.Performed, "the store-wide sweep must run");
+            Assert.Equal(MailService.DefaultSweepScopeDescription, storeWide.Sweep.Scope);
+            Assert.True(storeWide.Sweep.FoldersSwept >= 3,
+                $"a narrow folder sweep leaked into a store-wide search (foldersSwept={storeWide.Sweep.FoldersSwept})");
+            Assert.DoesNotContain(storeWide.Sweep.Folders ?? Array.Empty<string>(),
                 f => f.EndsWith("/" + _fixture.TestFolderName, StringComparison.OrdinalIgnoreCase));
-            _output.WriteLine("cache key separates the folder scope from the store-wide scope");
+            Assert.Contains(storeWide.Hits, h => h.Subject == seedSubject && h.Folder == _fixture.TestFolderName && h.Source == "index");
+            _output.WriteLine(
+                $"store-wide: scope='{storeWide.Sweep.Scope}' folders={storeWide.Sweep.FoldersSwept} "
+                + $"({storeWide.Sweep.ElapsedMs} ms) - custom folder not swept, its mail found in the index");
 
             // --- and the folder scope is itself cacheable (rapid iteration stays cheap).
-            SearchOutcome repeat = Service.Search(new SearchRequest
+            SearchOutcome repeat = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
                 StoreId = LiveIds.StoreId(Service, Hub),
@@ -231,7 +215,7 @@ public sealed class LiveSweepScopeTests
             });
             Assert.Equal("folder", repeat.Sweep!.Scope);
             Assert.Contains(repeat.Hits, h => h.Subject == seedSubject);
-            _output.WriteLine($"repeat folder-scoped search: cached={repeat.Sweep.Cached} ({repeat.Sweep.ElapsedMs} ms)");
+            _output.WriteLine($"repeat folder-scoped search: {repeat.Sweep.ElapsedMs} ms");
         }
         finally
         {
@@ -266,7 +250,6 @@ public sealed class LiveSweepScopeTests
         // Before Q131-Q136 a folder PATH that matched nothing reached the sweep, which skipped it with
         // advice. A folder ID is looked up first - through the index for a local mail file, through
         // Outlook otherwise - and one no folder has is refused with nothing searched.
-        Service.ClearSweepCache();
         ArgumentException refused = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxnothing" + Marker,
@@ -286,7 +269,7 @@ public sealed class LiveSweepScopeTests
         // The default set is the freshness contract for every non-folder-scoped search:
         // Inbox, Sent Items, Deleted Items and Junk Email of each store in scope.
         ComSweepResult hubSweep = _fixture.VerifySession.SweepFoldersNewerThan(
-            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStoreDisplayName: Hub);
+            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
 
         // Every folder in the set is accounted for, in one of three ways: swept, skipped
         // (there and unreadable - a coverage hole) or absent (the store has no such default
@@ -305,7 +288,7 @@ public sealed class LiveSweepScopeTests
         // All stores, timed: this runs on EVERY unscoped search, so it has to stay cheap.
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         ComSweepResult allStores = _fixture.VerifySession.SweepFoldersNewerThan(
-            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStoreDisplayName: null);
+            DateTime.UtcNow.AddMinutes(-15), perFolderCap: 50, includeBodies: false, onlyStore: null);
         clock.Stop();
 
         Assert.True(allStores.FoldersSwept >= hubSweep.FoldersSwept);
@@ -320,8 +303,7 @@ public sealed class LiveSweepScopeTests
 
     private IReadOnlyList<HitSummary> SearchHits(string query, SearchIn searchIn)
     {
-        Service.ClearSweepCache();
-        return Service.Search(new SearchRequest
+        return Service.SearchWhenReady(new SearchRequest
         {
             Query = query,
             SearchIn = searchIn,

@@ -267,7 +267,8 @@ namespace OutlookAI.Core.AddIn
         // leaves one out and takes it away when the mailbox can be searched again; OutlookAI Settings shows the marks and
         // takes one away when a person asks. Both go through LeftOutMailboxesRegistry.
         //
-        // One REG_MULTI_SZ per mailbox, named by its store id in hex, and not one key: a value is written and deleted
+        // One REG_MULTI_SZ per mailbox, named by its store id in hex - or by its place in Outlook's list and its error when
+        // Outlook does not open it (UnopenedMailbox) - and not one key: a value is written and deleted
         // whole, so nobody reads half a mark, and of two processes that delete it at the same moment Windows tells the
         // second that it is not there. That is how one server, and no other, says that a mailbox is back. Its lines are
         // "field=value", in the fields below.
