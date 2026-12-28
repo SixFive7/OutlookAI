@@ -763,7 +763,8 @@ function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
     if (-not $label) { Add-Check "the pane says what is wrong $When" $false (@(Get-Texts $Mail) -join ' | '); return }
     $e = Get-PaneEdges $Mail
     if ($Scroll) {
-        [OaiRehearsalDesk]::WheelDown([int](($e.Pane.Left + $e.Pane.Right) / 2), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
+        # Over the pane's own margin: the instruction box keeps a wheel turned over it to itself (2026-12-28).
+        [OaiRehearsalDesk]::WheelDown(($e.Pane.Left + 4), [int](($e.Pane.Top + $e.Pane.Bottom) / 2))
         Move-PointerAway
         Start-Sleep -Seconds 1
     }
