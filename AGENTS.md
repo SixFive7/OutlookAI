@@ -50,10 +50,11 @@ re-read and brought up to date, when the release is cut. `-Execute` refuses with
 person can judge it.
 
 **`pwsh -File Tools/Publish-Release.ps1 -CheckChangelog` checks every rule above that a script can**,
-reading `CHANGELOG.md` and asking git for the newest release tag and nothing else, and writes the
-release body the next release would get to `.work\release\changelog-check\release-body.md`. Run it
-after writing an entry. The script's `-SelfTest` holds the real `CHANGELOG.md` to the same rules on
-the build VM, so a malformed entry fails the build VM's run.
+reading `CHANGELOG.md` and asking git for the newest release tag, that file as the tag carries it
+and the remote's address, and writes the release body the next release would get to
+`.work\release\changelog-check\release-body.md`. Run it after writing an entry. The script's
+`-SelfTest` holds the real `CHANGELOG.md` to the same rules on the build VM, so a malformed entry
+fails the build VM's run.
 
 **Folding in entries written before these rules** - one line each, `- Fix X: details`, as on any
 branch older than Q123: give each an icon and a group, turn its opening sentence or clause into a
@@ -128,8 +129,8 @@ in LICENSE and as the author and committer of his commits (Q186 (a)).
 pipeline. I want only the build and test suite to run on my pc. No CI pipelines on github."*
 Nothing runs on GitHub: no build on a pull request, no code scan, no dependency review, no
 Dependabot version updates, no release workflow. Tests and self-tests run on the build VM (the
-section after next); builds and the six guards run on this workstation; and a release is
-`Tools/Publish-Release.ps1`, run here.
+section "Tests run on the build VM"); builds and the six guards run on this workstation; and a
+release is `Tools/Publish-Release.ps1`, run here.
 
 **Security checks run here, on every build and in every release (Q125, decided by the maintainer
 2026-10-03).** Every build runs the .NET SDK's security analysers - every Security rule .NET 11
@@ -169,8 +170,8 @@ checks. `T1/RiskyCallScannerTests` proves on controls that the scanner sees ever
 workstation needs added. `pwsh -File Tools/Publish-Release.ps1 -VersionBump X.Y.Z` is a DRY RUN -
 everything except publishing; `-Execute` publishes. In order, it:
 
-1. refuses unless the working tree is clean and HEAD is `origin/master`'s tip (a dry run only
-   notes the second);
+1. refuses to run elevated, and unless the working tree is clean, HEAD is `origin/master`'s tip (a
+   dry run only notes that one) and `gh` is logged in;
 2. derives the version: the latest GitHub release tag's base plus the bump, and HEAD's commit count
    plus one - the stamp commit - as the fourth part. No hardcoded version in the repo. The bump is
    **required**, in `major.minor.patch` form (`1.0.0` major, `0.1.0` minor, `0.0.1` patch), and
@@ -201,7 +202,7 @@ everything except publishing; `-Execute` publishes. In order, it:
     neither the working tree nor any branch moves, and reads it back: the body's line ranges are
     lines of exactly that file;
 12. with `-Execute` only: pushes that one commit to master (a fast-forward), runs `gh release create`
-    with the signed installer, and fast-forwards a local master that sat on the released commit.
+    with the signed installer, and fast-forwards master when that is the branch it ran from.
 
 Everything lands in `.work\release\v<version>\`; `release.json` there is the record. It needs
 Visual Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK,
@@ -233,13 +234,14 @@ run either script's `-SelfTest` here.
      the release page will show, and its first paragraphs are the preamble he should have read.
   3. Read its verdict: exit 0 and `RELEASED v<version>`, then `gh release view v<version>`. Any
      refusal names the step and its log under `.work\release\v<version>\logs\`.
-- After a release, a local master that sat on the released commit has been fast-forwarded by the
-  script; anywhere else, pull the stamped changelog commit before continuing work: `git pull --rebase`.
+- After a release, the script has fast-forwarded master in the checkout it ran from, when that had
+  master checked out; anywhere else, pull the stamped changelog commit before continuing work:
+  `git pull --rebase`.
 
 ## MCP Server (`McpServer/`)
 
-- `McpServer/` holds the MCP server projects (`OutlookAI.Core`, `OutlookAI.McpServer`, `OutlookAI.McpServer.Tests`). Build them with `dotnet build` **by explicit csproj path** — never via `OutlookAI.slnx`, which holds the VSTO add-in (MSBuild-only) and `OutlookAI.Core`, which the add-in references, so that F5 in Visual Studio builds both (Q167 (a)).
-- The non-live suite (`dotnet test --filter "Category!=Live"`) runs only on the build VM - next section. Tests marked `Category=Live` need Outlook and a mailbox: they run on the test VMs - the ones that need Exchange on the Exchange VM, `OutlookAI-Exchange` - and never on this workstation (Q116 (a), Mailbox Safety below).
+- `McpServer/` holds the MCP server projects (`OutlookAI.McpServer`, `OutlookAI.ComHost`, `OutlookAI.Core`, `OutlookAI.RuntimeSetup`, `OutlookAI.McpServer.Tests`, and two tools that never ship, `OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress`). Build them with `dotnet build` **by explicit csproj path** — never via `OutlookAI.slnx`, which holds the VSTO add-in (MSBuild-only) and `OutlookAI.Core`, which the add-in references, so that F5 in Visual Studio builds both (Q167 (a)).
+- The non-live suite (`dotnet test --filter "Category!=Live"`) runs only on the build VM - the section "Tests run on the build VM" below. Tests marked `Category=Live` need Outlook and a mailbox: they run on the test VMs - the ones that need Exchange on the Exchange VM, `OutlookAI-Exchange` - and never on this workstation (Q116 (a), Mailbox Safety below).
 - Developer documentation: `McpServer/README.md`.
 
 ## Classic Outlook gets no more updates
@@ -331,23 +333,25 @@ and `-Kind` takes whichever guest of that kind is free. `-VMName` names one gues
 yet on .NET 11.
 
 It tests a commit, like the build-VM runner, and enforces the rest itself: the lease (it waits,
-and never takes over one somebody else holds), the checkpoint, the graceful restart, step 9a,
-`-RunLevel Limited` with the per-run opt-in, and on every path the resting checkpoint, the
-guest saved and the lease released. Exit 0 pass, 1 a test or a safety proof failed, 2 the commit did
-not build or stage, 3 not tested, 4 refused; `summary.txt` in `.work\guest-live-runs\<run>\` says
-why. Run it in the background or with a timeout of an hour or more; like a build run, it waits while
-the testbed is paused or the host is busy, up to its `-LeaseWaitMinutes`.
+and never takes over one somebody else holds), the frozen checkpoint and a check of its clock,
+Outlook started NOT elevated, `-RunLevel Limited` with the per-run opt-in, and on every path the
+resting checkpoint, the guest saved and the lease released. The graceful restart and step 9a belong
+only to a run from an unfrozen checkpoint (`-Checkpoint`). Exit 0 pass, 1 a test or a safety proof
+failed, 2 the commit did not build or stage, 3 not tested, 4 refused; `summary.txt` in
+`.work\guest-live-runs\<run>\` says why. Run it in the background or with a timeout of an hour or
+more; like a build run, it waits while the testbed is paused or the host is busy, up to its
+`-LeaseWaitMinutes`.
 
 **A run cleans up after itself, on both runners** (2026-12-26, after runs had filled the disk;
 `Testbed/host/RunCopies.ps1` says why each rule is as it is). One that passed removes its copies of what
 its commit can make again - archives, package feed, payloads, add-in build, build trees - and keeps every
-log, result, TRX file, summary, screenshot and crash dump. One that failed or was not tested keeps
-everything for an hour, so look at it within that hour: **the next run in any checkout of this repository,
-yours or another agent's, clears the copies of every run that ended 60 minutes ago or more** (all checkouts
+log, result, TRX file, summary and screenshot, and one dump of every crash. One that failed or was not
+tested keeps everything for an hour, so look at it within that hour: **the next run in any checkout of
+this repository, yours or another agent's, clears the copies of every run that ended 60 minutes ago or more** (all checkouts
 since 2026-12-28). It never touches a run that still goes, nor a build tree that holds uncommitted work.
 So never delete a run's files by hand after it, and copy out of a run's folder what you still need of its
 build. `Testbed/host/Clear-RunCopies.ps1` does the same without a run, and says what would go when it has
-no `-Execute`; `-RepoPath <worktree> -KeepMinutes 0` clears a worktree whose work is done at once.
+no `-Execute`; `-RepoPath <worktree> -KeepMinutes 0 -Execute` clears a worktree whose work is done at once.
 
 **What stays on this workstation - this, and nothing else:**
 
@@ -369,7 +373,7 @@ So no `dotnet test` runs a test on the workstation, live or not, and no script's
 `-SelfTest` runs here at all: the runner finds and runs every one of them on the VM. D7 (c) runs
 one comparison out of two self-tests here, and only that, before a release.
 `dotnet test --list-tests`, which builds and discovers and executes no test, stays usable here -
-it is how a workstation live run's selection is checked before it starts.
+it shows what a filter selects before a run on a VM starts.
 
 ## Test VMs stay saved unless in use
 
@@ -455,7 +459,7 @@ licence key, and anything a rebuilder would have to download and install beyond 
 `Testbed/MEDIA.md` already names as preconditions.
 
 **Do not re-litigate this per task.** If a route appears blocked without a paid component, the
-answer is to question the requirement, not the rule — see `Testbed/README.md` and `Docs/research/profile-automation-research.md` for how the POP3 account
+answer is to question the requirement, not the rule — see `Testbed/README.md` and `Docs/research/pop3-account-routes.md` for how the POP3 account
 question was reframed rather than bought.
 
 **One exception, decided by the maintainer 2026-09-24 (Q71): a loopback mail sink for the test
@@ -574,9 +578,8 @@ whichever build folder had been built last.
 
 Visual Studio is the maintainer's own tool and keeps registering: F5 builds `bin\Debug`, points
 Outlook at it, and leaves it pointed there after the debugging session. `-Status` shows that, and
-`-Restore` puts the release back. The script never touches the MCP server or its disabled
-executable, never runs elevated, and never starts, quits or kills Outlook — a change takes effect at
-the next Outlook restart.
+`-Restore` puts the release back. The script never touches the MCP server, never runs elevated, and
+never starts, quits or kills Outlook — a change takes effect at the next Outlook restart.
 
 ## Mailbox Safety (MANDATORY — live tests touch REAL mailboxes)
 
@@ -615,5 +618,5 @@ live run, on every VM.
 5. **A live run may not lose mail anywhere.** The per-store count tripwire snapshots every store's mail folders before and after; any item-count **decrease**, or any folder added/removed, outside the test mailbox fails the suite loudly. No snapshot ⇒ the live tier refuses to run.
 6. **Signatures are user data.** Tests may only create/update/delete signatures prefixed `OutlookAI-McpTest-`; the `SignatureDirectorySnapshot` guard (SHA-256 before/after) must run and the suite must leave the user's real signatures bit-identical. `manage_signature` tests restore any registry defaults they touch.
 7. **Outlook lifecycle:** never `taskkill` OUTLOOK.EXE. Graceful `Application.Quit()` only when no unsent compose windows are open and the Outbox is empty — and release COM references BEFORE quitting (quitting while refs are held zombifies the process). Prefer leaving Outlook headless.
-8. **Run live tests only via the suite**, and only as `Testbed/README.md` sections 4c and 4e describe: on a test guest or the Exchange VM, through `guest/Register-InteractiveTask.ps1`, with the per-run opt-in they give - and never on the maintainer's workstation (section 4d). Every live test refuses to start without that opt-in (decided 2026-09-24): an accidental name filter once selected live tests, and in a checkout holding a real settings file it would have run them. **Never set the opt-in on the maintainer's workstation** - see the paragraphs above these rules. The suite's fixtures enforce the snapshots, allowlists, tripwire and zero-artifact sweeps. Never perform mailbox operations outside it during testing.
+8. **Run live tests only via the suite**, and only as `Testbed/README.md` sections 4c and 4e describe: on a test guest or the Exchange VM, through `Testbed/guest/Register-InteractiveTask.ps1`, with the per-run opt-in they give - and never on the maintainer's workstation (section 4d). Every live test refuses to start without that opt-in (decided 2026-09-24): an accidental name filter once selected live tests, and in a checkout holding a real settings file it would have run them. **Never set the opt-in on the maintainer's workstation** - see the paragraphs above these rules. The suite's fixtures enforce the snapshots, allowlists, tripwire and zero-artifact sweeps. Never perform mailbox operations outside it during testing.
 9. **A picture of the screen shows only test data** - on a test guest, and never another mailbox's folders, list or search results.
