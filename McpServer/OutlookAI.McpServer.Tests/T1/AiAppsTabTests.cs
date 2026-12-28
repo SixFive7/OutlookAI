@@ -58,4 +58,18 @@ public sealed class AiAppsTabTests
         Assert.DoesNotContain("ReadStatus", refresh, StringComparison.Ordinal);
         Assert.DoesNotContain(".Write(", refresh, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// What stands under a switch reaches a screen reader through the switch, a problem is said in words beside its
+    /// colour, and an &amp; in a path is shown: a label takes it for a shortcut key until it is told not to.
+    /// </summary>
+    [Fact]
+    public void ALineIsReadWithItsSwitch_SaysThatItIsAProblem_AndShowsEverySign()
+    {
+        Assert.Matches(@"row\.Line\.Text = InWords\(lines\[i\]\.Text, lines\[i\]\.Problem\);\s*row\.Switch\.AccessibleDescription = row\.Line\.Text;", Member("private void ShowApps("));
+
+        string[] window = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "SettingsDialog.cs")));
+        foreach (string factory in new[] { "private Label NewLabel(string text, LabelRole role", "private static CheckBox NewCheck(" })
+            Assert.Contains("UseMnemonic = false", SourceText.CodeOnly(SourceText.MemberBody(window, factory, "        ", "TaskPane/SettingsDialog.cs")), StringComparison.Ordinal);
+    }
 }

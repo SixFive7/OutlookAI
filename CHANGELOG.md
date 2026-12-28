@@ -161,22 +161,26 @@ published under the MIT License and stay under it.
   OutlookAI did not write is never touched, whatever the settings say. The `${LOCALAPPDATA}/...`
   entry earlier versions wrote in Claude Code is replaced once by one with the server's full path;
   what a person had added to that old entry, an argument, a variable or a time limit, is not carried
-  over. The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in
-  Claude Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI
-  adds has one by itself. Every switch is on by default, and only what is off is kept. Where Windows
-  does not let OutlookAI read them, it changes nothing in any app and says so; where Windows does
-  not let it store one, the box goes back and the tab says that nothing was changed. A switch turned
-  off removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that
-  app out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice
-  of 2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and
-  again at every start while a removal failed or left the app's approval behind. A "no" to the
-  question earlier versions asked about Claude Code still keeps it off, until its switch is turned
-  on. The uninstaller removes OutlookAI's entries from every app, except from one that does not
-  answer, whose entry stays. An app that is not installed is left alone, and gets its entry at the
-  first Outlook start after it is installed. Registering needs the server and its .NET runtime;
-  removing needs neither.
+  over, and the app's line says so of an argument or a variable. The AI apps tab has a switch for
+  each app RegisterAI reports, "Keep OutlookAI registered in Claude Code" for one, in RegisterAI's
+  order and by the name it gives, so an app a later RegisterAI adds has one by itself. Every switch
+  is on by default, and only what is off is kept. Where Windows does not let OutlookAI read them, it
+  changes nothing in any app and says so; where Windows does not let it store one, the box goes back
+  and the tab says that nothing was changed. A switch turned off removes OutlookAI's entry, and it
+  stays out at every update and start. RegisterAI leaves that app out of the call,
+  `--except-harness`, and removes nothing by itself, by the maintainer's choice of 2026-12-27; so
+  OutlookAI takes its own entry out, once at the click whatever is there, and again at every start
+  while a removal failed or left the app's approval behind. A "no" to the question earlier versions
+  asked about Claude Code still keeps it off, until its switch is turned on. The uninstaller removes
+  OutlookAI's entries from every app, except from one that does not answer, whose entry stays. An
+  app that is not installed is left alone, and gets its entry at the first Outlook start after it is
+  installed. Registering needs the server and its .NET runtime; removing needs neither.
   Under each switch stands one line: what the app holds, or what the last check met while that is
-  still so, with RegisterAI's own error and advice. The tab also has the time of the last check, and
+  still so, with RegisterAI's own error and advice. A problem begins with "Needs attention:" beside
+  its colour, and a screen reader reads the line with its switch. An entry left of an app that is not
+  on this PC any more is no problem while its switch is on: nothing can change it without the app's
+  own program, and the first Outlook start after the app is back does. The tab also has the time of
+  the last check, and
   Check again, which keeps the keyboard focus while a check runs: the next control is the box that
   lets every app run every tool. An argument a person adds to the entry OutlookAI writes now stays,
   and the line says so. The PowerShell line to make a failed change by hand stands there only where

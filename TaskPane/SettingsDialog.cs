@@ -640,6 +640,8 @@ namespace OutlookAI.TaskPane
                 Text = text,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                // An & in a folder or a name is shown, and is no shortcut key: this window has none.
+                UseMnemonic = false,
             };
 
             if (wrap)
@@ -676,6 +678,7 @@ namespace OutlookAI.TaskPane
                 Text = text,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                UseMnemonic = false,
             };
         }
 

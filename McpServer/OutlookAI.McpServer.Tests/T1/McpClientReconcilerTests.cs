@@ -800,8 +800,40 @@ public sealed class McpClientReconcilerTests
         McpClientReconcileResult result = Reconcile(McpClientPass.Uninstall, Docs.InstallDir, tool, Defaults);
 
         Assert.Equal(McpClientOutcome.Failed, For(result, "claude-code").Outcome);
-        Assert.Contains("still there", For(result, "claude-code").Detail, StringComparison.Ordinal);
+        // No Outlook start comes after an uninstall.
+        Assert.EndsWith("stays as it is.", For(result, "claude-code").Detail, StringComparison.Ordinal);
         Assert.Equal(McpClientOutcome.NothingToUnregister, For(result, "deepseek-harness").Outcome);
+    }
+
+    /// <summary>
+    /// The window called such an entry a problem and said that the next check would point it here, which no check can
+    /// without the app's own program, while the last check said that the app was not found (the release review, 2026-12-28).
+    /// </summary>
+    [Fact]
+    public void AnOldEntryWhoseAppIsGoneIsSaidTheSameEverywhere_AndIsAProblemOnlyWhereItHadToGo()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = install.Older;
+        tool.Claude.Found = false;
+
+        McpClientReconcileResult on = Reconcile(McpClientPass.Launch, install.Dir, tool, Defaults);
+        McpClientLine line = McpClientRegistrar.Lines(on.Reading!.Document, on.Reports, Defaults)[0];
+
+        Assert.Equal(McpClientOutcome.ClientNotFound, For(on, "claude-code").Outcome);
+        Assert.Equal("Claude Code itself was not found for this user, so OutlookAI's entry there, which names '" + install.Older
+            + "', stays as it is. The first Outlook start after Claude Code is installed brings it up to date.", line.Text);
+        Assert.Equal((For(on, "claude-code").Detail, false, false), (line.Text, line.Problem, line.Found));
+
+        McpClientSettings off = Off("claude-code");
+        McpClientReconcileResult result = Reconcile(McpClientPass.Settings, install.Dir, tool, off);
+        line = McpClientRegistrar.Lines(result.Reading!.Document, result.Reports, off)[0];
+
+        Assert.Equal(McpClientOutcome.Failed, For(result, "claude-code").Outcome);
+        Assert.EndsWith("The first Outlook start after Claude Code is installed takes it out.", line.Text, StringComparison.Ordinal);
+        Assert.Equal((For(result, "claude-code").Detail, true), (line.Text, line.Problem));
+        // Without the record too, as after ten minutes and another check.
+        Assert.Equal(line.Text, McpClientRegistrar.Describe(result.Reading.Document!.For("claude-code")!, false));
     }
 
     // ===== Where nothing can be run =====

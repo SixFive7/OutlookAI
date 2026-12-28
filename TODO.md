@@ -26,9 +26,8 @@
 - [ ] **The pane leaves out an `&` in its status text and in the name of a person's own quick button.** By the code,
   seen by nobody: "R&D" reads "RD", because a label and a button take the sign for a shortcut key as long as
   `UseMnemonic` is on, and it is on by default. It concerns `lblStatus`, the buttons made from the person's list and
-  the label `MeasureCaption` measures with, all in `TaskPane/AITaskPane.cs`; a path on the AI apps tab has the same
-  (below). Done when all of them have it off and `T1/PaneTextTests` holds a text with `&` for a label and for a
-  button.
+  the label `MeasureCaption` measures with, all in `TaskPane/AITaskPane.cs`. Done when all of them have it off and
+  `T1/PaneTextTests` holds a text with `&` for a label and for a button.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -426,16 +425,6 @@
   it. Repair: one message box when the uninstall is not silent and the helper's exit code is neither 0 nor 23. With it: the
   uninstaller can stand still for up to about 212 s without a text that says why, and the log's sentence for exit code 22 says
   something is not installed also when another pass did not finish in time.
-
-- [ ] **The AI apps tab shows some states wrongly.** (1) An app whose program is gone but whose file still holds OutlookAI's entry keeps a
-  red line for good, with "The next check points it at this install", which no check can do without the app's own program; the
-  last check's own words say something else. One sentence in both places, and not red while the app is switched on. (2) When
-  RegisterAI replaces an entry of ours that had arguments or variables a person added - the update from v3.1.0.325's
-  `${LOCALAPPDATA}` entry does - the line does not say that they were not carried over (`Before.HasMore` and not `After.HasMore`);
-  `RegisterAiFake` judges that entry wrongly and no T1 test has it. (3) A window opened again while a switch of the previous one is
-  still being applied shows the reading from before it; storing a switch should forget it. (4) With the mail server's file missing
-  the text gives nothing to do. (5) The line under a switch is not tied to it for a screen reader, a problem is shown by colour
-  alone, and an `&` in a path disappears, because the label reads it as a shortcut key.
 
 - [ ] **Texts and code around the AI apps that the review found needless or out of date.** `outlook_health`'s
   `registration.status` is about Claude Code alone and reads `absent` for a server that Codex started. Setup does not

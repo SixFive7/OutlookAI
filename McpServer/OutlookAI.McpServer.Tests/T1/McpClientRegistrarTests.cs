@@ -212,6 +212,33 @@ public sealed class McpClientRegistrarTests
         Assert.Contains("other arguments.", report.Detail, StringComparison.Ordinal);
     }
 
+    /// <summary>The entry v3.1.0.325 wrote in Claude Code names its program with a variable. RegisterAI puts a new entry in its place, without what a person had added.</summary>
+    [Fact]
+    public void WhatAPersonAddedToTheOldEntryIsSaidToBeGone()
+    {
+        var tool = new SimulatedRegisterAi();
+        tool.Claude.Command = McpConfigEditor.PortableInstalledCommand;
+        tool.Claude.Added = new[] { "--verbose" };
+        tool.Codex.Command = McpConfigEditor.PortableInstalledCommand;
+
+        RegisterAiDocument document = RegisterAiDocument.TryRead(tool.Run(McpClientRegistrar.RegisterArguments(Docs.InstallDir, Array.Empty<string>()), TimeSpan.Zero),
+            out RegisterAiDocument? read, out _) ? read! : throw new InvalidOperationException();
+
+        const string gone = "The arguments or variables somebody had added to the old entry were not carried over.";
+        RegisterAiResult claude = document.For("claude-code")!;
+        Assert.Equal(("replaced", Docs.Server), (claude.Action, claude.After.Command));
+        McpClientPassReport report = McpClientRegistrar.RegistrationReport(McpClientPass.Update, claude, Now);
+        Assert.Equal(McpClientOutcome.Registered, report.Outcome);
+        Assert.Contains(gone, report.Detail, StringComparison.Ordinal);
+        Assert.Contains(gone, McpClientRegistrar.Describe(claude, true), StringComparison.Ordinal);
+
+        // Nothing was added there, so nothing is lost.
+        RegisterAiResult codex = document.For("codex")!;
+        Assert.Equal("replaced", codex.Action);
+        Assert.DoesNotContain("carried over", McpClientRegistrar.RegistrationReport(McpClientPass.Update, codex, Now).Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("carried over", McpClientRegistrar.Describe(codex, true), StringComparison.Ordinal);
+    }
+
     // ===== The window's line per app =====
 
     private static McpClientPassReport Last(string client, McpClientOutcome outcome, string detail) =>

@@ -339,11 +339,11 @@ namespace OutlookAI.TaskPane
                 McpClientPassReport problem = McpClientRecord.ReadProblem();
                 string text = LastCheck(problem);
                 if (problem != null)
-                    text += Environment.NewLine + problem.Detail;
+                    text += Environment.NewLine + InWords(problem.Detail, !problem.IsWhatWasAskedFor);
                 if (reading.Document == null)
                 {
                     if (problem == null)
-                        text += Environment.NewLine + "OutlookAI could not ask RegisterAI what is registered: " + reading.Problem + ".";
+                        text += Environment.NewLine + InWords("OutlookAI could not ask RegisterAI what is registered: " + reading.Problem + ".", true);
                     text += " What the AI apps hold now is unknown, which is not the same as nothing being registered.";
                 }
 
@@ -378,7 +378,9 @@ namespace OutlookAI.TaskPane
                     AppRow row = _apps[i];
                     row.Switch.Text = "Keep OutlookAI registered in " + lines[i].Name + (lines[i].Found ? "" : " (not on this PC)");
                     row.Switch.Checked = lines[i].Wanted;
-                    row.Line.Text = lines[i].Text;
+                    row.Line.Text = InWords(lines[i].Text, lines[i].Problem);
+                    // A screen reader is on the switch: the line below it is no control it comes to.
+                    row.Switch.AccessibleDescription = row.Line.Text;
                     row.Problem = lines[i].Problem;
                 }
 
@@ -462,6 +464,12 @@ namespace OutlookAI.TaskPane
                 case McpClientPass.Settings: return "from this window";
                 default: return "when OutlookAI was uninstalled";
             }
+        }
+
+        /// <summary>A problem is said to be one, for whoever does not see its colour.</summary>
+        private static string InWords(string text, bool problem)
+        {
+            return problem ? "Needs attention: " + text : text;
         }
 
         private void SetAppsState(string text, bool problem)
