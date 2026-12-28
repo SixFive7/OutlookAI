@@ -712,6 +712,16 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
+    public void AMailsConversationAndWhenItWasMade_CrossTheWire()
+    {
+        // A waiting mail whose ID gets lost here is one of which nobody knows the conversation.
+        DateTime made = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Unspecified);
+        ComMailBrief read = RoundTrip(new ComMailBrief(
+            "ENTRY", "alice@example.com", "STOREID", "Outbox", "outbox", "subject", null, null, null, null, null, null, null, conversationId: "AB01", createdTime: made));
+        Assert.Equal(("AB01", made), (read.ConversationId, read.CreatedTime));
+    }
+
+    [Fact]
     public void AConversation_CrossesTheWireWhole()
     {
         // What does not cross reads as "nothing to report", and thread would answer where it has to refuse.

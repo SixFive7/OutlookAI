@@ -19,7 +19,7 @@ public sealed class WaitingMailTests
     /// <summary>
     /// A page as Outlook's table gives it, in the order the columns are asked for: id, subject, class, size, last change,
     /// Sender's name and address, To, Cc, Bcc, attachments, From's name and address, and then the texts Outlook gave a column
-    /// for: the beginning of the text, the categories, the place and the to-do title.
+    /// for: the beginning of the text, the categories, the place, the to-do title, the conversation's ID and when it was made.
     /// </summary>
     private static List<ComMailBrief?> Page(params object?[][] rows) => PageWith(OutlookComSession.WaitingMailTexts, rows);
 
@@ -42,10 +42,10 @@ public sealed class WaitingMailTests
 
     private static object?[] Waiting(
         string? id, string? text = "See you tomorrow.", object? attachments = null, string subject = "Offer", object? to = null, object? from = null,
-        object? categories = null) => new[]
+        object? categories = null, object? conversation = null) => new[]
     {
         id, subject, "IPM.Note", 1234, Noon, "Alice", Store, to ?? "Bob; carol@example.com", "", "dave@example.com", attachments ?? false,
-        from ?? "Alice", Store, text, categories, null, null,
+        from ?? "Alice", Store, text, categories, null, null, conversation, Noon.AddHours(-1),
     };
 
     private static (bool Recipients, bool Attachments, bool Others) Whole(ComMailBrief? mail) =>
@@ -77,6 +77,24 @@ public sealed class WaitingMailTests
         Assert.True(FreshMerge.MatchesSender(mail, SearchWords.Parse("desk", "from")));
         Assert.True(FreshMerge.MatchesWords(mail, SearchWords.Parse("travel later", "query"), SearchIn.Everywhere));
         Assert.Equal((true, true, true), Whole(mail));
+    }
+
+    /// <summary>
+    /// The ID comes as bytes and is written as Outlook's own <c>ConversationID</c> is. An Outlook that gives no such column, or
+    /// nothing in it, leaves it unknown and the mail otherwise as it is: a text that was read whole stays so.
+    /// </summary>
+    [Fact]
+    public void TheConversationOfAWaitingMail_ComesFromItsRow_OrIsNotKnown()
+    {
+        byte[] id = { 0xAB, 0x01, 0xC0 };
+        List<ComMailBrief?> mails = Page(Waiting("AB01", conversation: id), Waiting("AB02"), Waiting("AB03", conversation: Array.Empty<byte>()));
+        Assert.Equal(new[] { "AB01C0", null, null }, mails.Select(m => m!.ConversationId));
+        Assert.All(mails, m => Assert.Equal((Noon.AddHours(-1).ToLocalTime(), null), (m!.CreatedTime, m.BodyTruncated)));
+
+        string[] without = OutlookComSession.WaitingMailTexts.Where(name => name != OutlookComSession.WaitingMailConversation).ToArray();
+        int column = Waiting(null).Length - 2;
+        ComMailBrief mail = Assert.Single(PageWith(without, Waiting("AB04", conversation: id).Where((_, i) => i != column).ToArray()))!;
+        Assert.Equal((null, Noon.AddHours(-1).ToLocalTime(), "See you tomorrow."), (mail.ConversationId, mail.CreatedTime, mail.Body));
     }
 
     [Fact]

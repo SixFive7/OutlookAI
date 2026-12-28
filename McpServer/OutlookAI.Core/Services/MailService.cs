@@ -740,7 +740,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(nonMailAdvice);
             }
 
-            advice.AddRange(proven.Waiting);
+            advice.AddRange(SearchRefusalTexts.OfWaitingMail(proven.WaitingInDoubt.Count, proven.WaitingNotRead, proven.NewMail.Any(WaitsToBeSent)));
             return new SearchOutcome
             {
                 Hits = summaries,

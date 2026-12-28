@@ -430,8 +430,8 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>An id as Outlook hands it over, as text or as bytes, in hex; null when there is none. Pure.</summary>
-        private static string? IdText(object? value)
+        /// <summary>An id as Outlook hands it over, as text or as bytes, in hex; null when there is none. Pure; internal for the live test of the Outbox.</summary>
+        internal static string? IdText(object? value)
         {
             if (value is string text)
             {

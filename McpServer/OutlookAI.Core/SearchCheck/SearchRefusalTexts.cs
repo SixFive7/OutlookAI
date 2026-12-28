@@ -43,6 +43,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Most unreadable mails a refusal names; it says how many there are.</summary>
         internal const int MailsNamed = 10;
 
+        /// <summary>Most waiting mails an answer tells by when they were made; it says how many there are.</summary>
+        private const int WaitingMailsNamed = 3;
+
         /// <summary>Most folders a sentence names.</summary>
         private const int FoldersNamed = 3;
 
@@ -236,6 +239,33 @@ namespace OutlookAI.Core.SearchCheck
                 said.Add(WaitingInTheOutbox);
             }
 
+            return said;
+        }
+
+        /// <summary>
+        /// The same for a conversation, to which a waiting mail belongs by its ID and by nothing else: how many there are of which
+        /// Outlook's list gives no ID. They are told by when they were made, <paramref name="madeUtc"/>, and by nothing of what
+        /// they say, as nobody asked for them; <paramref name="notRead"/> more are known by their number alone.
+        /// </summary>
+        internal static IReadOnlyList<string> OfWaitingMailInAConversation(IReadOnlyList<DateTime?> madeUtc, long notRead, bool amongMembers)
+        {
+            List<string> said = new List<string>();
+            long inDoubt = madeUtc.Count + notRead;
+            if (inDoubt > 0)
+            {
+                List<string> named = madeUtc
+                    .OfType<DateTime>()
+                    .OrderByDescending(made => made)
+                    .Take(WaitingMailsNamed)
+                    .Select(made => made.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC")
+                    .ToList();
+                string more = inDoubt == named.Count ? string.Empty : " and " + Number(inDoubt - named.Count) + " more";
+                said.Add("Whether " + Count(inDoubt, "mail") + " waiting in the Outbox to be sent" + (inDoubt == 1 ? " belongs" : " belong")
+                    + " to this conversation is not known" + (named.Count == 0 ? string.Empty : ": made " + string.Join(", ", named) + more)
+                    + ". The user can see " + (inDoubt == 1 ? "it" : "them") + " in the Outbox.");
+            }
+
+            said.AddRange(OfWaitingMail(0, 0, amongMembers));
             return said;
         }
 

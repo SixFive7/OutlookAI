@@ -50,10 +50,18 @@ namespace OutlookAI.Core.Com
             "http://schemas.microsoft.com/mapi/proptag/0x5D02001F", // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
         };
 
-        /// <summary>The texts that come after the fixed columns, each where Outlook gives it: a mail counts as not wholly read without one.</summary>
-        internal static readonly IReadOnlyList<string> WaitingMailTexts = new[] { WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty };
+        /// <summary>
+        /// The columns that come after the fixed ones, each where Outlook gives it. Without one of the texts a mail counts as not
+        /// wholly read, and without its conversation's ID nobody can say which conversation it belongs to.
+        /// </summary>
+        internal static readonly IReadOnlyList<string> WaitingMailTexts = new[]
+        {
+            WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty, WaitingMailConversation, WaitingMailMade,
+        };
 
         private const string WaitingMailText = "Body";
+        internal const string WaitingMailConversation = "http://schemas.microsoft.com/mapi/proptag/0x30130102"; // PR_CONVERSATION_ID
+        private const string WaitingMailMade = "http://schemas.microsoft.com/mapi/proptag/0x30070040"; // PR_CREATION_TIME
 
         /// <summary>
         /// STA-side: every item of the Outbox or of Drafts, from the folder's table alone, the one that changed last first. No
@@ -220,6 +228,7 @@ namespace OutlookAI.Core.Com
                 }
 
                 int ColumnOf(string name) => texts.IndexOf(name) is int place && place >= 0 ? WaitingMailColumns.Length + place : -1;
+                object? Given(string name) => ColumnOf(name) is int column && column >= 0 ? At(column) : null;
                 List<string> shownRecipients = new List<string>();
                 List<string> senderNames = new List<string>();
                 List<string> senderAddresses = new List<string>();
@@ -228,8 +237,7 @@ namespace OutlookAI.Core.Com
                 bool othersRead = ReadWhole(1, new List<string>()) & ReadWhole(5, senderNames) & ReadWhole(11, senderNames)
                     & ReadWhole(6, senderAddresses) & ReadWhole(12, senderAddresses)
                     & ReadWhole(ColumnOf(CategoriesProperty), others) & ReadWhole(ColumnOf(PlaceProperty), others) & ReadWhole(ColumnOf(ToDoTitleProperty), others);
-                int bodyColumn = ColumnOf(WaitingMailText);
-                string? body = bodyColumn < 0 ? null : At(bodyColumn) as string;
+                string? body = Given(WaitingMailText) as string;
                 bool? hasAttachments = At(10) as bool?;
                 List<string> recipients = shownRecipients.SelectMany(ShownNames).ToList();
                 mails.Add(new ComMailBrief(
@@ -253,7 +261,9 @@ namespace OutlookAI.Core.Com
                     new ComSearchFields(
                         senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
                         recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
-                        recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead)));
+                        recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
+                    conversationId: IdText(Given(WaitingMailConversation)),
+                    createdTime: WallClock(ComDateValue.FromTableValue(Given(WaitingMailMade)))));
             }
 
             return mails;

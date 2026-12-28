@@ -287,6 +287,7 @@ public static partial class OutlookTools
         + "conversation by id string, it needs a mail to start from. With id, thread also answers while Windows Search is "
         + "still taking in mail of that mailbox. New mail in every mailbox is read from Outlook, as in a search.\n\n"
         + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete. "
+        + "Only of mail still waiting in the Outbox it can be unknown whether it belongs here: advice says so then, and you pass that on. "
         + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
         + "then. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
         + "notSearched names mailboxes the user left out of searches: say so with the answer. Members are oldest-first; "

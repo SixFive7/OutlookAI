@@ -154,56 +154,99 @@ public sealed class ThreadAnswerOrRefusalTests
     }
 
     [Fact]
-    public void AMailInTheOutbox_IsAMemberOnceTheIndexHoldsIt_AndIsNeverOpened()
+    public void AMailInTheOutbox_IsAMemberByTheIdInTheFoldersList_AndIsNeverOpened()
     {
-        // The Outbox is read from its table, which gives no conversation ID, and the subject proves nothing.
+        // Its subject proves nothing, one way or the other.
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
         Mail asked = Member(world, alice, 1);
         Folder outbox = alice.Mailbox.Holding(world, "Outbox", 0);
-        Mail answer = world.Put(outbox, "another subject", Noon.AddMinutes(5), conversation: Talk);
-        Mail other = world.Put(outbox, "RE: mail 1", Noon.AddMinutes(6), conversation: Another);
+        world.Put(outbox, "another subject", Noon.AddMinutes(5), conversation: Talk);
+        world.Put(outbox, "RE: mail 1", Noon.AddMinutes(6), conversation: Another);
         using MailService service = world.Service();
-        SearchRefusedException refused = AssertRefused("newMailNotRead", alice.Mailbox, () => service.Thread(Talk, asked.EntryId, null));
-        Assert.Equal("Outbox", refused.Refusal.Folder);
-        Assert.NotNull(refused.Refusal.AskAgainInSeconds);
 
-        // Asked for alone, the mailbox would refuse the same way.
-        Assert.DoesNotContain(WayOn, refused.Message, StringComparison.Ordinal);
-
-        world.Index(outbox, answer);
-        world.Index(outbox, other);
         ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
         Assert.Equal(new[] { "mail 1", "another subject" }, outcome.Hits.Select(h => h.Subject));
         HitSummary waiting = outcome.Hits[1];
-        Assert.Equal(("index", OutlookComSession.WholeSweptFolderKind), (waiting.Source, waiting.FolderKind));
+        Assert.Equal(("live", OutlookComSession.WholeSweptFolderKind, Talk), (waiting.Source, waiting.FolderKind, waiting.ConversationId));
         Assert.Equal(SearchRefusalTexts.WaitingInTheOutbox, Assert.Single(outcome.Advice!));
-        Assert.Empty(world.Opened);
 
-        // Passed as id it is not opened either: that can stop it from being sent. The index knows its conversation.
+        // Passed as id it is not opened either: that can stop it from being sent, and its conversation is known.
         ThreadOutcome byItself = service.Thread(null, waiting.Id, null);
         Assert.Equal(new[] { "mail 1", "another subject" }, byItself.Hits.Select(h => h.Subject));
         Assert.Equal((false, "WaitsInTheOutbox"), (byItself.Live!.Performed, byItself.Live.Error));
-        Assert.Equal(2, world.Times("conversation"));
-    }
-
-    [Fact]
-    public void AMailInTheOutboxThatASearchReadFromOutlook_IsNotOpenedToAskForItsConversation()
-    {
-        SearchWorld world = TwoMailboxes(out Folder alice, out _);
-        world.Put(alice.Mailbox.Holding(world, "Outbox", 0), "invoice that waits", conversation: Talk);
-        using MailService service = world.Service();
-        string waiting = Assert.Single(service.Search(Request()).Hits).Id;
-
-        Assert.Contains("Outbox", Assert.Throws<ArgumentException>("id", () => service.Thread(null, waiting, null)).Message, StringComparison.Ordinal);
-        Assert.Equal(0, world.Times("conversation"));
+        Assert.Equal(1, world.Times("conversation"));
+        Assert.Empty(world.Opened);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ADraft_IsAMemberByItsOwnConversation_WhateverItsSubject(bool outlookHasToAnswer)
+    public void AMailInTheOutboxOfWhichTheListGivesNoId_NeverMakesThreadRefuse_AndTheAnswerSaysWhenItWasMade(bool outlookHasToAnswer)
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out Folder archive);
+        world.ListsGiveNoConversationId = true;
+        Mail asked = Member(world, alice, 1);
+        Folder outbox = alice.Mailbox.Holding(world, "Outbox", 0);
+        Mail waiting = world.Put(outbox, "a subject nobody asked for", Noon.AddMinutes(5), conversation: Talk);
+        if (outlookHasToAnswer)
+        {
+            LacksAMail(world, alice.Mailbox);
+        }
+
+        using MailService service = world.Service();
+        const string Said = "Whether 1 mail waiting in the Outbox to be sent belongs to this conversation is not known: made 2026-07-01 11:55 UTC. "
+            + "The user can see it in the Outbox.";
+        for (int look = 0; look < 2; look++)
+        {
+            ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
+            AssertMembers(outcome, 1);
+            Assert.Equal(Said, Assert.Single(outcome.Advice!));
+
+            // Nor is it a member once the index holds it, which can have an older state of it.
+            world.Index(outbox, waiting);
+        }
+
+        // It is no matter where another mailbox was asked for, and its own id says nothing of a conversation.
+        Assert.DoesNotContain(Said, service.Thread(Talk, null, archive.Mailbox.Id).Advice!);
+        string hitId = Assert.Single(service.Search(new SearchRequest { Query = "nobody", FolderId = outbox.Id }).Hits).Id;
+        Assert.Contains("Outbox", Assert.Throws<ArgumentException>("id", () => service.Thread(null, hitId, null)).Message, StringComparison.Ordinal);
+        Assert.Empty(world.Opened);
+    }
+
+    [Fact]
+    public void MailInTheOutboxThatOutlookDidNotList_IsToldByItsNumber()
     {
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        Mail asked = Member(world, alice, 1);
+        Folder outbox = alice.Mailbox.Holding(world, "Outbox", 0);
+        world.Put(outbox, "one", Noon.AddMinutes(5), conversation: Talk);
+        world.Put(outbox, "two", Noon.AddMinutes(6), conversation: Another);
+        world.Before = (step, _) =>
+        {
+            if (step == "sweep")
+            {
+                throw new InvalidOperationException("Outlook gives no table of this folder.");
+            }
+        };
+        using MailService service = world.Service();
+
+        ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
+
+        AssertMembers(outcome, 1);
+        Assert.Equal(
+            "Whether 2 mails waiting in the Outbox to be sent belong to this conversation is not known. The user can see them in the Outbox.",
+            Assert.Single(outcome.Advice!));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADraft_IsAMemberByItsOwnConversation_WhateverItsSubject(bool outlookHasToAnswer, bool listGivesNoId)
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        world.ListsGiveNoConversationId = listGivesNoId;
         Mail asked = Member(world, alice, 1);
         Folder drafts = alice.Mailbox.Holding(world, "Drafts", 0);
         Mail answer = world.Put(drafts, "another subject", Noon.AddMinutes(2), conversation: Talk);
@@ -215,16 +258,16 @@ public sealed class ThreadAnswerOrRefusalTests
 
         using MailService service = world.Service();
 
-        // Outlook's own conversation leaves Drafts out, and the table of the folder gives no ID: they are opened.
+        // Outlook's own conversation leaves Drafts out. The folder's list gives the ID, or they are opened.
         Assert.Equal(new[] { "mail 1", "another subject" }, service.Thread(Talk, asked.EntryId, null).Hits.Select(h => h.Subject));
-        Assert.Equal(new[] { "another subject", "RE: mail 1" }, world.Opened);
+        Assert.Equal(listGivesNoId ? new[] { "another subject", "RE: mail 1" } : Array.Empty<string>(), world.Opened);
 
         world.Opened.Clear();
         world.Index(drafts, answer);
         world.Index(drafts, other);
         ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
         Assert.Equal(new[] { "mail 1", "another subject" }, outcome.Hits.Select(h => h.Subject));
-        Assert.Equal("index", outcome.Hits[1].Source);
+        Assert.Equal(listGivesNoId ? "index" : "live", outcome.Hits[1].Source);
         Assert.Empty(world.Opened);
     }
 
@@ -381,14 +424,21 @@ public sealed class ThreadAnswerOrRefusalTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACopyOfAConflict_IsNoMember_AndNoSignAgainstOutlook(bool outlookHasToAnswer)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ACopyOfAConflict_IsNoMember_AndNoSignAgainstOutlook(bool outlookHasToAnswer, bool outlookGivesIt)
     {
-        // It stands in Outlook's own "Sync Issues", which no search over a mailbox reads.
+        // It stands in Outlook's own "Sync Issues", which no search over a mailbox reads, whether Outlook's conversation has it or not.
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
         Mail asked = Member(world, alice, 1);
-        world.MissingFromConversations.Add(Member(world, alice.Mailbox.Holding(world, "Sync Issues/Conflicts", 0, isSyncIssues: true), 2));
+        Mail copy = Member(world, alice.Mailbox.Holding(world, "Sync Issues/Conflicts", 0, isSyncIssues: true), 2);
+        if (!outlookGivesIt)
+        {
+            world.MissingFromConversations.Add(copy);
+        }
+
         if (outlookHasToAnswer)
         {
             LacksAMail(world, alice.Mailbox);
@@ -397,6 +447,12 @@ public sealed class ThreadAnswerOrRefusalTests
         using MailService service = world.Service();
 
         AssertMembers(service.Thread(Talk, asked.EntryId, null), 1);
+
+        // But for the very mail that is asked about: an answer without it would be no answer.
+        if (outlookGivesIt)
+        {
+            AssertMembers(service.Thread(null, copy.EntryId, null), 1, 2);
+        }
     }
 
     [Theory]

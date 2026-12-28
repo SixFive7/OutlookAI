@@ -619,8 +619,10 @@ namespace OutlookAI.Core.Com
             string? folderEntryId = null,
             string? folderPath = null,
             ComSearchFields? searchFields = null,
-            string? conversationId = null)
+            string? conversationId = null,
+            DateTime? createdTime = null)
         {
+            CreatedTime = createdTime;
             ConversationId = conversationId;
             SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
@@ -695,10 +697,13 @@ namespace OutlookAI.Core.Com
         public string? Body { get; }
 
         /// <summary>
-        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Null for a mail in the Outbox or in
-        /// Drafts, of which only the folder's list is read, and for an item Outlook gives none.
+        /// <c>ConversationID</c>, which tells whether a new mail belongs to a conversation. Of a mail in the Outbox or in Drafts it
+        /// comes from the folder's list. Null where Outlook gives none.
         /// </summary>
         public string? ConversationId { get; }
+
+        /// <summary>When it was made (local wall time), for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
+        public DateTime? CreatedTime { get; }
 
         /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>
         public ComSearchFields? SearchFields { get; }

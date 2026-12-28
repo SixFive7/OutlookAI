@@ -49,7 +49,8 @@ namespace OutlookAI.Core.Services
             if (waits && conversationId == null)
             {
                 throw new ArgumentException(
-                    "This mail waits in the Outbox, and a program that opens it can stop it from being sent. Pass the id of another mail of the conversation.", nameof(id));
+                    "This mail waits in the Outbox, and Outlook's list of that folder gives no conversation ID for it. A program that opens it can stop it from "
+                    + "being sent. Pass the id of another mail of the conversation.", nameof(id));
             }
 
             SearchRequest request = new SearchRequest { StoreId = storeId };
@@ -58,12 +59,13 @@ namespace OutlookAI.Core.Services
             // Outlook before the index: what comes in after it is in the index's answer, or in the check of new mail.
             ThreadLiveInfo live = new ThreadLiveInfo { Error = waits ? "WaitsInTheOutbox" : "NoAnchorItem" };
             ComConversation? walk = null;
+            string? askedFor = null;
             Exception? walkFailure = null;
             if (id != null && !waits)
             {
                 try
                 {
-                    walk = ReadConversationInOutlook(id, top, live);
+                    walk = ReadConversationInOutlook(id, top, live, out askedFor);
                 }
                 catch (Exception ex) when (conversationId != null && ex is not OutOfMemoryException)
                 {
@@ -87,7 +89,11 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<IndexHit> indexed = proven.Index.Hits;
-            IReadOnlyList<ComMailBrief> walked = walk?.Members ?? Array.Empty<ComMailBrief>();
+
+            // What a search leaves out is no member either, but for the very mail that was asked about.
+            List<ComMailBrief> walked = (walk?.Members ?? Array.Empty<ComMailBrief>())
+                .Where(m => m.FolderEntryId == null || !proven.SyncIssues.Contains(m.FolderEntryId) || string.Equals(m.EntryId, askedFor, StringComparison.OrdinalIgnoreCase))
+                .ToList();
             IReadOnlyList<ComMailBrief> cameIn = proven.NewMail;
             if (walkFailure != null && indexed.Count + cameIn.Count == 0)
             {
@@ -115,7 +121,8 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
-            advice.AddRange(proven.Waiting);
+            advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
+                proven.WaitingInDoubt.Select(m => ToUtc(m.CreatedTime)).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
             stopwatch.Stop();
             return new ThreadOutcome
@@ -134,8 +141,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The members the index holds and those among the new mail, once it is shown that no mailbox can hold another. A mail
-        /// whose conversation ID Outlook did not give is in doubt: one in the Outbox or in Drafts, of which only the folder's
-        /// list was read. The search's own way with doubt settles it, by the index or by opening a draft.
+        /// whose conversation ID Outlook did not give is in doubt. The search's own way with doubt settles a draft, by the index
+        /// or by opening it, and has the answer say how many waiting mails are in doubt.
         /// </summary>
         private ProvenSearch ProveConversation(SearchRequest request, SearchGround ground, string conversationId, ComConversation? walk, int top)
         {
@@ -196,12 +203,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Outlook's own conversation of the mail <paramref name="id"/> names, and what of it goes into the answer's own account.</summary>
-        private ComConversation ReadConversationInOutlook(string id, int top, ThreadLiveInfo live)
+        private ComConversation ReadConversationInOutlook(string id, int top, ThreadLiveInfo live, out string? askedFor)
         {
             Stopwatch clock = Stopwatch.StartNew();
+            askedFor = null;
             try
             {
                 (string entryId, string? storeId, _, _, _) = ResolveToEntryId(id);
+                askedFor = entryId;
                 ComConversation walk = _gateway.Run(
                     s => s.TryGetConversationItems(entryId, storeId, top, out string? error)
                         ?? throw new InvalidOperationException("Conversation walk failed (" + (error ?? "unknown") + ")."),

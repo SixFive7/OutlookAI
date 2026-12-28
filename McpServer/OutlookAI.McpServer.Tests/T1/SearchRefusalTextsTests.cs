@@ -435,6 +435,29 @@ public sealed class SearchRefusalTextsTests
     }
 
     [Fact]
+    public void WaitingMailOfUnknownConversation_IsToldByWhenItWasMade_AFewAtMost()
+    {
+        static IReadOnlyList<string> Of(long notRead, bool among, params DateTime?[] made) => SearchRefusalTexts.OfWaitingMailInAConversation(made, notRead, among);
+        DateTime noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Empty(Of(0, false));
+        Assert.Equal(new[] { SearchRefusalTexts.WaitingInTheOutbox }, Of(0, true));
+        Assert.Equal(
+            "Whether 2 mails waiting in the Outbox to be sent belong to this conversation is not known: made 2026-07-01 12:01 UTC, 2026-07-01 12:00 UTC. "
+            + "The user can see them in the Outbox.",
+            Assert.Single(Of(0, false, noon, noon.AddMinutes(1))));
+
+        // The newest three, and the number of the others: more of them, one without a time, and those that were not read.
+        Assert.Equal(
+            new[]
+            {
+                "Whether 1,006 mails waiting in the Outbox to be sent belong to this conversation is not known: made 2026-07-01 12:03 UTC, 2026-07-01 12:02 UTC, "
+                + "2026-07-01 12:01 UTC and 1,003 more. The user can see them in the Outbox.",
+                SearchRefusalTexts.WaitingInTheOutbox,
+            },
+            Of(1001, true, noon, noon.AddMinutes(1), noon.AddMinutes(2), noon.AddMinutes(3), null));
+    }
+
+    [Fact]
     public void AMailboxLeftOut_SaysSinceWhenAndWhy_AndHowItIsTakenBack()
     {
         LeftOutMailbox one = new() { StoreEntryId = "AA", Name = "Archive", Reason = "unreadableMails", SinceUtc = new DateTime(2026, 6, 28, 9, 0, 0, DateTimeKind.Utc) };

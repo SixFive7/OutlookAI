@@ -190,6 +190,9 @@ internal sealed class SearchWorld
     /// <summary>One mail as Outlook opens it in the mailbox with this StoreID, for a test that reads one.</summary>
     internal Func<Mail, string?, ComItemDetail>? ReadAs { get; set; }
 
+    /// <summary>Whether Outlook's list of the Outbox and of Drafts gives no conversation ID; nothing promises that it does.</summary>
+    internal bool ListsGiveNoConversationId { get; set; }
+
     /// <summary>The mails Outlook's own conversation lacks, though they stand in the mailbox.</summary>
     internal HashSet<Mail> MissingFromConversations { get; } = new();
 
@@ -566,8 +569,8 @@ internal sealed class SearchWorld
                 readWhole.Add(folder.EntryId);
             }
 
-            // The Outbox and Drafts are read from their tables, which give no conversation ID.
-            read.AddRange(found.Select(m => BriefOf(folder, whole ? m with { Conversation = null } : m, KindOf(folder))));
+            read.AddRange(found.Select(m => BriefOf(
+                folder, whole && ListsGiveNoConversationId ? m with { Conversation = null } : m, KindOf(folder), whole ? Made(m) : null)));
         }
 
         return new ComSweepResult(
@@ -579,13 +582,17 @@ internal sealed class SearchWorld
             foldersReadWhole: readWhole);
     }
 
-    private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind) => new(
+    /// <summary>When a mail that waits, or a draft, was begun: ten minutes before its last change.</summary>
+    internal static DateTime Made(Mail mail) => mail.ReceivedUtc.AddMinutes(-10);
+
+    private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
         DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, "IPM.Note",
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true, othersComplete: true),
-        conversationId: mail.Conversation);
+        conversationId: mail.Conversation,
+        createdTime: madeUtc == null ? null : DateTime.SpecifyKind(madeUtc.Value.ToLocalTime(), DateTimeKind.Unspecified));
 
     /// <summary>Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone.</summary>
     private ComConversation ConversationOf(string entryId, int most)

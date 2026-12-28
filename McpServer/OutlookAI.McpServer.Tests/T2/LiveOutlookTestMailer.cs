@@ -144,12 +144,14 @@ public static class LiveOutlookTestMailer
     /// Sends a mail from <paramref name="smtpAddress"/> to itself (refuses to run when
     /// that account is not in the profile - the D20 grant is hub-to-hub
     /// only). Returns the UTC send timestamp. With <paramref name="plainText"/> the mail is a plain-text one; without it
-    /// Outlook makes it in the format it writes new mail in, HTML on every test guest.
+    /// Outlook makes it in the format it writes new mail in, HTML on every test guest. With <paramref name="heldFor"/> Outlook
+    /// is told to deliver it no sooner than that from now, so it waits in the Outbox and the caller takes it back from there.
     /// </summary>
-    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false)
+    public static DateTime SendSelfMail(
+        string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false, TimeSpan? heldFor = null)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText);
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText, heldFor);
     }
 
     /// <summary>
@@ -157,7 +159,7 @@ public static class LiveOutlookTestMailer
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false, TimeSpan? heldFor = null)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -198,6 +200,11 @@ public static class LiveOutlookTestMailer
 
                     mail.Body = body;
                     mail.To = smtpAddress;
+                    if (heldFor != null)
+                    {
+                        mail.DeferredDeliveryTime = DateTime.Now + heldFor.Value; // Outlook reads it as the machine's own time
+                    }
+
                     if (attachmentPaths != null && attachmentPaths.Count > 0)
                     {
                         dynamic attachments = mail.Attachments;
@@ -1473,6 +1480,94 @@ public static class LiveOutlookTestMailer
 
         static string Utc(DateTime? value) =>
             value == null ? "(none)" : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// What the list of a store's Outbox says of the conversation of the one mail there with exactly <paramref name="subject"/>,
+    /// a mail of this suite: whether it is there; the failure where Outlook refuses the list a column for a conversation's ID;
+    /// the ID in its row; and, read last and from the mail itself, the ID that mail gives. Read-only, but it opens the mail, so
+    /// only for one the test takes back.
+    /// </summary>
+    public static (bool IsThere, string? ColumnRefused, string? InTheList, string? OfTheMail) ReadConversationInTheOutbox(string storeDisplayName, string subject)
+    {
+        if (!CarriesSubjectTag(subject))
+        {
+            throw new ArgumentException($"Only a mail that carries the {SubjectTag} tag is opened in the Outbox.", nameof(subject));
+        }
+
+        return RunSta<(bool, string?, string?, string?)>(() =>
+        {
+            const int Outbox = 4; // olFolderOutbox
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            dynamic? folder = null;
+            dynamic? table = null;
+            dynamic? columns = null;
+            dynamic? mail = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName) ?? throw new InvalidOperationException("Store not found for the read of its Outbox.");
+                if (ResolveWithoutCreating((object)ns, (object)store, Outbox, out object? resolved, out _) != OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    throw new InvalidOperationException(DescribeUnprovenFolder(Outbox));
+                }
+
+                folder = resolved!;
+                table = folder.GetTable();
+                columns = table.Columns;
+                columns.RemoveAll();
+                Release((object?)columns.Add("EntryID"));
+                Release((object?)columns.Add("Subject"));
+                string? refused = null;
+                try
+                {
+                    Release((object?)columns.Add(OutlookComSession.WaitingMailConversation));
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    refused = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
+                }
+
+                while (!(bool)table.EndOfTable)
+                {
+                    dynamic? row = null;
+                    try
+                    {
+                        row = table.GetNextRow();
+                        object?[] values = (object?[])row.GetValues();
+                        if (values[0] is not string entryId || !string.Equals(values[1] as string, subject, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        string? inTheList = refused == null ? OutlookComSession.IdText(values[2]) : null;
+                        mail = ns.GetItemFromID(entryId, (string)store.StoreID);
+                        return (true, refused, inTheList, (string?)mail.ConversationID);
+                    }
+                    finally
+                    {
+                        Release(row);
+                    }
+                }
+
+                return (false, refused, null, null);
+            }
+            finally
+            {
+                Release(mail);
+                Release(columns);
+                Release(table);
+                Release(folder);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
     }
 
     /// <summary>

@@ -60,13 +60,11 @@ namespace OutlookAI.Core.Services
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
             /// </summary>
-            internal void LeaveOutSyncIssues(SearchStanding standing)
+            internal void LeaveOut(HashSet<string> syncIssues)
             {
-                var folders = new HashSet<string>(
-                    standing.Mailboxes.SelectMany(m => m.Compared.Mailbox.SyncIssues).Select(f => f.EntryId).OfType<string>(), StringComparer.OrdinalIgnoreCase);
                 foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, Seen })
                 {
-                    mails.RemoveAll(m => m.FolderEntryId != null && folders.Contains(m.FolderEntryId));
+                    mails.RemoveAll(m => m.FolderEntryId != null && syncIssues.Contains(m.FolderEntryId));
                 }
             }
 
@@ -131,8 +129,14 @@ namespace OutlookAI.Core.Services
             /// <summary>See <see cref="DraftsSettled.AsTheyWere"/>.</summary>
             internal List<string> AsTheyWere { get; set; } = new List<string>();
 
-            /// <summary>What the answer says of mail that waits to be sent (<see cref="SearchRefusalTexts.OfWaitingMail"/>).</summary>
-            internal IReadOnlyList<string> Waiting { get; set; } = Array.Empty<string>();
+            /// <summary>The mails that wait to be sent of which what was read does not say whether they are asked for.</summary>
+            internal List<ComMailBrief> WaitingInDoubt { get; set; } = new List<ComMailBrief>();
+
+            /// <summary>See <see cref="MailService.WaitingMailNotRead"/>.</summary>
+            internal long WaitingNotRead { get; set; }
+
+            /// <summary>The folders <see cref="MailboxToJudge.SyncIssues"/> leaves out of a search, by Outlook's id.</summary>
+            internal HashSet<string> SyncIssues { get; set; } = new HashSet<string>();
 
             internal IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
@@ -173,13 +177,14 @@ namespace OutlookAI.Core.Services
             {
                 scope.NewMail = newMail?.Read;
                 SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null, counts, ref outlook), scope);
+                SearchStanding asked = standing;
                 counts = null;
                 if (standing.Judgement.Failure == null && standing.Judgement.Reading.Running && standing.Mailboxes.Count == 0 && leftOut.Out.Count > 0)
                 {
                     return NothingToAnswerFrom(leftOut, given)
                         ? throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]))
                         : Answer(
-                            request, IndexSearchResult.NotQueried(), newMail, standing, new HashSet<string>(), new DraftsSettled(), leftOut);
+                            request, IndexSearchResult.NotQueried(), newMail, asked, new HashSet<string>(), new DraftsSettled(), leftOut);
                 }
 
                 bool noMailbox = standing.Mailboxes.Count == 0;
@@ -212,7 +217,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                newMail?.LeaveOutSyncIssues(standing);
+                newMail?.LeaveOut(SyncIssuesOf(asked));
                 var heldWhole = new HashSet<string>(standing.Mailboxes.SelectMany(m => m.HeldWhole), StringComparer.OrdinalIgnoreCase);
                 DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut);
                 RefuseWhatIsInDoubt(newMail, heldWhole, drafts, leftOut);
@@ -224,7 +229,7 @@ namespace OutlookAI.Core.Services
                         throw SearchRefusalTexts.CopiesNotToldApart(held.Mailbox.Name, held.Mailbox.StoreId);
                     }
 
-                    return Answer(request, IndexSearchResult.NotQueried(), newMail, standing, heldWhole, drafts, leftOut);
+                    return Answer(request, IndexSearchResult.NotQueried(), newMail, asked, heldWhole, drafts, leftOut);
                 }
 
                 RefuseAnotherCopy(standing, folderScope);
@@ -242,7 +247,7 @@ namespace OutlookAI.Core.Services
                 bool stoodStill = SameNumbers(standing, counts);
                 if (stoodStill && !found.CandidatesExhausted)
                 {
-                    return Answer(request, found, newMail, standing, heldWhole, drafts, leftOut);
+                    return Answer(request, found, newMail, asked, heldWhole, drafts, leftOut);
                 }
 
                 if (tooMany || round >= MostSearchRounds)
@@ -300,8 +305,9 @@ namespace OutlookAI.Core.Services
             return _index.Value.Search(query, SearchIndexTimeoutSeconds);
         }
 
+        /// <summary>What was found, of the mailboxes as they were <paramref name="asked"/> for.</summary>
         private ProvenSearch Answer(
-            SearchRequest request, IndexSearchResult found, NewMailCheck? newMail, SearchStanding standing, HashSet<string> heldWhole,
+            SearchRequest request, IndexSearchResult found, NewMailCheck? newMail, SearchStanding asked, HashSet<string> heldWhole,
             DraftsSettled drafts, LeftOutHere leftOut)
         {
             bool FromOutlook(ComMailBrief mail) => !leftOut.IsOut(mail.StoreId) && !drafts.Held.Contains(mail.EntryId);
@@ -313,11 +319,12 @@ namespace OutlookAI.Core.Services
                 HeldWhole = heldWhole,
                 NewMail = hits,
                 AsTheyWere = drafts.AsTheyWere,
-                Waiting = SearchRefusalTexts.OfWaitingMail(
-                    newMail?.Doubtful.Count(m => WaitsToBeSent(m) && FromOutlook(m)) ?? 0, WaitingMailNotRead(standing, newMail), hits.Any(WaitsToBeSent)),
+                WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
+                WaitingNotRead = WaitingMailNotRead(asked, newMail),
+                SyncIssues = SyncIssuesOf(asked),
                 NewMailWithAttachments = newMail?.Seen.Count(m => m.HasAttachments != false && !WaitsToBeSent(m) && FromOutlook(m)
                     && (m.FolderEntryId == null || !heldWhole.Contains(m.FolderEntryId))) ?? 0,
-                StandingApart = standing.Mailboxes
+                StandingApart = asked.Mailboxes
                     .Select(m => m.Compared.Mailbox)
                     .Where(m => m.NotSearchableMails > 0)
                     .Select(m => SearchRefusalTexts.StandingApart(m.Name, m.NotSearchableMails))
@@ -332,6 +339,12 @@ namespace OutlookAI.Core.Services
             // Of several servers that find it searchable at the same moment, the one that takes the mark away says so.
             answer.CameBack.AddRange(leftOut.Back.Where(m => LeftOut.TakeBack(m.StoreEntryId)).Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase));
             return answer;
+        }
+
+        private static HashSet<string> SyncIssuesOf(SearchStanding standing)
+        {
+            return new HashSet<string>(
+                standing.Mailboxes.SelectMany(m => m.Compared.Mailbox.SyncIssues).Select(f => f.EntryId).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         }
 
         private static bool WaitsToBeSent(ComMailBrief mail) => mail.FolderKind == OutlookComSession.WholeSweptFolderKind;
