@@ -276,7 +276,10 @@ namespace OutlookAI.Core.SearchCheck
             FolderVerdict Compare(
                 string key, string path, string indexPath, IReadOnlyList<string> entryIds, long? inOutlook, long held, long? foundWithNewMail, bool readWhole)
             {
-                TimeSpan stood = inOutlook.HasValue ? stoodFor(key, inOutlook.Value, held) : TimeSpan.Zero;
+                // Of two folders the index files as one, a look at the one has other numbers than a look at both. With one clock for
+                // the two, a search of the mailbox and a repair of the folder would each start it again, and neither would see it run.
+                string clock = key + "\0" + string.Join("\0", entryIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+                TimeSpan stood = inOutlook.HasValue ? stoodFor(clock, inOutlook.Value, held) : TimeSpan.Zero;
 
                 // Where the index holds every mail by itself, what the check read adds nothing: a mail that came in after the
                 // check was read has been taken in meanwhile.

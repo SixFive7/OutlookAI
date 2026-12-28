@@ -88,6 +88,35 @@ public sealed class SearchCompletenessTests
 
         // Another folder is another clock.
         Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(105)));
+
+        // After a restart Windows Search is told again what it was told before: every clock starts anew.
+        watch.Forget();
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 110));
+        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(110)));
+    }
+
+    [Fact]
+    public void AFolderLookedAtByItself_AndTogetherWithItsNamesake_HaveAClockEach()
+    {
+        // The index files a shared mailbox's folders by name: "Inbox/Offers" and "Old/Offers" are one place there.
+        List<string> clocks = new();
+        void Look(params string[] paths)
+        {
+            MailboxToJudge sales = Mailbox("Sales", Alice, paths.Select(p => Folder(p, 4)).ToArray());
+            sales.FiledAs = "Sales";
+            SearchCompleteness.Judge(new[] { sales }, Index(("/alice@example.com/Sales/Offers", 6)), WindowsSearchCondition.Done, (clock, _, _) =>
+            {
+                clocks.Add(clock);
+                return TimeSpan.Zero;
+            });
+        }
+
+        Look("Inbox/Offers", "Old/Offers");
+        Look("Old/Offers", "Inbox/Offers");
+        Look("Old/Offers");
+        Assert.Equal(3, clocks.Count);
+        Assert.Equal(clocks[0], clocks[1]);
+        Assert.NotEqual(clocks[0], clocks[2]);
     }
 
     [Fact]
@@ -214,6 +243,7 @@ public sealed class SearchCompletenessTests
         { "sharedNotIndexed", MailboxObstacle.SharedNotInTheIndex },
         { "cachedUnknown", MailboxObstacle.NotKeptOnThisPc },
         { "partly", MailboxObstacle.KeptOnlyPartly },
+        { "notRestarted", MailboxObstacle.OutlookNotRestarted },
         { "periodUnknown", MailboxObstacle.OfflinePeriodUnknown },
         { "offline", MailboxObstacle.NotConnected },
         { "disconnected", MailboxObstacle.NotConnected },
@@ -241,6 +271,7 @@ public sealed class SearchCompletenessTests
             case "sharedNotIndexed": facts.IsShared = true; facts.IsCached = false; facts.InTheIndex = false; break;
             case "cachedUnknown": facts.IsCached = null; break;
             case "partly": facts.KeepsAllMail = false; break;
+            case "notRestarted": facts.KeepsAllMail = false; facts.WaitsForRestart = true; break;
             case "periodUnknown": facts.KeepsAllMail = null; break;
             case "offline": facts.ConnectionMode = 200; break;
             case "disconnected": facts.ConnectionMode = 400; break;
@@ -386,6 +417,17 @@ public sealed class SearchCompletenessTests
         watch.Observe(Reading(5, 100, items: 100), 50, Start, out _);
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, waiting, items: items), mails, Start.AddHours(1), out TimeSpan standstill));
         Assert.Equal(TimeSpan.Zero, standstill);
+    }
+
+    [Fact]
+    public void AServiceThatWasRestarted_HasNotBeenStandingStill()
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 100), 50, Start, out _);
+        watch.Forget();
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start.AddHours(1), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.Zero, standstill);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), 50, Start.AddHours(2), out _));
     }
 
     [Fact]
