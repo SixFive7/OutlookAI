@@ -408,11 +408,11 @@ public sealed class SearchRefusalTextsTests
         SearchRefusedException refused = Refusal(
             Done, TimeSpan.Zero,
             Missing(SearchVerdict.Behind, Done, 1, "bob@example.com"),
-            AtObstacle(MailboxObstacle.NotConnected, Done, "carol@example.com"),
+            AtObstacle(MailboxObstacle.FoldersNotAllRead, Done, "carol@example.com"),
             Missing(SearchVerdict.UnreadableMails, Done, 1),
-            AtObstacle(MailboxObstacle.NotConnected, Done, "Carol@example.com"));
+            AtObstacle(MailboxObstacle.FoldersNotAllRead, Done, "Carol@example.com"));
 
-        // Not being connected is the higher verdict, and nothing here changes it.
+        // Folders that did not read are the higher verdict, and nothing here changes it.
         Assert.Equal(("unreadableMails", Mailbox), (refused.Refusal.Reason, refused.Refusal.Store));
         Assert.Equal(new[] { "bob@example.com", "carol@example.com" }, refused.Refusal.AlsoNotComplete);
         Assert.Contains("Not complete either: 'bob@example.com', 'carol@example.com'.", refused.Message, StringComparison.Ordinal);

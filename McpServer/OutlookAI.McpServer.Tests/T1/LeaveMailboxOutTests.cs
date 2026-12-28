@@ -58,7 +58,7 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "read from its server":
                 mailbox = Holding(world, world.Add(new Mailbox(new ComStoreDetail(Address, "AA40", 0, false), null, Address, null)));
-                Connect(world, mailbox, 800);
+                world.Connect(800);
                 break;
             case "a shared mailbox the index holds nothing of":
                 Mailbox account = world.Account(Address, "AA40", "1a2b");
@@ -73,11 +73,11 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "only its headers are here":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
-                Connect(world, mailbox, 500);
+                world.Connect(500);
                 break;
             case "no connection":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
-                Connect(world, mailbox, 300);
+                world.Connect(300);
                 break;
             case "two places in the index":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
@@ -183,9 +183,6 @@ public sealed class LeaveMailboxOutTests
         return mailbox;
     }
 
-    private static void Connect(SearchWorld world, Mailbox account, int mode) =>
-        world.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(account.Name, account.StoreEntryId, mode) });
-
     private static SearchFixRequest Asked(Mailbox mailbox, bool otherFixRefused = false, bool undo = false, string? direction = null) => new()
     {
         Fix = SearchFixNames.LeaveMailboxOut, StoreId = mailbox.Id, OtherFixRefused = otherFixRefused, Undo = undo, UserDirection = direction,
@@ -271,7 +268,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("indexed where it was before, Windows Search works", "indexedAtAnotherPlace", null)]
     [InlineData("a mail of this minute", "behind", null)]
     [InlineData("a mail Windows Search is still to take in", "behind", null)]
-    [InlineData("no connection", "notConnected", null)]
+    [InlineData("no connection", "canBeSearched", null)]
     [InlineData("folders that would not read", "foldersNotAllRead", null)]
     [InlineData("nothing says how much is kept", "notChecked", null)]
     [InlineData("nothing says whether Windows Search is to take it in", "notChecked", null)]
@@ -283,7 +280,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("a mail missing, Windows Search is stuck", "windowsSearchStuck", "restart_windows_search")]
     [InlineData("nothing", "canBeSearched", null)]
     [InlineData("no mail in it", "canBeSearched", null)]
-    public void OneThatTimeOrAConnectionOrARestartHelps_IsNeverLeftOut_WhateverTheUserRefused(string wrong, string reason, string? repair)
+    public void OneThatTimeOrARestartHelps_OrThatCanBeSearched_IsNeverLeftOut_WhateverTheUserRefused(string wrong, string reason, string? repair)
     {
         using MailService service = Scene(wrong, out _, out Mailbox mailbox);
         foreach (bool otherFixRefused in new[] { false, true })

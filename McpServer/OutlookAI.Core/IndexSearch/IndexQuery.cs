@@ -139,7 +139,8 @@ namespace OutlookAI.Core.IndexSearch
         /// <c>System.Kind='email'</c>: the one narrow shape left, and no search uses it.
         /// It exists for store-scope DISCOVERY
         /// (<see cref="IndexSearchService.TryDiscoverStoreScopeByAddress"/>), which needs a
-        /// row that is certainly a mail message in order to read a store prefix off it, and
+        /// row that is certainly a mail message in order to read a store prefix off it, for the
+        /// newest mail of a mailbox Outlook is not connected for, and
         /// for the completeness oracle's parity mode. Narrowing a user-facing search with
         /// it is what gap B3 was.
         /// </summary>

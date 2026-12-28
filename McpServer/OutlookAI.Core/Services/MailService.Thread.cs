@@ -45,6 +45,7 @@ namespace OutlookAI.Core.Services
             CachedHit? referenced = null;
             bool waits = id != null && _hits.TryGetValue(id, out referenced)
                 && referenced.Live != null && WaitsToBeSent(referenced.Live);
+            string? conversationAskedFor = conversationId;
             conversationId ??= referenced?.IndexHit?.ConversationId ?? referenced?.Live?.ConversationId;
             if (waits && conversationId == null)
             {
@@ -53,7 +54,7 @@ namespace OutlookAI.Core.Services
                     + "being sent. Pass the id of another mail of the conversation.", nameof(id));
             }
 
-            SearchRequest request = new SearchRequest { StoreId = storeId };
+            SearchRequest request = new SearchRequest { StoreId = storeId, Top = top };
             SearchGround ground = FindGround(request);
 
             // Outlook before the index: what comes in after it is in the index's answer, or in the check of new mail.
@@ -74,6 +75,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
+            request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.Live?.EntryId ?? id, storeId);
             conversationId ??= walk?.ConversationId;
             ProvenSearch proven = new ProvenSearch();
             if (conversationId != null)
@@ -101,6 +103,8 @@ namespace OutlookAI.Core.Services
                 ExceptionDispatchInfo.Capture(walkFailure).Throw();
             }
 
+            string? notOnThisPc = GoThrough(request, proven);
+
             IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _);
             live.MembersAdded = added.Count(walked.Contains);
 
@@ -127,6 +131,7 @@ namespace OutlookAI.Core.Services
             stopwatch.Stop();
             return new ThreadOutcome
             {
+                NotOnThisPc = notOnThisPc,
                 ConversationId = conversationId,
                 Source = indexed.Count > 0 ? "index" : walk != null ? "com" : cameIn.Count > 0 ? "live" : "index",
                 Hits = hits,
