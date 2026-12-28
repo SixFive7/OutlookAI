@@ -197,7 +197,7 @@ namespace OutlookAI.Core.AddIn
                 () => McpClientRegistrar.ReadStatus(installDir, RegisterAiTool.Under(installDir)),
                 () => DateTime.UtcNow,
                 action => ThreadPool.QueueUserWorkItem(_ => action()),
-                ClaimAcrossProcesses);
+                () => ProcessClaim.Take(ClaimName, TimeSpan.Zero));
         }
 
         /// <summary>Whether a reading taken at <paramref name="readUtc"/> may still be shown at <paramref name="nowUtc"/>.</summary>
@@ -278,55 +278,5 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The claim the product's processes share: a named mutex, held by the thread that takes the reading.</summary>
-        private static IDisposable? ClaimAcrossProcesses()
-        {
-            var mutex = new Mutex(false, ClaimName);
-            bool owned;
-            try
-            {
-                owned = mutex.WaitOne(0);
-            }
-            catch (AbandonedMutexException)
-            {
-                // A process that held it ended without letting go; the claim is this one's now.
-                owned = true;
-            }
-
-            if (!owned)
-            {
-                mutex.Dispose();
-                return null;
-            }
-
-            return new MutexClaim(mutex);
-        }
-
-        private sealed class MutexClaim : IDisposable
-        {
-            private Mutex? _mutex;
-
-            public MutexClaim(Mutex mutex)
-            {
-                _mutex = mutex;
-            }
-
-            public void Dispose()
-            {
-                Mutex? mutex = Interlocked.Exchange(ref _mutex, null);
-                if (mutex == null)
-                    return;
-                try
-                {
-                    mutex.ReleaseMutex();
-                }
-                catch (ApplicationException)
-                {
-                    // Not owned by this thread any more; nothing to give back.
-                }
-
-                mutex.Dispose();
-            }
-        }
     }
 }

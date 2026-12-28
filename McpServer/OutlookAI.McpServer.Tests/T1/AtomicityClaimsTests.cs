@@ -63,14 +63,16 @@ public sealed class AtomicityClaimsTests
     [InlineData("not_in_drafts_folder")]
     [InlineData("drafts_folder_unreadable")]
     [InlineData("compose_surface_unavailable")]
+    [InlineData("edit_not_kept")]
     [InlineData("signature_file_missing")]
     [InlineData("not_created_by_this_server")]
     [InlineData("outlook_failed_before_delete")]
     public void ANamedRefusal_KeepsTheClaimItEarns(string reason)
     {
         // The other half, and it matters just as much: every named refusal IS decided before
-        // the first write, so removing the claim from all of them would be a different bug -
-        // an agent told to go looking for changes that provably were not made.
+        // the first write - or, for edit_not_kept, by reading the saved draft and finding it as it
+        // was - so removing the claim from all of them would be a different bug: an agent told to
+        // go looking for changes that provably were not made.
         Assert.Contains("Nothing was changed or deleted", OutlookTools.DraftRefusalAdvice(reason), StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(reason));
     }

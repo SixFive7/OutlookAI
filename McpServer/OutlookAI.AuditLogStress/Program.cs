@@ -7,7 +7,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.AuditLogStress
 {
@@ -27,6 +29,11 @@ namespace OutlookAI.AuditLogStress
     /// bench &lt;dir&gt; &lt;count&gt; &lt;bytes&gt;
     ///     the cost of FILE_FLAG_WRITE_THROUGH: open-append-close latencies with and without it, and
     ///     the product's whole append.
+    /// signature &lt;dir&gt; &lt;text | html | rtf&gt; &lt;body&gt;
+    ///     makes a signature in the directory from that one body, as the first thing this process does:
+    ///     what a fresh mail server does when manage_signature is its first call, and what no test in
+    ///     the test host can be, because another test there has set the process up already
+    ///     (T1/SignatureCodePageTests).
     /// </code>
     /// It refuses any directory outside %TEMP%, so it can never be pointed at the real log.
     /// </summary>
@@ -52,7 +59,12 @@ namespace OutlookAI.AuditLogStress
                     return Bench(args[1], int.Parse(args[2], CultureInfo.InvariantCulture), int.Parse(args[3], CultureInfo.InvariantCulture));
                 }
 
-                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes>");
+                if (args.Length == 4 && args[0] == "signature")
+                {
+                    return Signature(args[1], args[2], args[3]);
+                }
+
+                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body>");
                 return 2;
             }
             catch (Exception ex)
@@ -185,6 +197,60 @@ namespace OutlookAI.AuditLogStress
             Say("bench product-append writeThrough=" + (AuditLog.WriteThrough ? "on" : "off") + " count="
                 + count.ToString(CultureInfo.InvariantCulture) + " " + Percentiles(product));
             return 0;
+        }
+
+        private static int Signature(string dir, string format, string body)
+        {
+            RequireThrowaway(dir);
+            ManageSignatureRequest request = new ManageSignatureRequest { Action = "create", Name = "Fresh" };
+            switch (format)
+            {
+                case "text":
+                    request.BodyText = body;
+                    break;
+                case "html":
+                    request.BodyHtml = body;
+                    break;
+                case "rtf":
+                    request.BodyRtf = body;
+                    break;
+                default:
+                    throw new ArgumentException("no such format: " + format);
+            }
+
+            try
+            {
+                SignatureManager.Manage(request, dir, Path.Combine(dir, "backups"), settings: new OfficeThatNeverRoams());
+                Say("created");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                // On the output, which the test reads: it has to say why.
+                Say("not created: " + ex);
+                return 1;
+            }
+        }
+
+        /// <summary>
+        /// Office LTSC 2021's build and nothing else, whatever this machine has. That Office keeps no
+        /// signatures in a mailbox, so a create reads no installed signature first - which is what sets
+        /// the process up on an Office that may.
+        /// </summary>
+        private sealed class OfficeThatNeverRoams : ISignatureSettingsRegistry
+        {
+            public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName)
+            {
+                switch (valueName)
+                {
+                    case "VersionToReport":
+                        return "16.0.14334.21116";
+                    case "ProductReleaseIds":
+                        return "ProPlus2021Volume";
+                    default:
+                        return null;
+                }
+            }
         }
 
         private static void RequireThrowaway(string dir)

@@ -48,7 +48,8 @@ namespace OutlookAI.Services
         /// each app's pass. The install folder is the one setup recorded and nothing else: with nobody asked
         /// first, a developer build must never register its own server. Never throws; null when the
         /// reconcile could not run at all. Call it off the UI thread: it runs RegisterAI, about a second
-        /// when nothing needs writing and up to half a minute at worst.
+        /// when nothing needs writing and up to half a minute at worst, and at an Outlook start where the mail
+        /// server's .NET runtime is missing it first waits for the download of that.
         /// </summary>
         internal static McpClientReconcileResult ReconcileClients(McpClientPass pass)
         {
