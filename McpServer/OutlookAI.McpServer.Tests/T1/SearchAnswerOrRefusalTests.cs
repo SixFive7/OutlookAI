@@ -480,7 +480,7 @@ public sealed class SearchAnswerOrRefusalTests
     /// As on a real PC (2026-12-28): one mailbox is an account of its own and, listed first and by another name, a shared mailbox
     /// of another account. Outlook gives both entries one StoreID and one top folder.
     /// </summary>
-    private static SearchWorld ListedTwice(out Mailbox own, out Mailbox view)
+    internal static SearchWorld ListedTwice(out Mailbox own, out Mailbox view)
     {
         SearchWorld world = new();
         string top = TestFolders.RootEntryId("info@example.com");

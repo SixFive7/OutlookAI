@@ -1,0 +1,435 @@
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
+using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Services;
+using OutlookAI.Core.Services.SearchFixes;
+using Xunit;
+using static OutlookAI.McpServer.Tests.SearchWorld;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// The repair <c>leave_mailbox_out</c> (question 270): it looks at the mailbox itself, at that moment, leaves out only one that
+/// neither time, a connection nor a repair helps, and takes it back. Every row of what can be wrong, over a
+/// <see cref="SearchWorld"/>; and what list_accounts and outlook_health say of a mailbox that is left out.
+/// </summary>
+[Trait("TimeZone", "Machine")]
+public sealed class LeaveMailboxOutTests
+{
+    private const string Name = "Archive";
+    private const string Address = "bob@example.com";
+
+    /// <summary>
+    /// A profile with a data file that is in order and the mailbox the test is about, which holds five mails and has
+    /// <paramref name="wrong"/>. What needs a second look has had its first one.
+    /// </summary>
+    private static MailService Scene(string wrong, out SearchWorld world, out Mailbox mailbox)
+    {
+        world = new SearchWorld();
+        world.PutIndexed(world.DataFile("Mail").Holding(world, "Inbox", 3), "invoice in order", Noon.AddDays(-2));
+        switch (wrong)
+        {
+            case "not in the index":
+                mailbox = Holding(world, world.DataFile(Name, indexed: false));
+                break;
+            case "not in the index, Windows Search works":
+                mailbox = Holding(world, world.DataFile(Name, indexed: false));
+                world.Windows = Working();
+                break;
+            case "not in the index, Windows Search is paused":
+                mailbox = Holding(world, world.DataFile(Name, indexed: false));
+                world.Windows = Paused();
+                break;
+            case "indexed where it was before":
+                mailbox = Holding(world, world.DataFile(Name, indexedFrom: @"C:\Old\Archive.pst"));
+                break;
+            case "indexed where it was before, Windows Search works":
+                mailbox = Holding(world, world.DataFile(Name, indexedFrom: @"C:\Old\Archive.pst"));
+                world.Windows = Working();
+                break;
+            case "Windows Search is told to leave it out":
+                mailbox = Holding(world, world.DataFile(Name));
+                world.InWindowsSearchScope = url => !url.Contains(Name, StringComparison.Ordinal);
+                break;
+            case "nothing says whether Windows Search is to take it in":
+                mailbox = Holding(world, world.DataFile(Name));
+                world.InWindowsSearchScope = url => url.Contains(Name, StringComparison.Ordinal) ? null : true;
+                break;
+            case "read from its server":
+                mailbox = Holding(world, world.Add(new Mailbox(new ComStoreDetail(Address, "AA40", 0, false), null, Address, null)));
+                break;
+            case "a shared mailbox the index holds nothing of":
+                Mailbox account = world.Account(Address, "AA40", "1a2b");
+                account.Holding(world, "Inbox", 3);
+                mailbox = world.Shared("Sales", "AA20", account);
+                Folder inbox = mailbox.Holding(world, "Inbox", 0);
+                for (int i = 0; i < 5; i++)
+                {
+                    world.Put(inbox, "Old mail", Noon.AddDays(-9 - i));
+                }
+
+                break;
+            case "only its headers are here":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                Connect(world, mailbox, 500);
+                break;
+            case "no connection":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                Connect(world, mailbox, 300);
+                break;
+            case "two places in the index":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                Holding(world, world.OldCopy(mailbox, "3c4d"));
+                break;
+            case "kept only partly":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
+                break;
+            case "nothing says how much is kept":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                world.Periods = null;
+                break;
+            case "folders that would not read":
+                mailbox = Holding(world, world.DataFile(Name));
+                SearchWorld failing = world;
+                world.Before = (step, _) =>
+                {
+                    if (step == "folders" && failing.Counted[^1] == Name)
+                    {
+                        throw new InvalidOperationException("Outlook gives no list of these folders.");
+                    }
+                };
+                break;
+            case "an unreadable mail":
+            case "a mail of this minute":
+            case "a mail Windows Search is still to take in":
+            case "a mail missing, the service is off":
+            case "a mail missing, Windows Search is paused":
+            case "a mail missing, Windows Search is stuck":
+                mailbox = Holding(world, world.DataFile(Name));
+                world.Put(mailbox["Inbox"], "Damaged offer", Noon.AddDays(-9));
+                break;
+            case "nothing":
+                mailbox = Holding(world, world.DataFile(Name));
+                break;
+            case "no mail in it":
+                mailbox = world.DataFile(Name, indexed: false);
+                mailbox.Holding(world, "Inbox", 0);
+                mailbox.Holding(world, "Contacts", 40, forMail: false);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(wrong), wrong, "No such scene.");
+        }
+
+        MailService service = world.Service();
+        TimeSpan later = TimeSpan.Zero;
+        switch (wrong)
+        {
+            case "an unreadable mail":
+                later = DifferenceWatch.AnnouncementTime;
+                break;
+            case "a mail Windows Search is still to take in":
+                world.Windows = Working();
+                later = DifferenceWatch.AnnouncementTime;
+                break;
+            case "a mail missing, the service is off":
+                world.Windows = new WindowsSearchReading { Error = "the service is off" };
+                break;
+            case "a mail missing, Windows Search is paused":
+                world.Windows = Paused();
+                break;
+            case "a mail missing, Windows Search is stuck":
+                world.Windows = Working();
+                later = TimeSpan.FromMinutes(23);
+                break;
+        }
+
+        if (later > TimeSpan.Zero)
+        {
+            service.CheckSearch();
+            world.Now += later;
+        }
+
+        return service;
+    }
+
+    private static WindowsSearchReading Paused() => new() { Status = 1, PausedReason = 9, Waiting = 12, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(16) };
+
+    private static Mailbox Holding(SearchWorld world, Mailbox mailbox)
+    {
+        mailbox.Holding(world, "Inbox", 5);
+        return mailbox;
+    }
+
+    private static void Connect(SearchWorld world, Mailbox account, int mode) =>
+        world.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(account.Name, account.StoreEntryId, mode) });
+
+    private static SearchFixRequest Asked(Mailbox mailbox, bool otherFixRefused = false, bool undo = false, string? direction = null) => new()
+    {
+        Fix = SearchFixNames.LeaveMailboxOut, StoreId = mailbox.Id, OtherFixRefused = otherFixRefused, Undo = undo, UserDirection = direction,
+    };
+
+    private static SearchFixRefusedException Refused(MailService service, SearchFixRequest request) =>
+        Assert.Throws<SearchFixRefusedException>(() => new LeaveMailboxOut(service).Plan(request));
+
+    /// <summary>The words of a refusal's rule: a sentence each, plain characters, nothing said twice in a row.</summary>
+    private static void Reads(string text)
+    {
+        Assert.EndsWith(".", text, StringComparison.Ordinal);
+        Assert.All(text, c => Assert.InRange(c, ' ', '~'));
+        Assert.DoesNotContain("  ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", text, StringComparison.Ordinal);
+    }
+
+    // ================================================================ which mailbox may be left out
+
+    [Theory]
+    [InlineData("not in the index", "notInTheIndex", false)]
+    [InlineData("indexed where it was before", "indexedAtAnotherPlace", false)]
+    [InlineData("Windows Search is told to leave it out", "leftOutOfWindowsSearch", false)]
+    [InlineData("read from its server", "notKeptOnThisPc", false)]
+    [InlineData("a shared mailbox the index holds nothing of", "sharedNotInTheIndex", false)]
+    [InlineData("only its headers are here", "headersOnly", false)]
+    [InlineData("two places in the index", "sharesItsIndexStore", false)]
+    [InlineData("kept only partly", "keptOnlyPartly", true)]
+    [InlineData("an unreadable mail", "unreadableMails", true)]
+    public void OneThatNothingElseHelps_IsLeftOutAfterTheYes_AndTheNextSearchAnswersAndNamesIt(string wrong, string reason, bool otherFixRefused)
+    {
+        using MailService service = Scene(wrong, out SearchWorld world, out Mailbox mailbox);
+        LeaveMailboxOut fix = new(service);
+        SearchFixRequest request = Asked(mailbox, otherFixRefused, direction: "  Leave the archive out. ");
+
+        SearchFixPlan plan = fix.Plan(request);
+        Assert.Equal((mailbox.Id, reason, true), (plan.Target, plan.State, plan.NeedsYes));
+        Assert.StartsWith("'" + mailbox.Name + "' would be left out of searches, because " + LeftOutTexts.Why(reason) + ". ", plan.WhatHappens, StringComparison.Ordinal);
+        Assert.Contains("Outlook counts " + (wrong == "an unreadable mail" ? "6" : "5") + " mails in it.", plan.WhatHappens, StringComparison.Ordinal);
+        Assert.Contains("Every answer would then name '" + mailbox.Name + "' as not searched.", plan.WhatHappens, StringComparison.Ordinal);
+        Reads(plan.WhatHappens);
+
+        // To look changes nothing.
+        Assert.Empty(service.LeftOut.Read());
+
+        SearchFixOutcome done = fix.Apply(request, plan);
+        Assert.Equal((SearchFixNames.LeaveMailboxOut, "done"), (done.Fix, done.Status));
+        Assert.StartsWith("'" + mailbox.Name + "' is left out of searches from now on, because " + LeftOutTexts.Why(reason) + ".", done.Message, StringComparison.Ordinal);
+        Reads(done.Message);
+        Assert.All(done.Advice!, Reads);
+        LeftOutMailbox mark = Assert.Single(service.LeftOut.Read());
+        Assert.Equal(
+            (mailbox.StoreEntryId, mailbox.Name, reason, "Leave the archive out."), (mark.StoreEntryId, mark.Name, mark.Reason, mark.UserDirection));
+        Assert.Equal(DateTimeKind.Utc, mark.SinceUtc.Kind);
+        Assert.InRange(mark.SinceUtc, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow);
+
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice in order" }, Subjects(answer));
+        Assert.Equal((mailbox.Name, mailbox.Id, reason), (answer.NotSearched!.Single().Store, answer.NotSearched!.Single().StoreId, answer.NotSearched!.Single().Reason));
+        Assert.Single(service.LeftOut.Read());
+    }
+
+    [Theory]
+    [InlineData("kept only partly", "keptOnlyPartly", "keep_all_mail")]
+    [InlineData("an unreadable mail", "unreadableMails", "move_unreadable_mail")]
+    public void OneARepairHelps_IsNotLeftOut_UntilTheUserSaidNoToThat(string wrong, string reason, string repair)
+    {
+        using MailService service = Scene(wrong, out _, out Mailbox mailbox);
+        SearchFixRefusedException refused = Refused(service, Asked(mailbox));
+        Assert.Equal((reason, repair), (refused.Reason, (string)refused.Instead!.Arguments["fix"]));
+        Assert.StartsWith("'" + mailbox.Name + "' was not left out of searches: ", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("fix=" + repair + ": ask the user about that first.", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith("call this again with other_fix_refused=true.", refused.Message, StringComparison.Ordinal);
+        Reads(refused.Message);
+        Assert.Empty(service.LeftOut.Read());
+    }
+
+    [Theory]
+    [InlineData("not in the index, Windows Search works", "notInTheIndex", null)]
+    [InlineData("indexed where it was before, Windows Search works", "indexedAtAnotherPlace", null)]
+    [InlineData("a mail of this minute", "behind", null)]
+    [InlineData("a mail Windows Search is still to take in", "behind", null)]
+    [InlineData("no connection", "notConnected", null)]
+    [InlineData("folders that would not read", "foldersNotAllRead", null)]
+    [InlineData("nothing says how much is kept", "notChecked", null)]
+    [InlineData("nothing says whether Windows Search is to take it in", "notChecked", null)]
+    [InlineData("not in the index, Windows Search is paused", "windowsSearchPaused", null)]
+    [InlineData("a mail missing, Windows Search is paused", "windowsSearchPaused", null)]
+    [InlineData("a mail missing, the service is off", "windowsSearchDoesNotAnswer", "restart_windows_search")]
+    [InlineData("a mail missing, Windows Search is stuck", "windowsSearchStuck", "restart_windows_search")]
+    [InlineData("nothing", "canBeSearched", null)]
+    [InlineData("no mail in it", "canBeSearched", null)]
+    public void OneThatTimeOrAConnectionOrARestartHelps_IsNeverLeftOut_WhateverTheUserRefused(string wrong, string reason, string? repair)
+    {
+        using MailService service = Scene(wrong, out _, out Mailbox mailbox);
+        foreach (bool otherFixRefused in new[] { false, true })
+        {
+            SearchFixRefusedException refused = Refused(service, Asked(mailbox, otherFixRefused, direction: "leave it out"));
+            Assert.Equal((reason, repair), (refused.Reason, (string?)refused.Instead?.Arguments["fix"]));
+            Assert.StartsWith("'" + mailbox.Name + "' was not left out of searches", refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("other_fix_refused", refused.Message, StringComparison.Ordinal);
+            Reads(refused.Message);
+        }
+
+        Assert.Empty(service.LeftOut.Read());
+    }
+
+    [Fact]
+    public void ARefusal_SaysWhatIsWrong_AndWhenToAskAgain()
+    {
+        using MailService service = Scene("not in the index, Windows Search works", out _, out Mailbox mailbox);
+        Assert.Equal(
+            "'Archive' was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps. 'Archive' holds mail on "
+            + "this PC, and Windows Search has not taken it into the index yet. Search again in 5 minutes.",
+            Refused(service, Asked(mailbox)).Message);
+    }
+
+    // ================================================================ one that is on the list
+
+    [Fact]
+    public void OneThatIsLeftOutAlready_IsSaidToBe_WithItsDate()
+    {
+        using MailService service = Scene("not in the index", out _, out Mailbox mailbox);
+        service.LeftOut = new LeftOutInMemory(mailbox);
+        SearchFixRefusedException refused = Refused(service, Asked(mailbox));
+        Assert.Equal("alreadyLeftOut", refused.Reason);
+        Assert.Contains("already, since 2026-06-28, because the index holds nothing of it.", refused.Message, StringComparison.Ordinal);
+        Reads(refused.Message);
+        Assert.Single(service.LeftOut.Read());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TakingOneBack_NeedsNoYes_AndIsDone_AlsoWhenASearchWasFirst(bool anotherServerWasFirst)
+    {
+        using MailService service = Scene("not in the index", out _, out Mailbox mailbox);
+        service.LeftOut = new LeftOutInMemory(mailbox) { AnotherServerWasFirst = anotherServerWasFirst };
+        LeaveMailboxOut fix = new(service);
+        SearchFixRequest undo = Asked(mailbox, undo: true);
+
+        SearchFixPlan plan = fix.Plan(undo);
+        Assert.Equal((mailbox.Id, false), (plan.Target, plan.NeedsYes));
+        Assert.Single(service.LeftOut.Read());
+
+        SearchFixOutcome done = fix.Apply(undo, plan);
+        Assert.Equal("done", done.Status);
+        Assert.StartsWith("'Archive' takes part in searches again.", done.Message, StringComparison.Ordinal);
+        Assert.Empty(service.LeftOut.Read());
+
+        // What is wrong with it is wrong still, and the next search says so.
+        Assert.Equal("notInTheIndex", SearchWorld.Refused(service).Refusal.Reason);
+        Assert.Equal("notLeftOut", Refused(service, undo).Reason);
+    }
+
+    /// <summary>A list Windows lets nobody change.</summary>
+    private sealed class ListThatCannotBeChanged : ILeftOutMailboxes
+    {
+        private readonly LeftOutInMemory _list;
+
+        internal ListThatCannotBeChanged(params Mailbox[] mailboxes) => _list = new LeftOutInMemory(mailboxes);
+
+        public IReadOnlyList<LeftOutMailbox> Read() => _list.Read();
+
+        public void LeaveOut(LeftOutMailbox mailbox) => throw new UnauthorizedAccessException("Access is denied.");
+
+        public bool TakeBack(string storeEntryId) => false;
+    }
+
+    [Fact]
+    public void WhereTheListCannotBeWritten_NothingIsClaimed()
+    {
+        using MailService service = Scene("not in the index", out _, out Mailbox mailbox);
+        service.LeftOut = new ListThatCannotBeChanged();
+        LeaveMailboxOut fix = new(service);
+        OperationOutcomeException notLeftOut = Assert.Throws<OperationOutcomeException>(() => fix.Apply(Asked(mailbox), fix.Plan(Asked(mailbox))));
+        Assert.Equal(MutationOutcome.Unchanged, notLeftOut.Outcome);
+        Assert.StartsWith("'Archive' was not left out of searches: ", notLeftOut.Message, StringComparison.Ordinal);
+        Assert.Contains("Access is denied.", notLeftOut.Message, StringComparison.Ordinal);
+
+        service.LeftOut = new ListThatCannotBeChanged(mailbox);
+        SearchFixRequest undo = Asked(mailbox, undo: true);
+        OperationOutcomeException notBack = Assert.Throws<OperationOutcomeException>(() => fix.Apply(undo, fix.Plan(undo)));
+        Assert.Equal(MutationOutcome.Unchanged, notBack.Outcome);
+        Assert.StartsWith("'Archive' is still left out of searches", notBack.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData("not a store id")]
+    public void ItIsAboutOneMailbox_ByItsStoreId(string? storeId)
+    {
+        using MailService service = Scene("not in the index", out _, out _);
+        ArgumentException refused = Assert.Throws<ArgumentException>(
+            () => new LeaveMailboxOut(service).Plan(new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = storeId }));
+        Assert.Contains("store_id", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(service.LeftOut.Read());
+    }
+
+    [Fact]
+    public void AMailboxOutlookListsTwice_IsLeftOutAndTakenBackAsOne_ByItsOneId()
+    {
+        SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out _);
+        world.PutIndexed(own.Holding(world, "Inbox", 3), "invoice one", Noon.AddDays(-2));
+        world.PutIndexed(world.DataFile("Mail").Holding(world, "Inbox", 3), "invoice in order", Noon.AddDays(-2));
+        world.InWindowsSearchScope = url => !url.Contains("info@example.com", StringComparison.Ordinal);
+        using MailService service = world.Service();
+        LeaveMailboxOut fix = new(service);
+
+        IReadOnlyList<StoreView> before = service.ListAccounts().Stores;
+        Assert.Equal(2, before.Count(s => s.StoreId == own.Id));
+        Assert.All(before, s => Assert.Null(s.LeftOutOfSearches));
+
+        SearchFixPlan plan = fix.Plan(Asked(own));
+        Assert.Equal((own.Id, "leftOutOfWindowsSearch"), (plan.Target, plan.State));
+        Assert.StartsWith("'info@example.com' would be left out", plan.WhatHappens, StringComparison.Ordinal);
+        fix.Apply(Asked(own), plan);
+        Assert.Equal("info@example.com", Assert.Single(service.LeftOut.Read()).Name);
+        Assert.Equal(new[] { "invoice in order" }, Subjects(service.Search(Request())));
+
+        // list_accounts has both entries, and says of both of them that no search covers them.
+        IReadOnlyList<StoreView> after = service.ListAccounts().Stores;
+        Assert.Equal(new[] { own.Id, own.Id }, after.Where(s => s.LeftOutOfSearches != null).Select(s => s.StoreId));
+        Assert.All(after.Where(s => s.LeftOutOfSearches != null), s => Assert.Equal("leftOutOfWindowsSearch", s.LeftOutOfSearches!.Reason));
+
+        fix.Apply(Asked(own, undo: true), fix.Plan(Asked(own, undo: true)));
+        Assert.Empty(service.LeftOut.Read());
+    }
+
+    // ================================================================ what outlook_health says of one
+
+    [Fact]
+    public void OutlookHealth_ComparesWhatSearchesCover_AndNamesWhatTheyLeaveOut()
+    {
+        using MailService service = Scene("not in the index", out SearchWorld world, out Mailbox mailbox);
+        SearchCheckView with = service.CheckSearch();
+        Assert.Equal(("cannotJudge", null), (with.Verdict, with.NotSearched));
+        Assert.Equal(new[] { "Mail", "Archive" }, with.Mailboxes!.Select(m => m.Store));
+
+        service.LeftOut = new LeftOutInMemory(mailbox);
+        world.Counted.Clear();
+        SearchCheckView without = service.CheckSearch();
+        Assert.Equal("complete", without.Verdict);
+        Assert.Equal("Mail", Assert.Single(without.Mailboxes!).Store);
+        NotSearchedMailbox named = Assert.Single(without.NotSearched!);
+        Assert.Equal((mailbox.Name, mailbox.Id, "notInTheIndex", Noon.AddDays(-3)), (named.Store, named.StoreId, named.Reason, named.Since));
+        Assert.EndsWith(" Searches leave out 'Archive', as the user chose.", without.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Name, world.Counted);
+
+        // One that was closed in Outlook since is not named: no search would have covered it.
+        world.Close(mailbox);
+        using MailService later = world.Service(new LeftOutInMemory(mailbox));
+        SearchCheckView closed = later.CheckSearch();
+        Assert.Null(closed.NotSearched);
+        Assert.DoesNotContain(Name, closed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhereEveryMailboxIsLeftOut_OutlookHealthDoesNotCallThatComplete()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        using MailService service = world.Service(new LeftOutInMemory(inbox.Mailbox));
+        SearchCheckView check = service.CheckSearch();
+        Assert.Empty(check.Mailboxes!);
+        Assert.Equal("No mailbox is open in Outlook that searches cover. Searches leave out 'alice@example.com', as the user chose.", check.Message);
+    }
+}
