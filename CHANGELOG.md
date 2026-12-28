@@ -2716,7 +2716,8 @@ published under the MIT License and stay under it.
   there, so the mark stayed: in a rehearsal of this release, an updated OutlookAI had 81 values in
   the registry before it was uninstalled and none after. The uninstaller now gives the settings
   another name while it carries out that list and puts them back right after. If it is broken off in
-  between, by a power cut say, the next install or uninstall puts them back.
+  between, by a power cut say, the next install or uninstall puts them back. Where Windows refuses the
+  other name, it asks whether to go on, and without a yes it stops before anything is removed.
 
 - 🔧 **Every sidebar writing action carries a rule against drafts that read like AI wrote them.**
   Every writing action in the sidebar now carries the rule "Ensure there is no trace of AI both in

@@ -702,7 +702,9 @@ end;
 
 // Nothing to do on nearly every run. When the key is there again, something wrote settings after the
 // uninstall had set the others aside - an Outlook that was still open - and those are the newer: they
-// go over the ones set aside, value by value, and nothing is lost when any step here fails.
+// go over the ones set aside, value by value. Not the tuning: an OutlookAI Settings that opens while the
+// key is gone writes all its defaults there, and they are nobody's choice. When a step here fails, both
+// keys stay.
 procedure PutSettingsBack;
 var
   ResultCode: Integer;
@@ -712,6 +714,9 @@ begin
 
   if RegKeyExists(HKCU, SettingsKey) then
   begin
+    if RegKeyExists(HKCU, KeptSettingsKey + '\Tuning') then
+      RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey + '\Tuning');
+
     if not Exec(ExpandConstant('{sys}\reg.exe'), 'copy "HKCU\' + SettingsKey + '" "HKCU\' + KeptSettingsKey + '" /s /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       ResultCode := -1;
     if ResultCode <> 0 then
@@ -730,13 +735,27 @@ begin
 end;
 
 // InstallDir is setup's own value and goes, as [Registry] says: its line in the list finds no key now.
+// Without the rename the list would delete the settings, so the uninstall stops there unless the person
+// says otherwise; Abort at usUninstall ends it before anything is removed. The AI apps have lost their
+// entry by then, which the next Outlook start puts back.
 procedure SetSettingsAside;
 begin
   if not RegKeyExists(HKCU, SettingsKey) then
     exit;
-  if RegValueExists(HKCU, SettingsKey, 'InstallDir') then
-    RegDeleteValue(HKCU, SettingsKey, 'InstallDir');
-  RenameSettingsKey(SettingsKey, KeptSettingsName);
+
+  if not RenameSettingsKey(SettingsKey, KeptSettingsName) then
+  begin
+    if UninstallSilent or (MsgBox('OutlookAI could not put your settings in safety: your own prompts and buttons, and your choices.' + #13#10 + #13#10 +
+        'Uninstalling now can delete them. Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES) then
+    begin
+      Log('Settings: they could not be set aside, so the uninstall stops here.');
+      Abort;
+    end;
+    exit;
+  end;
+
+  if RegValueExists(HKCU, KeptSettingsKey, 'InstallDir') then
+    RegDeleteValue(HKCU, KeptSettingsKey, 'InstallDir');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

@@ -76,15 +76,40 @@ public sealed class InstallerKeepsSettingsTests
         Assert.NotEqual(settings, kept);
     }
 
-    /// <summary>What setup itself wrote goes with it; without it the next setup would take a new install for an update.</summary>
+    /// <summary>
+    /// What setup itself wrote goes with it; without it the next setup would take a new install for an update. Only
+    /// once the settings are set aside, because an uninstall that stops there leaves an OutlookAI that needs it.
+    /// </summary>
     [Fact]
-    public void SetupsOwnValueGoesBeforeTheSettingsAreSetAside()
+    public void SetupsOwnValueGoesFromTheSettingsThatWereSetAside()
     {
         string aside = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetSettingsAside");
 
-        int delete = aside.IndexOf("RegDeleteValue(HKCU, SettingsKey, '" + AddInServerContract.InstallDirValueName + "');", StringComparison.Ordinal);
-        int rename = aside.IndexOf("RenameSettingsKey(SettingsKey, KeptSettingsName);", StringComparison.Ordinal);
-        Assert.True(delete > 0 && rename > delete, "InstallDir would come back with the settings");
+        int rename = aside.IndexOf("if not RenameSettingsKey(SettingsKey, KeptSettingsName) then", StringComparison.Ordinal);
+        int delete = aside.IndexOf("RegDeleteValue(HKCU, KeptSettingsKey, '" + AddInServerContract.InstallDirValueName + "');", StringComparison.Ordinal);
+        Assert.True(rename > 0 && delete > rename, "InstallDir would come back with the settings");
+    }
+
+    /// <summary>With the key still under its name, the uninstall list would delete it: only a person's own yes goes on from there.</summary>
+    [Fact]
+    public void AnUninstallThatCannotSetTheSettingsAsideStops_UnlessThePersonSaysYes()
+    {
+        string aside = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetSettingsAside");
+
+        string refused = aside[aside.IndexOf("if not RenameSettingsKey(", StringComparison.Ordinal)..aside.IndexOf("RegDeleteValue(", StringComparison.Ordinal)];
+        Assert.Matches(@"(?s)if UninstallSilent or \(MsgBox\(.*mbConfirmation, MB_YESNO or MB_DEFBUTTON2\) <> IDYES\) then\s+begin.*\bAbort;\s+end;\s+exit;", refused);
+    }
+
+    /// <summary>An OutlookAI Settings opened between the two renames writes every default of the tuning into the new key.</summary>
+    [Fact]
+    public void TuningWrittenWhileTheSettingsWereAwayIsNotPutOverThePersons()
+    {
+        string back = InstallerScript.Routine(InstallerScript.Text(), "procedure", "PutSettingsBack");
+
+        Match drop = Regex.Match(back, @"if RegKeyExists\(HKCU, KeptSettingsKey \+ '(?<kept>[^']+)'\) then\s+RegDeleteKeyIncludingSubkeys\(HKCU, SettingsKey \+ '(?<live>[^']+)'\);");
+        Assert.True(drop.Success && drop.Index < back.IndexOf("reg.exe", StringComparison.Ordinal), "the defaults go over the person's own");
+        Assert.Equal(AddInServerContract.TuningKeyPath, AddInServerContract.AppKeyPath + drop.Groups["kept"].Value);
+        Assert.Equal(drop.Groups["kept"].Value, drop.Groups["live"].Value);
     }
 
     [Fact]
