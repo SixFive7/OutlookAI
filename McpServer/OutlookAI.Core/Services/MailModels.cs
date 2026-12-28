@@ -347,12 +347,12 @@ namespace OutlookAI.Core.Services
     public sealed class IndexTierInfo
     {
         /// <summary>
-        /// Index stores (<c>name($hash)</c>) an UNSCOPED search left out because they carry the name of a store
-        /// of this profile while nothing ties them to it, and another index store of that name IS tied to the
-        /// store by its hash - the live copy, which was searched. Windows Search keeps such an old copy after an
-        /// Outlook data file (.ost) is rebuilt; another profile's store of the same name looks the same (decided
-        /// 2026-11-18). Nothing of this profile is missing; outlook_health names the store each belongs to. Null when there
-        /// are none - on every scoped search. At most <see cref="MailService.SweptFolderListCap"/> are listed.
+        /// Index stores (<c>name($hash)</c>) an UNSCOPED search left out although they carry the name of a store
+        /// of this profile: that store is tied to another index store of the name, which was searched. Windows Search
+        /// keeps such an old copy after an Outlook data file is moved or made anew; another profile's store of the same
+        /// name looks the same (decided 2026-11-18). Nothing of this profile is missing; outlook_health names the store each
+        /// belongs to. Null when there are none - on every scoped search. At most
+        /// <see cref="MailService.SweptFolderListCap"/> are listed.
         /// </summary>
         public IReadOnlyList<string>? StoreCopiesLeftOut { get; set; }
 
@@ -668,42 +668,34 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Whether the local index holds anything for this store. False means that a search over it is
         /// refused while it holds mail. Null when the store was
-        /// not probed - never guessed - and for an <c>ambiguous</c> store, whose mail the index
-        /// may hold under an index store it shares with another.
+        /// not probed - never guessed - and when the index may hold its mail without saying so: an <c>ambiguous</c>
+        /// store, and one whose hash would not read while an index store of its name belongs to nobody.
         /// </summary>
         public bool? InLocalIndex { get; set; }
 
         /// <summary>
-        /// How the store was tied to its slice of the index (Q92/Q99, Q113). THE RULE, for every
-        /// store Outlook reports as not Exchange (a PST, an IMAP or Outlook.com <c>.ost</c>):
-        /// <c>nameAndHash</c> - the index store's name is this store's own name and its
-        /// <c>($hash)</c> is this store's, so the match is certain; <c>none</c> - no index store
-        /// carries both, so nothing in the index is this store's (for a PST that is final; never
-        /// widened to a store of the same name); <c>ambiguous</c> - another store of this profile
+        /// How the store was tied to its slice of the index (Q92/Q99, Q113), by one rule for every store:
+        /// <c>nameAndHash</c> - the index store's name is this store's and its <c>($hash)</c> is too, so the match is
+        /// certain; <c>none</c> - no index store carries both, so nothing there is known to be this store's, and a store
+        /// of the same name is never taken for it; <c>ambiguous</c> - another store of this profile
         /// shares both the name and the hash of its index store, so the index cannot tell their mail
-        /// apart, and a search that covers it is refused (<see cref="MatchNote"/> names the other store). THE ONE OPEN EXCEPTION, for an
-        /// Exchange store until Q113 (b) is measured: <c>storeHash</c> - tied by its hash alone
-        /// (<see cref="MatchedInput"/> names the input); <c>displayName</c> - the hash did not
-        /// decide (no documented input matched, or a hash claimed twice - see <see cref="MatchNote"/>)
-        /// and the name rule found an index store of this name; <c>none</c> - nor did the name
-        /// rule. <c>delegateFolder</c> - a delegate store, looked for under its owner's <c>/1/</c>
-        /// subtree. Null when the store list came from the index alone (Outlook not running), as
-        /// before this existed.
+        /// apart (<see cref="MatchNote"/> names the other store). <c>delegateFolder</c> - a shared mailbox, looked for
+        /// below the account that opened it. <c>secondView</c> - another entry of a mailbox that has a row of its own.
+        /// Null when the store list came from the index alone (Outlook not running).
         /// </summary>
         public string? MatchedBy { get; set; }
 
         /// <summary>
-        /// For <c>nameAndHash</c> and <c>storeHash</c>: which documented input's hash the index
+        /// For <c>nameAndHash</c>: which input's hash the index
         /// carries - <c>entryId</c> (every non-Exchange store), <c>profileMappingSignature</c>,
-        /// <c>mappingSignature</c> or <c>entryIdAndPath</c> (the cached-Exchange inputs). On an
-        /// Exchange profile this is the first measurement of which input Outlook used.
+        /// <c>mappingSignature</c> or <c>entryIdAndPath</c> (the cached-Exchange inputs).
         /// </summary>
         public string? MatchedInput { get; set; }
 
         /// <summary>
-        /// The store's segment in the index - its own name and hash, <c>name($hash)</c> - when it
-        /// was tied to one, and for <c>ambiguous</c> the index store it shares. The name is the
-        /// store's OWN (its root folder's), which can differ from <see cref="Store"/>, the name its
+        /// The store's segment in the index - its name there and its hash, <c>name($hash)</c> - when it
+        /// was tied to one, and for <c>ambiguous</c> the index store it shares. A data file's name there is its
+        /// OWN (its root folder's), which can differ from <see cref="Store"/>, the name its
         /// profile gives it.
         /// </summary>
         public string? IndexStore { get; set; }
@@ -712,23 +704,17 @@ namespace OutlookAI.Core.Services
         /// Why the store was not tied, when there is something to say: for <c>ambiguous</c>, the
         /// other store it cannot be told apart from; for <c>none</c>, the near misses - its hash on
         /// an index store of another name (a rename the index has not caught up with), an index
-        /// store of its name with another hash (another store's) - and, for a store that is not a
-        /// <c>.pst</c> file, that its hash input is documented but not measured; for the Exchange
-        /// exception, a hash claimed twice, after which the store took the name rule.
+        /// store of its name with another hash (another store's) - and what of the store would not read or, for its kind,
+        /// was never measured.
         /// </summary>
         public string? MatchNote { get; set; }
 
         /// <summary>
-        /// Other index stores (<c>name($hash)</c>) that carry this store's name while nothing ties them to it
-        /// (decided 2026-11-18): what Windows Search keeps of an Outlook data file that was rebuilt, or another
-        /// profile's store of the same name. With <see cref="StoreCopiesLeftOut"/> true, <see cref="IndexStore"/>
-        /// is tied to the store by its hash and searches leave these out; false, nothing says which is
-        /// the store's own, and a search that covers the store is refused. Absent when there are none.
+        /// Other index stores (<c>name($hash)</c>) that carry the name of <see cref="IndexStore"/> and belong to no store of
+        /// this profile (decided 2026-11-18): what Windows Search keeps of an Outlook data file that was moved or made anew,
+        /// or another profile's store of the same name. Searches leave them out. Absent when there are none.
         /// </summary>
         public IReadOnlyList<string>? StoreCopies { get; set; }
-
-        /// <summary>Whether searches leave <see cref="StoreCopies"/> out; absent when there are none.</summary>
-        public bool? StoreCopiesLeftOut { get; set; }
     }
 
     /// <summary>Account view for list_accounts.</summary>
@@ -1984,12 +1970,10 @@ namespace OutlookAI.Core.Services
         public IReadOnlyList<StoreStaleness>? PerStore { get; set; }
 
         /// <summary>
-        /// Stores the index holds that no store of this Outlook profile is - claimed by no store's
-        /// hash, and not the one a store the hash did not decide was found under by name: stores
+        /// Stores the index holds that no store of this Outlook profile is tied to: stores
         /// of the user's OTHER Outlook profiles (one Windows user has one index for all of them)
         /// and stores moved or removed since their rows were pushed. Their segments,
-        /// <c>name($hash)</c>. A store-scoped search never reaches them; an unscoped search is
-        /// not scoped by store and still can, as it always could. Null when no store map could
+        /// <c>name($hash)</c>. No search gives anything of them. Null when no store map could
         /// be built (Outlook not running).
         /// </summary>
         public IReadOnlyList<string>? StoresNotInProfile { get; set; }

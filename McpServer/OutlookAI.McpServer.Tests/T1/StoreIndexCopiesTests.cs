@@ -11,13 +11,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what the store map makes of an index store that carries a profile store's name while nothing ties it to the
-/// store - the stale copy Windows Search keeps of an Outlook data file that was rebuilt (measured by stream A on the
+/// Pins what the store map makes of an index store that carries the name of a profile store tied to another one of the
+/// name - the stale copy Windows Search keeps of an Outlook data file that was rebuilt (measured by stream A on the
 /// Exchange guest, 2026-11-17: the old copy of the mailbox as a second root of the same name and folder paths beside
-/// the live one), or another profile's store of the same name. Decided 2026-11-18, the TODO item's (a) and (b)
-/// together: when another index store of that name IS tied to the store by its hash, that one is the live copy and an
-/// unscoped search leaves the untied one out, saying so; when none is tied, nothing is left out and the copies are only
-/// reported; outlook_health reports both. Every name, address and hash here is synthetic.
+/// the live one), or another profile's store of the same name. No mailbox is tied to it, so no search reads it, and the
+/// answer names it. Every name, address and hash here is synthetic.
 /// </summary>
 public sealed class StoreIndexCopiesTests
 {
@@ -55,12 +53,8 @@ public sealed class StoreIndexCopiesTests
         Assert.Same(map.Stores[0], copies.Store);
         Assert.Same(LiveCopy, copies.Live);
         Assert.Same(OldCopy, Assert.Single(copies.Copies));
-        Assert.True(copies.LeftOut);
-        Assert.Null(copies.SharedNameWith);
-        Assert.Single(map.CopiesLeftOut);
-        Assert.Empty(map.CopiesSearched);
 
-        // Control: the live copy alone - nothing to leave out, nothing to say.
+        // Control: the live copy alone - nothing to say.
         Assert.Empty(StoreIndexMatcher.Match(new[] { Mailbox() }, new[] { LiveCopy }).Copies);
     }
 
@@ -77,46 +71,23 @@ public sealed class StoreIndexCopiesTests
         StoreIndexCopies copies = Assert.Single(map.Copies);
         Assert.Same(own, copies.Live);
         Assert.Same(other, Assert.Single(copies.Copies));
-        Assert.True(copies.LeftOut);
     }
 
     [Fact]
-    public void WhenNothingTiesTheStore_ItsCopiesAreSearchedAndReported_NeverLeftOut()
+    public void OfAStoreThatNothingTies_NoPlaceIsACopy()
     {
-        // An Exchange store the hash does not decide (the open exception, Q113 (b)): two index stores of its name,
-        // nothing to say which is live.
-        StoreScopeInfo a = IndexRoot("bob@example.invalid", 0x2468ACE0);
-        StoreScopeInfo b = IndexRoot("bob@example.invalid", 0x13579BDF);
-        StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("bob@example.invalid", "0E0F1011") }, new[] { a, b });
+        // Two index stores of its name and neither is its own: it is refused, so none stands beside a live one. Until
+        // 2026-12-28 both were read, because nothing said which was live.
+        StoreIndexIdentity untied = Mailbox(signature: "0E0F1011");
+        StoreIndexMap map = StoreIndexMatcher.Match(new[] { untied }, new[] { OldCopy, LiveCopy });
+        Assert.Equal(StoreIndexMatchKind.None, map.Stores[0].Kind);
+        Assert.Empty(map.Copies);
 
-        Assert.Equal(StoreIndexMatchKind.NameRule, map.Stores[0].Kind);
+        // Beside a namesake that is tied, the other one is a copy of that one's name, and named once.
+        map = StoreIndexMatcher.Match(new[] { Mailbox(), untied }, new[] { OldCopy, LiveCopy });
         StoreIndexCopies copies = Assert.Single(map.Copies);
-        Assert.Null(copies.Live);
-        Assert.Equal(new[] { a, b }, copies.Copies);
-        Assert.False(copies.LeftOut);
-        Assert.Single(map.CopiesSearched);
-        Assert.Empty(map.CopiesLeftOut);
-
-        // Control: one index store of its name is the name rule's ordinary answer, not a copy.
-        Assert.Empty(StoreIndexMatcher.Match(new[] { Mailbox("bob@example.invalid", "0E0F1011") }, new[] { a }).Copies);
-    }
-
-    [Fact]
-    public void AnotherStoreTiedToNothingThatCarriesTheName_KeepsTheCopiesIn_NeverAGuess()
-    {
-        // The tied mailbox's untied namesake could be filed under the other root: it is searched and reported.
-        StoreIndexIdentity namesake = Mailbox("alice@example.invalid", "0E0F1011");
-        StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox(), namesake }, new[] { OldCopy, LiveCopy });
-
-        StoreIndexCopies copies = Assert.Single(map.Copies, c => c.Live != null);
-        Assert.False(copies.LeftOut);
-        Assert.Equal("alice@example.invalid", copies.SharedNameWith);
-
-        // Control: a PST of that own name tied to nothing is not in the index (its rule is measured), so it keeps
-        // nothing in.
-        StoreIndexIdentity untiedPst = PstStore("p", @"C:\x\p.pst", "alice@example.invalid");
-        StoreIndexMap withPst = StoreIndexMatcher.Match(new[] { Mailbox(), untiedPst }, new[] { OldCopy, LiveCopy });
-        Assert.True(Assert.Single(withPst.Copies).LeftOut);
+        Assert.Same(map.Stores[0], copies.Store);
+        Assert.Same(OldCopy, Assert.Single(copies.Copies));
     }
 
     [Fact]
@@ -142,7 +113,7 @@ public sealed class StoreIndexCopiesTests
     {
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox() }, new[] { OldCopy, LiveCopy });
 
-        string health = MailService.DescribeStoreCopiesLeftOut(map.CopiesLeftOut);
+        string health = MailService.DescribeStoreCopiesLeftOut(map.Copies);
 
         Assert.StartsWith("Searches leave out", health, StringComparison.Ordinal);
         Assert.Contains("'alice@example.invalid' is searched through " + LiveCopy.StoreSegment, health, StringComparison.Ordinal);
@@ -150,28 +121,15 @@ public sealed class StoreIndexCopiesTests
     }
 
     [Fact]
-    public void TheWordsInDoubt_SayNothingTellsWhichIsTheMailboxesOwn_AndThatASearchIsRefused()
-    {
-        // Such a search used to read every one of them, and could give mail that is gone, or one mail twice.
-        StoreScopeInfo a = IndexRoot("bob@example.invalid", 0x2468ACE0);
-        StoreScopeInfo b = IndexRoot("bob@example.invalid", 0x13579BDF);
-        StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("bob@example.invalid", "0E0F1011") }, new[] { a, b });
-
-        string health = MailService.DescribeStoreCopiesInDoubt(map.CopiesSearched);
-
-        Assert.Contains("'bob@example.invalid': " + a.StoreSegment + ", " + b.StoreSegment + ", none tied to it", health, StringComparison.Ordinal);
-        Assert.Contains("is refused while it holds mail", health, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void TheFields_CapAtTheStoreListCap_AndTravelUnderTheirWireNames()
     {
         List<StoreScopeInfo> roots = Enumerable.Range(0, MailService.SweptFolderListCap + 3)
             .Select(i => IndexRoot("carol@example.invalid", (uint)(0x1000 + i)))
+            .Append(IndexRoot("carol@example.invalid", StoreHash.Compute(Convert.FromHexString(Signature))))
             .ToList();
-        StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("carol@example.invalid", "0E0F1011") }, roots);
+        StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("carol@example.invalid") }, roots);
 
-        IReadOnlyList<string>? segments = MailService.CopySegments(map.CopiesSearched);
+        IReadOnlyList<string>? segments = MailService.CopySegments(map.Copies);
         Assert.Equal(MailService.SweptFolderListCap, segments!.Count);
         Assert.Null(MailService.CopySegments(Array.Empty<StoreIndexCopies>()));
 
@@ -180,9 +138,8 @@ public sealed class StoreIndexCopiesTests
         Assert.Contains("\"storeCopiesLeftOut\":[\"x($1)\"]", index, StringComparison.Ordinal);
 
         string row = JsonSerializer.Serialize(
-            new StoreStaleness { Store = "s", StoreCopies = new[] { "x($1)" }, StoreCopiesLeftOut = true },
+            new StoreStaleness { Store = "s", StoreCopies = new[] { "x($1)" } },
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Contains("\"storeCopies\":[\"x($1)\"]", row, StringComparison.Ordinal);
-        Assert.Contains("\"storeCopiesLeftOut\":true", row, StringComparison.Ordinal);
     }
 }

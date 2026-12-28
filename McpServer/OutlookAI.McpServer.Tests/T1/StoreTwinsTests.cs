@@ -133,7 +133,7 @@ public sealed class StoreTwinsTests
     [Fact]
     public void ASecondView_ClaimsNothingInTheIndex_AndIsNeverAStoreToCover()
     {
-        // The kept entry is tied by its hash; the second view claims nothing, whatever its kind would be.
+        // The kept entry is tied by its name and hash; the second view claims nothing, whatever its kind would be.
         Hex.TryDecode("0A0B0C0D", out byte[] signature);
         StoreScopeInfo root = StoreScopeInfo.FromStorePrefix(
             "mapi16://{S-1-5-21-1-2-3-1000}/account@example.invalid($" + StoreHash.Compute(signature).ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")")!;
@@ -143,13 +143,13 @@ public sealed class StoreTwinsTests
 
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { kept, view }, new[] { root });
 
-        Assert.Equal(StoreIndexMatchKind.StoreHash, map.Stores[0].Kind);
+        Assert.Equal(StoreIndexMatchKind.NameAndHash, map.Stores[0].Kind);
         Assert.Equal(StoreIndexMatchKind.SecondView, map.Stores[1].Kind);
         Assert.Null(map.Stores[1].Root);
         Assert.Empty(map.Unclaimed);
 
         // outlook_health's row: a second view of an indexed mailbox, named, not a store the index lacks.
-        StoreStaleness row = MailService.DescribeStoreMatch(map.Stores[1], null);
+        StoreStaleness row = MailService.DescribeStoreMatch(map.Stores[1]);
         Assert.Equal("secondView", row.MatchedBy);
         Assert.StartsWith("a second view of an indexed mailbox: the same mailbox is the store 'account@example.invalid'", row.MatchNote, StringComparison.Ordinal);
         Assert.Null(row.IndexStore);
