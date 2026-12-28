@@ -8793,8 +8793,7 @@ namespace OutlookAI.Core.Com
         /// EntryIDs against a store's default folders costs COM round trips per folder, and
         /// matching on a folder NAME is locale-dependent guesswork. It therefore gets the
         /// arrival ladder, which is right for every folder mail arrives in and merely
-        /// suboptimal for a user's own copy of Sent Items reached by path. Recorded in
-        /// TODO.md rather than left implied.
+        /// suboptimal for a user's own copy of Sent Items reached by path.
         /// </para>
         /// </summary>
         /// <param name="folderKind">

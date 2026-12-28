@@ -408,8 +408,9 @@ published under the MIT License and stay under it.
   test code of its own, OutlookAI's server, with OutlookAI's add-in or without it, in an Outlook
   with a window and in one without - and ending the server gave back none. The calls that leave
   them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
-  write that leaves none does not. So nothing in OutlookAI changed, and what it could do instead is
-  the maintainer's choice in `TODO.md`. Runbook section 4.18 has the numbers and the runs.
+  write that leaves none does not. So nothing in OutlookAI changed, and it stays so (decided on the
+  maintainer's behalf, 2026-12-28). Runbook section 4.18 has the numbers, the runs and what else
+  could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
@@ -1872,6 +1873,15 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
+  Every one of its 67 items was held against the code, the decision log and the open branches. 32 of
+  them went: done, overtaken by a decision, or gone with the code they were about, such as the full
+  scan of a mailbox. The others say in a few lines what is wanted, why, and how it is known to be
+  done. Measured facts that stood nowhere else moved to the documents they belong to: the runbook,
+  the notes on the COM host, the numbers register, the gap map and `McpServer/README.md`. Ten small
+  choices that were still open in the list were made on the maintainer's behalf; `QUESTIONS.md` has
+  them under 2026-12-28.
+
 - 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
   test runners had left in each checkout: archives of the commit, package feeds, published payloads,
@@ -2214,9 +2224,9 @@ published under the MIT License and stay under it.
   results declare their 27 common fields once, in `DraftOutcomeBase`, and new_draft's and
   update_draft's answers keep their key order, which differs between the two: the tool layer's JSON
   settings give each result its own through a contract modifier, `DraftResultKeyOrder` (question
-  233 (c); T1 `DraftOutcomeOrderTests` writes both with those settings). Left as they are, with
-  their reasons in the TODO list: the draft tools'
-  parameter lists. The COM host's supervisor, which declared the same six parameters for its gated
+  233 (c); T1 `DraftOutcomeOrderTests` writes both with those settings). Left as they are: the draft
+  tools' parameter lists, because the MCP SDK reads each tool's parameters from its own method.
+  The COM host's supervisor, which declared the same six parameters for its gated
   call and for its call past the gates, has one `InvokeAsync` since S13; its own warm-up and
   liveness probe call it with `throughGates: false`. The corpus tool's thirteen operations, which
   each opened Outlook, its namespace and its stores and released them the same way, do it through

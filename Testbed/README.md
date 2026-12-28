@@ -494,7 +494,7 @@ sign-in Outlook raises. Measured 2026-10-03: `CP-04`, restored ten minutes after
    appeared, named by the test account's display name, `ExchangeStoreType` 1, online - the test
    account's mailbox once more, as a delegate store under the real mailbox's account, which therefore
    holds Full Access to it. It is the
-   maintainer's tenant setting, not the VM's (TODO.md). The settings leave it undeclared: it IS the hub,
+   maintainer's tenant setting, not the VM's, and it stays (runbook section 4.4a). The settings leave it undeclared: it IS the hub,
    so a census of it would read the hub's own churn as a loss, and the write guards refuse it by name.
    Measured 2026-11-17: its `PR_STORE_RECORD_KEY` and the mailbox DN in its StoreID equal the test
    account's own store's, and differ from the real mailbox's. Since then the tripwire proves it by
