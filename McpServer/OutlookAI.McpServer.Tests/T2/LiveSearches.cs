@@ -129,15 +129,20 @@ internal static class LiveSearches
     {
         if (againInSeconds == null || asked >= MostAsks)
         {
-            // A refusal names mails, and no test may print the subject of a mail that is not its own.
-            foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
-            {
-                refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
-            }
-
-            Assert.Fail($"asked {asked} time(s) and refused, the last time with: {refusal}");
+            Assert.Fail($"asked {asked} time(s) and refused, the last time with: {WithoutOthersSubjects(refusal, subjects)}");
         }
 
         return TimeSpan.FromSeconds(Math.Min(againInSeconds.Value, LongestWaitSeconds));
+    }
+
+    /// <summary>A refusal names mails, and no test may print the subject of a mail that is not its own.</summary>
+    internal static string WithoutOthersSubjects(string refusal, IEnumerable<string?>? subjects)
+    {
+        foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
+        {
+            refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
+        }
+
+        return refusal;
     }
 }
