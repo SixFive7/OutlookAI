@@ -1591,7 +1591,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Raw OlExchangeStoreType (0 primary, 1 additional/delegate, 2 public folders, 3 not Exchange).</summary>
         public int? ExchangeStoreType { get; set; }
 
-        /// <summary>True for server-only stores (e.g. Online Archives) - invisible to local search (D22/D25).</summary>
+        /// <summary>True for a store Outlook reads from its server and does not keep on this PC, as an Online Archive - invisible to local search (D22/D25). Never a data file.</summary>
         public bool OnlineOnly { get; set; }
 
         /// <summary>
@@ -1603,7 +1603,10 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public string? SecondViewOf { get; set; }
 
-        /// <summary>False when the local index cannot see this store; search cannot cover it.</summary>
+        /// <summary>
+        /// False when the local index holds nothing of this store, so search cannot cover it: it is
+        /// <see cref="OnlineOnly"/>, or it is on this PC and has no mail, or Windows Search has not taken it in.
+        /// </summary>
         public bool LocallySearchable { get; set; }
 
         /// <summary>Whether any indexed item was found for this store (null = not probed).</summary>
@@ -3058,6 +3061,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>SystemIndex + WSearch state (incl. per-store freshness).</summary>
         public IndexHealthView Index { get; set; } = new IndexHealthView();
+
+        /// <summary>
+        /// Whether a search can find every mail (question 260), per mailbox. It only reports: neither
+        /// <see cref="Status"/> nor any search follows it yet. Null while Outlook does not run or does not answer.
+        /// </summary>
+        public OutlookAI.Core.SearchCheck.SearchCheckView? SearchCheck { get; set; }
 
         /// <summary>Audit log writability (write tools fail-closed without it).</summary>
         public AuditHealthView Audit { get; set; } = new AuditHealthView();

@@ -7281,6 +7281,7 @@ namespace OutlookAI.Core.Services
                     WSearchStartMode = HealthReporting.DescribeServiceStartMode(wsearchStart),
                     IndexerProcessRunning = indexerRunning,
                 },
+                SearchCheck = storesReachable.HasValue ? CheckSearch() : null,
                 Advice = advice.Count > 0 ? advice : null,
                 Audit = audit,
                 Tuning = HealthReporting.ReadTuningStateFromRegistry(),
@@ -7800,9 +7801,7 @@ namespace OutlookAI.Core.Services
                     // Index unavailable - flag unknown.
                 }
 
-                bool onlineOnly = inLocalIndex.HasValue
-                    ? !inLocalIndex.Value
-                    : store.IsCachedExchange == false && store.ExchangeStoreType != 1 && store.ExchangeStoreType != 3;
+                bool onlineOnly = IsOnlineOnly(store.ExchangeStoreType, store.IsCachedExchange, inLocalIndex);
 
                 storeViews.Add(new StoreView
                 {
@@ -7818,7 +7817,7 @@ namespace OutlookAI.Core.Services
                     IsCachedExchange = store.IsCachedExchange,
                     ExchangeStoreType = store.ExchangeStoreType,
                     OnlineOnly = onlineOnly,
-                    LocallySearchable = !onlineOnly,
+                    LocallySearchable = inLocalIndex ?? !onlineOnly,
                     InLocalIndex = inLocalIndex,
 
                     // Decision 207 (b): a second view of an indexed mailbox says whose, and that it is not a store of
@@ -7838,6 +7837,23 @@ namespace OutlookAI.Core.Services
                 }).ToList(),
                 Stores = storeViews,
             };
+        }
+
+        /// <summary>
+        /// Whether a store is read from its server and not kept on this PC. A data file never is, nor a store Outlook
+        /// calls cached, though the index may hold nothing of either - a file without mail, a new account Windows Search
+        /// has yet to take in. Of the rest, a store the index holds is on this PC whatever Outlook says, because it says
+        /// "not cached" of a shared mailbox that is; and one of type 1 stays undecided, so not online only, while the
+        /// index does not answer. Pure.
+        /// </summary>
+        internal static bool IsOnlineOnly(int? exchangeStoreType, bool? isCachedExchange, bool? inLocalIndex)
+        {
+            if (exchangeStoreType == 3 || isCachedExchange == true)
+            {
+                return false;
+            }
+
+            return inLocalIndex.HasValue ? !inLocalIndex.Value : isCachedExchange == false && exchangeStoreType != 1;
         }
 
         /// <summary>
@@ -9120,7 +9136,8 @@ namespace OutlookAI.Core.Services
         /// listing of the index's store roots (<see cref="IndexSearchService.ListStoreRoots"/>),
         /// cached for <see cref="StoreDetailsCacheTtl"/> like the store list itself; a failed build
         /// is not retried for <see cref="StoreIndexMapRetryInterval"/>, so a wedged Outlook or a slow
-        /// indexer costs one attempt a minute rather than one per call. <paramref name="comBudgetMs"/>
+        /// indexer costs one attempt a minute rather than one per call - unless the caller has to have the map and says
+        /// <paramref name="retryNow"/>, as the search check does, which decides nothing without one. <paramref name="comBudgetMs"/>
         /// bounds the COM calls when the caller has a budget of its own - outlook_health, which
         /// must report a slow Outlook rather than join it.
         /// <para>
@@ -9130,7 +9147,7 @@ namespace OutlookAI.Core.Services
         /// as before; so are stores the map cannot speak for (<see cref="DecideStoreName"/>).
         /// </para>
         /// </summary>
-        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null)
+        private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null, bool retryNow = false)
         {
             lock (_catalogLock)
             {
@@ -9139,7 +9156,7 @@ namespace OutlookAI.Core.Services
                     return _storeIndexMap;
                 }
 
-                if (MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
+                if (!retryNow && MonotonicClock.UtcNow - _storeIndexMapFailedUtc < StoreIndexMapRetryInterval)
                 {
                     return null;
                 }
