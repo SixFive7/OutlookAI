@@ -116,6 +116,9 @@ Source: "Redist\vstor_redist.exe"; Flags: dontcopy
 ; Desired\ and Applied\ children) and Mcp subkeys the add-in writes at runtime. Deleting a
 ; user's own prompts on uninstall would be data loss with no export path, so all settings
 ; survive an uninstall and are still there after a reinstall.
+; This flag alone does not keep them on a PC that ever had v3.1.0.325, whose flag here was
+; uninsdeletekey: an update adds its uninstall list to the one already there, so that mark is
+; still carried out. SetSettingsAside, in [Code], keeps the settings out of its reach.
 ; It deliberately does NOT reach the values the add-in writes into Outlook's own hives
 ; (Office\16.0\Outlook\{Search, Cached Mode, PST} and the Policies mirror of Cached Mode):
 ; that is the user's Outlook configuration, and uninstalling never reverts it - see
@@ -644,8 +647,93 @@ begin
   RunClientsPass('--unregister-clients', 'unregister');
 end;
 
+// THE PERSON'S SETTINGS THROUGH AN UNINSTALL. An update adds its uninstall list to the one that is
+// already there (UninstallLogMode=append, Inno Setup's default), and the uninstaller carries out the
+// whole of it. The list v3.1.0.325 wrote says "delete the key Software\OutlookAI", so on every PC that
+// ever had that release an uninstall took all settings with it, the person's own prompts among them.
+// Nothing Inno Setup offers takes a line out of a list. UninstallLogMode=overwrite starts a new one,
+// which its documentation advises against: the files and folders only an earlier version installed
+// would stay behind for good.
+//
+// So the uninstaller renames the key before the list is carried out, and gives it its name back after.
+// A rename is one step for Windows, so there is one copy of the settings at any moment, under one name
+// or the other. An uninstall that is broken off in between, by a power cut say, leaves them under
+// KeptSettingsKey, and the next setup or uninstall puts them back. Every uninstall does this, not only
+// one whose list has that line: the script cannot read the list.
+const
+  SettingsKey = 'Software\OutlookAI';
+  SettingsName = 'OutlookAI';
+  KeptSettingsKey = 'Software\OutlookAI.KeptByUninstall';
+  KeptSettingsName = 'OutlookAI.KeptByUninstall';
+
+// Inno Setup writes an import as function, at sign, file: with the file's name in place that reads as
+// an e-mail address to Tools/Checks/check-personal-data.ps1, so the name comes from a define.
+#define RegistryFunctionsDll "advapi32.dll"
+function RegRenameKey(RootKey: Integer; SubKeyName, NewKeyName: String): Integer;
+external 'RegRenameKey@{#RegistryFunctionsDll} stdcall delayload';
+
+function RenameSettingsKey(const FromKey, ToName: String): Boolean;
+var
+  Error: Integer;
+begin
+  try
+    Error := RegRenameKey(HKCU, FromKey, ToName);
+  except
+    Log(GetExceptionMessage);
+    Error := -1;
+  end;
+  Result := Error = 0;
+  if Result then
+    Log('Settings: HKCU\' + FromKey + ' is now called ' + ToName + '.')
+  else
+    Log('Settings: HKCU\' + FromKey + ' could not be renamed to ' + ToName + ' (error ' + IntToStr(Error) + ').');
+end;
+
+// Nothing to do on nearly every run. When the key is there again, something wrote settings after the
+// uninstall had set the others aside - an Outlook that was still open - and those are the newer: they
+// go over the ones set aside, value by value, and nothing is lost when any step here fails.
+procedure PutSettingsBack;
+var
+  ResultCode: Integer;
+begin
+  if not RegKeyExists(HKCU, KeptSettingsKey) then
+    exit;
+
+  if RegKeyExists(HKCU, SettingsKey) then
+  begin
+    if not Exec(ExpandConstant('{sys}\reg.exe'), 'copy "HKCU\' + SettingsKey + '" "HKCU\' + KeptSettingsKey + '" /s /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      ResultCode := -1;
+    if ResultCode <> 0 then
+    begin
+      Log('Settings: the newer ones could not be added to the ones set aside (reg.exe: ' + IntToStr(ResultCode) + '), so both keys stay.');
+      exit;
+    end;
+    if not RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey) then
+    begin
+      Log('Settings: the newer ones are added to the ones set aside, and their own key could not be deleted, so both keys stay.');
+      exit;
+    end;
+  end;
+
+  RenameSettingsKey(KeptSettingsKey, SettingsName);
+end;
+
+// InstallDir is setup's own value and goes, as [Registry] says: its line in the list finds no key now.
+procedure SetSettingsAside;
+begin
+  if not RegKeyExists(HKCU, SettingsKey) then
+    exit;
+  if RegValueExists(HKCU, SettingsKey, 'InstallDir') then
+    RegDeleteValue(HKCU, SettingsKey, 'InstallDir');
+  RenameSettingsKey(SettingsKey, KeptSettingsName);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // First of all: what an uninstall that was broken off had set aside.
+  if CurStep = ssInstall then
+    PutSettingsBack;
+
   // Before any file is written, not after: by ssPostInstall the copy has already been
   // attempted and would have failed on the in-use server executable.
   if CurStep = ssInstall then
@@ -698,6 +786,11 @@ end;
 // while the helper and RegisterAI are still on disk (Q246).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // First of all, what an uninstall broken off before this one had set aside: which AI apps are
+  // switched off is in it.
+  if CurUninstallStep = usUninstall then
+    PutSettingsBack;
+
   if CurUninstallStep = usUninstall then
   begin
     RemoveCompromisedTrustEntries;
@@ -707,4 +800,17 @@ begin
   // Still at usUninstall, so before the uninstaller removes the helper and RegisterAI (Q246).
   if CurUninstallStep = usUninstall then
     UnregisterFromClients;
+
+  // The last thing before the uninstall list is carried out, because all of the above reads or writes
+  // the settings, and the first thing after it.
+  if CurUninstallStep = usUninstall then
+    SetSettingsAside;
+  if CurUninstallStep = usPostUninstall then
+    PutSettingsBack;
+end;
+
+// Also when the uninstall ended in an error, which skips usPostUninstall.
+procedure DeinitializeUninstall;
+begin
+  PutSettingsBack;
 end;

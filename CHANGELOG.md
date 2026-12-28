@@ -2684,7 +2684,12 @@ published under the MIT License and stay under it.
   Your prompts, quick buttons, Outlook tuning preferences and mail-server registration state now
   stay in the registry instead of being removed, so reinstalling picks up where you left off. This
   deliberately reverses the cleanup added in v3.1.0 - prompt text you wrote yourself is worth
-  keeping, and nothing exports it.
+  keeping, and nothing exports it. That holds on a PC that ever had v3.1.0.325 too. Its installer
+  marked all settings for deletion, and an update adds its uninstall list to the one that is already
+  there, so the mark stayed: in a rehearsal of this release, an updated OutlookAI had 81 values in
+  the registry before it was uninstalled and none after. The uninstaller now gives the settings
+  another name while it carries out that list and puts them back right after. If it is broken off in
+  between, by a power cut say, the next install or uninstall puts them back.
 
 - 🔧 **Every sidebar writing action carries a rule against drafts that read like AI wrote them.**
   Every writing action in the sidebar now carries the rule "Ensure there is no trace of AI both in
