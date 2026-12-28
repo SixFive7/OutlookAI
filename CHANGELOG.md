@@ -3232,6 +3232,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
+  An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
+  style and a few for the signature's marker, so taking it back took as many presses. Now it is one
+  step, and its undo brings back the text you had, with its formatting. When the AI also changes the
+  signature, that is a second step, because it comes later; "Select the best signature" is one step
+  as well. Measured in Outlook's compose window on 2026-12-26 with a build that also keeps pictures
+  and tables: 11 steps without this and one with it, after which the draft was back as it was. This
+  smaller change has not been run in Outlook yet. T1 `OneUndoStepTests` holds it on a stand-in for
+  Word's document, and holds the pane to it.
+
 - 🐛 **A signature added to an empty mail leaves a line above it for your text.**
   In a new mail from an account without a default signature, "Select the best signature" put the
   signature on the mail's only line. You then typed right in front of it, and Word counted all of that

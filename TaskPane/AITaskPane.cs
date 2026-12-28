@@ -775,9 +775,13 @@ namespace OutlookAI.TaskPane
             }
 
             DebugLog("ApplySignature BEFORE", capturedDoc);
-            var applied = ComposeDocument.ApplySignature(capturedDoc, signatureFilePath);
-            if (applied.Applied)
-                ComposeDocument.EmbedLinkedPictures(capturedDoc);
+            var applied = OneUndoStep.Run(capturedDoc, "AI signature", () =>
+            {
+                var put = ComposeDocument.ApplySignature(capturedDoc, signatureFilePath);
+                if (put.Applied)
+                    ComposeDocument.EmbedLinkedPictures(capturedDoc);
+                return put;
+            });
             DebugLog("ApplySignature AFTER", capturedDoc);
 
             if (applied.Applied)
@@ -1399,8 +1403,8 @@ namespace OutlookAI.TaskPane
                 }
 
                 DebugLog("WriteDraft BEFORE", doc);
-                var written = ComposeDocument.WriteDraftText(
-                    doc, newDraftText, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+                var written = OneUndoStep.Run(doc, "AI edit", () => ComposeDocument.WriteDraftText(
+                    doc, newDraftText, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true));
                 DebugLog("WriteDraft AFTER", doc);
                 if (written.Inserted)
                     return true;
