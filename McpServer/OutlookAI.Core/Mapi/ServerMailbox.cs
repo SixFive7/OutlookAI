@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -17,6 +18,10 @@ namespace OutlookAI.Core.Mapi
     /// <para>
     /// It shows no window: neither MAPI_LOGON_UI nor a dialog is asked for, so MAPI fails where it would have had to ask something.
     /// Nothing here opens an item or can write.
+    /// </para>
+    /// <para>
+    /// MAPI is switched on once and stays on until this program ends, on the one thread that asks. The program with which this was
+    /// measured switched it off after its last question, and ended there with an access violation.
     /// </para>
     /// </summary>
     internal static class ServerMailbox
@@ -41,10 +46,11 @@ namespace OutlookAI.Core.Mapi
         private const int DeepestPath = 64;
 
         private static readonly object OneAtATime = new object();
-        private static Thread? _last;
+        private static BlockingCollection<Asking>? _questions;
+        private static Asking? _last;
 
         /// <summary>
-        /// Reads them for each of <paramref name="mailboxes"/>, in one session, on a thread of its own: a call that hangs keeps that thread
+        /// Reads them for each of <paramref name="mailboxes"/>, in one session, on the thread that asks: a call that hangs keeps that thread
         /// and nothing else, and the next question is not asked while it does. The answers stand in the order of the mailboxes. Never
         /// throws: what went wrong stands in <see cref="ComServerFolders.NotReadBecause"/>.
         /// </summary>
@@ -53,24 +59,52 @@ namespace OutlookAI.Core.Mapi
             Asking asking = new Asking(profile, mailboxes);
             lock (OneAtATime)
             {
-                if (_last?.IsAlive == true)
+                if (_last is { IsOver: false })
                 {
                     return mailboxes.Select(_ => ComServerFolders.NotRead("an earlier question to the server has had no answer yet")).ToList();
                 }
 
-                _last = asking.Start();
+                if (_questions == null)
+                {
+                    _questions = new BlockingCollection<Asking>();
+                    Thread thread = new Thread(Ask) { IsBackground = true, Name = "OutlookAI.ServerMailbox" };
+                    thread.SetApartmentState(ApartmentState.STA);
+                    thread.Start();
+                }
+
+                _last = asking;
+                _questions.Add(asking);
             }
 
             return asking.AnswersWithin(timeLimitMs);
         }
 
-        /// <summary>One question for some mailboxes, on its own thread.</summary>
+        private static void Ask()
+        {
+            OutlookMapiLibrary? mapi = null;
+            foreach (Asking asking in _questions!.GetConsumingEnumerable())
+            {
+                asking.Answer(() =>
+                {
+                    if (mapi == null)
+                    {
+                        OutlookMapiLibrary library = OutlookMapiLibrary.Default;
+                        MapiRows.Check("MAPIInitialize", library.Initialize(MultithreadNotifications));
+                        mapi = library;
+                    }
+
+                    return mapi;
+                });
+            }
+        }
+
+        /// <summary>One question for some mailboxes.</summary>
         private sealed class Asking
         {
             private readonly string _profile;
             private readonly IReadOnlyList<ComServerQuestion> _mailboxes;
             private readonly ComServerFolders?[] _answers;
-            private readonly Thread _thread;
+            private readonly ManualResetEventSlim _over = new ManualResetEventSlim();
             private volatile bool _givenUp;
 
             internal Asking(string profile, IReadOnlyList<ComServerQuestion> mailboxes)
@@ -78,45 +112,30 @@ namespace OutlookAI.Core.Mapi
                 _profile = profile;
                 _mailboxes = mailboxes;
                 _answers = new ComServerFolders?[mailboxes.Count];
-                _thread = new Thread(Run) { IsBackground = true, Name = "OutlookAI.ServerMailbox" };
-                _thread.SetApartmentState(ApartmentState.STA);
             }
 
-            internal Thread Start()
-            {
-                _thread.Start();
-                return _thread;
-            }
+            internal bool IsOver => _over.IsSet;
 
             internal IReadOnlyList<ComServerFolders> AnswersWithin(int timeLimitMs)
             {
-                _thread.Join(timeLimitMs);
+                _ = _over.Wait(timeLimitMs);
                 _givenUp = true;
                 return Enumerable.Range(0, _answers.Length).Select(i => Volatile.Read(ref _answers[i]) ?? ComServerFolders.NotRead(
                     "the server gave no answer in " + (timeLimitMs / 1000).ToString(CultureInfo.InvariantCulture) + " seconds")).ToList();
             }
 
-            private void Run()
+            /// <summary>Asks for each mailbox in one session, on the thread that asks. Never throws, and is over afterwards.</summary>
+            internal void Answer(Func<OutlookMapiLibrary> switchedOn)
             {
+                IMapiSession? session = null;
                 try
                 {
-                    InSession((mapi, session) =>
+                    OutlookMapiLibrary mapi = switchedOn();
+                    MapiRows.Check("MAPILogonEx", mapi.LogonEx(IntPtr.Zero, _profile, null, SessionOfItsOwn, out session));
+                    for (int i = 0; i < _mailboxes.Count && !_givenUp; i++)
                     {
-                        for (int i = 0; i < _mailboxes.Count && !_givenUp; i++)
-                        {
-                            ComServerFolders answer;
-                            try
-                            {
-                                answer = new ComServerFolders(FoldersOf(mapi, session, _mailboxes[i]), null);
-                            }
-                            catch (Exception ex) when (ex is not OutOfMemoryException)
-                            {
-                                answer = ComServerFolders.NotRead(ex.Message);
-                            }
-
-                            Volatile.Write(ref _answers[i], answer);
-                        }
-                    });
+                        Volatile.Write(ref _answers[i], AnswerFor(mapi, session!, _mailboxes[i]));
+                    }
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -125,23 +144,23 @@ namespace OutlookAI.Core.Mapi
                         Interlocked.CompareExchange(ref _answers[i], ComServerFolders.NotRead(ex.Message), null);
                     }
                 }
-            }
-
-            private void InSession(Action<OutlookMapiLibrary, IMapiSession> work)
-            {
-                OutlookMapiLibrary mapi = OutlookMapiLibrary.Default;
-                MapiRows.Check("MAPIInitialize", mapi.Initialize(MultithreadNotifications));
-                IMapiSession? session = null;
-                try
-                {
-                    MapiRows.Check("MAPILogonEx", mapi.LogonEx(IntPtr.Zero, _profile, null, SessionOfItsOwn, out session));
-                    work(mapi, session!);
-                }
                 finally
                 {
                     _ = session?.Logoff(IntPtr.Zero, 0, 0);
                     ComObjects.Release(session);
-                    mapi.Uninitialize();
+                    _over.Set();
+                }
+            }
+
+            private static ComServerFolders AnswerFor(OutlookMapiLibrary mapi, IMapiSession session, ComServerQuestion mailbox)
+            {
+                try
+                {
+                    return new ComServerFolders(FoldersOf(mapi, session, mailbox), null);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    return ComServerFolders.NotRead(ex.Message);
                 }
             }
         }

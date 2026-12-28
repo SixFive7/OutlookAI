@@ -222,7 +222,9 @@ namespace OutlookAI.Core.Com
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId);
+                        // Counting makes no folder, in a shared mailbox least of all. Where the store does not show which folder is its
+                        // Outbox or "Sync Issues", every folder is counted.
+                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true);
                         syncIssues = LeftOutOfAWholeMailbox(special);
                         SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }

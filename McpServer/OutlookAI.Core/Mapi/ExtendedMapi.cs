@@ -206,14 +206,11 @@ namespace OutlookAI.Core.Mapi
             }
 
             Initialize = FunctionOf<InitializeCall>(library, "MAPIInitialize");
-            Uninitialize = FunctionOf<UninitializeCall>(library, "MAPIUninitialize");
             LogonEx = FunctionOf<LogonExCall>(library, "MAPILogonEx");
             FreeBuffer = FunctionOf<FreeBufferCall>(library, "MAPIFreeBuffer");
         }
 
         internal delegate int InitializeCall([In, MarshalAs(UnmanagedType.LPArray)] uint[] init);
-
-        internal delegate void UninitializeCall();
 
         internal delegate int LogonExCall(
             IntPtr window, [MarshalAs(UnmanagedType.LPWStr)] string profile, [MarshalAs(UnmanagedType.LPWStr)] string? password, uint flags,
@@ -225,8 +222,6 @@ namespace OutlookAI.Core.Mapi
         internal static OutlookMapiLibrary Default => Loaded.Value;
 
         internal InitializeCall Initialize { get; }
-
-        internal UninitializeCall Uninitialize { get; }
 
         internal LogonExCall LogonEx { get; }
 
