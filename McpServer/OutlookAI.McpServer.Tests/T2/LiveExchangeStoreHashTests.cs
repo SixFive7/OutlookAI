@@ -51,7 +51,7 @@ public sealed class LiveExchangeStoreHashTests
         _ = _fixture.Service.ListAccounts();
         HealthOutcome report = _fixture.Service.Health();
 
-        Assert.True(report.Outlook.Running && report.Outlook.ComConnected, "outlook_health did not see a running, attached Outlook");
+        Assert.True(report.Outlook.Running && report.Outlook.ComConnected == true, "outlook_health did not see a running, attached Outlook");
         Assert.NotNull(report.Index.PerStore);
 
         string hub = _fixture.Settings.TestHubStoreDisplayName;

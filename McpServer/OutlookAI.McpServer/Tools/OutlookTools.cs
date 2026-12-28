@@ -538,7 +538,9 @@ public static partial class OutlookTools
     }
 
     [McpServerTool(Name = "list_folders")]
-    [Description("List the FULL folder tree(s) with item/unread counts. Every folder carries its folderId - what every "
+    [Description("List the FULL folder tree(s) with item/unread counts. Pass store_id to name the ONE mailbox you need: "
+        + "Outlook walks every folder it lists, so one mailbox usually takes a second or two, and the whole profile can take "
+        + "half a minute. Every folder carries its folderId - what every "
         + "folder_id argument takes (search, move_mail, goto_folder, show_search_results) and create_folder's parent_id; "
         + "each store its storeId and rootFolderId. Paths are for reading only. To find one folder by name, use find_folder. "
         + "Traversal order is stable: stores sorted by display name, then depth-first with sibling folders sorted by name. "
@@ -548,7 +550,8 @@ public static partial class OutlookTools
         + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it. "
         + "A store Outlook cannot open is not walked: storesUnopened names it with what it answered.")]
     public static async Task<CallToolResult> ListFolders(
-        [Description("storeId of the one store to list (from list_accounts). Omit for all stores. " + StoreIdRule)] string? store_id = null,
+        [Description("storeId of the one store to list (from list_accounts). Omit it only when you need the tree of every "
+            + "store. " + StoreIdRule)] string? store_id = null,
         [Description("Folders to skip in the stable traversal (default 0). Use the previous result's nextOffset to continue a truncated listing.")] int offset = 0,
         CancellationToken cancellationToken = default)
     {
@@ -1294,6 +1297,12 @@ public static partial class OutlookTools
                 // Refused before anything was dispatched, at the gate or before a connection opened a mailbox.
                 outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.RetryAfterSeconds);
+        }
+        catch (OutlookBusyException ex)
+        {
+            // An earlier request had Outlook until this one's time was up. A request that changes something raises
+            // it only before it was sent, so "unchanged" is provable.
+            return Error("OutlookBusy", ex.Message, OutlookBusyException.AgentAdvice, outcome: MutationOutcome.Unchanged);
         }
         catch (ComHostUnresponsiveException ex)
         {

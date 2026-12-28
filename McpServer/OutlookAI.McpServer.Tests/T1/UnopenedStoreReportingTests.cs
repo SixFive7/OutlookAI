@@ -188,6 +188,11 @@ public sealed class UnopenedStoreReportingTests
         string waited = MailService.DescribeStoreProbeFailure(new TimeoutException("budget"), 5000);
         Assert.StartsWith("Outlook is running but did not answer within 5s when asked for its stores", waited, StringComparison.Ordinal);
 
+        // A probe that waited behind an earlier request says that, and never that Outlook did not answer.
+        string busy = MailService.DescribeStoreProbeFailure(new OutlookBusyException("GetStoreDetails", "TryCreateNewDraft", 5_000), 5000);
+        Assert.DoesNotContain("did not answer", busy, StringComparison.Ordinal);
+        Assert.Contains("'TryCreateNewDraft'", busy, StringComparison.Ordinal);
+
         // What master said for everything, a failure that answered at once included.
         string failed = MailService.DescribeStoreProbeFailure(new COMException("logon failed", unchecked((int)0x80040111)), 5000);
         Assert.DoesNotContain("did not answer", failed, StringComparison.Ordinal);

@@ -39,7 +39,8 @@
          here with Testbed/host/Publish-LiveTierPayload.ps1, adds them to the VM's feed and runs
          step 5 again - once.
       7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
-         and TRX file one at a time, each read with sharing - restores the base checkpoint again,
+         and TRX file one at a time, each read with sharing; up to five tries, each over a new
+         connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
          which leaves the VM SAVED, holding no RAM, releases the lease and the lock, and writes
          summary.txt and summary.json.
       8. When it passed, removes its copies of what the commit can make again - the archive and the
@@ -717,6 +718,15 @@ function Add-FailedTests {
     if ($all.Count -gt 50) { $Lines.Add("  ... and $($all.Count - 50) more - see $TrxFile") }
 }
 
+# Starts a program through WMI's Win32_Process.Create, so that it is no child of this process and outlives
+# it: hidden, so no console appears, and at below-normal priority. WMI would start it at normal, whatever this
+# process runs at, and the testbed's own load runs at low priority where it can (question 268, 2026-12-28).
+# Returns what Create answers: ReturnValue, 0 when it started, and ProcessId.
+function Start-DetachedProcess([string] $CommandLine) {
+    $startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0; PriorityClass = [uint32]16384 } -ClientOnly
+    return (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine; ProcessStartupInformation = $startup })
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
 
@@ -847,6 +857,15 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'which is no end line: a janitor still watching that run does its work' $false (Test-RunEnded -History ($history + "`r`n2026-11-20 09:32:42  " + $goneLine) -RunId '20261118-203146-3ca41927bf3c')
     Assert-SelfTestEqual 'no gone line for a run whose process runs, nor one that wrote its end line' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner $owner -Alive $true -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = '20261003-041915-ff55a603e9c2'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'))
     Assert-SelfTestEqual 'nor for a janitor''s record, nor the run''s own' '|' ('{0}|{1}' -f (Get-GoneRunLine -Owner ([pscustomobject]@{ runId = 'janitor for 20261118-203146-3ca41927bf3c'; pid = 4242 }) -Alive $false -History $history -RunId 'r' -VmName 'OutlookAI-Build'), (Get-GoneRunLine -Owner $owner -Alive $false -History $history -RunId '20261118-203146-3ca41927bf3c' -VmName 'OutlookAI-Build'))
+    $detached = $null
+    try {
+        $made = Start-DetachedProcess ('"{0}" -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 60"' -f (Get-Process -Id $PID).Path)
+        Assert-SelfTestEqual 'a program started detached - the janitor - starts' 0 $made.ReturnValue
+        $detached = Get-Process -Id $made.ProcessId
+        Assert-SelfTestEqual 'below normal priority, which WMI alone would not give it' 6 $detached.BasePriority
+    }
+    finally { if ($null -ne $detached) { $detached.Kill() } }
+    Assert-SelfTestTrue 'and the janitor is started that way' ($mainCode.Contains('$created = Start-DetachedProcess $janitorCommand'))
     $runOwner = '[ordered]@{ runId = $runId; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds(); ref = $Ref'
     Assert-SelfTestEqual 'a run''s owner file says when its process started, as a queue ticket does, and so does a janitor''s' $true ($mainCode.Contains($runOwner) -and $mainCode.Contains('[ordered]@{ runId = "janitor for $JanitorRunId"; pid = $PID; processStartUnix = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds();'))
     Assert-SelfTestEqual 'the gone line is written before the run writes its own owner file over the old one' $true ($mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -gt 0 -and $mainCode.IndexOf('if ($goneLine) { Write-History $goneLine }') -lt $mainCode.IndexOf($runOwner))
@@ -1074,6 +1093,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Assert-SelfTestEqual 'the fallback read of a log that is not there is null, not an error' $true ($null -eq (& $ReadGuestLogBlock (Join-Path $scratch 'absent.log')))
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
+
+    $sessionAt = $mainCode.IndexOf('function Get-VmSession {')
+    $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession)') -and ([regex]::Matches($mainCode, 'New-PSSession')).Count -eq 1 -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
 
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
@@ -1856,14 +1879,13 @@ Say "VM: $BuildVmName is ours$queueText"
 Write-History "start  $runId  $Ref  $repo  $BuildVmName"
 
 # The janitor, for the case this process is stopped part-way (the banner). Through WMI, so it is
-# no child of this process and survives whatever stops it; hidden, so no console appears. A run
-# that cannot start one still runs, and says so.
+# no child of this process and survives whatever stops it (Start-DetachedProcess). A run that cannot start
+# one still runs, and says so.
 if (-not $KeepVmRunning) {
     try {
         $shellExe = (Get-Process -Id $PID).Path
         $janitorCommand = '"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{1}" -JanitorForPid {2} -JanitorRunId {3} -JanitorVmName {4}' -f $shellExe, $PSCommandPath, $PID, $runId, $BuildVmName
-        $hidden = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0 } -ClientOnly
-        $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $janitorCommand; ProcessStartupInformation = $hidden }
+        $created = Start-DetachedProcess $janitorCommand
         if ($created.ReturnValue -ne 0) { Say "janitor: Win32_Process.Create returned $($created.ReturnValue) - this run has none, and if it is stopped part-way the VM stays running until the next run" }
         else { Write-Verbose "janitor pid $($created.ProcessId)" }
     }
@@ -1880,8 +1902,18 @@ $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
 $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
+# The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
+# broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
+# included. One try to open it: whoever calls tries again, each as long as it did.
+function Get-VmSession {
+    if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
+    if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
+    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
+    $script:session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop
+    return $script:session
+}
 function Invoke-InGuest([scriptblock] $Block, [object[]] $ArgumentList = @()) {
-    Invoke-Command -Session $session -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
+    Invoke-Command -Session (Get-VmSession) -ScriptBlock $Block -ArgumentList $ArgumentList -ErrorAction Stop
 }
 
 # Starts the guest script detached and follows its log until done.txt appears, the process ends,
@@ -1992,18 +2024,16 @@ try {
     Measure-Phase 'resume' $t0
 
     $t0 = Get-Date
-    $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $BuildVmName
     $psDeadline = (Get-Date).AddMinutes(3)
     $lastError = ''
     while ($null -eq $session) {
-        try { $session = New-PSSession -VMName $BuildVmName -Credential $credential -ErrorAction Stop }
+        try { [void](Get-VmSession) }
         catch {
             $lastError = $_.Exception.Message
             if ((Get-Date) -ge $psDeadline) { throw "PowerShell Direct did not answer within 3 minutes: $lastError" }
             Start-Sleep -Seconds 2
         }
     }
-    $credential = $null
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
@@ -2102,21 +2132,21 @@ finally {
         if ($infraError) { Wait-GuestDone -Minutes 5 }
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
-            $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
-                param($root)
-                @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
-            }
-            foreach ($name in @($present)) {
-                # Retried: a file the guest still holds for a moment is not a missing result.
-                for ($attempt = 1; $true; $attempt++) {
-                    try {
-                        Copy-Item -FromSession $session -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name)
-                        break
+            # Tried again, over a new session when the one there was has broken: neither a connection that fails
+            # once nor a file the guest still holds for a moment is a missing result.
+            for ($attempt = 1; $true; $attempt++) {
+                try {
+                    $present = Invoke-InGuest -ArgumentList @($GuestRunRoot) -Block {
+                        param($root)
+                        @('results.zip', 'guest.out.txt', 'guest.err.txt', 'done.txt') | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
                     }
-                    catch {
-                        if ($attempt -ge 5) { throw }
-                        Start-Sleep -Seconds (2 * $attempt)
-                    }
+                    foreach ($name in @($present)) { Copy-Item -FromSession (Get-VmSession) -LiteralPath (Join-Path $GuestRunRoot $name) -Destination (Join-Path $vmDir $name) }
+                    break
+                }
+                catch {
+                    if ($attempt -ge 5) { throw }
+                    Say "fetch: try $attempt failed: $($_.Exception.Message) - again in $(2 * $attempt) s"
+                    Start-Sleep -Seconds (2 * $attempt)
                 }
             }
             $zip = Join-Path $vmDir 'results.zip'
