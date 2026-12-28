@@ -94,6 +94,34 @@ namespace OutlookAI.Core.AddIn
                     || BookmarkSpan(bookmarks, SignatureBookmark).Start <= BookmarkSpan(bookmarks, OriginalBookmark).Start);
         }
 
+        /// <summary>
+        /// For a reply or forward Outlook has just made: a signature region that starts in the quoted mail came along with that
+        /// mail and is its sender's, who wrote in Outlook too. Its marker goes and its text stays, so that a signature put in or
+        /// taken out never takes the sender's.
+        /// </summary>
+        internal static void ForgetSignatureInTheQuote(object document)
+        {
+            dynamic doc = document;
+            object? bookmarks = null;
+            object? mark = null;
+            try
+            {
+                bookmarks = doc.Bookmarks;
+                dynamic bm = (dynamic)bookmarks!;
+                bm.ShowHidden = true;
+                if ((bool)bm.Exists(SignatureBookmark) && !SignatureEndsTheDraft(bookmarks!))
+                {
+                    mark = bm.Item(SignatureBookmark);
+                    ((dynamic)mark!).Delete();
+                }
+            }
+            finally
+            {
+                ComObjects.Release(mark);
+                ComObjects.Release(bookmarks);
+            }
+        }
+
         /// <summary>The draft region's text, without the line breaks around it.</summary>
         public static string ReadDraftText(object document)
         {

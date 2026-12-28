@@ -152,6 +152,33 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Null(MemberName("            inspector = draft.GetInspector;"));
     }
 
+    // ------------------------------------------------------------------ question 223 (2026-12-28)
+
+    [Fact]
+    public void AQuoteAndASignatureOutlookMarkedNothingAt_AreMarkedBeforeTheFirstWrite()
+    {
+        string body = CodeOnly(MemberBody("ReviseHeldDocument"));
+        int[] marks = new[]
+        {
+            "UnmarkedQuote.MarkWhatIsThere(", "ComposeDocument.ForgetSignatureInTheQuote(", "UnmarkedQuote.MarkFromItsHeader(", "UnmarkedSignature.Mark(",
+        }.Select(call => body.IndexOf(call, StringComparison.Ordinal)).ToArray();
+        int[] writes = FirstWrites(body).ToArray();
+        Assert.All(marks, mark => Assert.True(mark >= 0, "a part Outlook marks nowhere must be marked"));
+        Assert.Equal(5, writes.Length);
+        Assert.True(marks.Max() < writes.Min(), "what the new text must leave has to be marked before anything is written");
+        Assert.Contains("justDerived: true", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Where the revision can first change the document, one place for each kind of write.</summary>
+    private static IEnumerable<int> FirstWrites(string body)
+    {
+        return new[]
+        {
+            "ComposeDocument.RemoveSignature(", "ComposeDocument.ApplySignature(", "ComposeDocument.WriteDraftHtml(", "ComposeDocument.WriteDraftText(",
+            "ComposeDocument.EmbedLinkedPictures(",
+        }.Select(call => body.IndexOf(call, StringComparison.Ordinal)).Where(at => at >= 0);
+    }
+
     // ------------------------------------------------------------------ Q175 (b), Q208 B (2026-11-18)
 
     [Fact]

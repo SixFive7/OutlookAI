@@ -6896,6 +6896,21 @@ when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 * Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
   doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
 
+### 4.19 Drafts that keep what they had - the Outlook guests, from 2026-12-28 (question 223)
+
+**Why this section exists.** The measurements for question 223 found faults in the
+drafts OutlookAI makes that lose a person's text. The first: a reply to a plain-text mail held the new text and the
+signature, and the quoted mail was gone, 4 of 4. `McpServer/README.md` says how each repair works; this section says how
+it is proven.
+
+* `T2/LivePlainTextDraftTests`, with Outlook's window open: replies and forwards of a plain-text and of a rich-text
+  mail, their text, signature and quoted mail in that order, through an update of the text, one by HTML with a link, a
+  table and lists, a change of the signature and its removal; and one made with a file, which an update has to leave.
+  Outlook writes a link's address, a list's marks and a file's place into such a text: the test prints what the draft
+  holds. For the PST guests alone (`Requires=LocalSignatures`), because it writes signatures.
+
+**The runs.** Not yet.
+
 ## 5. Which tests are in which bucket, and how to find out
 
 The classification is **two traits on the test itself**, not a list in a document that can drift -

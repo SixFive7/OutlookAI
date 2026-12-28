@@ -155,8 +155,12 @@ public static class LiveOutlookTestMailer
     /// As above with SEVERAL attachments - the attachment-recall proof needs a mail
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
+    /// <param name="bodyFormat">
+    /// Outlook's <c>BodyFormat</c> for the mail - 1 plain text, 3 rich text - or null for what this Outlook writes by itself.
+    /// </param>
+    /// <param name="html">Whether <paramref name="body"/> is HTML, which a body format given then turns into that format.</param>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, int? bodyFormat = null, bool html = false)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -190,7 +194,21 @@ public static class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
-                    mail.Body = body;
+                    if (html)
+                    {
+                        mail.HTMLBody = body;
+                    }
+
+                    if (bodyFormat != null)
+                    {
+                        mail.BodyFormat = bodyFormat.Value;
+                    }
+
+                    if (!html)
+                    {
+                        mail.Body = body;
+                    }
+
                     mail.To = smtpAddress;
                     if (attachmentPaths != null && attachmentPaths.Count > 0)
                     {
@@ -4829,13 +4847,13 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3). Every compose since Q208 B (2026-11-18) that reads its editor without activating commits
+    /// A mail of this run's message class, the form-definition properties it carries and its body format (READ-ONLY, tag and
+    /// marker checked first, S3). Every compose since Q208 B (2026-11-18) that reads its editor without activating commits
     /// through the inspector's "Message" form page and <c>Close(olSave)</c>; a form page could make the item a one-off
     /// form, which is sent as a TNEF attachment. Q149's B3 and W7 found none (100 of 100), on drafts saved by the close
     /// alone; the product's new drafts, replies and forwards are saved once more after it, which this reads.
     /// </summary>
-    public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -4844,7 +4862,7 @@ public static class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
-        return RunSta<(string, IReadOnlyList<string>)>(() =>
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -4866,7 +4884,7 @@ public static class LiveOutlookTestMailer
                         "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                return ((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item));
+                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item), (int)item.BodyFormat);
             }
             finally
             {
@@ -5454,6 +5472,12 @@ public sealed record FolderListing(
 /// </summary>
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
+
+/// <summary>What <see cref="LiveOutlookTestMailer.ReadFormFacts"/> reads of a mail.</summary>
+/// <param name="MessageClass">Its message class.</param>
+/// <param name="FormPropertiesPresent">The form-definition properties it carries (<see cref="LiveComposeProbe.FormPropertiesPresent"/>).</param>
+/// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
+public sealed record MailFormFacts(string MessageClass, IReadOnlyList<string> FormPropertiesPresent, int BodyFormat);
 
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(

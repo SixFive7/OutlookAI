@@ -178,9 +178,9 @@ public sealed class LiveHeadlessComposeParityTests
         // Q208 B: committed through the inspector's form page, then saved again with its subject and recipients - still an
         // ordinary message, with no one-off form in it. Read once the product is done with the draft (question 8 (b)), so
         // after the update too: an update that saved a one-off form into it fails here as well.
-        (string messageClass, IReadOnlyList<string> formProperties) = LiveOutlookTestMailer.ReadFormFacts(Hub, updated.EntryId, Marker);
-        Assert.Equal("IPM.Note", messageClass, ignoreCase: true);
-        Assert.True(formProperties.Count == 0, "the draft carries form-definition properties after new_draft and update_draft: " + string.Join(", ", formProperties));
+        MailFormFacts facts = LiveOutlookTestMailer.ReadFormFacts(Hub, updated.EntryId, Marker);
+        Assert.Equal("IPM.Note", facts.MessageClass, ignoreCase: true);
+        Assert.True(facts.FormPropertiesPresent.Count == 0, "the draft carries form-definition properties after new_draft and update_draft: " + string.Join(", ", facts.FormPropertiesPresent));
 
         // ---- 4. D33: composing must leave the user's screen exactly as it was ---------
         int visibleAfter = ComposeSurface.CountUserVisibleWindows();

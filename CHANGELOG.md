@@ -3252,6 +3252,18 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A reply to a plain-text mail keeps the quoted mail, and so does every change made to it later.**
+  The draft held the new text and the signature and nothing after them, 4 of 4 measured on
+  2026-12-26. Outlook marks where a signature and a quoted mail begin, and OutlookAI writes above
+  those marks; but it puts none in a reply to a plain-text mail, and a plain-text draft cannot store
+  any, so the new text took the place of everything. A change to such a draft
+  took its signature with it as well, and then added it anew. OutlookAI now finds both by what they
+  say, the signature by the words of the signatures you have and the quoted mail by the line and the
+  headers Outlook puts above it, and marks them in the open draft before it writes. The AI pane finds
+  the quoted mail of such a draft in the same way. And where the mark of a signature came along with
+  the quoted mail, because that was written in Outlook too, it counts as its sender's and no longer
+  as the draft's, so no signature put in or taken out can take it away.
+
 - 🐛 **A new text leaves the quoted mail alone when you moved your signature below it.**
   OutlookAI wrote its text from the top of the mail down to the signature, wherever that stood. In a
   reply with the signature at the very bottom the new text therefore took the place of the quoted

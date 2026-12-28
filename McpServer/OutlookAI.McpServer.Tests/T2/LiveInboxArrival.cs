@@ -69,11 +69,12 @@ internal static class LiveInboxArrival
     }
 
     /// <summary>
-    /// Waits for <paramref name="subject"/> to land in <paramref name="hubStore"/>'s Inbox,
-    /// sweeping through <paramref name="session"/>. READ-ONLY: it sweeps, it never mutates.
+    /// Waits for <paramref name="subject"/> to land in <paramref name="hubStore"/>'s Inbox - or in the folder
+    /// <paramref name="folderKind"/> names as the sweep does, such as "sent" - sweeping through
+    /// <paramref name="session"/>. READ-ONLY: it sweeps, it never mutates.
     /// </summary>
     /// <exception cref="TimeoutException">The mail did not arrive inside the deadline.</exception>
-    internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc)
+    internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc, string folderKind = "inbox")
     {
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(DeadlineSeconds);
         int polls = 0;
@@ -92,7 +93,7 @@ internal static class LiveInboxArrival
                 includeBodies: false,
                 onlyStoreDisplayName: hubStore);
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
-                i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
+                i => i.FolderKind == folderKind && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)
             {
                 return hit;
@@ -102,6 +103,6 @@ internal static class LiveInboxArrival
         }
 
         throw new TimeoutException(
-            $"Seed mail did not arrive in the hub Inbox within {DeadlineSeconds} s (D20 round trip).");
+            $"Seed mail did not arrive in the hub's {folderKind} folder within {DeadlineSeconds} s (D20 round trip).");
     }
 }

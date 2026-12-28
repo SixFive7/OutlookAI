@@ -1437,7 +1437,47 @@ namespace OutlookAI.TaskPane
 
         // === Word Object Model helpers ===
 
+        /// <summary>
+        /// The draft's Word document. In a reply to a plain-text mail Outlook marks no quoted mail, so it is marked
+        /// here (<see cref="UnmarkedQuote"/>): what the pane writes then goes above it, as in any other reply. In an HTML
+        /// draft Outlook marks it itself, and a mark of ours would be stored with the mail.
+        /// </summary>
         private object GetWordDocument()
+        {
+            object doc = FindWordDocument();
+            try
+            {
+                if (doc != null && !IsHtmlDraft())
+                    UnmarkedQuote.MarkFromItsHeader(doc);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                Debug.WriteLine("GetWordDocument, marking the quoted mail: " + ex.Message);
+            }
+
+            return doc;
+        }
+
+        /// <summary>Whether the draft is an HTML one; true too when Outlook will not say.</summary>
+        private bool IsHtmlDraft()
+        {
+            object item = null;
+            try
+            {
+                item = GetCurrentMailItem();
+                return item == null || (int)((dynamic)item).BodyFormat == (int)Outlook.OlBodyFormat.olFormatHTML;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return true;
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(item);
+            }
+        }
+
+        private object FindWordDocument()
         {
             try
             {

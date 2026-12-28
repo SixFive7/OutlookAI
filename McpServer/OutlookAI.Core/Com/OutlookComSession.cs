@@ -4655,7 +4655,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft is in the mailbox: the compose saves it first, then re-opens it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, deliveryStoreId, body, signature);
+                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false);
                     draft = mail!;
                     draft.Subject = subject;
                     List<string> unresolved = new List<string>();
@@ -4886,7 +4886,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft may be in the mailbox: the compose saves it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, null, body, signature);
+                        ComposeReopened(ref mail, null, body, signature, justDerived: true);
                     draft = mail!;
                     List<string> unresolved = new List<string>();
                     if (kind == ComDerivedDraftKind.Forward)
@@ -6743,7 +6743,7 @@ namespace OutlookAI.Core.Com
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate());
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false);
                         if (!ok)
                         {
                             capturedError = composeError ?? "BodyReplaceFailed";
@@ -7196,7 +7196,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The held-Inspector revision every compose goes through (update_draft, and the creators by
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
-        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), optionally swap the signature
+        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark a quoted mail and a signature Outlook
+        /// marked nothing at (<see cref="UnmarkedQuote"/>, <see cref="UnmarkedSignature"/>), optionally swap the signature
         /// region, optionally REPLACE the draft region with the new body, then commit the way that route
         /// was measured to keep the edit - <c>Close(olSave)</c> after the form page (direct), or
         /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted). Any failure closes the
@@ -7223,7 +7224,8 @@ namespace OutlookAI.Core.Com
             bool removeSignature,
             out bool signatureRemoved,
             out bool promotedWindowless,
-            DraftEditorGate editorGate)
+            DraftEditorGate editorGate,
+            bool justDerived)
         {
             textBeforeTouch = 0;
             textAfterTouch = 0;
@@ -7309,6 +7311,17 @@ namespace OutlookAI.Core.Com
                     // What the audit line's composeSurface means by "wordEditorPromoted": Outlook had no
                     // window a person could see, and the promotion is what produced the editor.
                     promotedWindowless = route == DraftEditorRoute.Promote && windowless;
+                }
+
+                if (error == null && justDerived)
+                {
+                    _ = UnmarkedQuote.MarkWhatIsThere(document!);
+                    ComposeDocument.ForgetSignatureInTheQuote(document!);
+                }
+                else if (error == null && DraftFormat.Of(draftObject) != DraftFormat.Html)
+                {
+                    _ = UnmarkedQuote.MarkFromItsHeader(document!);
+                    _ = UnmarkedSignature.Mark(document!, UnmarkedSignature.ReadInstalled());
                 }
 
                 if (error == null && removeSignature)
@@ -8004,7 +8017,8 @@ namespace OutlookAI.Core.Com
             ref object? mail,
             string? storeId,
             ComDraftBody body,
-            AddIn.SignatureDecision signature)
+            AddIn.SignatureDecision signature,
+            bool justDerived)
         {
             dynamic created = mail!;
             created.Save();
@@ -8047,7 +8061,7 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate());
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
