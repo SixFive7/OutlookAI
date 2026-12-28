@@ -27,6 +27,15 @@ namespace OutlookAI.Core.AddIn
             Link = string.IsNullOrEmpty(link) ? null : link!.Replace("(", "%28").Replace(")", "%29").Replace(" ", "%20");
         }
 
+        private DraftRun(DraftRun from, string text, bool bold, bool italic, string? link)
+        {
+            Text = text;
+            IsObject = from.IsObject;
+            Bold = bold;
+            Italic = italic;
+            Link = link;
+        }
+
         public string Text { get; }
 
         public bool Bold { get; }
@@ -42,7 +51,17 @@ namespace OutlookAI.Core.AddIn
         public static DraftRun Plain(string text) => new DraftRun(text, false, false, null);
 
         /// <summary>The same stretch without its format.</summary>
-        public DraftRun WithoutFormat() => new DraftRun(Text, false, false, null, IsObject);
+        public DraftRun WithoutFormat() => new DraftRun(this, Text, false, false, null);
+
+        /// <summary>Another text in the same format.</summary>
+        public DraftRun With(string text) => new DraftRun(this, text, Bold, Italic, Link);
+
+        /// <summary>The same text, in only that much of its format.</summary>
+        public DraftRun Only(bool bold, bool italic, bool link) => new DraftRun(this, Text, Bold && bold, Italic && italic, link ? Link : null);
+
+        /// <summary>The same text in the format that both of <paramref name="before"/> and <paramref name="after"/> have.</summary>
+        public DraftRun Between(DraftRun before, DraftRun after) => new DraftRun(
+            this, Text, before.Bold && after.Bold, before.Italic && after.Italic, before.Link == after.Link ? before.Link : null);
 
         public bool HasTheFormatOf(DraftRun other) => Bold == other.Bold && Italic == other.Italic && Link == other.Link;
 
@@ -76,6 +95,20 @@ namespace OutlookAI.Core.AddIn
 
         public string Text => string.Concat(Runs.Select(r => r.Text));
 
+        /// <summary>The draft has something in bold here that the AI is not told of: <see cref="DraftMarkdown.Showable"/>.</summary>
+        public bool HidesBold { get; private set; }
+
+        /// <summary>The same for italics.</summary>
+        public bool HidesItalic { get; private set; }
+
+        /// <summary>The line without a format that cannot be shown.</summary>
+        public DraftLine Showing(bool bold, bool italic, bool links) =>
+            new DraftLine(Runs.Select(r => r.Only(bold, italic, links)), List, Level, Number)
+            {
+                HidesBold = !bold && Runs.Any(r => r.Bold),
+                HidesItalic = !italic && Runs.Any(r => r.Italic),
+            };
+
         /// <summary>The same place in a list; an item's number is Word's to give.</summary>
         public bool IsInTheListOf(DraftLine other) => List == other.List && Level == other.Level;
 
@@ -85,18 +118,24 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static IReadOnlyList<DraftRun> Join(IEnumerable<DraftRun> runs)
         {
-            List<DraftRun> all = runs.SelectMany(r => r.IsObject
-                ? new[] { r }
-                : r.Text.Select(c => new DraftRun(c.ToString(), r.Bold, r.Italic, r.Link))).ToList();
+            List<DraftRun> all = new List<DraftRun>();
+            foreach (DraftRun run in runs)
+            {
+                for (int from = 0, end; from < run.Text.Length; from = end)
+                {
+                    bool blank = char.IsWhiteSpace(run.Text[from]);
+                    for (end = from + 1; end < run.Text.Length && (run.IsObject || char.IsWhiteSpace(run.Text[end]) == blank); end++)
+                    {
+                    }
+
+                    all.Add(from == 0 && end == run.Text.Length ? run : run.With(run.Text.Substring(from, end - from)));
+                }
+            }
+
             DraftRun plain = DraftRun.Plain(string.Empty);
             bool Blank(DraftRun run) => run.IsObject || char.IsWhiteSpace(run.Text[0]);
             for (int i = 0; i < all.Count; i++)
             {
-                if (!Blank(all[i]))
-                {
-                    continue;
-                }
-
                 int end = i;
                 while (end < all.Count && Blank(all[end]))
                 {
@@ -105,28 +144,22 @@ namespace OutlookAI.Core.AddIn
 
                 DraftRun before = i > 0 ? all[i - 1] : plain;
                 DraftRun after = end < all.Count ? all[end] : plain;
-                for (int at = i; at < end; at++)
+                for (; i < end; i++)
                 {
-                    all[at] = new DraftRun(
-                        all[at].Text, before.Bold && after.Bold, before.Italic && after.Italic,
-                        before.Link == after.Link ? before.Link : null, all[at].IsObject);
+                    all[i] = all[i].Between(before, after);
                 }
-
-                i = end - 1;
             }
 
             List<DraftRun> joined = new List<DraftRun>();
-            for (int i = 0; i < all.Count;)
+            for (int i = 0, end; i < all.Count; i = end)
             {
-                int end = i + 1;
-                while (!all[i].IsObject && end < all.Count && !all[end].IsObject && all[end].HasTheFormatOf(all[i]))
+                StringBuilder text = new StringBuilder(all[i].Text);
+                for (end = i + 1; !all[i].IsObject && end < all.Count && !all[end].IsObject && all[end].HasTheFormatOf(all[i]); end++)
                 {
-                    end++;
+                    _ = text.Append(all[end].Text);
                 }
 
-                joined.Add(new DraftRun(
-                    string.Concat(all.Skip(i).Take(end - i).Select(r => r.Text)), all[i].Bold, all[i].Italic, all[i].Link, all[i].IsObject));
-                i = end;
+                joined.Add(end == i + 1 ? all[i] : all[i].With(text.ToString()));
             }
 
             return joined;
@@ -149,15 +182,28 @@ namespace OutlookAI.Core.AddIn
         private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
 
         private static readonly Regex Item = new Regex(
-            @"^(?<indent>[ \t]*)(?:(?<bullet>[-*+\u2022])|(?<number>\d{1,3})[.)])[ \t]+(?=\S)", RegexOptions.CultureInvariant, Limit);
+            @"^(?<indent>[ \t]*)(?:(?<bullet>[-*+\u2022])|(?<number>[0-9]{1,3})[.)])[ \t]+(?=\S)", RegexOptions.CultureInvariant, Limit);
 
+        /// <summary>
+        /// The \G stands in front of it all: with one in each alternative, .NET looks for the pattern in the whole rest of the
+        /// text, at every place it is tried. What a mail address has before its @ is 64 characters at the most.
+        /// </summary>
         private static readonly Regex Address = new Regex(
-            @"\G(?:https?://|www\.)[^\s<>\[\]""]*[^\s<>\[\]""'.,;:!?()*_]|\G[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",
+            @"\G(?:(?:https?://|www\.)[^\s<>\[\]""\\]*[^\s<>\[\]""\\'.,;:!?()*_]|[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, Limit);
 
-        /// <summary>A file's path: on a drive, or on another computer.</summary>
+        /// <summary>
+        /// A file's path: on a drive, or on another computer. An asterisk in it stands for any name (C:\temp\*.txt), and one
+        /// at its end is the path's behind a backslash alone, because it may as well close a format.
+        /// </summary>
         private static readonly Regex FilePath = new Regex(
-            @"\G(?:[A-Za-z]:\\|\\\\(?=[A-Za-z0-9]))[^\s<>|*\[\]""]*", RegexOptions.CultureInvariant, Limit);
+            @"\G(?:[A-Za-z]:\\|\\\\(?=[A-Za-z0-9]))(?:[^\s<>|\[\]""]*(?:[^\s<>|\[\]""*_]|(?<=\\)\*(?!\*)))?", RegexOptions.CultureInvariant, Limit);
+
+        private static readonly Regex ObjectToken = new Regex(@"\G" + ObjectTokens.Any, RegexOptions.CultureInvariant, Limit);
+
+        /// <summary>What a person typed between marks that would be read as format: *NB*.</summary>
+        private static readonly Regex TypedMarks = new Regex(
+            @"(?<![\w*_])(?<mark>\*{1,3}|_{1,3})(?=[^\s*_])[^*_]*(?<=[^\s*_])\k<mark>(?![\w*_])", RegexOptions.CultureInvariant, Limit);
 
         /// <summary>The end of a link: the bracket behind its text, and its address.</summary>
         internal const string LinkEnd = @"\]\((?<to>(?:https?://|mailto:)[^\s()<>]+)\)";
@@ -166,7 +212,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>An item somebody has still to write.</summary>
         private static readonly Regex EmptyItem = new Regex(
-            @"^(?<indent>[ \t]*)(?:(?<bullet>-)|(?<number>\d{1,3})\.)[ \t]*$", RegexOptions.CultureInvariant, Limit);
+            @"^(?<indent>[ \t]*)(?:(?<bullet>-)|(?<number>[0-9]{1,3})\.)[ \t]*$", RegexOptions.CultureInvariant, Limit);
 
         /// <summary>
         /// The lines of <paramref name="text"/>, read; line breaks are <c>\n</c>. With <paramref name="draft"/>, the draft it
@@ -183,6 +229,7 @@ namespace OutlookAI.Core.AddIn
             string[] lines = text.Split('\n');
             HashSet<string> repeated = new HashSet<string>(lines.Select(Plain), StringComparer.Ordinal);
             List<(string Mark, HashSet<string> Words)> rewritten = new List<(string, HashSet<string>)>();
+            Typed asTyped = new Typed(own);
             foreach (DraftLine line in own)
             {
                 if (!oneKindOfEmpty && Plain(line.Text).Length == 0)
@@ -221,7 +268,7 @@ namespace OutlookAI.Core.AddIn
             {
                 if (items[i] == null)
                 {
-                    read[i] = known.TryGetValue(Plain(lines[i]), out DraftLine? there) ? there! : new DraftLine(Runs(lines[i]));
+                    read[i] = known.TryGetValue(Plain(lines[i]), out DraftLine? there) ? there! : new DraftLine(Runs(lines[i], asTyped));
                     continue;
                 }
 
@@ -237,20 +284,68 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
-                foreach ((int at, DraftLine line) in ReadList(lines, items, list, lists ? known : null))
+                foreach ((int at, DraftLine line) in ReadList(lines, items, list, lists ? known : null, asTyped))
                 {
                     read[at] = line;
                 }
 
                 for (int at = i; at <= end; at++)
                 {
-                    read[at] ??= new DraftLine(Runs(lines[at]));
+                    read[at] ??= new DraftLine(Runs(lines[at], asTyped));
                 }
 
                 i = end;
             }
 
             return read;
+        }
+
+        /// <summary>
+        /// What a person typed in the draft that would read as format in an answer: a word between asterisks, which the AI is
+        /// shown with backslashes and may repeat without, and an address that is no link there. Both stay what they are.
+        /// </summary>
+        private sealed class Typed
+        {
+            public static readonly Typed Nothing = new Typed(Array.Empty<DraftLine>());
+
+            private readonly HashSet<string> _addresses = new HashSet<string>(StringComparer.Ordinal);
+
+            private readonly List<string> _marked = new List<string>();
+
+            public Typed(IReadOnlyList<DraftLine> draft)
+            {
+                foreach (DraftRun run in draft.SelectMany(l => l.Runs).Where(r => r.Link == null && !r.IsObject))
+                {
+                    _marked.AddRange(TypedMarks.Matches(run.Text).Cast<Match>().Select(m => m.Value).Distinct());
+                    for (int i = 0; i < run.Text.Length; i++)
+                    {
+                        if (VerbatimAt(run.Text, i) is int length && length > 0)
+                        {
+                            _ = _addresses.Add(run.Text.Substring(i, length));
+                            i += length - 1;
+                        }
+                    }
+                }
+
+                // One that is a link somewhere else in the draft becomes one, as every address does that the AI brings.
+                _addresses.ExceptWith(draft.SelectMany(l => l.Runs).Where(r => r.Link != null).Select(r => r.Text));
+                if (_marked.Count > 0)
+                {
+                    string shown = Write(draft);
+                    _ = _marked.RemoveAll(m => shown.Contains(m));
+                }
+            }
+
+            public bool IsTheAddress(string address) => _addresses.Contains(address);
+
+            /// <summary>How long the stretch between marks is that stands at <paramref name="at"/> as it was typed; 0 without one.</summary>
+            public int MarkedAt(string text, int at)
+            {
+                char Beside(int i) => i >= 0 && i < text.Length ? text[i] : ' ';
+                bool Holds(char c) => char.IsLetterOrDigit(c) || c == '*' || c == '_';
+                return Holds(Beside(at - 1)) ? 0 : _marked.Where(m =>
+                    string.CompareOrdinal(text, at, m, 0, m.Length) == 0 && !Holds(Beside(at + m.Length))).Select(m => m.Length).DefaultIfEmpty().Max();
+            }
         }
 
         /// <summary>
@@ -264,13 +359,18 @@ namespace OutlookAI.Core.AddIn
         private static string Plain(string line) => line.Replace('\u00A0', ' ').TrimEnd();
 
         /// <summary>
-        /// The line as <see cref="Write"/> can show it: the same, or its text alone when Markdown has no way to say its format.
+        /// The line as <see cref="Write(DraftLine, bool)"/> can show it: the same, or without the bold or the italics that
+        /// Markdown has no way to say, such as half a word in italics. The line then knows what it hides.
         /// </summary>
         public static DraftLine Showable(DraftLine line)
         {
-            return MarkedUp(line.Runs) != null
-                ? line
-                : new DraftLine(line.Runs.Select(r => r.WithoutFormat()), line.List, line.Level, line.Number);
+            if (MarkedUp(line.Runs) != null)
+            {
+                return line;
+            }
+
+            return new[] { (true, false), (false, true), (false, false) }.Select(f => line.Showing(f.Item1, f.Item2, links: true))
+                .FirstOrDefault(l => MarkedUp(l.Runs) != null) ?? line.Showing(bold: false, italic: false, links: false);
         }
 
         /// <summary>A draft as the AI reads it.</summary>
@@ -291,9 +391,8 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string Write(DraftLine line, bool typed = false)
         {
-            // Half a word in italics has no way of writing it: the text counts.
-            string text = MarkedUp(line.Runs)
-                ?? Mark(new DraftLine(line.Runs.Select(r => r.WithoutFormat())).Runs, "*", escaped: true);
+            string text = MarkedUp(line.Runs) ?? MarkedUp(Showable(line).Runs)
+                ?? Mark(line.Showing(bold: false, italic: false, links: false).Runs, "*", escaped: true, bracketed: false);
             if (line.List != DraftListKind.None)
             {
                 return Prefix(line) + text;
@@ -333,23 +432,27 @@ namespace OutlookAI.Core.AddIn
         /// <summary>An address that leads to itself is the same with a link behind it and without.</summary>
         private static IReadOnlyList<DraftRun> WithoutPlainAddresses(IReadOnlyList<DraftRun> runs) => new DraftLine(runs.Select(r =>
             r.Link != null && r.Link == new DraftRun(string.Empty, false, false, TargetOf(r.Text)).Link
-                ? new DraftRun(r.Text, r.Bold, r.Italic, null)
+                ? r.Only(bold: true, italic: true, link: false)
                 : r)).Runs;
 
         /// <summary>
         /// The plainest way of writing the runs that reads back as the same, or null: marks of its own in the text are escaped
-        /// only where they would be taken for format.
+        /// only where they would be taken for format, and an address has brackets only where it would run on.
         /// </summary>
         private static string? MarkedUp(IReadOnlyList<DraftRun> runs)
         {
-            foreach (bool escaped in new[] { false, true })
+            IReadOnlyList<DraftRun> wanted = WithoutPlainAddresses(runs);
+            foreach (bool bracketed in runs.Any(SaysItself) ? new[] { false, true } : new[] { false })
             {
-                foreach (string italic in new[] { "*", "_" })
+                foreach (bool escaped in new[] { false, true })
                 {
-                    string written = Mark(runs, italic, escaped);
-                    if (WithoutPlainAddresses(Runs(written)).SequenceEqual(WithoutPlainAddresses(runs)))
+                    foreach (string italic in runs.Any(r => r.Italic) ? new[] { "*", "_" } : new[] { "*" })
                     {
-                        return written;
+                        string written = Mark(runs, italic, escaped, bracketed);
+                        if (WithoutPlainAddresses(Runs(written, Typed.Nothing)).SequenceEqual(wanted))
+                        {
+                            return written;
+                        }
                     }
                 }
             }
@@ -358,7 +461,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         private static IEnumerable<(int At, DraftLine Line)> ReadList(
-            string[] lines, Match?[] items, List<int> list, Dictionary<string, DraftLine>? known)
+            string[] lines, Match?[] items, List<int> list, Dictionary<string, DraftLine>? known, Typed asTyped)
         {
             List<int> indents = new List<int>();
             List<int> levels = new List<int>();
@@ -413,8 +516,8 @@ namespace OutlookAI.Core.AddIn
                 yield return known != null && known.TryGetValue(Plain(lines[at]), out DraftLine? there)
                     ? (at, there!)
                     : holds && kind != DraftListKind.None
-                    ? (at, new DraftLine(Runs(lines[at].Substring(items[at]!.Length)), kind, level, number))
-                    : (at, new DraftLine(Runs(lines[at])));
+                    ? (at, new DraftLine(Runs(lines[at].Substring(items[at]!.Length), asTyped), kind, level, number))
+                    : (at, new DraftLine(Runs(lines[at], asTyped)));
             }
         }
 
@@ -434,14 +537,14 @@ namespace OutlookAI.Core.AddIn
             public string? Link;
         }
 
-        private static IReadOnlyList<DraftRun> Runs(string line)
+        private static IReadOnlyList<DraftRun> Runs(string line, Typed typed)
         {
-            List<Piece> pieces = Split(line, link: null);
+            List<Piece> pieces = Split(line, link: null, typed);
             List<DraftRun> runs = pieces.Select(p => new DraftRun(p.Text + new string(p.Mark, p.Count), p.Bold, p.Italic, p.Link, p.IsObject)).ToList();
             return new DraftLine(runs).Runs;
         }
 
-        private static List<Piece> Split(string text, string? link)
+        private static List<Piece> Split(string text, string? link, Typed typed)
         {
             List<Piece> pieces = new List<Piece>();
             StringBuilder plain = new StringBuilder();
@@ -460,7 +563,7 @@ namespace OutlookAI.Core.AddIn
                 if (VerbatimAt(text, i) is int verbatim && verbatim > 0)
                 {
                     string address = text.Substring(i, verbatim);
-                    if (link != null || FilePath.IsMatch(address))
+                    if (link != null || FilePath.IsMatch(address) || typed.IsTheAddress(address))
                     {
                         _ = plain.Append(address);
                     }
@@ -481,7 +584,7 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                if (c == '[' && ObjectTokens.Any.Match(text, i) is { Success: true } token && token.Index == i)
+                if (c == '[' && ObjectToken.Match(text, i) is { Success: true } token)
                 {
                     Flush();
                     pieces.Add(new Piece { Text = token.Value, IsObject = true, Link = link });
@@ -492,7 +595,7 @@ namespace OutlookAI.Core.AddIn
                 if (link == null && c == '[' && LinkAt(text, i, out string inside, out string to, out int length))
                 {
                     Flush();
-                    pieces.AddRange(Split(inside, to));
+                    pieces.AddRange(Split(inside, to, typed));
                     i += length;
                     continue;
                 }
@@ -501,6 +604,13 @@ namespace OutlookAI.Core.AddIn
                 {
                     _ = plain.Append(c);
                     i++;
+                    continue;
+                }
+
+                if (typed.MarkedAt(text, i) is int marked && marked > 0)
+                {
+                    _ = plain.Append(text, i, marked);
+                    i += marked;
                     continue;
                 }
 
@@ -526,6 +636,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>How long the address or file path is that starts at <paramref name="at"/>, in which a mark is no mark; 0 without one.</summary>
         private static int VerbatimAt(string text, int at)
         {
+            if (text[at] != '\\' && !char.IsLetterOrDigit(text[at]))
+            {
+                return 0;
+            }
+
             if (at > 0 && (char.IsLetterOrDigit(text[at - 1]) || "@.-\\/".IndexOf(text[at - 1]) >= 0
                 || (at > 1 && (text[at - 1] == '\'' || text[at - 1] == '\u2019') && char.IsLetterOrDigit(text[at - 2]))))
             {
@@ -550,6 +665,11 @@ namespace OutlookAI.Core.AddIn
             return length;
         }
 
+        /// <summary>Whether the text of a link is its address, so that it is a link without a mark.</summary>
+        private static bool SaysItself(DraftRun run) =>
+            run.Link != null && !FilePath.IsMatch(run.Text) && VerbatimAt(run.Text, 0) == run.Text.Length
+                && new DraftRun(string.Empty, false, false, TargetOf(run.Text)).Link == run.Link;
+
         private static string TargetOf(string address) =>
             address.IndexOf("://", StringComparison.Ordinal) > 0 ? address
             : address.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "http://" + address
@@ -561,7 +681,12 @@ namespace OutlookAI.Core.AddIn
             length = 0;
             for (int i = at + 1; i < text.Length; i++)
             {
-                if (text[i] == '\\')
+                if (VerbatimAt(text, i) is int verbatim && verbatim > 0)
+                {
+                    // Its backslashes are its own, also the last one of a folder's path.
+                    i += verbatim - 1;
+                }
+                else if (text[i] == '\\')
                 {
                     i++;
                 }
@@ -582,7 +707,10 @@ namespace OutlookAI.Core.AddIn
             return false;
         }
 
-        /// <summary>CommonMark's rule for what a row of marks can do, but one inside a word or a calculation does nothing.</summary>
+        /// <summary>
+        /// CommonMark's rule for what a row of marks can do, but one inside a word or a calculation does nothing, and two
+        /// close what is bold also between the sign that ends it and a word: **Note:**text.
+        /// </summary>
         private static Piece MarkAt(string text, int start, int end)
         {
             char before = start > 0 ? text[start - 1] : ' ';
@@ -590,7 +718,7 @@ namespace OutlookAI.Core.AddIn
             bool Blank(char c) => char.IsWhiteSpace(c);
             bool Sign(char c) => char.IsPunctuation(c) || char.IsSymbol(c);
             bool opens = !Blank(after) && (!Sign(after) || Blank(before) || Sign(before));
-            bool closes = !Blank(before) && (!Sign(before) || Blank(after) || Sign(after));
+            bool closes = !Blank(before) && (!Sign(before) || Blank(after) || Sign(after) || (end - start >= 2 && ".,:;!?".IndexOf(before) >= 0));
             bool insideAWord = char.IsLetterOrDigit(before) && char.IsLetterOrDigit(after) && (text[start] == '_' || end - start == 1);
             bool isText = insideAWord || end - start > 3 || (char.IsDigit(before) && char.IsDigit(after));
             return new Piece { Mark = text[start], Count = end - start, Opens = opens && !isText, Closes = closes && !isText };
@@ -599,106 +727,163 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Pairs the marks from the inside out, as CommonMark does; one without a partner stays text.</summary>
         private static void Pair(List<Piece> pieces)
         {
+            List<int> openers = new List<int>();
             for (int close = 0; close < pieces.Count; close++)
             {
                 Piece closer = pieces[close];
                 while (closer.Count > 0 && closer.Closes)
                 {
-                    int open = close - 1;
-                    while (open >= 0 && !(pieces[open].Count > 0 && pieces[open].Opens && pieces[open].Mark == closer.Mark
-                        && !IsThreeTogether(pieces[open], closer)))
-                    {
-                        open--;
-                    }
-
-                    if (open < 0)
+                    int at = openers.FindLastIndex(o => pieces[o].Mark == closer.Mark && !IsThreeTogether(pieces[o], closer));
+                    if (at < 0)
                     {
                         break;
                     }
 
+                    int open = openers[at];
                     Piece opener = pieces[open];
                     int marks = opener.Count >= 2 && closer.Count >= 2 ? 2 : 1;
                     opener.Count -= marks;
                     closer.Count -= marks;
                     for (int i = open + 1; i < close; i++)
                     {
-                        // Marks left between the two are text now.
-                        pieces[i].Opens = false;
                         pieces[i].Bold |= marks == 2;
                         pieces[i].Italic |= marks == 1;
                     }
+
+                    // Marks left between the two are text now.
+                    int from = opener.Count > 0 ? at + 1 : at;
+                    openers.RemoveRange(from, openers.Count - from);
                 }
+
+                if (closer.Count > 0 && closer.Opens)
+                {
+                    openers.Add(close);
+                }
+            }
+
+            foreach (Piece piece in pieces)
+            {
+                // What is left inside a link has no partner outside it either.
+                piece.Opens = piece.Closes = false;
             }
         }
 
         private static bool IsThreeTogether(Piece opener, Piece closer) =>
             (opener.Closes || closer.Opens) && (opener.Count + closer.Count) % 3 == 0 && (opener.Count % 3 != 0 || closer.Count % 3 != 0);
 
-        private static string Mark(IReadOnlyList<DraftRun> runs, string italicMark, bool escaped)
+        /// <summary>
+        /// The runs with their marks. What a link shares with the text beside it stands around the link, and so does all the
+        /// format of an address that is its own link. <paramref name="bracketed"/> gives that one brackets as well.
+        /// </summary>
+        private static string Mark(IReadOnlyList<DraftRun> runs, string italicMark, bool escaped, bool bracketed)
         {
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i < runs.Count;)
+            List<DraftRun> parts = new List<DraftRun>();
+            for (int i = 0, end; i < runs.Count; i = end)
             {
-                int end = i;
+                end = i + 1;
+                if (runs[i].Link == null)
+                {
+                    parts.AddRange(Parts(runs[i], escaped));
+                    continue;
+                }
+
                 while (end < runs.Count && runs[end].Link == runs[i].Link)
                 {
                     end++;
                 }
 
-                List<DraftRun> together = runs.Skip(i).Take(end - i).ToList();
-                string? link = runs[i].Link;
-                string shown = string.Concat(together.Select(r => r.Text));
-                bool saysItself = link != null && together.Count == 1 && !FilePath.IsMatch(shown) && VerbatimAt(shown, 0) == shown.Length
-                    && new DraftRun(string.Empty, false, false, TargetOf(shown)).Link == link;
-                bool bracket = link != null && !saysItself;
-                _ = text.Append(bracket ? "[" : string.Empty);
-                List<string> open = new List<string>();
-                foreach (DraftRun run in together)
-                {
-                    List<string> wanted = new List<string>();
-                    if (run.Bold)
-                    {
-                        wanted.Add("**");
-                    }
-
-                    if (run.Italic)
-                    {
-                        wanted.Add(italicMark);
-                    }
-
-                    int same = 0;
-                    while (same < open.Count && wanted.Contains(open[same]))
-                    {
-                        same++;
-                    }
-
-                    for (int m = open.Count - 1; m >= same; m--)
-                    {
-                        _ = text.Append(open[m]);
-                        open.RemoveAt(m);
-                    }
-
-                    foreach (string mark in wanted.Where(m => !open.Contains(m)).ToList())
-                    {
-                        _ = text.Append(mark);
-                        open.Add(mark);
-                    }
-
-                    _ = text.Append(escaped && !saysItself && !run.IsObject ? Escape(run.Text) : run.Text);
-                }
-
-                for (int m = open.Count - 1; m >= 0; m--)
-                {
-                    _ = text.Append(open[m]);
-                }
-
-                _ = text.Append(bracket ? "](" + link + ")" : string.Empty);
-                i = end;
+                List<DraftRun> link = Enumerable.Range(i, end - i).Select(n => runs[n]).ToList();
+                bool itself = !bracketed && link.Count == 1 && SaysItself(link[0]);
+                bool Outside(Func<DraftRun, bool> has) =>
+                    link.All(has) && (itself || (i > 0 && has(runs[i - 1])) || (end < runs.Count && has(runs[end])));
+                bool bold = Outside(r => r.Bold);
+                bool italic = Outside(r => r.Italic);
+                parts.Add(new DraftRun(
+                    itself
+                        ? link[0].Text
+                        : "[" + Join(link.SelectMany(r => Parts(r.Only(!bold, !italic, link: true), escaped)).ToList(), italicMark) + "](" + link[0].Link + ")",
+                    bold, italic, null));
             }
 
-            return text.ToString();
+            return Join(parts, italicMark);
         }
 
+        /// <summary>
+        /// A run as it is written, the spaces at both ends apart: no mark can stand between a space and what is bold, and a
+        /// space is read in the format of its neighbours. So is an object.
+        /// </summary>
+        private static IEnumerable<DraftRun> Parts(DraftRun run, bool escaped)
+        {
+            string core = run.IsObject ? string.Empty : run.Text.Trim();
+            if (core.Length == 0)
+            {
+                return new[] { run };
+            }
+
+            int before = run.Text.Length - run.Text.TrimStart().Length;
+            return new[]
+            {
+                run.With(run.Text.Substring(0, before)),
+                run.With(escaped ? Escape(core) : core),
+                run.With(run.Text.Substring(before + core.Length)),
+            };
+        }
+
+        /// <summary>The parts behind each other, with a mark where a format starts and where it ends.</summary>
+        private static string Join(List<DraftRun> parts, string italicMark)
+        {
+            bool Blank(DraftRun part) => part.IsObject || part.Text.Trim().Length == 0;
+            bool Has(DraftRun part, string mark) => mark == "**" ? part.Bold : part.Italic;
+            StringBuilder text = new StringBuilder();
+            StringBuilder blank = new StringBuilder();
+            List<string> open = new List<string>();
+            void Close(int from)
+            {
+                for (int m = open.Count - 1; m >= from; m--)
+                {
+                    _ = text.Append(open[m]);
+                    open.RemoveAt(m);
+                }
+            }
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                DraftRun part = parts[i];
+                if (Blank(part))
+                {
+                    _ = blank.Append(part.Text);
+                    continue;
+                }
+
+                int same = open.FindIndex(m => !Has(part, m));
+                Close(same < 0 ? open.Count : same);
+                _ = text.Append(blank);
+                _ = blank.Clear();
+
+                // The one that goes on longest stands outside.
+                int Until(string mark)
+                {
+                    int end = parts.FindIndex(i, p => !Blank(p) && !Has(p, mark));
+                    return end < 0 ? parts.Count : end;
+                }
+
+                foreach (string mark in new[] { "**", italicMark }.Where(m => Has(part, m) && !open.Contains(m)).OrderByDescending(Until).ToList())
+                {
+                    _ = text.Append(mark);
+                    open.Add(mark);
+                }
+
+                _ = text.Append(part.Text);
+            }
+
+            Close(0);
+            return text.Append(blank).ToString();
+        }
+
+        /// <summary>
+        /// A backslash before every mark that would be one, and before a backslash that would escape what follows it. A mark
+        /// right behind a path stays bare: the backslash would be read as the path's.
+        /// </summary>
         private static string Escape(string text)
         {
             StringBuilder escaped = new StringBuilder();
@@ -708,11 +893,19 @@ namespace OutlookAI.Core.AddIn
                 if (verbatim > 0)
                 {
                     _ = escaped.Append(text, i, verbatim);
-                    i += verbatim - 1;
+                    bool path = FilePath.IsMatch(text, i);
+                    i += verbatim;
+                    for (; path && i < text.Length && "*_[]".IndexOf(text[i]) >= 0; i++)
+                    {
+                        _ = escaped.Append(text[i]);
+                    }
+
+                    i--;
                     continue;
                 }
 
-                _ = ("*_[]\\".IndexOf(text[i]) >= 0 ? escaped.Append('\\') : escaped).Append(text[i]);
+                bool escape = text[i] == '\\' ? i + 1 == text.Length || IsMark(text[i + 1]) : "*_[]".IndexOf(text[i]) >= 0;
+                _ = (escape ? escaped.Append('\\') : escaped).Append(text[i]);
             }
 
             return escaped.ToString();

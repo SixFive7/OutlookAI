@@ -34,6 +34,10 @@ public sealed class DraftMarkdownTests
     [InlineData("one\\\\two", "one\\two")]
     [InlineData("From 1234****5678 to 4321****8765", "From 1234****5678 to 4321****8765")]
     [InlineData("From 1234**5678** to **4321**8765", "From 1234**5678** to **4321**8765")]
+    [InlineData("**Note:**text", "b{Note:}text")]
+    [InlineData("Delete C:\\temp\\*.txt and C:\\temp\\*.log today", "Delete C:\\temp\\*.txt and C:\\temp\\*.log today")]
+    [InlineData("Copy C:\\temp\\*.txt to \\\\srv\\new (*) today", "Copy C:\\temp\\*.txt to \\\\srv\\new (*) today")]
+    [InlineData("**In C:\\temp\\*.txt**", "b{In C:\\temp\\*.txt}")]
     public void Emphasis_IsRead_AndAPersonsOwnMarksStayText(string text, string expected) => Assert.Equal(expected, Read(text));
 
     [Theory]
@@ -44,6 +48,8 @@ public sealed class DraftMarkdownTests
     [InlineData("Mail anna.b@example.com!", "Mail l{anna.b@example.com|mailto:anna.b@example.com}!")]
     [InlineData("(see https://example.com/Mercury_(planet)).", "(see l{https://example.com/Mercury_(planet)|https://example.com/Mercury_%28planet%29}).")]
     [InlineData("Ask j.o'brien@example.com or 'anna@example.com'", "Ask j.o'brien@example.com or 'l{anna@example.com|mailto:anna@example.com}'")]
+    [InlineData("**see [the offer](https://example.com) now**", "b{see }bl{the offer|https://example.com}b{ now}")]
+    [InlineData("[C:\\new\\](https://example.com)", "l{C:\\new\\|https://example.com}")]
     [InlineData("[note] (see below)", "[note] (see below)")]
     [InlineData("[run](javascript:alert(1)) [open](file:///d:/x)", "[run](javascript:alert(1)) [open](file:///d:/x)")]
     [InlineData("[[picture:1]]", "[[picture:1]]")]
@@ -63,6 +69,7 @@ public sealed class DraftMarkdownTests
     [InlineData("1. only one", "1. only one")]
     [InlineData("-5 degrees\n-6 degrees", "-5 degrees\n-6 degrees")]
     [InlineData("2027. A year\n2028. Another", "2027. A year\n2028. Another")]
+    [InlineData("\u0661. a\n\u0662. b", "\u0661. a\n\u0662. b")]
     public void AList_IsRead_WhenItIsOne(string text, string expected) => Assert.Equal(expected, Read(text));
 
     [Theory]
@@ -85,6 +92,7 @@ public sealed class DraftMarkdownTests
         {
             "Plain", "**not bold**", "*x*", "a_b_c", "_x_", "[x](https://example.com)", "D:\\new\\x.txt", "- Anna", "1. one", "5*3", "* * *",
             "- a * b", "\\", "\\\\server\\[x]", "[[picture:1]]", "2) b", "+ x", "\u2022 y", "a\\-b", "*NB* C:\\a_b\\", "x\\\\y *z*", "-",
+            "Delete C:\\temp\\*.txt and C:\\temp\\*.log today", "Copy C:\\temp\\*.txt to \\\\srv\\new (*) today", "*.txt in C:\\a_b\\", "\u0661. one",
         })
         {
             string written = DraftMarkdown.Write(new DraftLine(new[] { Plain(typed) }));
@@ -114,6 +122,85 @@ public sealed class DraftMarkdownTests
 
             Assert.Equal(Shown(line), Shown(Assert.Single(DraftMarkdown.Read(written))));
         }
+    }
+
+    /// <summary>Closed before a link and opened again behind it, two marks would stand where neither can close or open.</summary>
+    [Fact]
+    public void AFormatThatGoesOnThroughALinkOrAnAddress_StaysOpenAcrossIt()
+    {
+        const string Page = "https://example.com";
+        DraftRun Bold(string text, string? link = null) => new(text, true, false, link);
+        DraftRun Italic(string text, string? link = null) => new(text, false, true, link);
+
+        Assert.Equal(
+            "**see [the offer](https://example.com) now**", DraftMarkdown.Write(new DraftLine(new[] { Bold("see "), Bold("the offer", Page), Bold(" now") })));
+        Assert.Equal(
+            "*At https://example.com and anna@example.com*",
+            DraftMarkdown.Write(new DraftLine(new[] { Italic("At "), Italic(Page, Page), Italic(" and "), Italic("anna@example.com", "mailto:anna@example.com") })));
+        Assert.Equal("**Note:**text", DraftMarkdown.Write(new DraftLine(new[] { Bold("Note:"), Plain("text") })));
+    }
+
+    [Fact]
+    public void AFormatMarkdownCannotSay_IsLeftOut_AndTheLineKnowsIt()
+    {
+        DraftLine line = new(new[] { Plain("half"), new DraftRun("way", false, true, null), Plain(" and "), new DraftRun("all", true, false, null) });
+
+        DraftLine shown = DraftMarkdown.Showable(line);
+
+        Assert.Equal("halfway and b{all}", Shown(shown));
+        Assert.Equal("halfway and **all**", DraftMarkdown.Write(line));
+        Assert.Equal((false, true), (shown.HidesBold, shown.HidesItalic));
+        Assert.Equal((false, false), (line.HidesBold, line.HidesItalic));
+    }
+
+    /// <summary>
+    /// The AI is shown *NB* with backslashes and often answers without them; and an address nobody made a link of is text
+    /// until the answer brings one that was not there.
+    /// </summary>
+    [Theory]
+    [InlineData("*NB* the date", "*NB* the new date", "*NB* the new date")]
+    [InlineData("*NB* the date", "\\*NB\\* the new date", "*NB* the new date")]
+    [InlineData("*NB* the date", "*NB* the *new* date", "*NB* the i{new} date")]
+    [InlineData("See *this one* now", "See *this one* *then*", "See *this one* i{then}")]
+    [InlineData("Mail anna@example.com on Monday", "Mail anna@example.com on Friday", "Mail anna@example.com on Friday")]
+    [InlineData("Mail anna@example.com", "Mail anna@example.com or bob@example.com", "Mail anna@example.com or l{bob@example.com|mailto:bob@example.com}")]
+    [InlineData("Mail anna@example.com", "Mail [Anna](mailto:anna@example.com)", "Mail l{Anna|mailto:anna@example.com}")]
+    [InlineData("See www.example.com/a_b_c now", "See www.example.com/a_b_c *now*", "See www.example.com/a_b_c i{now}")]
+    public void WhatStoodAsTextInTheDraft_IsTextInTheAnswer(string typed, string answer, string expected)
+    {
+        DraftLine[] draft = { new(new[] { Plain(typed) }) };
+
+        Assert.Equal(expected, Shown(Assert.Single(DraftMarkdown.Read(answer, draft))));
+    }
+
+    /// <summary>Not where the draft has the same in italics as well, or the same address as a link: which one is meant cannot be told.</summary>
+    [Fact]
+    public void WhatStoodInTheDraftBothWays_IsReadAsMarkdown()
+    {
+        const string Address = "www.example.com";
+        DraftLine[] draft =
+        {
+            new(new[] { Plain("*NB* " + Address) }),
+            new(new[] { new DraftRun("NB", false, true, null), Plain(" "), new DraftRun(Address, false, false, "http://" + Address) }),
+        };
+
+        Assert.Equal("i{NB} l{www.example.com|http://www.example.com} too", Shown(Assert.Single(DraftMarkdown.Read("*NB* www.example.com too", draft))));
+    }
+
+    /// <summary>
+    /// Reading and writing run on Outlook's own thread, so a long line may not take long. Without a mark's or an address's
+    /// place in the line, each was looked for in all of the rest: this line took 43 seconds on 2026-12-28, and 0.5 now.
+    /// </summary>
+    [Fact]
+    public void ALongLine_IsReadAndWrittenAtOnce()
+    {
+        DraftLine line = new(new[] { Plain(string.Concat(Enumerable.Repeat("a_", 10_000)) + "x") });
+        System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
+
+        string written = DraftMarkdown.Write(DraftMarkdown.Showable(line));
+
+        Assert.Equal(line.Text, Assert.Single(DraftMarkdown.Read(written, new[] { line })).Text);
+        Assert.InRange(time.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
     }
 
     [Fact]
