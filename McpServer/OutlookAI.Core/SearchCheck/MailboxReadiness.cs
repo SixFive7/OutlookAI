@@ -185,6 +185,13 @@ namespace OutlookAI.Core.SearchCheck
                     return found;
                 }
 
+                // Before the offline period: with a longer one the older mail comes without its text too.
+                MailboxConnection connection = ReadConnection(facts.ConnectionMode);
+                if (connection == MailboxConnection.HeadersOnly)
+                {
+                    found.Add(MailboxObstacle.HeadersOnly);
+                }
+
                 if (facts.KeepsAllMail == null)
                 {
                     found.Add(MailboxObstacle.OfflinePeriodUnknown);
@@ -194,17 +201,9 @@ namespace OutlookAI.Core.SearchCheck
                     found.Add(facts.WaitsForRestart ? MailboxObstacle.OutlookNotRestarted : MailboxObstacle.KeptOnlyPartly);
                 }
 
-                switch (ReadConnection(facts.ConnectionMode))
+                if (connection == MailboxConnection.Unknown || connection == MailboxConnection.Disconnected)
                 {
-                    case MailboxConnection.Unknown:
-                        found.Add(MailboxObstacle.ConnectionUnknown);
-                        break;
-                    case MailboxConnection.Disconnected:
-                        found.Add(MailboxObstacle.NotConnected);
-                        break;
-                    case MailboxConnection.HeadersOnly:
-                        found.Add(MailboxObstacle.HeadersOnly);
-                        break;
+                    found.Add(connection == MailboxConnection.Unknown ? MailboxObstacle.ConnectionUnknown : MailboxObstacle.NotConnected);
                 }
             }
 

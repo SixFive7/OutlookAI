@@ -36,7 +36,10 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>What it is about - a mailbox, a folder, this PC - as the confirmation is tied to it.</summary>
         public string Target { get; set; } = string.Empty;
 
-        /// <summary>The state the plan was made in: when it is another at the confirmed call, the token no longer fits.</summary>
+        /// <summary>
+        /// The state the plan was made in, with what tells this occasion from the next one: when it is another at the confirmed
+        /// call, the token no longer fits.
+        /// </summary>
         public string State { get; set; } = string.Empty;
 
         /// <summary>What would happen, in sentences for the user.</summary>
@@ -47,6 +50,12 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         /// <summary>False for a repair that only takes an earlier one back: it is done without a question.</summary>
         public bool NeedsYes { get; set; } = true;
+
+        /// <summary>
+        /// Whether the user has to see this before it is done, whatever they said up front: what would happen is more than those
+        /// words can have been about.
+        /// </summary>
+        public bool AlwaysAsks { get; set; }
     }
 
     /// <summary>What a call of <c>fix_search</c> did, or would do.</summary>
@@ -64,8 +73,11 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>With <c>needs_yes</c>: what to pass after the user's yes.</summary>
         public string? ConfirmToken { get; set; }
 
-        /// <summary>The mails it is about.</summary>
+        /// <summary>The mails it is about, the first <see cref="SearchRefusalTexts.MailsNamed"/> of them.</summary>
         public IReadOnlyList<MissingMailView>? Mails { get; set; }
+
+        /// <summary>How many there are.</summary>
+        public int? MailsInAll { get; set; }
 
         /// <summary>What <c>move_mail</c> needs to put each moved mail back.</summary>
         public IReadOnlyList<SearchFixMovedMail>? Moved { get; set; }

@@ -335,10 +335,11 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
-    public ComMoveItemResult? TryMoveItemToFolder(string entryIdHex, string? storeId, string targetFolderEntryId, out string? error)
+    public ComMoveItemResult? TryMoveItemToFolder(
+        string entryIdHex, string? storeId, string targetFolderEntryId, out string? error, bool anyClass = false)
     {
         RefuseItem(entryIdHex, storeId, "move_mail", addressesMail: false);
-        return _inner.TryMoveItemToFolder(entryIdHex, storeId, targetFolderEntryId, out error);
+        return _inner.TryMoveItemToFolder(entryIdHex, storeId, targetFolderEntryId, out error, anyClass);
     }
 
     /// <inheritdoc/>

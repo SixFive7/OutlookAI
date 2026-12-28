@@ -85,6 +85,11 @@ public sealed class LeaveMailboxOutTests
                 break;
             case "kept only partly":
                 mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
+                world.Profile.AddAccount(Address, 12);
+                world.Periods = new MailboxOfflinePeriods(world.Profile.ReadSections(), null, null, false);
+                break;
+            case "kept only partly, by a policy":
+                mailbox = Holding(world, world.Account(Address, "AA40", "1a2b"));
                 world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
                 break;
             case "an IMAP account":
@@ -114,6 +119,7 @@ public sealed class LeaveMailboxOutTests
             case "a mail of this minute":
             case "a mail Windows Search is still to take in":
             case "a mail missing, the service does not run":
+            case "a mail missing, the service is disabled":
             case "a mail missing, Windows Search does not answer":
             case "a mail missing, Windows Search is paused":
             case "a mail missing, Windows Search is stuck":
@@ -144,7 +150,9 @@ public sealed class LeaveMailboxOutTests
                 later = DifferenceWatch.AnnouncementTime;
                 break;
             case "a mail missing, the service does not run":
+            case "a mail missing, the service is disabled":
                 world.Windows = new WindowsSearchReading { Running = false };
+                world.WindowsSearchIsDisabled = wrong == "a mail missing, the service is disabled";
                 break;
             case "a mail missing, Windows Search does not answer":
                 world.Windows = new WindowsSearchReading { Error = "no answer within 30 seconds" };
@@ -207,6 +215,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("two places in the index", "sharesItsIndexStore", false)]
     [InlineData("an IMAP account", "syncedWithItsServer", false)]
     [InlineData("an account that was just added", "noMailHereYet", false)]
+    [InlineData("kept only partly, by a policy", "keptOnlyPartly", false)]
     [InlineData("kept only partly", "keptOnlyPartly", true)]
     [InlineData("an unreadable mail", "unreadableMails", true)]
     public void OneThatNothingElseHelps_IsLeftOutAfterTheYes_AndTheNextSearchAnswersAndNamesIt(string wrong, string reason, bool otherFixRefused)
@@ -269,6 +278,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("not in the index, Windows Search is paused", "windowsSearchPaused", null)]
     [InlineData("a mail missing, Windows Search is paused", "windowsSearchPaused", null)]
     [InlineData("a mail missing, the service does not run", "windowsSearchDoesNotRun", "restart_windows_search")]
+    [InlineData("a mail missing, the service is disabled", "windowsSearchDisabled", null)]
     [InlineData("a mail missing, Windows Search does not answer", "windowsSearchDoesNotAnswer", null)]
     [InlineData("a mail missing, Windows Search is stuck", "windowsSearchStuck", "restart_windows_search")]
     [InlineData("nothing", "canBeSearched", null)]
@@ -296,6 +306,47 @@ public sealed class LeaveMailboxOutTests
             "'Archive' was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps. 'Archive' holds mail on "
             + "this PC, and Windows Search has not taken it into the index yet. Search again in 5 minutes.",
             Refused(service, Asked(mailbox)).Message);
+    }
+
+    // ================================================================ through fix_search
+
+    /// <summary>As an agent does it: the look, the user's yes, and a yes that holds for what the user was told and for nothing after that.</summary>
+    [Fact]
+    public void ThroughFixSearch_ItIsLeftOutOnTheYesToWhatWasShown_AndEveryAnswerNamesItUntilItIsTakenBack()
+    {
+        using MailService service = Scene("an unreadable mail", out SearchWorld world, out Mailbox mailbox);
+        SearchFixOffer offer = SearchWorld.Refused(service).Refusal.LeaveOut!;
+        SearchFixRequest Offered(string? token = null, string? words = null) => new()
+        {
+            Fix = (string)offer.Arguments["fix"], StoreId = (string)offer.Arguments["store_id"], OtherFixRefused = (bool)offer.Arguments["other_fix_refused"],
+            ConfirmToken = token, UserDirection = words,
+        };
+
+        SearchFixOutcome shown = service.FixSearch(Offered());
+        Assert.Equal("needs_yes", shown.Status);
+        Assert.StartsWith("Nothing was changed yet. 'Archive' would be left out of searches, because Windows Search cannot read some of its mails.", shown.Message, StringComparison.Ordinal);
+        Assert.Empty(service.LeftOut.Read());
+
+        // One more mail that cannot be read: the user said yes to a mailbox with one.
+        world.Put(mailbox["Inbox"], "Another damaged offer", Noon.AddDays(-8));
+        service.CheckSearch();
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(shown.ConfirmToken))).Reason);
+        Assert.Empty(service.LeftOut.Read());
+
+        string? token = service.FixSearch(Offered()).ConfirmToken;
+        Assert.Equal("done", service.FixSearch(Offered(token)).Status);
+        Assert.Equal((mailbox.StoreEntryId, "unreadableMails"), (Assert.Single(service.LeftOut.Read()).StoreEntryId, service.LeftOut.Read()[0].Reason));
+        Assert.Equal(mailbox.Name, Assert.Single(service.Search(Request()).NotSearched!).Store);
+        Assert.Equal("alreadyLeftOut", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(token))).Reason);
+
+        // Taken back without a question. The yes from before is used up, and the user's own words need none.
+        Assert.Equal("done", service.FixSearch(Asked(mailbox, undo: true)).Status);
+        Assert.Empty(service.LeftOut.Read());
+        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(token))).Reason);
+        SearchFixOutcome done = service.FixSearch(Offered(words: "  Leave the archive out. "));
+        Assert.Equal(("done", "Leave the archive out."), (done.Status, done.UserDirection));
+        Assert.Single(service.LeftOut.Read());
     }
 
     // ================================================================ one that Outlook does not open

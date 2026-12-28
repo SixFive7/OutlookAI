@@ -241,6 +241,13 @@ internal static class ReadOnlyProductApi
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
             + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
 
+        // How long the accounts keep their mail (question 260, 2026-12-28): OutlookAI's own notes, under
+        // HKCU\Software\OutlookAI\Search\OfflinePeriods. A search that sees a shorter period than All notes which Outlook runs, so that
+        // a later one knows whether Outlook was restarted since it became All.
+        ["OutlookAI.Core.Services.OfflinePeriodHistory.Keep|IOfflinePeriodNotes.Write"] =
+            "notes which Outlook ran while an account kept only a part of its mail, and when it was restarted after that; the notes are "
+            + "OutlookAI's, and no mail, no folder and no Outlook setting is touched",
+
         // What the looks at whole folders found (question 260, 2026-12-28): OutlookAI's own list, under
         // HKCU\Software\OutlookAI\Search\LookedAt, by a hash of the folder's place. A look only reads the folder's table and the index.
         ["OutlookAI.Core.Services.MailService.TakeLook|ILookedAtFolders.Remember"] =

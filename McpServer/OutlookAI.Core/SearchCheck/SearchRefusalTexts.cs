@@ -55,6 +55,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>For an index that changed between two looks, a fraction of a second apart.</summary>
         internal const int ChangingSeconds = 10;
 
+        /// <summary>
+        /// Above so many unreadable mails in one folder the index itself can be at fault, so nothing is moved before the user has
+        /// seen the number. A choice: what was seen so far was one or two.
+        /// </summary>
+        internal const int ManyUnreadable = 50;
+
         /// <summary>Up to so many missing mails count as just come in, more as an index that is being built.</summary>
         private const int FewMails = 50;
 
@@ -224,6 +230,12 @@ namespace OutlookAI.Core.SearchCheck
         internal const string WaitingInTheOutbox =
             "A hit in the Outbox has not been sent yet. Do not read, open or move it: a program that touches it can stop it from being sent.";
 
+        /// <summary>What an answer says of a mailbox Outlook was set to keep whole not long ago.</summary>
+        internal static string OlderMailStillComing(string mailbox)
+        {
+            return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
+        }
+
         /// <summary>How many mails searches leave out in a mailbox's <see cref="NotSearchableFolder"/>.</summary>
         internal static string StandingApart(string mailbox, long mails)
         {
@@ -250,7 +262,7 @@ namespace OutlookAI.Core.SearchCheck
                     null);
             }
 
-            return SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading.Running) != null
+            return SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading) != null
                 ? OfWindowsSearch(new SearchRefusal(), judged, null)
                 : Refuse(
                     new SearchRefusal { Reason = "notChecked", AskAgainInSeconds = SoonSeconds },
@@ -266,7 +278,7 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static SearchRefusedException OfWindowsSearch(SearchRefusal refusal, SearchJudgement judged, string? about)
         {
-            SearchRemedy remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading.Running)!;
+            SearchRemedy remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading)!;
             bool noAnswer = judged.Windows == WindowsSearchCondition.NoAnswer;
             bool shuttingDown = judged.Windows == WindowsSearchCondition.Stopped && judged.Reading.Running && judged.Reading.PausedBecause == null;
             refusal.Reason = remedy.Reason;
@@ -277,7 +289,9 @@ namespace OutlookAI.Core.SearchCheck
                 Join(ServiceState(judged) + ", so nothing shows that the index holds every mail.", about),
                 noAnswer ? "A busy PC is late too. If it stays like this, a restart of the PC starts Windows Search anew."
                     : shuttingDown ? "If it does not run by then, the next refusal says so, with the repair."
-                    : EndOfAStandstill(remedy),
+                    : judged.Reading.Disabled ? NobodyStartsIt
+                    : remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away."
+                    : RestartHelp,
                 WithoutTheIndexWorks);
         }
 
@@ -336,8 +350,9 @@ namespace OutlookAI.Core.SearchCheck
                         ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say which folders those are: "
                             + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
-                        + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. "
-                        + (holding.Count > 1 ? "The repair does one folder at a time: this one is for " + Quote(refusal.Folder!) + ". " : string.Empty) + AskFirst("repair");
+                        + " at the top of the same mailbox, which searches leave out. Nothing is deleted, and a move back is always possible. " + MoveByHand(mails.Count) + " "
+                        + (holding.Count > 1 ? "The repair does one folder at a time: this one is for " + Quote(refusal.Folder!) + ". " : string.Empty)
+                        + (WarningOf(mails.Count) is string warning ? warning + " " : string.Empty) + AskFirst("repair");
                     break;
                 case SearchVerdict.NoAnswer:
                 case SearchVerdict.Stopped:
@@ -370,7 +385,7 @@ namespace OutlookAI.Core.SearchCheck
                         notTakenIn
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
                             : null,
-                        obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working, mailbox.NoAccountOfItsOwn),
+                        obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working, mailbox.NoAccountOfItsOwn, mailbox.PeriodByPolicy),
                         remedy.Fix == null ? null : AskFirst("repair"));
                     break;
             }
@@ -378,11 +393,27 @@ namespace OutlookAI.Core.SearchCheck
             return Refuse(refusal, what, Join(help, OfferLeavingOut(refusal, remedy)), works);
         }
 
+        /// <summary>What the user has to know before so many mails are moved; null when they are few (<see cref="ManyUnreadable"/>).</summary>
+        internal static string? WarningOf(int unreadable)
+        {
+            return unreadable <= ManyUnreadable
+                ? null
+                : "So many at once can also mean that the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them: "
+                    + "a rebuild of the index can help instead (Indexing Options, Advanced), which takes hours.";
+        }
+
+        /// <summary>How the user does by hand what <c>move_unreadable_mail</c> does.</summary>
+        internal static string MoveByHand(int mails)
+        {
+            return "The user can also do it in Outlook: drag " + (mails == 1 ? "it" : "them") + " to " + Quote(NotSearchableFolder.Name) + ", and make that folder first when it is not there.";
+        }
+
         /// <summary>
         /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
-        /// mailbox is a shared one, whose setting is that of the account which opened it.
+        /// mailbox is a shared one, whose setting is that of the account which opened it. <paramref name="byPolicy"/>: a policy sets
+        /// how much of every mailbox Outlook keeps.
         /// </summary>
-        internal static string? ForObstacle(MailboxObstacle obstacle, bool working, bool noAccountOfItsOwn = false)
+        internal static string? ForObstacle(MailboxObstacle obstacle, bool working, bool noAccountOfItsOwn = false, bool byPolicy = false)
         {
             switch (obstacle)
             {
@@ -400,6 +431,9 @@ namespace OutlookAI.Core.SearchCheck
                         + "whole copy from a part.";
                 case MailboxObstacle.NoMailHereYet:
                     return "The mail of an account that was just added comes in over minutes to hours, and a search counts it as soon as it does.";
+                case MailboxObstacle.KeptOnlyPartly when byPolicy:
+                    return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
+                        + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
                 case MailboxObstacle.KeptOnlyPartly:
                     return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
                 case MailboxObstacle.OutlookNotRestarted:
@@ -442,13 +476,15 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         private static readonly string RestartHelp =
-            "Restarting the Windows Search service cured that before. It harms no mail, and Windows asks for administrator rights. " + AskFirst("repair");
+            "Restarting the Windows Search service cured that before. It harms no mail, and Windows may ask for administrator rights. " + AskFirst("repair");
 
-        /// <summary>What gets a Windows Search that stands still going again.</summary>
-        private static string EndOfAStandstill(SearchRemedy remedy)
-        {
-            return remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away." : RestartHelp;
-        }
+        /// <summary>How a person starts the service, where nothing here does.</summary>
+        internal const string StartItByHand =
+            "The person at this PC can do it: in Services (services.msc), open Windows Search, set the startup type to Automatic (Delayed Start) and start it. "
+            + "On a PC an organization manages, somebody there may have switched it off on purpose.";
+
+        /// <summary>What goes with a service that is disabled.</summary>
+        internal const string NobodyStartsIt = "Somebody chose that, so no repair changes it. " + StartItByHand;
 
         private static string AskFirst(string field)
         {
@@ -544,7 +580,7 @@ namespace OutlookAI.Core.SearchCheck
         {
             if (!judged.Reading.Running)
             {
-                return "The Windows Search service does not run";
+                return "The Windows Search service " + (judged.Reading.Disabled ? "is disabled on this PC, and does not run" : "does not run");
             }
 
             switch (judged.Windows)
@@ -552,7 +588,8 @@ namespace OutlookAI.Core.SearchCheck
                 case WindowsSearchCondition.NoAnswer:
                     return "Windows Search does not answer (" + (judged.Reading.Error ?? "no reason given").TrimEnd('.', ' ') + ")";
                 case WindowsSearchCondition.Stuck:
-                    return "Windows Search stopped moving " + Minutes(judged.Standstill) + " ago while " + Waiting(judged.Reading);
+                    return "Windows Search stopped moving " + Minutes(judged.Standstill) + " ago while " + Waiting(judged.Reading)
+                        + (judged.Reading.Disabled ? ", and its service is disabled on this PC" : string.Empty);
                 default:
                     return judged.Reading.PausedBecause == null ? "Windows Search is shutting down" : "Windows Search is paused because " + judged.Reading.PausedBecause;
             }

@@ -71,15 +71,6 @@ namespace OutlookAI.Core.SearchCheck
             return ((int)Math.Ceiling(((final ? AnnouncementTime : LongestAnnouncementSeen) - stood).TotalSeconds), final);
         }
 
-        /// <summary>Lets every difference begin anew: Windows Search was restarted, and is told again what it had been told before.</summary>
-        public void Forget()
-        {
-            lock (_lock)
-            {
-                _standing.Clear();
-            }
-        }
-
         private sealed class Standing
         {
             internal Standing(long inOutlook, long inIndex, DateTime sinceUtc)

@@ -104,7 +104,7 @@ internal sealed class ConversationWorld : IWindowsSearch, ILeftOutMailboxes
         return new MailService(new DirectGateway(Session()), null, new Index(this))
         {
             WindowsSearch = this,
-            ReadOfflinePeriods = () => null,
+            ReadOfflinePeriods = _ => null,
             SearchCheckClock = () => Now,
             LeftOut = this,
         };
@@ -113,6 +113,8 @@ internal sealed class ConversationWorld : IWindowsSearch, ILeftOutMailboxes
     WindowsSearchReading IWindowsSearch.Read() => new() { Status = 0, ItemsInIndex = 100 };
 
     bool? IWindowsSearch.IsRunning() => true;
+
+    bool? IWindowsSearch.IsDisabled() => false;
 
     bool? IWindowsSearch.Indexes(string url) =>
         !ExcludedFromWindowsSearch.Any(s => url.StartsWith(SearchCheckTests.PrefixOf(s), StringComparison.OrdinalIgnoreCase));

@@ -5321,7 +5321,8 @@ namespace OutlookAI.Core.Com
             string entryIdHex,
             string? storeId,
             string targetFolderEntryId,
-            out string? error)
+            out string? error,
+            bool anyClass = false)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(entryIdHex))
@@ -5345,7 +5346,7 @@ namespace OutlookAI.Core.Com
                 object? targetStore = null;
                 try
                 {
-                    capturedError = OpenMailItem(entryIdHex, storeId, out item);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out item, anyClass);
                     if (capturedError != null)
                     {
                         return null;
@@ -7929,10 +7930,11 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: opens the mail item a call acts on, or says why it cannot: <c>ItemNotFound</c> when
         /// the open fails - set at the OPEN and nowhere else, the token the cross-store retry keys on -
-        /// and <c>NotAMailItem</c> for anything but a mail item. Whatever was opened comes back in
-        /// <paramref name="item"/> either way, for the caller's finally to release.
+        /// and <c>NotAMailItem</c> for anything but a mail item, unless the call acts on items of
+        /// <paramref name="anyClass"/>. Whatever was opened comes back in <paramref name="item"/>
+        /// either way, for the caller's finally to release.
         /// </summary>
-        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item)
+        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item, bool anyClass = false)
         {
             item = null;
             try
@@ -7944,7 +7946,7 @@ namespace OutlookAI.Core.Com
                 return ComErrorTokens.ItemNotFound;
             }
 
-            return IsMailItem(item) ? null : "NotAMailItem";
+            return anyClass || IsMailItem(item) ? null : "NotAMailItem";
         }
 
         /// <summary>Where a mail item a move starts from is now: its folder and that folder's store.</summary>

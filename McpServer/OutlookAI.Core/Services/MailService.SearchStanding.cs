@@ -78,7 +78,7 @@ namespace OutlookAI.Core.Services
             {
                 try
                 {
-                    standings.Add(StandingOf(mailbox, judged.Windows, by));
+                    standings.Add(StandingOf(mailbox, judged, by));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -90,13 +90,15 @@ namespace OutlookAI.Core.Services
             return new SearchStanding(judged, standings);
         }
 
-        private MailboxStanding StandingOf(MailboxVerdict compared, WindowsSearchCondition windows, Settling by)
+        private MailboxStanding StandingOf(MailboxVerdict compared, SearchJudgement judged, Settling by)
         {
+            WindowsSearchCondition windows = judged.Windows;
             if (compared.Mailbox.Obstacles.Count > 0)
             {
                 return new MailboxStanding(
                     compared, compared.Verdict, null, null,
-                    SearchRemedies.For(compared.Verdict, compared.Mailbox.Obstacles[0], windows, noAccountOfItsOwn: compared.Mailbox.NoAccountOfItsOwn));
+                    SearchRemedies.For(
+                        compared.Verdict, compared.Mailbox.Obstacles[0], windows, setElsewhere: compared.Mailbox.NoAccountOfItsOwn || compared.Mailbox.PeriodByPolicy));
             }
 
             SettledFolder? worst = null;
@@ -107,7 +109,7 @@ namespace OutlookAI.Core.Services
             List<FolderVerdict> neverLookedAt = new List<FolderVerdict>();
             foreach (FolderVerdict folder in compared.Folders)
             {
-                SettledFolder one = SettleFolder(compared.Mailbox, folder, windows, by);
+                SettledFolder one = SettleFolder(compared.Mailbox, folder, judged, by);
                 missing += one.Missing;
                 leftovers.AddRange(one.LeftoverUrls);
                 if (one.HeldWhole)
@@ -164,8 +166,9 @@ namespace OutlookAI.Core.Services
         /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
         /// mails either.
         /// </summary>
-        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, WindowsSearchCondition windows, Settling by)
+        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, SearchJudgement judged, Settling by)
         {
+            WindowsSearchCondition windows = judged.Windows;
             if (folder.Verdict == SearchVerdict.CannotJudge || folder.InOutlook == null)
             {
                 return new SettledFolder(folder, SearchVerdict.CannotJudge);
@@ -205,11 +208,10 @@ namespace OutlookAI.Core.Services
 
             // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
             // their clock does not run then: so the numbers without those entries have one of their own.
-            TimeSpan StoodApart() => look == null || look.Leftovers.Count == 0
+            TimeSpan Stood() => look == null || look.Leftovers.Count == 0
                 ? folder.Stood
-                : _differences.StoodFor(
-                    "settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, windows == WindowsSearchCondition.Done, now);
-            TimeSpan stood = StoodApart();
+                : StoodApart("settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, judged.Reading, windows, now);
+            TimeSpan stood = Stood();
             SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
             bool? clean = by.LookedAt != null && by.LookedAt.TryGetValue(LookedAtFoldersRegistry.NameOf(key), out bool kept) ? kept : (bool?)null;
             bool hides = verdict == SearchVerdict.Complete && look == null && clean == false;
@@ -240,7 +242,7 @@ namespace OutlookAI.Core.Services
                 {
                     by.MailsLeft -= mails;
                     look = TakeLook(key, mailbox, folder, folder.InOutlook.Value, folder.Held, null);
-                    stood = StoodApart();
+                    stood = Stood();
                 }
                 else if (look == null || folder.InOutlook.Value - found != MissingIn(look).Count)
                 {

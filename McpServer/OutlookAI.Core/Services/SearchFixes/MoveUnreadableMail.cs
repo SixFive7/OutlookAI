@@ -12,14 +12,15 @@ namespace OutlookAI.Core.Services.SearchFixes
     /// <summary>
     /// Moves the mails of one folder that Windows Search cannot read to <see cref="NotSearchableFolder"/> of the same mailbox,
     /// which searches leave out. It takes no list of mails: it looks them up itself at every call, so that nothing else can be
-    /// moved with it. Nothing from the Outbox or Drafts, because a mail moved out of the Outbox is never sent.
+    /// moved with it. An item of any class, because a bounce or a receipt the index lacks keeps the search refused as a mail does.
+    /// Nothing from the Outbox or Drafts, because a mail moved out of the Outbox is never sent.
     /// </summary>
     internal sealed class MoveUnreadableMail : ISearchFix
     {
-        /// <summary>From how many mails on the preview says that an index with a hole in it looks the same. A choice: what was seen so far was one or two.</summary>
-        internal const int ManyMails = 50;
-
         private const string Aside = "'" + NotSearchableFolder.Name + "'";
+
+        /// <summary>move_mail moves mails and nothing else.</summary>
+        private const string NotAMail = " A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.";
 
         private readonly MailService _mail;
 
@@ -48,14 +49,13 @@ namespace OutlookAI.Core.Services.SearchFixes
                 Target = OutlookIds.FolderIdFromEntryId(folder.EntryId) ?? folder.EntryId,
                 State = string.Join(",", mails.Select(m => m.EntryId.ToUpperInvariant()).OrderBy(id => id, StringComparer.Ordinal)),
                 Mails = mails,
+                AlwaysAsks = SearchRefusalTexts.WarningOf(mails.Count) != null,
                 WhatHappens = SearchRefusalTexts.Join(
                     SearchRefusalTexts.Count(mails.Count, "mail") + " in " + where + " that Windows Search cannot read would be moved to the folder " + Aside
                         + " at the top of the same mailbox, which is made when it is not there: " + SearchRefusalTexts.Named(mails) + ".",
                     "Searches leave that folder out and say how many mails stand in it, so that they can answer for the rest. Nothing is deleted, and move_mail puts "
-                        + (mails.Count == 1 ? "it" : "each of them") + " back.",
-                    mails.Count > ManyMails
-                        ? "So many at once can also mean that the index has lost a part of this folder, and then this is the wrong repair: they are mails the user may want to find."
-                        : null),
+                        + (mails.Count == 1 ? "it" : "each of them") + " back." + NotAMail,
+                    SearchRefusalTexts.WarningOf(mails.Count)),
             };
         }
 
@@ -84,7 +84,8 @@ namespace OutlookAI.Core.Services.SearchFixes
                 throw NotDone(
                     folder,
                     "nothingMoved",
-                    "No mail could be moved out of " + where + ". " + results[0].Error + (made ? " The folder " + Aside + " was made and is empty." : string.Empty));
+                    "No mail could be moved out of " + where + ". " + results[0].Error + (made ? " The folder " + Aside + " was made and is empty." : string.Empty)
+                        + " " + SearchRefusalTexts.MoveByHand(mails.Count));
             }
 
             bool all = moved == mails.Count;
@@ -100,7 +101,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 Moved = results,
                 Advice = moved == 0 ? null : new[]
                 {
-                    "To put a mail back: move_mail with ids = its id in 'moved' and folder_id = its fromFolderId. The id it had before the move is no longer valid.",
+                    "To put a mail back: move_mail with ids = its id in 'moved' and folder_id = its fromFolderId. The id it had before the move is no longer valid." + NotAMail,
                 },
             };
         }
@@ -196,7 +197,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 MoveItemView item;
                 try
                 {
-                    item = _mail.MoveMail(new[] { mail.EntryId }, targetFolderId).Items[0];
+                    item = _mail.MoveItems(new[] { mail.EntryId }, targetFolderId, anyClass: true).Items[0];
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException && !(ex is OperationCanceledException && results.Count == 1))
                 {

@@ -49,6 +49,17 @@ internal static class AuditLines
         return lines;
     }
 
+    /// <summary>
+    /// Holds this process's own log open with no sharing at all, so that nothing can read it or add a line until it is given
+    /// free. No other test class runs beside the one that asks for it.
+    /// </summary>
+    public static FileStream Lock()
+    {
+        Assert.True(AuditLog.IsRedirected, "not redirected - refusing to lock the audit log");
+        AuditLog.Append("t1_lock_probe");
+        return new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.None);
+    }
+
     /// <summary>Where the first line of <paramref name="operation"/> with <paramref name="field"/> stands; -1 when there is none.</summary>
     public static int IndexOf(IReadOnlyList<string> lines, string operation, string field)
     {

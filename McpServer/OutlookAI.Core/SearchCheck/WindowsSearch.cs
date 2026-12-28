@@ -31,6 +31,15 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>False when the service does not run. Then nothing else was asked.</summary>
         public bool Running { get; set; } = true;
 
+        /// <summary>
+        /// Whether somebody has disabled its service, so that nothing starts it. Looked up only where that matters: when it does not
+        /// run or is stuck.
+        /// </summary>
+        public bool Disabled { get; set; }
+
+        /// <summary>The indexer's process, by which a service that was started anew is known; null when it does not read.</summary>
+        public int? ProcessId { get; set; }
+
         /// <summary>CatalogStatus (SearchAPI.h); null when Windows Search did not answer.</summary>
         public int? Status { get; set; }
 
@@ -95,6 +104,9 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         bool? IsRunning();
 
+        /// <summary>Whether somebody has disabled its service; null when that does not read.</summary>
+        bool? IsDisabled();
+
         /// <summary>One look at its catalog. Never throws: a failure is the reading's <see cref="WindowsSearchReading.Error"/>.</summary>
         WindowsSearchReading Read();
 
@@ -105,11 +117,21 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>The Windows Search service of this PC, through its documented API.</summary>
     public sealed class LiveWindowsSearch : IWindowsSearch
     {
+        /// <summary>The one program the service consists of.</summary>
+        internal const string IndexerProcessName = "SearchIndexer";
+
         /// <inheritdoc />
         public bool? IsRunning()
         {
             // The service is this program and nothing else. outlook_health's own problem goes by it too.
-            return HealthReporting.TryIsProcessRunning("SearchIndexer");
+            return HealthReporting.TryIsProcessRunning(IndexerProcessName);
+        }
+
+        /// <inheritdoc />
+        public bool? IsDisabled()
+        {
+            int? start = HealthReporting.TryReadWSearchStartValue();
+            return start == null ? (bool?)null : start == 4;
         }
 
         /// <inheritdoc />
@@ -120,6 +142,8 @@ namespace OutlookAI.Core.SearchCheck
                 return new WindowsSearchReading { Running = false };
             }
 
+            // Read first: a restart between the two gives the numbers of the new process under the old one, and the next look tells.
+            int? process = HealthReporting.TryProcessId(IndexerProcessName);
             CatalogCounters counters;
             try
             {
@@ -127,11 +151,12 @@ namespace OutlookAI.Core.SearchCheck
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return new WindowsSearchReading { Error = ex.Message };
+                return new WindowsSearchReading { ProcessId = process, Error = ex.Message };
             }
 
             return new WindowsSearchReading
             {
+                ProcessId = process,
                 Status = counters.Status,
                 PausedReason = counters.PausedReason,
                 ItemsInIndex = counters.NumberOfItems,
@@ -157,7 +182,7 @@ namespace OutlookAI.Core.SearchCheck
     /// Remembers when Windows Search last got anywhere, over the looks this server takes. Two looks are the least that
     /// can tell a slow index from a stuck one: on 2026-12-23 a stuck index said it was working, was not paused, and
     /// only its queue grew. It counts as moving when the number waiting falls, or the number of items or of mails in
-    /// the index changes.
+    /// the index changes; and an indexer that was started anew, by whomever, has not been standing still.
     /// </summary>
     public sealed class WindowsSearchWatch
     {
@@ -170,14 +195,15 @@ namespace OutlookAI.Core.SearchCheck
 
         private readonly object _lock = new object();
         private WindowsSearchReading? _last;
-        private long _lastMails;
+        private int? _process;
+        private long? _lastMails;
         private DateTime _movedAtUtc;
 
         /// <summary>
         /// Takes one look into account and says what Windows Search is doing. <paramref name="mailsInIndex"/> is the
-        /// check's own count; <paramref name="nowUtc"/> comes from a clock that never goes back.
+        /// check's own count, null when there is none; <paramref name="nowUtc"/> comes from a clock that never goes back.
         /// </summary>
-        public WindowsSearchCondition Observe(WindowsSearchReading reading, long mailsInIndex, DateTime nowUtc, out TimeSpan withoutProgress)
+        public WindowsSearchCondition Observe(WindowsSearchReading reading, long? mailsInIndex, DateTime nowUtc, out TimeSpan withoutProgress)
         {
             if (reading == null)
             {
@@ -187,13 +213,14 @@ namespace OutlookAI.Core.SearchCheck
             lock (_lock)
             {
                 if (_last?.Status == null || reading.Status == null || reading.Waiting < _last.Waiting
-                    || reading.ItemsInIndex != _last.ItemsInIndex || mailsInIndex != _lastMails)
+                    || reading.ItemsInIndex != _last.ItemsInIndex || Differ(mailsInIndex, _lastMails) || Differ(reading.ProcessId, _process))
                 {
                     _movedAtUtc = nowUtc;
                 }
 
                 _last = reading;
-                _lastMails = mailsInIndex;
+                _process = reading.ProcessId ?? _process;
+                _lastMails = mailsInIndex ?? _lastMails;
                 withoutProgress = nowUtc - _movedAtUtc;
                 WindowsSearchCondition condition = ConditionOf(reading, withoutProgress);
                 if (condition == WindowsSearchCondition.Done)
@@ -207,14 +234,8 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
-        /// <summary>Lets the standstill begin anew: a service that was restarted has not been standing still.</summary>
-        public void Forget()
-        {
-            lock (_lock)
-            {
-                _last = null;
-            }
-        }
+        /// <summary>What did not read this time or the time before says nothing.</summary>
+        private static bool Differ(long? now, long? before) => now != null && before != null && now != before;
 
         /// <summary>
         /// What one reading says, given how long nothing has moved (<see cref="StuckAfter"/>). Pure.

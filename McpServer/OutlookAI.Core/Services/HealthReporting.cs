@@ -253,14 +253,20 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Whether a process with the given image name (no extension) is running (null = probe failed).</summary>
-        public static bool? TryIsProcessRunning(string processName)
+        public static bool? TryIsProcessRunning(string processName) => TryProcessIds(processName) is int[] ids ? ids.Length > 0 : (bool?)null;
+
+        /// <summary>The process with the given image name (no extension); null when there is none, more than one, or the probe failed.</summary>
+        public static int? TryProcessId(string processName) => TryProcessIds(processName) is int[] ids && ids.Length == 1 ? ids[0] : (int?)null;
+
+        /// <summary>The ids of the processes with the given image name (no extension), of every session; null when the probe failed.</summary>
+        internal static int[]? TryProcessIds(string processName)
         {
             try
             {
                 Process[] processes = Process.GetProcessesByName(processName);
                 try
                 {
-                    return processes.Length > 0;
+                    return processes.Select(p => p.Id).ToArray();
                 }
                 finally
                 {

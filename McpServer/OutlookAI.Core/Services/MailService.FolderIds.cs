@@ -1347,6 +1347,16 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public MoveMailOutcome MoveMail(IReadOnlyList<string>? ids, string? folderId)
         {
+            return MoveItems(ids, folderId, anyClass: false);
+        }
+
+        /// <summary>
+        /// <see cref="MoveMail"/>, and with <paramref name="anyClass"/> also for items that are no mail: a bounce, a receipt or a
+        /// meeting request is counted by the search check like any mail, so the repair that moves what Windows Search cannot read
+        /// has to move those too.
+        /// </summary>
+        internal MoveMailOutcome MoveItems(IReadOnlyList<string>? ids, string? folderId, bool anyClass)
+        {
             IReadOnlyList<string> requestIds = ValidateMoveIds(ids);
             if (string.IsNullOrWhiteSpace(folderId))
             {
@@ -1368,7 +1378,7 @@ namespace OutlookAI.Core.Services
 
             List<MoveItemView> items = MoveBatch(
                 requestIds,
-                (string id, int itemBudgetMs, out bool auditFailed) => MoveOne(id, target.EntryId, targetEcho, itemBudgetMs, out auditFailed));
+                (string id, int itemBudgetMs, out bool auditFailed) => MoveOne(id, target.EntryId, targetEcho, anyClass, itemBudgetMs, out auditFailed));
 
             int movedCount = items.Count(i => i.Ok);
             return new MoveMailOutcome
@@ -1385,7 +1395,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, int itemBudgetMs, out bool auditFailed)
+        private MoveItemView MoveOne(string id, string targetEntryId, string targetEcho, bool anyClass, int itemBudgetMs, out bool auditFailed)
         {
             auditFailed = false;
             MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
@@ -1399,12 +1409,12 @@ namespace OutlookAI.Core.Services
                 (ComMoveItemResult? moved, string? comError) = RunChange(
                     s =>
                 {
-                    ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e);
+                    ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e, anyClass);
                     if (ShouldSearchOtherStores(storeId, r != null, e))
                     {
                         foreach (ComStoreDetail candidate in GetStoreDetails(s))
                         {
-                            r = s.TryMoveItemToFolder(entryId, candidate.StoreId, targetEntryId, out e);
+                            r = s.TryMoveItemToFolder(entryId, candidate.StoreId, targetEntryId, out e, anyClass);
                             if (!KeepSearchingStores(r != null, e))
                             {
                                 break;

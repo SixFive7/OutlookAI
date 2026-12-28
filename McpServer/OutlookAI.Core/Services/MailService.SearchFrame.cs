@@ -532,7 +532,7 @@ namespace OutlookAI.Core.Services
                 _storeIds[mark.StoreEntryId] = MailService.StoreIdOf(store);
                 (complete ? Back : Out).Add(new LeftOutMailbox
                 {
-                    StoreEntryId = mark.StoreEntryId, Name = store.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc, UserDirection = mark.UserDirection,
+                    StoreEntryId = mark.StoreEntryId, Name = store.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc,
                 });
             }
 
@@ -573,7 +573,7 @@ namespace OutlookAI.Core.Services
                 {
                     here.Back.Add(new LeftOutMailbox
                     {
-                        StoreEntryId = mark.StoreEntryId, Name = there.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc, UserDirection = mark.UserDirection,
+                        StoreEntryId = mark.StoreEntryId, Name = there.DisplayName, Reason = mark.Reason, SinceUtc = mark.SinceUtc,
                     });
                 }
             }

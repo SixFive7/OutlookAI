@@ -134,18 +134,84 @@ public sealed class MoveUnreadableMailTests
         Assert.False(AsideExists(inbox));
     }
 
+    /// <summary>So many can mean that the index lost them, so the user sees the number and the warning before one is moved, whatever they said up front.</summary>
     [Fact]
-    public void ManyMails_AreMovedToo_ButTheLookSaysThatTheIndexItselfCanBeAtFault()
+    public void MoreThanFiftyMails_AreMovedOnlyAfterTheUserSawTheNumber_AlsoWithWordsUpFront()
     {
-        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, MoveUnreadableMail.ManyMails + 1).Select(i => "Mail " + i).ToArray());
+        const string Warning = "the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them";
+        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 51).Select(i => "Mail " + i).ToArray());
+        using MailService service = Refusing(world);
+        Assert.Contains(Warning, Refused(service).Message, StringComparison.Ordinal);
+
+        SearchFixOutcome shown = service.FixSearch(Move(inbox, words: Words));
+
+        Assert.Equal("needs_yes", shown.Status);
+        Assert.Equal((10, 51), (shown.Mails!.Count, shown.MailsInAll));
+        Assert.StartsWith("Nothing was changed yet. 51 mails in 'Inbox' of 'alice@example.com'", shown.Message, StringComparison.Ordinal);
+        Assert.Contains("; and 41 more.", shown.Message, StringComparison.Ordinal);
+        Assert.Contains(Warning, shown.Message, StringComparison.Ordinal);
+        Assert.Equal(MailService.FixAlwaysAsksAdvice, Assert.Single(shown.Advice!));
+        Assert.Equal((0, 56), (world.Times("move"), inbox.InOutlook.Count));
+
+        // The words beside a code that does not fit do not carry it either, and the code by itself does.
+        NothingHappened(world, inbox, NotMoved(service, Move(inbox, "0123456789abcdef", Words)), "wrongConfirmToken");
+        Assert.Equal(("done", 51), (service.FixSearch(Move(inbox, shown.ConfirmToken)).Status, Aside(inbox).InOutlook.Count));
+    }
+
+    [Fact]
+    public void FiftyMails_AreStillFew_ForTheWordsAndForTheWarning()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 50).Select(i => "Mail " + i).ToArray());
         using MailService service = Refusing(world);
 
-        SearchFixOutcome shown = service.FixSearch(Move(inbox));
+        Assert.DoesNotContain("wrong repair", Refused(service).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrong repair", service.FixSearch(Move(inbox)).Message, StringComparison.Ordinal);
+        Assert.Equal("done", service.FixSearch(Move(inbox, words: Words)).Status);
+    }
 
-        Assert.Equal(51, shown.Mails!.Count);
-        Assert.Contains("; and 41 more.", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("the index has lost a part of this folder, and then this is the wrong repair", shown.Message, StringComparison.Ordinal);
-        Assert.Equal(("done", 51), (service.FixSearch(Move(inbox, shown.ConfirmToken)).Status, Aside(inbox).InOutlook.Count));
+    /// <summary>A bounce the index lacks keeps the search refused as a mail does, so the repair takes it along; move_mail stays with mails.</summary>
+    [Fact]
+    public void AnItemThatIsNoMail_IsMovedToo_ThoughMoveMailDoesNotPutItBack()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
+        world.Put(inbox, "Undeliverable: offer", Noon.AddDays(-8), noMail: true);
+        using MailService service = Refusing(world);
+        SearchFixOutcome shown = service.FixSearch(Move(inbox));
+        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand: the user drags it in Outlook.", shown.Message, StringComparison.Ordinal);
+
+        SearchFixOutcome done = service.FixSearch(Move(inbox, shown.ConfirmToken));
+
+        Assert.Equal(("done", 2), (done.Status, done.Moved!.Count));
+        Assert.All(done.Moved, m => Assert.Null(m.Error));
+        Assert.Equal(new[] { "Damaged offer", "Undeliverable: offer" }, InOutlook(Aside(inbox)).Order());
+        Assert.Contains("A bounce, a receipt or a meeting request goes back by hand", Assert.Single(done.Advice!), StringComparison.Ordinal);
+        Assert.Empty(service.Search(Request()).Hits);
+
+        SearchFixMovedMail bounce = done.Moved.Single(m => m.Subject == "Undeliverable: offer");
+        MoveMailOutcome back = service.MoveMail(new[] { bounce.Id! }, bounce.FromFolderId);
+        Assert.Equal((0, "Only mail items can be moved by this tool."), (back.Moved, Assert.Single(back.Items).Error));
+        Assert.Equal(2, Aside(inbox).InOutlook.Count);
+    }
+
+    /// <summary>A yes that was carried out is used up, also when the same mail stands there again.</summary>
+    [Fact]
+    public void AfterItWasDone_TheSameCodeDoesNotDoItAgain()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
+        using MailService service = Refusing(world);
+        Mail damaged = inbox.InOutlook.Single(m => m.Subject == "Damaged offer");
+        string? token = service.FixSearch(Move(inbox)).ConfirmToken;
+        Assert.Equal("done", service.FixSearch(Move(inbox, token)).Status);
+        Assert.Empty(service.Search(Request()).Hits);
+
+        // Put back by hand, under the id it had: the folder is as it was at the yes.
+        Aside(inbox).InOutlook.Clear();
+        inbox.InOutlook.Add(damaged);
+        Assert.Equal("behind", NotMoved(service, Move(inbox, token)).Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        Assert.Equal(("stateChanged", 1), (NotMoved(service, Move(inbox, token)).Reason, world.Times("move")));
+        Assert.Equal("done", service.FixSearch(Move(inbox, service.FixSearch(Move(inbox)).ConfirmToken)).Status);
     }
 
     // ================================================================ a mail that is not one of them
@@ -253,30 +319,47 @@ public sealed class MoveUnreadableMailTests
 
     // ================================================================ mail that is still to be sent
 
+    /// <summary>A folder below Drafts, and one of which Outlook does not say whether it is one: Drafts itself a search has from Outlook, whatever the index holds.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(null)]
-    public void NothingIsMovedOutOfAFolderMailIsSentFrom_NorOutOfOneThatCouldBe(bool? holdsMailToSend)
+    [InlineData("Drafts/Offers", true)]
+    [InlineData("Offers", null)]
+    public void NothingIsMovedOutOfAFolderMailIsSentFrom_NorOutOfOneThatCouldBe(string path, bool? holdsMailToSend)
     {
         SearchWorld world = OneDataFile(out Folder inbox);
-        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 2);
-        drafts.HoldsMailToSend = holdsMailToSend;
-        world.Put(drafts, "Offer for Bob", Noon.AddDays(-9));
+        Folder offers = inbox.Mailbox.Holding(world, path, 2);
+        offers.HoldsMailToSend = holdsMailToSend;
+        world.Put(offers, "Offer for Bob", Noon.AddDays(-9));
         using MailService service = Refusing(world);
 
         // The search does not offer it, and offers leaving the mailbox out at once.
         SearchRefusal refusal = Refused(service).Refusal;
-        Assert.Equal(("unreadableMails", "Drafts", null), (refusal.Reason, refusal.Folder, refusal.Repair));
+        Assert.Equal(("unreadableMails", path, null), (refusal.Reason, refusal.Folder, refusal.Repair));
         Assert.False(refusal.LeaveOut!.Arguments.ContainsKey("other_fix_refused"));
 
-        SearchFixRefusedException refused = NotMoved(service, Move(drafts, words: Words));
+        SearchFixRefusedException refused = NotMoved(service, Move(offers, words: Words));
 
-        NothingHappened(world, drafts, refused, "mailToSend");
-        LeavingOutInstead(drafts, refused);
+        NothingHappened(world, offers, refused, "mailToSend");
+        LeavingOutInstead(offers, refused);
         Assert.Contains("a mail moved out of the Outbox is never sent", refused.Message, StringComparison.Ordinal);
         Assert.Contains(
-            holdsMailToSend == true ? "'Drafts' of 'alice@example.com' holds mail that is still to be sent" : "Outlook did not say which folders of 'alice@example.com' are Drafts and the Outbox",
+            holdsMailToSend == true ? "'Drafts/Offers' of 'alice@example.com' holds mail that is still to be sent" : "Outlook did not say which folders of 'alice@example.com' are Drafts and the Outbox",
             refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A search answers over Drafts and names no repair for it. Asked for all the same, the repair finds the mail and leaves it.</summary>
+    [Fact]
+    public void DraftsItself_IsNotRepairedEither_ThoughNoSearchRefusesForIt()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 2);
+        drafts.HoldsMailToSend = true;
+        world.Put(drafts, "Offer for Bob", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        Assert.Empty(service.Search(Request()).Hits);
+        Assert.Equal("behind", NotMoved(service, Move(drafts, words: Words)).Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        NothingHappened(world, drafts, NotMoved(service, Move(drafts, words: Words)), "mailToSend");
     }
 
     [Fact]
@@ -295,7 +378,7 @@ public sealed class MoveUnreadableMailTests
     public void AMailOutlookDoesNotMove_IsNamedWithTheReason_AndTheOthersAreMoved()
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two", "Three");
-        world.MoveRefused = mail => mail.Subject == "Two" ? "NotAMailItem" : null;
+        world.MoveRefused = mail => mail.Subject == "Two" ? "RootFolderUnavailable" : null;
         using MailService service = Refusing(world);
 
         SearchFixOutcome partly = service.FixSearch(Move(inbox, words: Words));
@@ -306,7 +389,8 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal(new[] { "One", "Three" }, InOutlook(Aside(inbox)).Order());
         SearchFixMovedMail stayed = Assert.Single(partly.Moved!, m => m.Error != null);
         Mail two = inbox.InOutlook.Single(m => m.Subject == "Two");
-        Assert.Equal((two.EntryId, "Two", inbox.Id, "Only mail items can be moved by this tool."), (stayed.Id, stayed.Subject, stayed.FromFolderId, stayed.Error));
+        Assert.Equal((two.EntryId, "Two", inbox.Id), (stayed.Id, stayed.Subject, stayed.FromFolderId));
+        Assert.StartsWith("The item's store root could not be opened", stayed.Error, StringComparison.Ordinal);
         Assert.All(partly.Moved!.Where(m => m.Error == null), m => Assert.Contains(m.Id, Aside(inbox).InOutlook.Select(i => i.EntryId)));
     }
 
@@ -346,14 +430,15 @@ public sealed class MoveUnreadableMailTests
     public void WhenOutlookMovesNone_ItIsARefusal_ThatNamesTheEmptyFolderAndWhatElseCanBeDone()
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two");
-        world.MoveRefused = _ => "NotAMailItem";
+        world.MoveRefused = _ => "RootFolderUnavailable";
         using MailService service = Refusing(world);
 
         SearchFixRefusedException refused = NotMoved(service, Move(inbox, words: Words));
 
         Assert.Equal(("nothingMoved", 2), (refused.Reason, world.Times("move")));
         Assert.StartsWith(
-            "Nothing was moved. No mail could be moved out of 'Inbox' of 'alice@example.com'. Only mail items can be moved by this tool. The folder 'Not searchable' was made and is empty.",
+            "Nothing was moved. No mail could be moved out of 'Inbox' of 'alice@example.com'. The item's store root could not be opened; retry when Outlook is responsive "
+            + "(see outlook_health). The folder 'Not searchable' was made and is empty. The user can also do it in Outlook: drag them to 'Not searchable'",
             refused.Message, StringComparison.Ordinal);
         LeavingOutInstead(inbox, refused);
         Assert.Empty(Aside(inbox).InOutlook);

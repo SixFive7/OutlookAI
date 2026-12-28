@@ -25,7 +25,7 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Raw access to the sections of the default Outlook profile - the T1 seam for
+    /// Raw access to the sections of one Outlook profile - the T1 seam for
     /// <see cref="AccountOfflinePeriodWriter"/>. <see cref="LiveProfileSectionRegistry"/> is the real one.
     /// </summary>
     public interface IProfileSectionRegistry
@@ -39,61 +39,45 @@ namespace OutlookAI.Core.Services
 
     /// <summary>
     /// The live registry: every subkey of
-    /// HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;default profile&gt; (every
-    /// profile's, when no <c>DefaultProfile</c> is recorded - the rule <see cref="LiveProfileAccountRegistry"/>
-    /// reads by). Loads only what <see cref="AccountOfflinePeriodWriter"/> decides by: the two period
-    /// values and the PT_UNICODE values an address can be in.
+    /// HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;the profile&gt;, which its maker names: the
+    /// one Outlook runs with, and not the default one, because Outlook can be started with another. Loads only what
+    /// <see cref="AccountOfflinePeriodWriter"/> decides by: the two period values and the PT_UNICODE values an address
+    /// can be in.
     /// </summary>
     public sealed class LiveProfileSectionRegistry : IProfileSectionRegistry
     {
+        private readonly string _profile;
+
+        /// <summary>The sections of the profile with this name.</summary>
+        public LiveProfileSectionRegistry(string profile)
+        {
+            _profile = string.IsNullOrWhiteSpace(profile) ? throw new ArgumentNullException(nameof(profile)) : profile;
+        }
+
         /// <inheritdoc />
         public IReadOnlyList<ProfileSection> ReadSections()
         {
             List<ProfileSection> sections = new List<ProfileSection>();
-            string outlookRoot = OutlookProfileRegistry.OutlookRootKeyPath;
-            using RegistryKey? outlook = Registry.CurrentUser.OpenSubKey(outlookRoot);
-            if (outlook == null)
+            string profilePath = OutlookProfileRegistry.OutlookRootKeyPath + "\\" + OutlookProfileRegistry.ProfilesSubKeyName + "\\" + _profile;
+            using RegistryKey? profile = Registry.CurrentUser.OpenSubKey(profilePath);
+            foreach (string sectionName in profile?.GetSubKeyNames() ?? Array.Empty<string>())
             {
-                return sections;
-            }
-
-            string? defaultProfile = outlook.GetValue("DefaultProfile") as string;
-            using RegistryKey? profiles = outlook.OpenSubKey(OutlookProfileRegistry.ProfilesSubKeyName);
-            if (profiles == null)
-            {
-                return sections;
-            }
-
-            IEnumerable<string> profileNames = defaultProfile != null ? new[] { defaultProfile } : profiles.GetSubKeyNames();
-            foreach (string profileName in profileNames)
-            {
-                using RegistryKey? profile = profiles.OpenSubKey(profileName);
-                if (profile == null)
+                using RegistryKey? section = profile!.OpenSubKey(sectionName);
+                if (section == null)
                 {
                     continue;
                 }
 
-                foreach (string sectionName in profile.GetSubKeyNames())
+                Dictionary<string, object?> values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach (string valueName in section.GetValueNames())
                 {
-                    using RegistryKey? section = profile.OpenSubKey(sectionName);
-                    if (section == null)
+                    if (AccountOfflinePeriodWriter.IsValueRead(valueName))
                     {
-                        continue;
+                        values[valueName] = section.GetValue(valueName);
                     }
-
-                    Dictionary<string, object?> values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-                    foreach (string valueName in section.GetValueNames())
-                    {
-                        if (AccountOfflinePeriodWriter.IsValueRead(valueName))
-                        {
-                            values[valueName] = section.GetValue(valueName);
-                        }
-                    }
-
-                    sections.Add(new ProfileSection(
-                        outlookRoot + "\\" + OutlookProfileRegistry.ProfilesSubKeyName + "\\" + profileName + "\\" + sectionName,
-                        values));
                 }
+
+                sections.Add(new ProfileSection(profilePath + "\\" + sectionName, values));
             }
 
             return sections;

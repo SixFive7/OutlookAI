@@ -6355,7 +6355,7 @@ namespace OutlookAI.Core.Services
             }
 
             int? wsearchStart = HealthReporting.TryReadWSearchStartValue();
-            bool? indexerRunning = HealthReporting.TryIsProcessRunning("SearchIndexer");
+            bool? indexerRunning = HealthReporting.TryIsProcessRunning(LiveWindowsSearch.IndexerProcessName);
             if (wsearchStart == 4)
             {
                 problems.Add("The Windows Search service (WSearch) is disabled - the index cannot advance.");
