@@ -310,6 +310,36 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-28, later that afternoon - questions 275 to 277, 282 and 283: held back once in place of a hard refusal, and the go for the history
+
+**The maintainer's words, 15:43:** *"275 a refusal with the reason and an instruction to ask again within one minute to get data up to the
+last contact moment with the sentence in front. This refuse once with refuse reason but continue on a second ask if you are sure with
+extra explanations of the limitations pattern is used in browserai as well. Talk to that chat for more information on it. What do you
+think? / 276 \* - if there are problems that would result in a refusal have it researched for root causes and report back to me. We need
+to determine if this is an issue with my data that needs fixing that can be considered very weird and unlikely (I am a power user after
+all), or that this is a case that could happen to more users easily that warrents either a relaxation of the refusal rules or better
+tools offered for fixing it. / 277\* also ster the agent to double check why it was removed and ask the user if need be. sending already
+asks the ai to ask the user or check itself if there it is really allowed to send autonomously. the goal is to steer the ai not hard
+block it. if a user ask the ai to work autonomously or if the user has already given permission (or some other scenario I cannot think
+where the ai judges) the ai should be able to proceed. It should jsut be instructed to at least think about it. Maybe the same refuse
+once pattern for sends is also acceptable here? Waht do you think? / 282 I will just wait until we have a new release. But I want to
+solve all major and minor points and have a fully clean todo list before we take the effort of running a release. So lets get to that
+pixel perfect spot asap by doing parallel work. / 283 \*"*
+
+- **Held back once (275 and 277).** BrowserAI's pattern, taken over from its chat and its code: the refusal says that the call is valid, what
+  was not done and why, and that the same call sent again goes through. There is no flag and no code to pass, and what was told is remembered
+  in the running mail server, so per chat.
+- **A search while Outlook has no connection: 275.** Held back once with the time up to which the PC holds the mail, and then answered from what is
+  on the PC, with that sentence in front. Whether it is held back once per loss of connection or once per search, with his minute, is put to him
+  as question 284.
+- **Sending a draft that lies in Deleted Items: 277 (a), softened as he says.** The preview says that the draft was thrown away, by whom and when
+  where OutlookAI's own log knows, and asks the AI to find out why and to tell the user. A send on words given beforehand is held back once with the
+  same facts, and the same call again sends. An ordinary send stays as it is: the preview is a second call already.
+- **276 (a): one look at his own mailboxes**, reading only, with the root cause of everything that would be refused.
+- **282 (c):** his PC stays on 3.1.0.325 until the release.
+- **283 (a): the go for the rewrite of the history (Q191).** When all open work has landed, before the long round of tests: rewrite, check that no
+  commit is lost and nothing personal is found, and only then replace the public history. When a check fails, stop and ask him.
+
 ### 2026-12-28, afternoon - questions 271 to 274 and 278 to 281: contacts, one release when everything is in, and two clean-ups
 
 **The maintainer's words, 15:03:** *"280b - but: A lot of times you run for a long time to run all the test and when all is good

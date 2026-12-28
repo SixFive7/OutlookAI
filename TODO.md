@@ -76,7 +76,7 @@
   checkout. When every open branch has landed or been dropped: look at the local branches whose work is not on master
   (`q99-name-encoding-followup`, `stream/k2-*`, `measure/r2c-230-no-pointer-park`), because new clones will not have
   them; rehearse once more on that day's history and private list, and replace the one account SID of unknown origin
-  too; then, on his word, push master and the moved tags as updates of the same names, and make every clone and
+  too; then, on his word of 2026-12-28 (question 283 (a)), push master and the moved tags as updates of the same names, and make every clone and
   worktree again.
   After it: GitHub's API still names the newest release; a second request to GitHub Support names the replaced
   commits; the old Actions runs go and the workflow "Dependabot Updates" is switched off; and one commit repoints the
