@@ -567,12 +567,7 @@ function Invoke-SourceConstantCollector([pscustomobject] $metric) {
 # Reads the shape both `dotnet test` and a .trx use. Asserts it found what it was looking for
 # rather than defaulting to zero, because "0 failed" from a log that was never parsed is the
 # most reassuring wrong answer available.
-function Read-TestLog([string] $path) {
-    if (-not (Test-Path -LiteralPath $path)) {
-        throw "-TestLog '$path' does not exist."
-    }
-    $text = Get-Content -LiteralPath $path -Raw
-
+function Read-TestSummary([string] $text, [string] $path) {
     $summary = [regex]::Match($text,
         'Failed:\s*(?<failed>\d+),\s*Passed:\s*(?<passed>\d+),\s*Skipped:\s*(?<skipped>\d+),\s*Total:\s*(?<total>\d+),\s*Duration:\s*(?<dur>[0-9.]+)\s*(?<unit>ms|s|m)\b')
     if (-not $summary.Success) {
@@ -594,6 +589,38 @@ function Read-TestLog([string] $path) {
         Total      = [double]$summary.Groups['total'].Value
         DurationMs = $durationMs
     }
+}
+
+# The logs of one suite. The build VM runs the whole suite as two test runs side by side (2026-12-28,
+# Testbed/guest/Invoke-BuildVmRun.ps1's Get-SuiteHalves), test.out.txt and test-t3.out.txt: one of them
+# alone would say "0 failed" over a failure in the other. So test.out.txt brings whatever test-*.out.txt
+# lies beside it. Pure, on names.
+function Get-TestLogNames([string] $leaf, [string[]] $beside) {
+    if ($leaf -ne 'test.out.txt') { return @($leaf) }
+    return @($leaf) + @($beside | Where-Object { $_ -like 'test-*.out.txt' } | Sort-Object)
+}
+
+# Test runs that went side by side, as the one suite they are: every count added, the longest one's time.
+function Join-TestSummaries([object[]] $parts) {
+    $all = @{ Failed = 0.0; Passed = 0.0; Skipped = 0.0; Total = 0.0; DurationMs = 0.0 }
+    foreach ($part in $parts) {
+        foreach ($field in @('Failed', 'Passed', 'Skipped', 'Total')) { $all[$field] += $part[$field] }
+        $all.DurationMs = [Math]::Max($all.DurationMs, $part.DurationMs)
+    }
+    return $all
+}
+
+function Read-TestLog([string] $path) {
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "-TestLog '$path' does not exist."
+    }
+    $file = Get-Item -LiteralPath $path
+    $parts = @()
+    foreach ($name in @(Get-TestLogNames $file.Name @(Get-ChildItem -LiteralPath $file.DirectoryName -File | ForEach-Object { $_.Name }))) {
+        $part = Join-Path $file.DirectoryName $name
+        $parts += Read-TestSummary (Get-Content -LiteralPath $part -Raw) $part
+    }
+    return (Join-TestSummaries $parts)
 }
 
 function Invoke-PinnedConstantsCollector {
@@ -980,6 +1007,22 @@ function Invoke-SelfTest {
                 $null = $problems.Add("Docs/measurement-gate.md documents '$id', which the catalogue does not gate")
             }
         }
+    }
+    $checked++
+
+    # The suite's numbers are the whole suite's, whichever of its logs is named (2026-12-28).
+    $half = "Passed!  - Failed:     0, Passed:  5330, Skipped:     0, Total:  5330, Duration: 3 m 2 s - x.dll (net11.0)"
+    $other = "Failed!  - Failed:     1, Passed:   191, Skipped:     1, Total:   193, Duration: 1 m 50 s - x.dll (net11.0)"
+    $suite = Join-TestSummaries @((Read-TestSummary $half 'a'), (Read-TestSummary $other 'b'))
+    $read = '{0}|{1}|{2}|{3}|{4}' -f $suite.Failed, $suite.Passed, $suite.Skipped, $suite.Total, $suite.DurationMs
+    if ($read -ne '1|5521|1|5523|180000') { $null = $problems.Add("two halves of a suite read as '$read', not as the one suite they are") }
+    $names = (Get-TestLogNames 'test.out.txt' @('zone-test.out.txt', 'test.out.txt', 'test.err.txt', 'test-t3.out.txt')) -join '|'
+    if ($names -ne 'test.out.txt|test-t3.out.txt') { $null = $problems.Add("a build VM run's test logs are taken to be '$names'") }
+    $names = (Get-TestLogNames 'my.log' @('test-t3.out.txt', 'my.log')) -join '|'
+    if ($names -ne 'my.log') { $null = $problems.Add("another log is read with files that are not its own: '$names'") }
+    $guestText = Get-Content -LiteralPath (Join-Path $RepoRoot 'Testbed/guest/Invoke-BuildVmRun.ps1') -Raw
+    foreach ($name in @("Name = 'test';", "Name = 'test-t3';")) {
+        if (-not $guestText.Contains($name)) { $null = $problems.Add("Testbed/guest/Invoke-BuildVmRun.ps1 no longer names a half of the suite with `"$name`": the gate would read a part of it") }
     }
     $checked++
 

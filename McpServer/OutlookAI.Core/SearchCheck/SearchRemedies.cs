@@ -122,7 +122,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.OutlookNotRestarted:
                     return new SearchRemedy("outlookNotRestarted", null, LeavingOut.Never);
                 case MailboxObstacle.SyncedWithItsServer:
-                    return new SearchRemedy("syncedWithItsServer", null, LeavingOut.AtOnce);
+                    return new SearchRemedy("syncedWithItsServer", null, LeavingOut.Never);
                 case MailboxObstacle.NoMailHereYet:
                     return new SearchRemedy("noMailHereYet", null, LeavingOut.AtOnce);
                 case MailboxObstacle.HeadersOnly:

@@ -258,8 +258,9 @@ possible. And as a rule no code duplicated."* So share code instead of copying i
 something, look for it, and use what is there. Logic that both the add-in and the MCP server use
 belongs in `McpServer/OutlookAI.Core`, which the add-in references through its net48 build, behind
 a small interface - this ends the "Phase-6 no-coupling choice" that kept the add-in apart from
-Core. The copies that exist today are folded together by the refactor in `TODO.md`, in the stages
-and the ways Q163 to Q171 decided on 2026-11-18.
+Core. The refactor of November and December 2026 folded the copies that existed, in the ways Q163 to
+Q171 decided; `TODO.md` names the few left, and `McpServer/README.md`, "What stays written twice, and
+why", the ones kept on purpose.
 
 **The add-in may use one part of Core, the namespace `OutlookAI.Core.AddIn`**
 (`McpServer/OutlookAI.Core/AddIn/`; Q164 (a)). Logic only the add-in runs moves there too (Q163 (a)),
@@ -290,8 +291,9 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
 - **The exit code is the verdict:** 0 pass; 1 a test or self-test failed - in the suite or the zone
   pass - the suite hung, or the filter selected nothing; 2 the revision does not build; 3 not
   tested (the VM, the lock, a time limit); 4 refused. Results land in `.work\build-vm-runs\<run>\`
-  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx`,
-  `vm\trx\zone.trx` and every log.
+  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx` - and
+  `vm\trx\t3\suite-t3.trx`, the other half of the whole suite, which runs beside it since
+  2026-12-28 - `vm\trx\zone.trx` and every log.
 - **One run per VM, and the build VM is a pool** (2026-11-17): `OutlookAI-Build`, `OutlookAI-Build2`
   and `OutlookAI-Build3` - copies of one machine, `Testbed/host/TestbedPool.ps1` - and a run takes
   whichever is free; callers queue only while all are busy - first come first served, in a queue of
@@ -615,4 +617,4 @@ live run, on every VM.
 6. **Signatures are user data.** Tests may only create/update/delete signatures prefixed `OutlookAI-McpTest-`; the `SignatureDirectorySnapshot` guard (SHA-256 before/after) must run and the suite must leave the user's real signatures bit-identical. `manage_signature` tests restore any registry defaults they touch.
 7. **Outlook lifecycle:** never `taskkill` OUTLOOK.EXE. Graceful `Application.Quit()` only when no unsent compose windows are open and the Outbox is empty — and release COM references BEFORE quitting (quitting while refs are held zombifies the process). Prefer leaving Outlook headless.
 8. **Run live tests only via the suite**, and only as `Testbed/README.md` sections 4c and 4e describe: on a test guest or the Exchange VM, through `guest/Register-InteractiveTask.ps1`, with the per-run opt-in they give - and never on the maintainer's workstation (section 4d). Every live test refuses to start without that opt-in (decided 2026-09-24): an accidental name filter once selected live tests, and in a checkout holding a real settings file it would have run them. **Never set the opt-in on the maintainer's workstation** - see the paragraphs above these rules. The suite's fixtures enforce the snapshots, allowlists, tripwire and zero-artifact sweeps. Never perform mailbox operations outside it during testing.
-9. If a gitignored `v3.MD` exists at the repo root, read its §0 safety envelope before any live-test or mailbox-touching work — it is the authoritative, more detailed contract.
+9. **A picture of the screen shows only test data** - on a test guest, and never another mailbox's folders, list or search results.

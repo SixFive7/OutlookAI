@@ -196,16 +196,25 @@ public sealed class SearchRefusalTextsTests
         Assert.DoesNotContain(CachedModeSettings.KeepAllMailSteps, refused.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AMailboxOfWhichNoMailIsHereYet_CanBeLeftOutAtOnce()
+    {
+        SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.NoMailHereYet, WindowsSearchCondition.Done)!;
+        Assert.Equal(("noMailHereYet", null, LeavingOut.AtOnce), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
+        SearchRefusedException refused = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(MailboxObstacle.NoMailHereYet, WindowsSearchCondition.Done));
+        Reads(refused, remedy);
+        Assert.Contains("comes in over minutes to hours", refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A search of it answers, held back once, so there is nothing to leave it out for.</summary>
     [Theory]
-    [InlineData(MailboxObstacle.SyncedWithItsServer, "syncedWithItsServer", "OutlookAI cannot read that setting")]
-    [InlineData(MailboxObstacle.NoMailHereYet, "noMailHereYet", "comes in over minutes to hours")]
-    public void AMailboxThatMayBeAPartOfWhatItsServerHolds_CanBeLeftOutAtOnce(MailboxObstacle obstacle, string reason, string says)
+    [InlineData(MailboxObstacle.NotConnected, "notConnected")]
+    [InlineData(MailboxObstacle.SyncedWithItsServer, "syncedWithItsServer")]
+    public void AMailboxOfWhichMailCanBeOnTheServerAlone_IsNotOfferedToBeLeftOut_AndNothingRepairsIt(MailboxObstacle obstacle, string reason)
     {
         SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, WindowsSearchCondition.Done)!;
-        Assert.Equal((reason, null, LeavingOut.AtOnce), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
-        SearchRefusedException refused = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Done));
-        Reads(refused, remedy);
-        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        Assert.True(MailboxReadiness.IsGap(obstacle));
+        Assert.Equal((reason, null, LeavingOut.Never), (remedy.Reason, remedy.Fix, remedy.LeavingOut));
     }
 
     [Theory]

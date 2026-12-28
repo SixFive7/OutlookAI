@@ -1495,77 +1495,130 @@ public static class LiveOutlookTestMailer
             throw new ArgumentException($"Only a mail that carries the {SubjectTag} tag is opened in the Outbox.", nameof(subject));
         }
 
-        return RunSta<(bool, string?, string?, string?)>(() =>
+        return InTheOutboxOf<(bool, string?, string?, string?)>(storeDisplayName, (ns, store, folder) =>
+        {
+            (string? refused, string? entryId, object? conversation) = RowInTheOutbox(folder, subject, OutlookComSession.WaitingMailConversation);
+            if (refused != null)
+            {
+                // Whether the mail is there, a list without the column says.
+                entryId = RowInTheOutbox(folder, subject).EntryId;
+            }
+
+            if (entryId == null)
+            {
+                return (false, refused, null, null);
+            }
+
+            dynamic? mail = null;
+            try
+            {
+                mail = ns.GetItemFromID(entryId, (string)store.StoreID);
+                return (true, refused, OutlookComSession.IdText(conversation), (string?)mail.ConversationID);
+            }
+            finally
+            {
+                Release((object?)mail);
+            }
+        });
+    }
+
+    /// <summary>
+    /// What Outlook answers a list of the store's Outbox with each of <paramref name="columns"/> by itself, and with all of them
+    /// together: whether it gives the row of the one mail with exactly <paramref name="subject"/>. Opens no mail. For a mail that
+    /// the product's list does not show: a column that Outlook refuses in this folder takes the whole list with it.
+    /// </summary>
+    public static IReadOnlyList<string> DescribeTheListOfTheOutbox(string storeDisplayName, string subject, IReadOnlyList<string> columns)
+    {
+        return InTheOutboxOf<IReadOnlyList<string>>(storeDisplayName, (_, _, folder) =>
+        {
+            List<string> said = new() { "the list alone: " + Said(RowInTheOutbox(folder, subject)) };
+            said.AddRange(columns.Select(column => column + ": " + Said(RowInTheOutbox(folder, subject, column))));
+            said.Add("all of them together: " + Said(RowInTheOutbox(folder, subject, columns.ToArray())));
+            return said;
+        });
+
+        static string Said((string? Refused, string? EntryId, object? Value) row) => row.Refused ?? (row.EntryId == null ? "the mail is not in it" : "the mail is in it");
+    }
+
+    /// <summary>
+    /// The row of the one mail with exactly this subject in a list of the folder with <paramref name="columns"/>: the failure where
+    /// Outlook refuses such a list or its rows, the mail's id, null where it is not in it, and what the last column gives.
+    /// </summary>
+    private static (string? Refused, string? EntryId, object? Value) RowInTheOutbox(object folder, string subject, params string[] columns)
+    {
+        dynamic? table = null;
+        dynamic? given = null;
+        try
+        {
+            table = ((dynamic)folder).GetTable();
+            given = table.Columns;
+            given.RemoveAll();
+            foreach (string column in new[] { "EntryID", "Subject" }.Concat(columns.Where(c => c is not ("EntryID" or "Subject"))))
+            {
+                Release((object?)given.Add(column));
+            }
+
+            while (!(bool)table.EndOfTable)
+            {
+                dynamic? row = null;
+                try
+                {
+                    row = table.GetNextRow();
+                    object?[] values = (object?[])row.GetValues();
+                    if (values[0] is string entryId && string.Equals(values[1] as string, subject, StringComparison.Ordinal))
+                    {
+                        return (null, entryId, values[^1]);
+                    }
+                }
+                finally
+                {
+                    Release((object?)row);
+                }
+            }
+
+            return (null, null, null);
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return ($"{ex.GetType().Name} 0x{ex.HResult:X8}", null, null);
+        }
+        finally
+        {
+            Release((object?)given);
+            Release((object?)table);
+        }
+    }
+
+    /// <summary>Hands the session, the store and its Outbox, never made by asking for it, to <paramref name="read"/>.</summary>
+    private static T InTheOutboxOf<T>(string storeDisplayName, Func<dynamic, dynamic, object, T> read)
+    {
+        return RunSta(() =>
         {
             const int Outbox = 4; // olFolderOutbox
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
             dynamic? stores = null;
             dynamic? store = null;
-            dynamic? folder = null;
-            dynamic? table = null;
-            dynamic? columns = null;
-            dynamic? mail = null;
+            object? folder = null;
             try
             {
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
                 store = FindStore(stores, storeDisplayName) ?? throw new InvalidOperationException("Store not found for the read of its Outbox.");
-                if (ResolveWithoutCreating((object)ns, (object)store, Outbox, out object? resolved, out _) != OutlookComSession.DefaultFolderResolution.Resolved)
+                if (ResolveWithoutCreating((object)ns, (object)store, Outbox, out folder, out _) != OutlookComSession.DefaultFolderResolution.Resolved)
                 {
                     throw new InvalidOperationException(DescribeUnprovenFolder(Outbox));
                 }
 
-                folder = resolved!;
-                table = folder.GetTable();
-                columns = table.Columns;
-                columns.RemoveAll();
-                Release((object?)columns.Add("EntryID"));
-                Release((object?)columns.Add("Subject"));
-                string? refused = null;
-                try
-                {
-                    Release((object?)columns.Add(OutlookComSession.WaitingMailConversation));
-                }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    refused = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
-                }
-
-                while (!(bool)table.EndOfTable)
-                {
-                    dynamic? row = null;
-                    try
-                    {
-                        row = table.GetNextRow();
-                        object?[] values = (object?[])row.GetValues();
-                        if (values[0] is not string entryId || !string.Equals(values[1] as string, subject, StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-
-                        string? inTheList = refused == null ? OutlookComSession.IdText(values[2]) : null;
-                        mail = ns.GetItemFromID(entryId, (string)store.StoreID);
-                        return (true, refused, inTheList, (string?)mail.ConversationID);
-                    }
-                    finally
-                    {
-                        Release(row);
-                    }
-                }
-
-                return (false, refused, null, null);
+                return read(ns, store, folder!);
             }
             finally
             {
-                Release(mail);
-                Release(columns);
-                Release(table);
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
+                Release((object?)store);
+                Release((object?)stores);
+                Release((object?)ns);
+                Release((object?)app);
             }
         });
     }
