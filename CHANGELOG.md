@@ -900,7 +900,8 @@ published under the MIT License and stay under it.
   the open window (question 264): two answers that were overtaken stay out of the draft, the third,
   during which the mail was only saved, goes in, and the draft then holds it and both typed lines.
   Stop in the second call leaves the draft with the typed line, and "Draft new email" sends a line
-  typed after the press and nothing of the draft it replaces.
+  typed after the press and nothing of the draft it replaces. All three passed on `OutlookAI-Indexed`
+  on 2026-12-28 with the add-in of `880a4db`, and no process was left 1.0 s after that Stop.
 
 - ✅ **A live run can set a signature policy before Outlook starts, and measure what Outlook inserts.**
   Outlook reads an administrator's signature policy, a default deployed in its general mail settings
