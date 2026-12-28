@@ -1090,9 +1090,9 @@ namespace OutlookAI.ComHost.Supervision
         /// that.
         /// </para>
         /// <para>
-        /// 2000 ms is a JUDGEMENT, not a measurement, and is the one number here without a
-        /// date beside it: timing that release needs a real Outlook, and the work that added
-        /// this had none. It is bounded on purpose, and the failure mode if it is too short
+        /// 2000 ms was a JUDGEMENT, checked against the product since: on 2026-10-03, on a test
+        /// guest, 26 servers whose client closed the connection were gone with their COM host
+        /// after 42 to 260 ms (Docs/magic-numbers.md). It is bounded on purpose, and the failure mode if it is too short
         /// is exactly today's behaviour - the child is killed and releases nothing - so a
         /// wrong value here cannot be worse than not having it. Against a WEDGED Outlook the
         /// child's dispose blocks forever (it waits on the STA with no timeout of its own),
