@@ -117,6 +117,23 @@ namespace OutlookAI.Core.Com
         /// <summary>Every store of a <c>Namespace.Stores</c> collection, as <see cref="Walk(IStoreList)"/>.</summary>
         public static IEnumerable<StoreSlot> Walk(object stores) => Walk(new ComStoreList(stores));
 
+        /// <summary>How many stores a <c>Namespace.Stores</c> collection holds: one short question, no store is opened.</summary>
+        public static int Count(object stores) => new ComStoreList(stores).Count;
+
+        /// <summary>The store at one position, the caller's to release; null when there is none there, or it will not open.</summary>
+        public static object? Open(object stores, int position)
+        {
+            ComStoreList list = new ComStoreList(stores);
+            try
+            {
+                return position >= 1 && position <= list.Count ? list.Item(position) : null;
+            }
+            catch (Exception ex) when (IsStoreOpenFailure(ex))
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// Whether a failed <c>Stores.Item(i)</c> is that store's alone - it would not open - rather than Outlook
         /// going away under the call. Pure.
