@@ -75,6 +75,8 @@ Three ways to use natural-language instructions:
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
 - **Edit selection only** — Highlight specific text in the email editor and give an instruction. Only the selected text is modified; everything else stays exactly as-is.
 
+**Draft new email**, **Edit current draft** and the quick actions also give the AI the mail's title. A new mail without one gets one, in the language of the mail. The title of a reply or a forward stays as Outlook made it, unless it is empty or you ask for another, and so does a title you typed yourself. After **Draft new email** the AI is not told the title it wrote for the old draft. The sidebar says when the AI wrote or changed the title, and which one was there before.
+
 The AI also reads and writes bold, italics, links, and bulleted and numbered lists, as Outlook's own formatting. Only what it changed is written: a line or word it leaves alone keeps its font, color and layout, which the AI does not see. A link it adds to an address that is neither in your draft nor in your request shows that address in the text.
 
 Pictures, tables, charts, equations and Office objects in your draft stay where they are: the AI reads the text of a table, sees where each of the others stands, and writes around them. It can take one out when you ask for that or when it no longer belongs in the mail; the sidebar then says what went. One press of Ctrl+Z takes back everything an edit did.

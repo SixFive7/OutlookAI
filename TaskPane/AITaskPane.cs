@@ -92,6 +92,12 @@ namespace OutlookAI.TaskPane
         /// Only the UI thread sets it.
         /// </summary>
         private DraftSession _session;
+
+        /// <summary>
+        /// The title the mail in this window opened with and those Claude gave it since, which tell a title the person
+        /// typed from both (question 285).
+        /// </summary>
+        private DraftTitleMemory _title;
         private bool _freshDraft;
         private bool _isProcessing;
 
@@ -136,10 +142,14 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool _checkInFlight;
 
-        public AITaskPane(Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
+        /// <param name="mail">The mail the window shows; the pane reads its title and does not keep it.</param>
+        /// <param name="inspector">The mail's own window; null for a reply in the reading pane.</param>
+        /// <param name="explorer">The window whose reading pane the reply is in; null for a mail in its own.</param>
+        public AITaskPane(object mail, Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
             _owningInspector = inspector;
             _owningExplorer = explorer;
+            _title = new DraftTitleMemory(TitleOf(mail));
             InitializeComponent();
             // Order matters twice over: the quick buttons ask _toolTip for their tip as they are
             // built, so SetupTooltips comes first, and ApplyTheme has to see the buttons that
@@ -317,7 +327,8 @@ namespace OutlookAI.TaskPane
                 MessageBox.Show(error, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        public void ResetForNewEmail()
+        /// <param name="mail">The mail the window shows now.</param>
+        public void ResetForNewEmail(object mail)
         {
             // The request belongs to the mail before this one.
             StopRequest();
@@ -330,6 +341,21 @@ namespace OutlookAI.TaskPane
             // Another mail: what the pane put in the last one says nothing about this one.
             _signatureRegionWhenPut = null;
             _signatureNamePut = null;
+            _title = new DraftTitleMemory(TitleOf(mail));
+        }
+
+        /// <summary>The title as the mail opens; none when Outlook does not give it, and what is there later is then the person's.</summary>
+        private static string TitleOf(object mail)
+        {
+            try
+            {
+                return MailTitle.Read(mail);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                Debug.WriteLine("The title as the mail opened: " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>
@@ -1165,7 +1191,26 @@ namespace OutlookAI.TaskPane
                 ComposeDocument.ReadSignatureText(doc),
                 ComposeDocument.ReadThreadText(doc),
                 selection?.Text,
-                filesFor == null ? null : ReadDraftFiles(doc, filesFor));
+                filesFor == null ? null : ReadDraftFiles(doc, filesFor),
+                selection == null ? WithTheMail(item => _title.Read(MailTitle.Read(item, MailWindow))) : null);
+        }
+
+        /// <summary>The window the mail is in: its own, or Outlook's main one for a reply in the reading pane. Zero when Outlook does not say.</summary>
+        private IntPtr MailWindow => NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+
+        /// <summary>What <paramref name="read"/> has of the mail in this window; null when there is none.</summary>
+        private T WithTheMail<T>(Func<object, T> read) where T : class
+        {
+            object item = null;
+            try
+            {
+                item = GetCurrentMailItem();
+                return item == null ? null : read(item);
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(item);
+            }
         }
 
         private IReadOnlyList<DraftSource> ReadDraftFiles(object doc, DraftSession session)
@@ -1215,7 +1260,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool MailIsFree()
         {
-            IntPtr window = NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+            IntPtr window = MailWindow;
             return window == IntPtr.Zero || NativeWindows.IsWindowEnabled(window);
         }
 
@@ -1544,6 +1589,8 @@ namespace OutlookAI.TaskPane
         /// place of all that was there when its button was pressed. The answer's bold, italics, links and
         /// lists become Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph
         /// a line, as the pane has always written; the MCP server writes soft line breaks instead.
+        /// The title the answer names goes in after the text (<see cref="DraftTitleMemory.Put"/>), and an answer that
+        /// is a title alone leaves the text as it is.
         /// </summary>
         private bool WriteAnswerToDocument(
             string answer, object doc, string request, DraftRound round, DraftSelection selection, out string done)
@@ -1554,6 +1601,18 @@ namespace OutlookAI.TaskPane
                 DraftAnswer read = round.StartsOver
                     ? DraftAnswer.ReadNew(answer, sent: round.Draft.Text, request)
                     : DraftAnswer.Read(answer, sent: round.Draft.Selected ?? round.Draft.Text, request);
+                if (read.IsTitleAlone)
+                {
+                    if (round.StartsOver)
+                    {
+                        ShowStatus("The AI wrote a title and no text. Your draft is as it was; try again.", true);
+                        return false;
+                    }
+
+                    done = read.Done(DraftWriteReport.TextStays, PutTitle(round.Draft.Title, read.Title));
+                    return true;
+                }
+
                 DebugLog("WriteDraft BEFORE", doc);
                 DraftWriteReport report;
                 var written = selection != null
@@ -1563,7 +1622,7 @@ namespace OutlookAI.TaskPane
                 DebugLog("WriteDraft AFTER", doc);
                 if (written.Item1)
                 {
-                    done = read.Done(report);
+                    done = read.Done(report, PutTitle(round.Draft.Title, read.Title));
                     return true;
                 }
 
@@ -1579,6 +1638,14 @@ namespace OutlookAI.TaskPane
             }
         }
 
+        /// <summary>
+        /// Gives the mail the title <paramref name="named"/> in an answer to a request that was given
+        /// <paramref name="given"/>, and returns what the pane says of it; null when the title stays, and for a request about
+        /// a selection, which is given none.
+        /// </summary>
+        private string PutTitle(DraftTitle given, string named) =>
+            given == null ? null : WithTheMail(item => _title.Put(item, given, named, MailWindow));
+
         // === UI helpers ===
 
         /// <summary>
@@ -1590,7 +1657,7 @@ namespace OutlookAI.TaskPane
         private void SetupTooltips()
         {
             _toolTip = new ToolTip();
-            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nIt replaces the draft. When there is something in it, you are asked to press again.");
+            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction, with a title when it has none.\nIt replaces the draft. When there is something in it, you are asked to press again.");
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");

@@ -30,6 +30,14 @@ namespace OutlookAI.Core.AddIn
             return (string?)((dynamic)item).Subject ?? "";
         }
 
+        /// <summary>The mail's title, as the person has it in the box when they are typing it.</summary>
+        /// <param name="item">The MailItem.</param>
+        /// <param name="window">The mail's window; see <see cref="NativeWindows.TitleBeingTyped"/>.</param>
+        public static string Read(object item, IntPtr window)
+        {
+            return NativeWindows.TitleBeingTyped(window) ?? Read(item);
+        }
+
         /// <summary>Gives the mail another title, and leaves a reply or a forward in its thread.</summary>
         /// <param name="item">The MailItem.</param>
         /// <param name="title">The title.</param>

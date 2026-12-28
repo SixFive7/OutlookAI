@@ -125,6 +125,20 @@ published under the MIT License and stay under it.
   words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
   `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
+- ✨ **Claude writes the title of a new mail, and keeps that of a reply or a forward as it is.**
+  The wish "Add email title to the AI for new emails" (GitHub issue 1), built as the maintainer
+  decided in question 285, 2026-12-28. Until now Claude never saw a mail's title, so a new mail it
+  drafted went without one. "Draft new email", "Edit current draft" and the quick buttons now tell
+  it the title the mail had when its window opened, which on a reply or a forward is the one Outlook
+  made. Claude leaves that one alone unless it is empty or you ask for another, and gives a new mail
+  a short one in the language of the mail. An edit is also told the title that is there now. A new
+  draft is not told the one Claude wrote for the old draft, no more than the old draft itself; when
+  its answer names no new title, the mail gets the one it opened with again. A title you typed
+  yourself is yours: both buttons tell Claude so, and it stays unless you ask for another. Changing it
+  while Claude works counts like a change in the text. The pane's status line says when the title was
+  written or changed, with the one that was there before. "Edit selection only" does not touch the
+  title. A reply or a forward with another title stays in its conversation.
+
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
   version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
@@ -3217,6 +3231,14 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
+  Every mail also holds the name of its conversation. By Microsoft's description of the format it goes
+  out in a header called `Thread-Topic`, which the reader's mail program can show and sort by. When `update_draft` changed the title of a
+  mail that begins a conversation, it put that name back, so a draft called "Complaint" that became
+  "Question about my order" still said "Complaint" to whoever got it. A new mail now gets the new title
+  there too. A reply or a forward keeps the name and the place of the conversation it answers in, as
+  before. Read from an Outlook draft on a test machine, before and after, on 2026-12-28.
 
 - 🐛 **A link with `&` in its address works in a mail an assistant drafts as HTML.**
   HTML writes that sign as `&amp;`, and OutlookAI wrote it a second time: `?a=1&amp;b=2` in `body_html`

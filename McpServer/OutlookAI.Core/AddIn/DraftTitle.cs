@@ -174,13 +174,14 @@ namespace OutlookAI.Core.AddIn
         /// <param name="item">The MailItem.</param>
         /// <param name="given">The title as Claude was given it for that answer.</param>
         /// <param name="named">The title the answer names; null for none.</param>
+        /// <param name="window">The mail's window, in whose title box the person may be typing.</param>
         /// <returns>What the pane has to say of it; null when the title stays.</returns>
-        public string? Put(object item, DraftTitle given, string? named)
+        public string? Put(object item, DraftTitle given, string? named, IntPtr window = default)
         {
             string? next = null;
             try
             {
-                string there = MailTitle.Read(item);
+                string there = MailTitle.Read(item, window);
                 next = given.After(named, there);
                 if (next == null)
                     return null;
