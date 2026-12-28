@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using OutlookAI.Core.IndexSearch;
 using Xunit;
 
@@ -202,6 +203,24 @@ public sealed class WsSqlBuilderTests
         query.WordLanguage = 1033;
         asked = languages == 1 ? In(1033, condition) : "(" + In(1033, condition) + " OR " + condition + ")";
         Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+    }
+
+    /// <summary>The index is asked for the other forms of a word, piece by piece, and never of one in quotes or with a digit.</summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("invoices", "invoices")]
+    [InlineData("invoices*", "invoices")]
+    [InlineData("O'Brien", "O|Brien")]
+    [InlineData("factuur-2026", "factuur")]
+    [InlineData("part_number", "")]
+    [InlineData("\"annual report\"", "")]
+    public void Build_AWordOfLetters_IsAskedInItsOtherForms(string typed, string formsOf)
+    {
+        var query = BaseQuery();
+        query.Words = Words(typed);
+
+        IEnumerable<string> asked = Regex.Matches(WsSqlBuilder.Build(query), "FORMSOF\\(INFLECTIONAL,\"([^\"]*)\"\\)").Select(one => one.Groups[1].Value);
+        Assert.Equal(formsOf, string.Join("|", asked.Distinct()));
     }
 
     [Fact]

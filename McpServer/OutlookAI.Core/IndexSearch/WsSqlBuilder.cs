@@ -32,7 +32,7 @@ namespace OutlookAI.Core.IndexSearch
     /// depends on the language is asked in more than one (<see cref="LanguagesOf"/>).</item>
     /// <item>A word of letters outside quotes is asked with its other forms, <c>"invoices*" OR
     /// FORMSOF(INFLECTIONAL,"invoices")</c>, in one CONTAINS: what Outlook's box asks with an English or a Dutch keyboard,
-    /// and how it finds a mail with <c>invoice</c>.</item>
+    /// and how it finds a mail with <c>invoice</c>. <see cref="OtherForms"/> is the one place that asks so.</item>
     /// <item>How deep the conditions lie is counted (<see cref="MaxDepth"/>): past what Windows takes it answers
     /// "Catastrophic failure", which tells nobody to search for fewer words.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
@@ -687,7 +687,7 @@ namespace OutlookAI.Core.IndexSearch
         private static IEnumerable<int?> LanguagesOf(SearchWord word, int language, bool withForms)
         {
             yield return language;
-            if (word.HoldsDigitOrMark || (withForms && word.FormsOf.Any(piece => piece != null)))
+            if (word.HoldsDigitOrMark || (withForms && word.Pieces.Any(piece => OtherForms(word, piece) != null)))
             {
                 yield return null;
             }
@@ -696,6 +696,19 @@ namespace OutlookAI.Core.IndexSearch
             {
                 yield return SearchLanguage.English;
             }
+        }
+
+        /// <summary>
+        /// What asks for a mail with another form of <paramref name="piece"/> as well, as in the box, or null where there is none:
+        /// in quotes, and for a piece with a digit or an underscore. Only the index knows them: a mail read through Outlook is found
+        /// by the beginning of its words alone. This is the one place for it: null for every piece leaves <c>"piece*"</c>, asked in
+        /// the system's language alone, and a mail with only <c>invoice</c> is then not found by <c>invoices</c>.
+        /// </summary>
+        internal static string? OtherForms(SearchWord word, string piece)
+        {
+            return word.IsPhrase || piece.Any(SearchWord.IsDigitOrUnderscore)
+                ? null
+                : "FORMSOF(INFLECTIONAL,\"" + EscapeSqlLiteral(piece) + "\")";
         }
 
         /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
@@ -710,7 +723,7 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         private static Condition BuildWord(SearchWord word, IReadOnlyList<string> columns, int? language)
         {
-            Condition pieces = Condition.Every(word.AllOf.Select((asked, i) => Contains(columns, asked, language, word.FormsOf[i])).ToList());
+            Condition pieces = Condition.Every(word.AllOf.Select((asked, i) => Contains(columns, asked, language, OtherForms(word, word.Pieces[i]))).ToList());
             return word.OrInOnePiece == null ? pieces : Condition.Either(new[] { pieces, Contains(columns, word.OrInOnePiece, language) });
         }
 
@@ -737,14 +750,14 @@ namespace OutlookAI.Core.IndexSearch
             return Condition.Either(new[] { whole, Condition.Every(word.AllOf.Select(piece => Contains(names, piece, language)).ToList()) });
         }
 
-        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language, string? formsOf = null)
+        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language, string? orForms = null)
         {
             string value = ", '\"" + EscapeSqlLiteral(asked) + "\""
-                + (formsOf == null ? string.Empty : " OR FORMSOF(INFLECTIONAL,\"" + EscapeSqlLiteral(formsOf) + "\")") + "'"
+                + (orForms == null ? string.Empty : " OR " + orForms) + "'"
                 + (language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture)) + ")";
 
             // An OR inside a CONTAINS is taken for one outside it: nothing measured says that Windows counts it less.
-            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value, formsOf == null ? 1 : 2)).ToList());
+            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value, orForms == null ? 1 : 2)).ToList());
         }
 
         /// <summary>
