@@ -707,12 +707,13 @@ public sealed class LiveContactMeasurementTests
                 using ComScope com = new();
                 ((dynamic)i).RemoveMember(com.Keep(((dynamic)i).GetMember(1)));
             }),
-            ("one that is not in it was removed", i => _ = Refusable(() =>
+            ("the group got another name", i => LiveContacts.SetProperty(i, ContactFields.GroupName, "Andere voorbeelden")));
+        Step("one removed that is not in it", seen => seen["answer"] =
+            contacts.Unsaved(Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "anna@example.com")), i => Refusable(() =>
             {
                 Remove(i, "nobody@example.com");
-                return null;
-            })),
-            ("the group got another name", i => LiveContacts.SetProperty(i, ContactFields.GroupName, "Andere voorbeelden")));
+                return "taken";
+            })));
         Stages(
             contacts,
             "members added together",
