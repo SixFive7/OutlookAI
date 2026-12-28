@@ -179,6 +179,7 @@ public sealed class LiveOutlookHandleGrowthTests
         // Once, unmeasured, as in the plain leg: what Outlook and the add-in load the first time.
         OnDraft(client, replies[0], store, DraftStep.Show, 0);
         ProcessHandleReading first = Settled(pid);
+        IReadOnlyDictionary<string, int> windows = ProcessHandleCensus.WindowsByClass(pid);
         _windowsWithThePane = 0;
         for (int part = 1; part <= 10; part++)
         {
@@ -188,11 +189,27 @@ public sealed class LiveOutlookHandleGrowthTests
 
         Run.Log("handles, " + Leg + ": the add-in's pane stood in " + _windowsWithThePane.ToString(CultureInfo.InvariantCulture) + " of the 200 windows");
         Reading(Leg, "after the 200", first, pid);
+        WindowsLeft(Leg, "after the 200", windows, pid);
         foreach ((int wait, int idle) in new[] { (1, 1), (4, 5), (5, 10) })
         {
             Thread.Sleep(TimeSpan.FromMinutes(wait));
             Reading(Leg, "after " + idle.ToString(CultureInfo.InvariantCulture) + " idle minute(s)", first, pid);
         }
+
+        WindowsLeft(Leg, "after 10 idle minutes", windows, pid);
+    }
+
+    /// <summary>Which windows Outlook has more or fewer of than <paramref name="before"/>, by class.</summary>
+    private void WindowsLeft(string leg, string name, IReadOnlyDictionary<string, int> before, int pid)
+    {
+        IReadOnlyDictionary<string, int> now = ProcessHandleCensus.WindowsByClass(pid);
+        IEnumerable<string> changed = now.Keys.Union(before.Keys, StringComparer.Ordinal)
+            .Select(c => (Class: c, Growth: now.GetValueOrDefault(c) - before.GetValueOrDefault(c)))
+            .Where(c => c.Growth != 0)
+            .OrderByDescending(c => Math.Abs(c.Growth)).ThenBy(c => c.Class, StringComparer.Ordinal)
+            .Select(c => c.Growth.ToString("+0;-0", CultureInfo.InvariantCulture) + " " + c.Class);
+        Run.Log("handles, " + leg + ": windows " + name + ", " + before.Values.Sum().ToString(CultureInfo.InvariantCulture) + " -> "
+            + now.Values.Sum().ToString(CultureInfo.InvariantCulture) + ": " + string.Join(", ", changed));
     }
 
     [Fact]
