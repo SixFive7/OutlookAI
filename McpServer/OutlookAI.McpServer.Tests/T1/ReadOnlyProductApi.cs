@@ -42,6 +42,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.ComTableSortAttempt"] = Data,
         ["OutlookAI.Core.Com.ComTableSortProbe"] = Data,
         ["OutlookAI.Core.Com.ComWalkedItem"] = Data,
+        ["OutlookAI.Core.Com.ComSweepResult"] = Data,
+        ["OutlookAI.Core.Com.ComMailBrief"] = Data,
+        ["OutlookAI.Core.Com.ComSearchFields"] = Data,
         ["OutlookAI.Core.Com.HitLocationResult"] = Data,
         ["OutlookAI.Core.Com.LocateFailureAdvice"] = Data,
 
@@ -139,6 +142,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.TryOpenItem"] = "opens an item by entry id (GetItemFromID) and reads it; never displays it",
         ["OutlookAI.Core.Com.OutlookComSession.TryGetAttachmentFileNames"] = "reads an item's attachment names",
         ["OutlookAI.Core.Com.OutlookComSession.WalkStoreMailItems"] = "walks a store's folders and reads their items",
+        ["OutlookAI.Core.Com.OutlookComSession.SweepFoldersNewerThan"] =
+            "reads the newest mails of each mailbox's default folders - the check of new mail behind the search tool",
+        ["OutlookAI.Core.Com.OutlookComSession.IsReadWhole"] = "compares a folder's kind with the Outbox and Drafts",
         ["OutlookAI.Core.Com.OutlookComSession.FindFolderPathsByLeafName"] = "walks a store's folder tree by reading it",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it (no folder is created since Q84)",
         ["OutlookAI.Core.Com.OutlookComSession.ProbeTableSort"] = "reads one folder through Folder.GetTable with each sort it is asked to try",
