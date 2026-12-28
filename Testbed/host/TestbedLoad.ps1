@@ -61,10 +61,11 @@
     virtual processors' threads between priority 15 and priority 1 as it uses its processor: over a night
     of test runs those threads spent 52 % of their time at 1 (2026-11-20), and over eight windows of
     2026-12-28 about a third of the VMs' work showed at normal priority or above. At 1 a VM gives way to
-    every other program, low-priority ones included, so that part is low-priority work like any other: a
-    build VM with four busy virtual processors got 1.1 processors beside 32 busy below-normal threads. What
-    bounds the VMs is the processor budget and the starts of the last 120 seconds, below, and neither rests
-    on this measurement.
+    every other program, low-priority ones included, so that part is low-priority work like any other:
+    beside 32 busy below-normal threads a build VM with four busy virtual processors did 3,098, 4,782 and
+    9,422 units of work a second in three measurements, against 8,600 to 9,900 without them. What bounds the
+    VMs is the processor budget and the starts of the last 120 seconds, below, and neither rests on this
+    measurement.
     Task Manager's figure is % Processor Utility, which weighs frequency boost in and read 81 % where
     % Processor Time read 62 %: the limit is on time busy.
 
@@ -719,7 +720,7 @@ function Enter-TestbedStart {
                 if (-not $why) {
                     $first = @(Select-TestbedFirstStarts -Before @(Get-TestbedQueueBefore $Ticket) -InUse $inUse -Sizes $sizes -AvailableBytes $available)
                     if ($first.Count -gt 0) { $why = Get-TestbedBudgetVerdict -InUse ($inUse + $first) -Candidate $VmName -CandidateProcessors $mine -Budget $budget -HostProcessors ([Environment]::ProcessorCount) }
-                    if ($why) { $why = "$(@($first | ForEach-Object { "$($_.Name) goes to run $($_.Run)" }) -join ', '), queued before this one: with that, $why" }
+                    if ($why) { $why = "$(@($first | ForEach-Object { "$($_.Name) goes to run $($_.Run)" }) -join ', '), queued before this one: with that, $($why.Replace('the test VMs in use hold', 'the test VMs would hold'))" }
                 }
                 if (-not $why) {
                     if ($available -ge 0) {
