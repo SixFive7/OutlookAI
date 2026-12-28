@@ -109,20 +109,21 @@ published under the MIT License and stay under it.
   after 300. The answer was then lost, and the work went on unseen. Now a call that is not done
   after 45 seconds answers `still_running` with a value in `call`, and the new tool
   `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
-  seconds that it still runs. The same call made again meanwhile joins the first one. A draft, a
-  move or a send that finished after the app had given up, or after an Esc, gives the repeated call
-  its result and is not done a second time. That answer then says that nothing was done just now and
-  how long ago the first call finished, because you may have changed the draft or closed the window
-  since, and that the next such call does run. A read always runs again, because an old answer would
-  hide newer mail. A call nobody waits for any more stops at its next step: what Outlook is already
-  working on runs to its end, and other calls wait for it. The result of such a call can be fetched
+  seconds that it still runs. The same call made again after that answer joins the first one: while
+  it runs, and also when it has ended, its result was not fetched and no other call came in between.
+  The answer then says that nothing ran twice, and that sending the call once more runs it anew. Two
+  equal calls sent side by side both run, because both can be meant. A draft, a move or a send that
+  finished after the app had given up, or after an Esc, gives the repeated call its result and is
+  not done a second time. A call nobody waits for any more stops at its next step: what Outlook is
+  already working on runs to its end, and other calls wait for it. A slow call's result can be fetched
   once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
   to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
   fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
   and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
   a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
   one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
-  words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
+  words and numbers: the contract between the two, in eleven points and decided by the maintainer on
+  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
   `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
