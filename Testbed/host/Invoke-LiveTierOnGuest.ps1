@@ -381,7 +381,7 @@
 
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
-    for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 240.
+    for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
 
 .PARAMETER SelfTest
     Checks the pure parts - the guest table, the filter, the lease decision, the TRX and console
@@ -439,7 +439,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
-    [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 240,
+    [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int] $RunTimeoutMinutes = 120,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest
 )
@@ -2774,6 +2774,7 @@ $huntAddIn = 'as the checkpoint holds it'
 $huntClrTrace = $null
 $huntClrExceptions = $null
 $suiteStarted = $false
+$gaveUp = $false
 $stage = ''
 $stageWhy = ''
 $trx = $null
@@ -2975,7 +2976,7 @@ try {
     $t0 = Get-Date
     Say "gate: the pause switch, then the host's load over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
     $gate = Wait-TestbedGate -Run $runId -What "Invoke-LiveTierOnGuest run $runId, before its build" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line }
-    if (-not $gate.Go) { $stage = 'INFRA'; $stageWhy = "the gate did not open in $LeaseWaitMinutes minutes - $($gate.Why)"; throw $stageWhy }
+    if (-not $gate.Go) { $stage = 'INFRA'; $gaveUp = $true; $stageWhy = Format-TestbedGaveUp $LeaseWaitMinutes $gate.Why; throw $stageWhy }
     $timings['gate'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "gate: $(Format-TestbedGateOpen -Look $gate.Look -PendingPercent $gate.Pending.Percent -PendingCount $gate.Pending.Count) ($($timings['gate']))"
 
@@ -3096,7 +3097,7 @@ try {
                     $lastSaid = $text
                     $lastSaidAt = Get-Date
                 }
-                if ((Get-Date) -ge $deadline) { $stage = 'INFRA'; $stageWhy = "no guest came free in $LeaseWaitMinutes minutes - $text"; throw $stageWhy }
+                if ((Get-Date) -ge $deadline) { $stage = 'INFRA'; $gaveUp = $true; $stageWhy = Format-TestbedGaveUp $LeaseWaitMinutes $text; throw $stageWhy }
                 [void](Wait-TestbedChange)
             }
         }
@@ -3639,6 +3640,7 @@ foreach ($l in @(Format-SuiteWorkLines $trx $provedLines)) { $lines.Add($l) }
 $lines.Add(''); $lines.Add("results    $runDir")
 $lines.Add('           summary.txt and summary.json here; results\ the TRX, console.txt and VSTest logs; guest\ every guest call; guest-clock.log the guest''s clock around each; run.log the steps')
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $lines)
+if ($gaveUp) { Add-LogFirstLine $script:LogPath $stageWhy }
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }
 $runLock.Dispose()

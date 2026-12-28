@@ -1083,12 +1083,15 @@ published under the MIT License and stay under it.
   that waits asks Hyper-V nothing. Whether the process of a lease still lives is asked by its id,
   0.4 ms where `Get-Process` took 21 ms (238 (b)). `pwsh -File Testbed/host/Set-TestbedPause.ps1
   -On` holds every new run back until `-Off`, for when the maintainer needs the PC, for gaming for
-  example, and runs already going finish. The build runner looks at the switch and the load on every
-  turn of its queue, before it touches a build machine; the live runner before its build and on
-  every turn of its wait for a guest; the clone maker before it takes its source. A waiting run
-  holds no machine's lock or lease, keeps its place in the queue, sleeps until a file of the testbed
-  changes or 30 seconds pass, says what it waits for and since when once a minute, and is listed by
-  `Set-TestbedPause.ps1`.
+  example, and runs already going finish. A run waits up to eight hours for its turn, and one that
+  gives up says as its last line and as the first of its summary that it is not tested, gave up its
+  place in the line, and that nothing is red. Until 2026-12-28 a run for a build machine gave up
+  after two hours, and one did in the minute it had become the first in line. The build runner looks
+  at the switch and the load on every turn of its queue, before it touches a build machine; the live
+  runner before its build and on every turn of its wait for a guest; the clone maker before it takes
+  its source. A waiting run holds no machine's lock or lease, keeps its place in the queue, sleeps
+  until a file of the testbed changes or 30 seconds pass, says what it waits for and since when once
+  a minute, and is listed by `Set-TestbedPause.ps1`.
 
 - ✅ **An old test item is gone from the real mailbox on the Exchange test machine.**
   The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in

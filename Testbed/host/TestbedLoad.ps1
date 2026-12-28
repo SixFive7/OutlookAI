@@ -414,6 +414,18 @@ function Format-TestbedWaitLine {
     return ("  still waiting, since {0:HH:mm:ss} ({1} min): {2}" -f $Since, [int][Math]::Floor(($Now - $Since).TotalMinutes), $Why)
 }
 
+# What a run says that gave up its place before a machine came free, so that nobody takes it for a red run.
+function Format-TestbedGaveUp([int] $Minutes, [string] $Why) {
+    return "NOT TESTED: gave up its place in the line after $Minutes minutes. No test ran and nothing is red: queue it again. It waited last because $Why"
+}
+
+# A line before everything a log says already.
+function Add-LogFirstLine([string] $Path, [string] $Line) {
+    $rest = ''
+    if (Test-Path -LiteralPath $Path) { $rest = [System.IO.File]::ReadAllText($Path) }
+    [System.IO.File]::WriteAllText($Path, $Line + "`r`n" + $rest)
+}
+
 # =============================================================================================
 # THE SWITCH, THE STARTS AND THE WAITING RUNS: files in the gate's directory.
 # =============================================================================================
