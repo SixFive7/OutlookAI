@@ -122,6 +122,8 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy("syncedWithItsServer", null, LeavingOut.AtOnce);
                 case MailboxObstacle.NoMailHereYet:
                     return new SearchRemedy("noMailHereYet", null, LeavingOut.AtOnce);
+                case MailboxObstacle.NotAllHereYet:
+                    return new SearchRemedy("notAllHereYet", null, LeavingOut.AtOnce);
                 case MailboxObstacle.HeadersOnly:
                     return new SearchRemedy("headersOnly", null, LeavingOut.AtOnce);
                 case MailboxObstacle.LeftOutOfWindowsSearch:

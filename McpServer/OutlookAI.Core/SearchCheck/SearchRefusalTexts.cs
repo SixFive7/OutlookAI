@@ -488,7 +488,7 @@ namespace OutlookAI.Core.SearchCheck
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
+                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
                     help = Join(
                         notTakenIn
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
@@ -540,6 +540,9 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NoMailHereYet:
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";
+                case MailboxObstacle.NotAllHereYet:
+                    return "Outlook fetches it by itself while it is open and connected, which can take hours. When the number does not go down, the user can select that "
+                        + "folder in Outlook and choose Send/Receive > Update Folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
@@ -576,6 +579,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.ConnectionUnknown:
                 case MailboxObstacle.WindowsSearchScopeUnknown:
                     return SoonSeconds;
+                case MailboxObstacle.NotAllHereYet:
+                    return LaterSeconds;
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
                     return working ? LaterSeconds : (int?)null;

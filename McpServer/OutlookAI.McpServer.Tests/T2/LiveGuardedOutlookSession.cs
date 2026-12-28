@@ -304,6 +304,10 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
 
     /// <inheritdoc/>
+    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+        => _inner.CountFoldersOnServer(mailboxes, timeLimitMs);
+
+    /// <inheritdoc/>
     public ComFolderRows ReadFolderRows(string folderEntryId, string? storeEntryId, int skipRows)
         => _inner.ReadFolderRows(folderEntryId, storeEntryId, skipRows);
 

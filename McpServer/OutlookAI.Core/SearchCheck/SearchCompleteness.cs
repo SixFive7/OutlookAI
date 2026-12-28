@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using OutlookAI.Core.IndexSearch;
@@ -190,6 +191,27 @@ namespace OutlookAI.Core.SearchCheck
         /// open answered (<see cref="MailboxObstacle.NotOpened"/>); null when they were.
         /// </summary>
         public string? FoldersNotReadBecause { get; set; }
+
+        /// <summary>The folders in scope of which its server holds mail that is not on this PC (<see cref="ServerCounts"/>).</summary>
+        internal IReadOnlyList<ServerShortFolder> OnServerOnly { get; set; } = Array.Empty<ServerShortFolder>();
+
+        /// <summary>
+        /// The reason that goes with an obstacle: why not all folders were read or the mailbox did not open, or how many mails its
+        /// server alone has, and where most of them are; null for the others.
+        /// </summary>
+        internal string? BecauseOf(MailboxObstacle obstacle)
+        {
+            if (obstacle != MailboxObstacle.NotAllHereYet)
+            {
+                return FoldersNotReadBecause;
+            }
+
+            string Number(long mails) => mails.ToString("N0", CultureInfo.InvariantCulture);
+            ServerShortFolder most = OnServerOnly.OrderByDescending(f => f.Missing).First();
+            long missing = OnServerOnly.Sum(f => f.Missing);
+            return "its server holds " + Number(missing) + (missing == 1 ? " mail" : " mails") + " more, " + (OnServerOnly.Count == 1 ? string.Empty : "most of them ")
+                + "in '" + most.Path + "' (" + Number(most.Here) + " of " + Number(most.OnServer) + " are here)";
+        }
 
         /// <summary>What could not be established of it and is no obstacle; null when there is nothing to say.</summary>
         public string? NotEstablished { get; set; }

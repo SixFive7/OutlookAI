@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -243,6 +244,23 @@ namespace OutlookAI.Core.Com
                     Release(store);
                 }
             });
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+        {
+            if (mailboxes == null)
+            {
+                throw new ArgumentNullException(nameof(mailboxes));
+            }
+
+            if (timeLimitMs < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeLimitMs));
+            }
+
+            // Off Outlook's own thread: only the profile's name is asked there.
+            return ServerMailbox.Read(GetProfileName(), mailboxes, timeLimitMs);
         }
 
         /// <summary>

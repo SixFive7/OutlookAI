@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using OutlookAI.Core.Com;
+
+namespace OutlookAI.Core.SearchCheck
+{
+    /// <summary>A folder of which the server holds more than this PC. <see cref="Here"/> is 0 for one that is on the server alone.</summary>
+    internal sealed class ServerShortFolder
+    {
+        internal ServerShortFolder(string path, long here, long onServer)
+        {
+            Path = path;
+            Here = here;
+            OnServer = onServer;
+        }
+
+        /// <summary>The folder's path below the mailbox.</summary>
+        internal string Path { get; }
+
+        /// <summary>Items on this PC.</summary>
+        internal long Here { get; }
+
+        /// <summary>Items on the server.</summary>
+        internal long OnServer { get; }
+
+        /// <summary>How many of them this PC does not have.</summary>
+        internal long Missing => OnServer - Here;
+    }
+
+    /// <summary>
+    /// Holds the server's own number of items per folder (<see cref="ComServerFolders"/>) against Outlook's, for the folders for mail
+    /// that a search covers. Outlook's copy of a mailbox and the index can agree and both be short, while Outlook is still fetching the
+    /// older mail, and Outlook has no word for that. More here than there is no shortage: Outlook has not sent everything on yet.
+    /// <para>
+    /// A folder that was seen whole once stays so for <see cref="WholeFor"/>. From then on its number on the server runs ahead for some
+    /// seconds with every new mail and with every mail that is deleted here, and that says nothing of older mail.
+    /// </para>
+    /// In memory, for one server process.
+    /// </summary>
+    internal sealed class ServerCounts
+    {
+        /// <summary>
+        /// How long a folder that held as much as the server is not asked about again. Older mail does not leave a mailbox that Outlook keeps
+        /// whole; this is for a data file that Outlook makes anew while this server runs.
+        /// </summary>
+        internal static readonly TimeSpan WholeFor = TimeSpan.FromDays(1);
+
+        /// <summary>After how long a server that gave no answer is asked again, so that not every search waits for it.</summary>
+        internal static readonly TimeSpan AskAgainAfter = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        /// How long one question may take for all mailboxes together. The Outlook helper does nothing else meanwhile. One mailbox took
+        /// 0.8 s (measured 2026-12-28).
+        /// </summary>
+        internal const int TimeLimitMs = 20_000;
+
+        /// <summary>Stands for the folders a mailbox has on the server alone. No entry id is empty.</summary>
+        private const string OnTheServerAlone = "";
+
+        private readonly object _lock = new object();
+        private readonly Dictionary<string, Dictionary<string, DateTime>> _whole = new Dictionary<string, Dictionary<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> _noAnswer = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Whether every folder for mail among <paramref name="folders"/> was seen whole not long ago.</summary>
+        internal bool WasWhole(string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, DateTime nowUtc)
+        {
+            lock (_lock)
+            {
+                return _whole.TryGetValue(store, out Dictionary<string, DateTime>? seen)
+                    && Compared(folders).Select(KeyOf).Concat(wholeMailbox ? new[] { OnTheServerAlone } : Array.Empty<string>())
+                        .All(key => seen.TryGetValue(key, out DateTime at) && nowUtc - at < WholeFor);
+            }
+        }
+
+        /// <summary>Whether its server gave no answer so short a time ago that it is left alone.</summary>
+        internal bool IsLeftAlone(string store, DateTime nowUtc)
+        {
+            lock (_lock)
+            {
+                return _noAnswer.TryGetValue(store, out DateTime at) && nowUtc - at < AskAgainAfter;
+            }
+        }
+
+        /// <summary>
+        /// Takes one answer into account. The folders the server holds more of, none when all of it is here; null when the answer says
+        /// nothing, because it did not come or lacks a number.
+        /// </summary>
+        internal IReadOnlyList<ServerShortFolder>? Take(string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, ComServerFolders answer, DateTime nowUtc)
+        {
+            lock (_lock)
+            {
+                if (answer.NotReadBecause != null)
+                {
+                    _noAnswer[store] = nowUtc;
+                    return null;
+                }
+
+                _noAnswer.Remove(store);
+                if (!_whole.TryGetValue(store, out Dictionary<string, DateTime>? seen))
+                {
+                    _whole[store] = seen = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                List<ServerShortFolder> shortOf = new List<ServerShortFolder>();
+                bool known = true;
+                void Look(string key, IReadOnlyList<ServerShortFolder> missing)
+                {
+                    if (missing.Count == 0)
+                    {
+                        seen![key] = nowUtc;
+                    }
+                    else if (!seen!.TryGetValue(key, out DateTime at) || nowUtc - at >= WholeFor)
+                    {
+                        shortOf.AddRange(missing);
+                    }
+                }
+
+                ServerFolderFinder server = new ServerFolderFinder(answer.Folders);
+                HashSet<ComServerFolder> matched = new HashSet<ComServerFolder>();
+                foreach (OutlookFolderCount folder in folders)
+                {
+                    ComServerFolder? there = server.Find(folder);
+                    if (there == null)
+                    {
+                        continue;
+                    }
+
+                    matched.Add(there);
+                    if (!IsCompared(folder))
+                    {
+                        continue;
+                    }
+
+                    if (folder.Items == null || there.Items == null)
+                    {
+                        known = false;
+                        continue;
+                    }
+
+                    Look(KeyOf(folder), there.Items > folder.Items
+                        ? new[] { new ServerShortFolder(folder.Path, folder.Items.Value, there.Items.Value) }
+                        : Array.Empty<ServerShortFolder>());
+                }
+
+                if (wholeMailbox)
+                {
+                    Look(OnTheServerAlone, answer.Folders
+                        .Where(f => f.IsMailFolder && !f.IsHidden && f.Items > 0 && !matched.Contains(f) && !NotSearchableFolder.Holds(f.Path))
+                        .Select(f => new ServerShortFolder(f.Path, 0, f.Items!.Value)).ToList());
+                }
+
+                return known ? shortOf : null;
+            }
+        }
+
+        /// <summary>The folders for mail that hold what a search has to find: not the Outbox, whose mail is read from Outlook itself.</summary>
+        private static IEnumerable<OutlookFolderCount> Compared(IEnumerable<OutlookFolderCount> folders) => folders.Where(IsCompared);
+
+        private static bool IsCompared(OutlookFolderCount folder) => folder.IsMailFolder && !folder.IsOutbox && !folder.IsSyncIssues;
+
+        private static string KeyOf(OutlookFolderCount folder) => folder.EntryId ?? folder.Path;
+
+        /// <summary>
+        /// Finds Outlook's folder among the server's: by the 22 bytes both sides have of it, bytes 22 to 43 of Outlook's own id, and by
+        /// its path where one of the two does not say those.
+        /// </summary>
+        private sealed class ServerFolderFinder
+        {
+            private const int IdDigits = 92; // an Exchange folder's id has 46 bytes, [MS-OXCDATA] 2.2.4.1
+            private readonly Dictionary<string, ComServerFolder> _byKey;
+            private readonly Dictionary<string, ComServerFolder> _byPath;
+
+            internal ServerFolderFinder(IReadOnlyList<ComServerFolder> folders)
+            {
+                _byKey = FirstOf(folders.Where(f => f.Key != null), f => f.Key!);
+                _byPath = FirstOf(folders, f => f.Path);
+            }
+
+            internal ComServerFolder? Find(OutlookFolderCount folder)
+            {
+                string? key = folder.EntryId is { Length: IdDigits } id ? id.Substring(44, 44) : null;
+                return key != null && _byKey.TryGetValue(key, out ComServerFolder? same) ? same
+                    : _byPath.TryGetValue(folder.Path, out ComServerFolder? there) && (key == null || there.Key == null) ? there : null;
+            }
+
+            private static Dictionary<string, ComServerFolder> FirstOf(IEnumerable<ComServerFolder> folders, Func<ComServerFolder, string> by)
+            {
+                return folders.GroupBy(by, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            }
+        }
+    }
+}
