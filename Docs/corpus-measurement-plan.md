@@ -4,6 +4,14 @@
 > freshness sweep's, and that of the full scan (`exhaustive: true`), which searched a mailbox without
 > the index. The scan and its budget went together, and what this plan said about measuring it is out.
 >
+> **A SEARCH WITHOUT AN INDEX IS REFUSED, 2026-12-28 (question 260).** A `search` over a store the
+> index holds no mail of returns `SearchRefused` (`notInTheIndex`), so steps 3 and 4 can no longer read
+> the seven-day sweep off an answer: `sweep.elapsedMs`, `itemsSeen` and the rest exist only in an answer.
+> What a run on the unindexed guest still gives is the wall time of the refused call and
+> `comHost.largestFrameBytes`; the sweep alone is measured by `Testbed/guest/Measure-SweepCost.ps1`.
+> `sweep.folderCapReached`, `sweep.bodyBudgetExhausted`, `sweep.coverageGaps` and `freshness`, named
+> below, are gone from every answer.
+>
 > **SUPERSEDED IN PART, 2026-08-19.** The sweep's budget has since been measured and changed, so
 > everything below that reads as "what to decide" is now a record of how the question was
 > framed rather than an open one. What actually happened: **the sweep was measured** on this
@@ -187,7 +195,8 @@ aimed at the right question.**
 
 **The sweep's timeout is not a graceful stop.** When the sweep budget is exceeded the gateway
 raises a `TimeoutException`, the supervisor kills and replaces the COM host, and the search
-degrades to index-only. So "how long may the sweep take" is really "how long may a user wait
+is refused where the sweep missed mail (until 2026-12-28 it fell back to the index alone).
+So "how long may the sweep take" is really "how long may a user wait
 before the COM host is destroyed", and any number proposed for the sweep should be justified
 against that. (Since 2026-08-19 the walk has an inner budget as well, `SweepWorkBudgetMs`, and
 stops at a folder boundary before this happens.)

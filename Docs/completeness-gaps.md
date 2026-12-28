@@ -32,6 +32,32 @@ it is marked, so the history of what was silent stays legible.
 > number announces itself the moment somebody opens the file and a wrong symbol does not. What this
 > note buys is that nobody has to open the file to find out.
 
+> **SINCE 2026-12-28 NO SEARCH ANSWER IS INCOMPLETE (question 260).** `search` and `thread` compare
+> the number of mails in the index with Outlook's own, folder by folder, and answer when every mail is
+> accounted for. Otherwise they **refuse**, with a `reason`, the mailbox, the folder and what repairs it
+> (`McpServer/README.md`, "A search finds every mail, or it refuses and says why"). So what most rows below closed by
+> REPORTING is closed by refusing now, and the fields that did the reporting are out of the answers:
+> the whole `staleness` block, `freshness`, `degraded`, every `coverageGaps` code,
+> `storesWithoutIndex*`, `indexFrontierMissing`, `storesNotQueried*`, `storeNotIndexed`,
+> `folderNotIndexed`, `candidatesExhausted`, `bodyTextScope`, `attachmentTextCovered`, `notNeeded`,
+> `scope.widened`, `scopeWidened` and `scopeStoreDerived`. The rows of sections 1 to 7 keep their
+> wording, as this file does; section 8 is brought up to date. By row:
+>
+> | Rows | What a caller gets now |
+> |---|---|
+> | A1, A4, A5, G5 | A mailbox or folder the index does not hold: refused, `notInTheIndex`, `leftOutOfWindowsSearch`, `indexedAtAnotherPlace` or `folderNotFound`. Answered only where Outlook holds no mail there |
+> | E1, E2, E4, H1, H2, H3 | Mail neither the index nor the check of new mail has shows in the numbers: refused, `behind` |
+> | E3 | Nothing is used again: every search has Outlook's numbers and its new mail read for itself |
+> | I1, the cut text of a new mail | A mail of which nobody can say whether it matches: refused, `newMailNotRead` |
+> | G4, G6 | More folders or rows than one search can sift: searched as the whole mailbox and sifted afterwards, or refused, `tooManyToSift` |
+> | C1 to C5 | `thread` goes by the same comparison over every mailbox, or the one `store_id` names. Outlook's own conversation answers for the mailbox the mail stands in, where Outlook gave it whole. An unknown `store_id` is an error; no lookup is widened |
+> | B2 | One sentence of advice when a new mail has an attachment, whose text only the index has |
+> | B4 | A mail in the index is matched on its text and its attachments, a new one on its text; the advice of B2 says so |
+>
+> What the numbers cannot show is in the same part of the README: they count mails and not the words in
+> them, and a missing mail beside an entry too many in one folder cancels out until that folder has been
+> looked at once.
+
 Closed so far: **A1**, **A2**, **A3**, **A4**, **B1**, **B2**, **B3**, **B6**, **C1**, **C2**, **C3**, **C4**, **E1**, **E2**, **F1**, **F3**,
 **F4**, **F5**, **G1**, **G2**, **G3**, **G4**, **G5**, **G6**, **H1**, **H2**, **I1** (2026-08-18), **F2** (2026-08-19),
 **J1**-**J9** (2026-08-20, section 7b - the write surface's own version of the same species), and **A5** downgraded
@@ -213,38 +239,36 @@ mutating call, it may not assert the negative.
 | Cap | Value | Field |
 |---|---|---|
 | `top` | 1-100, default 25 | `truncated:true` (over-fetch-by-one, so definite) plus clamp advice (`MailService.cs:646-659`) |
-| `SweepPerFolderCap` | 200 | `sweep.itemCappedFolders` plus `item_cap` in `sweep.coverageGaps`; where Outlook would not sort the folder's table the cut is arbitrary rather than newest-first, and those folders are named in `sweep.itemCappedFoldersUnsorted` and raise `item_cap_unsorted` instead, whose sentence withdraws the "the oldest is what is missing" claim (H2) |
-| Sweep rows that would not open | — | `sweep.rowsUnreadable` plus `rows_unreadable` in `sweep.coverageGaps` (H1) |
-| Swept/scanned items an unevaluable filter dropped | — | `sweep.itemsFilterUnreadable` + `sweep.filtersUnevaluated` plus `filter_unreadable` (I1) |
-| Index rows the tier refused / ran out of | — | `index.rowsScanned`, `index.rowsDropped`, `index.candidatesExhausted` (B3, G6) |
-| `UnindexedStoreListCap` | 12 | `sweep.storesWithoutIndexTruncated` + `sweep.storesWithoutIndexTotal`, and the `no_index_frontier` advice sentence names the cap (Q7b) |
+| `SweepPerFolderCap` | 200 | `sweep.itemCappedFolders`, and `sweep.sortRefusedFolders` for how many Outlook would not sort by date. No gap: a mail beyond the cap that the index lacks shows in the numbers, and the search refuses |
+| Sweep rows that would not open | — | `sweep.rowsUnreadable`; what is missing by them refuses the search (H1) |
+| New mail a filter cannot judge | — | The search refuses, `newMailNotRead`, until the index holds that folder whole (I1) |
+| Index rows that are no hits | 5,000 rows sifted at most | `index.rowsScanned`, `index.rowsDropped`; when the rows run out before `top` is reached the search refuses, `tooManyToSift` (B3, G6) |
+| Mailboxes that cannot answer | - | The refusal is about the worst one, and `refused.alsoNotComplete` names the others |
 | `NonMailClassAdviceCap` | 4 | distinct item classes the "not ordinary mail" advice names before ", ..."; the per-hit `itemClass` fields are the complete answer |
-| `MaxScopedSweepFolders` / time budget / depth | 40 / 2000 ms / 64 | `sweep.folderCapReached` / `timeBudgetExceeded` / `depthLimitReached` plus gap codes |
+| `MaxScopedSweepFolders` / time budget / depth of the check of new mail | 40 / 2000 ms / 64 | Not told: what the check did not reach shows in the numbers, and the search refuses |
 | `SweptFolderListCap` | 12 | `sweep.folderListOmitted:true` |
-| Sweep could not run | — | `freshness:"index-only"`, `degraded:true`, `sweep.error` - and `no_index_frontier` beside it where a store has no index tier either (A1), because the two are independent facts with different remedies |
-| Sweep not needed | — | `sweep.notNeeded:true`, `freshness:"live"` - except over a scope with no index frontier, where "the index already covers this window" is false: then `freshness:"partial"`, `degraded:true` and `no_index_frontier` (A1) |
-| Sweep refused (attachment-only) | - | `sweep.error`, `freshness:"index-only"`, `degraded:true`, plus `no_index_frontier` where it applies (A1) |
-| Stores the index holds no mail for | - | `sweep.indexFrontierMissing`, `sweep.storesWithoutIndex` (+ the cap pair above), `no_index_frontier`; the same fact in `outlook_health` as `index.perStore[].inLocalIndex:false` (A3) and in `list_accounts` as `inLocalIndex`/`locallySearchable` (A5) |
-| Delegate widening / leaf collision | 40 paths | `scope.shape`, `scope.widened`, `scope.folderNamesMatched` plus advice |
+| The check of new mail could not run | — | `sweep.error`; refused where a number does not come out |
+| The check of new mail is always made | — | `after` and `before` no longer spare it, because the numbers come out only with every mail the index lacks. Only a search of attachments alone goes without: `sweep.error` says why |
+| Stores the index holds no mail for | - | `search` and `thread` refuse (`notInTheIndex`); `outlook_health` says it as `index.perStore[].inLocalIndex:false` (A3) and `list_accounts` as `inLocalIndex`/`locallySearchable` (A5) |
+| Folders of a shared mailbox, filed by their bare names | 40 paths | `scope.shape`, `scope.folderNamesMatched`. Beyond 40 the whole mailbox is asked and the rows of other folders are no hits; of two folders of one name the other's mail is no hit either |
 | `read` body/html/headers/recipients/attachments | 500k/100k/64k/100/100 | `bodyTruncated`+`bodyTotalChars`, `bodyHtmlTruncated`+`bodyHtmlTotalChars`, `headersTruncated`, `recipientsTruncated`+`recipientsTotal`, `attachmentsTruncated`+`attachmentsTotal`; the last two flags also, without a total, when Outlook did not give every recipient or attachment it counted |
 | `list_folders` page | 1000 | `truncated` plus `nextOffset` plus `folderTotal` |
-| `FolderWalkAbsoluteCap` / `FolderWalkDepthGuard` (the walk itself) | 10 000 / 64 | `truncated` **without** `nextOffset`, plus `walkCapReached` / `depthLimitReached` and an advice sentence (G3); the same two bounds reach a delegate scope as `scope.folderNamesTruncated` + `degraded` (G4) |
-| Stores Outlook will not name | - | listed under `(unnamed store N)` with `stores[].nameUnreadable`, `storesUnnamed` / `storesUnnamedExcluded` and advice; swept and counted as `sweep.storesUnnamed`; refused by name if passed back as a scope (G2) |
-| Stores Outlook cannot open | - | listed under `(store N, would not open)` by `list_accounts`, with `stores[].openFailure` and, when it can be told, `stores[].mailboxOfAccount`; an unscoped search counts their default folders as skipped and names them in `sweep.storesUnopened` with an INCOMPLETE RESULTS advice; `list_folders` and `find_folder` name them in `storesUnopened`; `outlook_health` in `outlook.storesNotOpened` and its problems; a store_id, folder ID or item nothing has says it may be in one (question 243) |
-| `thread` top | 1-200 | `truncated`; it caps the LIVE walk too, so a capped walk also raises `member_cap` in `live.coverageGaps` with `freshness:"partial"` (C1) |
-| `thread` live walk could not run | — | `freshness:"index-only"`, `degraded:true`, `live.error` (`NoAnchorItem` / `UnknownAnchorId` / `AnchorNotLocatable` / COM token) plus advice (C1) |
+| `FolderWalkAbsoluteCap` / `FolderWalkDepthGuard` (the walk itself) | 10 000 / 64 | `truncated` **without** `nextOffset`, plus `walkCapReached` / `depthLimitReached` and an advice sentence (G3); a search whose folders could not all be read is refused, `foldersNotAllRead` (G4) |
+| Stores Outlook will not name | - | listed under `(unnamed store N)` with `stores[].nameUnreadable`, `storesUnnamed` / `storesUnnamedExcluded` and advice; searched like any other; refused by name if passed back as a scope (G2) |
+| Stores Outlook cannot open | - | listed under `(store N, would not open)` by `list_accounts`, with `stores[].openFailure` and, when it can be told, `stores[].mailboxOfAccount`; a search over every mailbox is refused, `notOpened`; `list_folders` and `find_folder` name them in `storesUnopened`; `outlook_health` in `outlook.storesNotOpened` and its problems; a store_id, folder ID or item nothing has says it may be in one (question 243) |
+| `thread` top | 1-200 | `truncated`; the newest members are kept, whether the index or Outlook gave them (C1) |
+| Outlook gave `thread` no conversation, or not all of it | — | `live.error` (`NoAnchorItem` without an `id`, `NoConversation`, `MemberNotOpened`, `FolderNotRead`, `WaitsInTheOutbox`, or a word for the failure). The index then has to be complete for that mailbox too, or the call refuses (C1) |
 | `move_mail` ids | 50 | error |
 | `UnresolvedRecipientsCap` (drafts) | 20 | ~~**no flag** — `Take(20)`, tangential to search~~ -> `unresolvedRecipientsTruncated` + `unresolvedRecipientsTotal` + `unresolvedRecipientsAdvice` on both draft payloads (`MailService.CapUnresolvedRecipients` / `DescribeUnresolvedRecipientCap`, 2026-08-18). The "tangential" label was wrong: the resolved list can survive being short - the draft holds the recipients either way and every operation reads the full COM-side list - while an unresolved address is a defect the agent must ASK THE USER about, so a short list read as complete is one the user never hears the rest of |
-| Sweep breadth (which folders the tier looks in at all) | 4 arrival-path folders per store, shallow | `sweep.scopeShape` (`default_folders` / `folder` / `folder_only`) beside the `sweep.scope` sentence, both from one classifier (E2). Deliberately no gap code and no `degraded`: it holds for nearly every search, and `ClassifyFreshness` would turn it into a permanent `partial` - the same reasoning as `sweep.attachmentTextCovered` |
-| `UnindexedStoreListCap` on `thread` | 12 (shared constant) | `live.storesWithoutIndexTruncated` + `live.storesWithoutIndexTotal`, and the `unindexed_store` advice sentence names the cap and the remainder (C4). One `MailService.CapUnindexedStoreList` cuts both this list and the sweep's |
-| Sweep body, per item and per sweep | 500 000 chars / 32 MiB (`OutlookComSession.SweepBodyCharsCap` / `SweepBodyBytesBudget`) | `sweep.itemsBodyCapped` counts the swept items whose body was cut, `sweep.itemsBodyCappedUnmatched` the subset that then failed the term match - the only ones a cut can have cost a hit - and that subset alone raises `body_cap` in `sweep.coverageGaps`, with `freshness: "partial"`, `degraded: true` and one advice sentence built from the same two numbers. `sweep.bodyBudgetExhausted` says WHICH bound cut, because the remedies differ (read one enormous mail, versus sweep fewer of them). The counts are taken inside the store filter, so a cached all-stores sweep cannot report another account's cuts; the flag rides per item on `ComMailBrief.BodyTruncated`. A cut body never reaches the read-path body cache, which is fed only from `ComItemDetail` - pinned behaviourally, since a truncated body cached as whole would be worse than the hole being closed |
+| Breadth of the check of new mail | 4 arrival-path folders per store and the Outbox and Drafts whole, shallow | `sweep.scopeShape` (`default_folders` / `folder` / `folder_only`) beside the `sweep.scope` sentence, both from one classifier (E2). A new mail elsewhere that the index lacks refuses the search |
+| Text of a new mail, per mail and per check | 500 000 chars / 32 MiB (`OutlookComSession.SweepBodyCharsCap` / `SweepBodyBytesBudget`) | `sweep.itemsBodyCapped` counts the mails whose text was cut. One that does not match as far as it was read refuses the search, `newMailNotRead`, until the index holds its folder whole; one that matches is a hit. The counts are taken inside the store filter, so a cached all-stores check cannot report another account's cuts. A cut text never reaches `read`'s cache, which is fed only from `ComItemDetail` |
 | `snippet_chars` | clamped 0-1000 | ~~silent clamp, cosmetic~~ -> one advice sentence naming the requested value, the effective one and the range (`MailService.AddSnippetClampAdvice`, 2026-08-23), in BOTH directions - a negative value becomes 0, which turns snippets off entirely rather than shortening them. "Cosmetic" was the right word for the result set and the wrong one for the decision made on it: a caller who asked for 5000 characters of context and got 1000 holds a TRUNCATED snippet that reads like a whole one, and deciding a mail is irrelevant from it is a judgement made on text that was cut. **Its asymmetric half, found by the C5 scan and closed with it:** an EXHAUSTIVE search does not clamp this argument, it drops it whole (every hit is registered with `snippetChars: 0`), so the same call that is honoured and reported on an ordinary search was silently ignored there - and a hit with no snippet is indistinguishable from mail with an empty body. Now one sentence saying it was ignored, why, and to use `read` on the ones worth looking at |
-| `search_in` body scope, per tier | - | `index.bodyTextScope` / `sweep.bodyTextScope`, one field name and two answers (`body_and_attachments` / `item_body`) (B4). Absent on a subject-only search and on one with no terms |
+| `search_in` body scope | - | A mail in the index is matched on its text and its attachments, a new one on its text alone; the advice on attachments below says so where it matters (B4) |
 | Term matching, per tier | - | Nothing to report since 2026-12-28: `SearchWords` is the one rule of both tiers, and `termMatch` is gone (B5) |
-| Sweep served from cache | 10 s (`SweepCache.DefaultTimeToLive`) | `sweep.cached` + `sweep.cacheAgeSeconds` were already there; they now also raise `cached_sweep` in `sweep.coverageGaps` with `freshness:"partial"`, `degraded:true` and one sentence quoting the age and the TTL (E3) |
-| `thread` store scope | - | `scopeStore` (the narrowing itself, whether or not it cost anything) + `scopeStoreDerived` (a store the referenced hit could have narrowed to, deliberately NOT applied - informational, no remedy), and `live.storesNotQueried` + `unqueried_store` for the stores it meant nobody asked about (C5). `UnindexedStoreListCap` applies, with `live.storesNotQueriedTruncated` / `live.storesNotQueriedTotal` |
-| Attachment text inside the freshness window | - | `sweep.attachmentTextCovered:false`, plus one advice sentence when the window held anything (B2). Deliberately not a coverage code: it holds for nearly every search, and `ClassifyFreshness` would turn it into a permanent `partial` |
-| A folder the index cannot address | - | `index.folderNotIndexed:true` plus the unresolved-folder advice sentence (G5); no `degraded`, because a genuinely new folder is indistinguishable from a path that does not resolve |
+| Check of new mail used again | never | It was used again for 10 s until 2026-12-28 (`sweep.cached`, E3) |
+| `thread` store scope | - | `scopeStore`, and one sentence that only that mailbox was read. A mailbox `thread` finds out by itself narrows nothing (C5) |
+| Attachment text of new mail | - | One advice sentence when a new mail has an attachment (B2) |
+| A folder the index cannot address | - | Counted by the path the index shows for it, and refused when its number does not come out; one whose address in the index leads nowhere is searched by that path, and refused as `folderNotFound` when it has more than 40 folders below it (G5) |
 
 ## Notes on the working tree
 

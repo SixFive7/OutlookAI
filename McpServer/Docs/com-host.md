@@ -122,8 +122,9 @@ open have their answer, tells everything else to stop and waits up to 10 s for a
 then does it close the pipe. An app that ends the server's process outright gets none of this.
 
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
-not give every other tool ten minutes: its budget expiry is a documented partial answer
-rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real
+not give every other tool ten minutes: when its budget runs out the search is refused where mail
+could be missing, and no other tool waits longer for it. Every other tool keeps a 300 s hang
+detector. The ordinary budgets are sized against measurement rather than habit - on a real
 5-store profile a whole-store 7-day sweep is 36.6 s and a scan of an Inbox with its
 subfolders, a mode since removed, 66.5 s, so the previous 120 s was under 2x the slowest HEALTHY operation observed,
 which is a second work limit rather than a hang detector.
@@ -212,9 +213,9 @@ would make every cooldown expiry cost two minutes again. Any success closes it, 
 who restarts Outlook is picked up automatically.
 
 The freshness sweep also got its own, shorter budget (180 s against the ordinary 300 s; it
-was 30 s against 120 s when this was written). It is an *enhancement*: search already holds
-its indexed answer before the sweep runs, and the tool's own description promises
-"sub-second and cheap". Healthy sweeps measure 0.5–6 s.
+was 30 s against 120 s when this was written). It was sized as an *enhancement* to an answer
+search already held from the index; since question 260 a search without it is refused where mail
+could be missing. Healthy sweeps measure 0.5–6 s.
 
 That budget was raised on 2026-08-19 against a measurement, and the measured tables in this
 section are historical - they were taken at the budgets in force in August 2026, so the
@@ -371,21 +372,15 @@ the disconnect; only the next request, through its own gate, starts Outlook (Q15
 folder searches of an Exchange mailbox with Outlook closed start it through the same
 `OutlookComSession.Connect`, so everything above applies to them too.
 
-## Degraded results are stated, not implied
+## Without Outlook there is no search
 
-When the live check cannot run, `search` still **succeeds** and returns its indexed answer
-- discarding results we already hold would be the worse failure, and `isError` would
-invite clients to throw them away. It carries `degraded: true` and
-`freshness: "index-only"` alongside prose opening with `INCOMPLETE RESULTS - TELL THE
-USER`. `degraded: true` means "not fully fresh" and now has two shapes: the sweep did not
-run at all (`freshness: "index-only"`, above), or it ran and covered only part of its
-scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which of the seven
-coverage holes fired - failed folders, the per-folder item cap, the folder cap, the time
-budget, the depth limit, skipped folders, or a sweep that swept nothing at all). Read the
-flag, not either value: a partial sweep used to report `freshness: "live"` with no
-degradation, so a caller reading fields rather than prose was told a partial answer was
-complete. A result that looks complete and quietly is not is the one failure mode here that
-misleads a reader rather than merely inconveniencing them.
+A search compares the index with Outlook's own numbers before it answers (question 260), so
+while Outlook cannot be asked - it hangs, its helper was replaced, an add-in update holds it -
+`search` and `thread` **refuse**: an error of type `SearchRefused` with the reason
+`outlookDoesNotAnswer` and what to do, which changes nothing and can be tried again. They used
+to answer from the index alone with fields that said the answer was incomplete; no such field
+exists any more. When only the check of new mail fails, what it missed shows in the numbers, and
+the search refuses there.
 
 ## Lifetime
 

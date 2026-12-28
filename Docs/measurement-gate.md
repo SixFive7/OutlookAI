@@ -150,6 +150,9 @@ rather than taking them. `-Template` prints the skeleton. The mapping:
 
 1. **`SweepCache` has a 10-second TTL.** Two identical searches inside 10 s give the second one
    `sweep.cached: true` and `elapsedMs: 0`. Vary the query or wait.
+   **And since 2026-12-28 (question 260) only an answer has a `sweep` object.** A search over a store the
+   index does not hold is refused, so on the guest without an index the `sweep.*` keys cannot be filled
+   from it: leave them out there, and take the wall time and the frame high-water.
 2. **A cold COM host gets a 90 s connect floor on top of the budget.** The first sweep after a
    host start is not comparable to the rest. Record it as `connect.coldSearchMs` and discard it
    from the sweep figures.
