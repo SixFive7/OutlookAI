@@ -192,7 +192,7 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task AnErrorRaisedInsideTheHost_ReachesTheCallerWithItsOwnMessage()
     {
-        // The 2026-08-18 defect, end to end. An exhaustive search naming a folder that does
+        // The 2026-08-18 defect, end to end. A search naming a folder that does
         // not exist came back as ComHostRemoteException: "Exception has been thrown by the
         // target of an invocation." - the message of a reflection wrapper, not of the
         // failure. The good message the session builds ("Folder 'X' was not found in store

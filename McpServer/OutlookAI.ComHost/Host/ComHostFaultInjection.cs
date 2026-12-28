@@ -53,7 +53,7 @@ namespace OutlookAI.ComHost.Host
 
         /// <summary>
         /// The message the <c>folder</c> shape raises. Deliberately modelled on the real
-        /// exhaustive folder-resolution error - the one whose loss started this - so the
+        /// folder-resolution error - the one whose loss started this - so the
         /// test asserts on the shape of message that actually goes missing: specific, and
         /// carrying the next action.
         /// </summary>

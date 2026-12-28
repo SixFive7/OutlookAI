@@ -63,7 +63,7 @@ public sealed class FolderNameEncodingTests
         Assert.Equal(Prefix + "/0/Clients/" + spelled, recursive.Scope);
         Assert.Null(recursive.FolderPaths);
 
-        // The sweep and the exhaustive scan look the folder up in Outlook by this, so it stays raw.
+        // The sweep looks the folder up in Outlook by this, so it stays raw.
         Assert.Equal("Clients/" + name, recursive.RequestedFolder);
 
         FolderScopeResolution own = FolderScopeResolver.ForPrimaryStore(Prefix, "Clients/" + name, false);

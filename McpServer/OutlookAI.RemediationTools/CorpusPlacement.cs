@@ -353,8 +353,7 @@ public static class CorpusPlacement
 
         return allowDraftsPlacement
             ? (true, what + " Proceeding because --allow-drafts-placement was given. This corpus can still be used "
-                + "for out-of-band per-item and per-folder timing (measurement plan step 2) and for exhaustive-scan "
-                + "throughput against a named folder; it CANNOT be used to measure the freshness sweep at all.")
+                + "for out-of-band per-item and per-folder timing (measurement plan step 2); it CANNOT be used to measure the freshness sweep at all.")
             : (false, what + " Refusing to build. The sweep measurement is what this corpus exists for, and a corpus "
                 + "the sweep cannot see would look exactly like a good one from the outside.");
     }

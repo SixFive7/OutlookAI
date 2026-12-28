@@ -20,57 +20,6 @@ public sealed class Phase3ValidationTests : IDisposable
         _service.Dispose();
     }
 
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Exhaustive_WithoutStore_Throws()
-    {
-        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.Search(new SearchRequest
-        {
-            Exhaustive = true,
-            Query = "anything",
-        }));
-        Assert.Contains("store", ex.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Exhaustive_WithoutFolderOrAfterBound_Throws()
-    {
-        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.Search(new SearchRequest
-        {
-            Exhaustive = true,
-            Query = "anything",
-            StoreId = TestFolders.StoreId("someone@example.com"),
-        }));
-        Assert.Contains("bound", ex.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Exhaustive_WithRecipientFilter_Throws()
-    {
-        Assert.Throws<ArgumentException>(() => _service.Search(new SearchRequest
-        {
-            Exhaustive = true,
-            StoreId = TestFolders.StoreId("someone@example.com"),
-            FolderId = TestFolders.FolderId("someone@example.com", "Inbox"),
-            To = "someone",
-        }));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Exhaustive_WithAttachmentHitsOnly_Throws()
-    {
-        Assert.Throws<ArgumentException>(() => _service.Search(new SearchRequest
-        {
-            Exhaustive = true,
-            StoreId = TestFolders.StoreId("someone@example.com"),
-            FolderId = TestFolders.FolderId("someone@example.com", "Inbox"),
-            AttachmentHitsOnly = true,
-        }));
-    }
-
     [Theory]
     [InlineData("current_folder", 0)]
     [InlineData("all_folders", 1)]

@@ -121,9 +121,9 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MutationOutcome.Applied, MutationOutcome.ForCompleted(nameof(IOutlookSession.TryCreateNewDraft)));
 
         // A read keeps the old, true, sentence.
-        string reading = MutationOutcome.DescribeAnswerLost(nameof(IOutlookSession.ExhaustiveScan));
+        string reading = MutationOutcome.DescribeAnswerLost(nameof(IOutlookSession.SweepFoldersNewerThan));
         Assert.Contains("nothing was changed", reading, StringComparison.Ordinal);
-        Assert.Equal(MutationOutcome.Unchanged, MutationOutcome.ForCompleted(nameof(IOutlookSession.ExhaustiveScan)));
+        Assert.Equal(MutationOutcome.Unchanged, MutationOutcome.ForCompleted(nameof(IOutlookSession.SweepFoldersNewerThan)));
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("Retrying the SAME request", mutating, StringComparison.Ordinal);
         Assert.Contains("SUCCEEDED", mutating, StringComparison.Ordinal);
 
-        string reading = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.ExhaustiveScan));
+        string reading = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.SweepFoldersNewerThan));
         Assert.Contains("Retrying the SAME request", reading, StringComparison.Ordinal);
         Assert.Contains("ask for less", reading, StringComparison.Ordinal);
     }

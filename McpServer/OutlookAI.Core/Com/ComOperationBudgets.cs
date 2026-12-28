@@ -6,18 +6,18 @@ namespace OutlookAI.Core.Com
     /// <para>
     /// They live in Core rather than beside the supervisor because the dependency only
     /// runs one way: <c>OutlookAI.ComHost</c> references <c>OutlookAI.Core</c>, never the
-    /// reverse. So the service layer (which owns the INNER budgets - the exhaustive scan,
-    /// the freshness sweep) cannot see <c>ComHostPolicy</c>, and before this type existed
+    /// reverse. So the service layer (which owns the INNER budget, the freshness
+    /// sweep's) cannot see <c>ComHostPolicy</c>, and before this type existed
     /// the two tiers each wrote their own literal and happened to agree. That is exactly
     /// how the composition defects below were introduced:
     /// </para>
     /// <para>
-    /// 1. The exhaustive scan's soft budget was written as its own <c>120_000</c> and so
+    /// 1. A folder walk's soft budget was written as its own <c>120_000</c> and so
     /// EQUALLED the outer hard deadline. An inner budget that equals its outer one can
-    /// never degrade gracefully: the scan stops once elapsed has PASSED the budget and
+    /// never degrade gracefully: the walk stops once elapsed has PASSED the budget and
     /// then still has to serialize its result set back across the pipe, while the
     /// watchdog fires at <c>&gt;=</c>. The documented "results are partial" outcome was
-    /// therefore unreachable whenever the scan actually ran long - the caller got a
+    /// therefore unreachable whenever the walk actually ran long - the caller got a
     /// Timeout, the host was killed, and two of those open the breaker. The inner budget
     /// is now DERIVED as the outer one minus <see cref="ResultReturnHeadroomMs"/>.
     /// </para>
@@ -50,11 +50,11 @@ namespace OutlookAI.Core.Com
         /// is this value and carries the full rationale.
         /// <para>
         /// Raised from 120 000 to 300 000 on 2026-08-19. It is the HANG DETECTOR for every
-        /// tool other than the exhaustive scan and the freshness class, so its job is to be
+        /// tool other than the freshness class, so its job is to be
         /// unreachable by slow but working work and reachable by a wedge. Measured on the
         /// maintainer's real profile
-        /// (5 stores, one of them 110 000 items): a whole-store 7-day sweep is 36.6 s and an
-        /// Inbox-with-subfolders exhaustive scan is 66.5 s - so 120 s was under 2x the
+        /// (5 stores, one of them 110 000 items): a whole-store 7-day sweep is 36.6 s and a
+        /// walk of an Inbox with its subfolders 66.5 s - so 120 s was under 2x the
         /// slowest healthy operation observed, which is not a hang detector, it is a second
         /// work limit wearing one's clothes. 300 s is roughly 4.5x that.
         /// </para>
@@ -122,12 +122,12 @@ namespace OutlookAI.Core.Com
         /// serializing the result set, writing the frame, and the overshoot of an inner
         /// loop that can only check its budget between units of work.
         /// <para>
-        /// Sized against the largest thing that crosses the pipe on this path: an
-        /// exhaustive scan returning up to <c>MailService.SearchTopCap</c> briefs, plus one
+        /// Sized against the largest thing that crosses the pipe on this path: a list of
+        /// up to <c>MailService.SearchTopCap</c> briefs, plus one
         /// more folder's <c>Restrict</c> after the last budget check. It is deliberately
         /// far larger than the measured serialize cost - the point is that the caller sees
         /// the tool's own documented partial-results answer instead of a host kill, and
-        /// buying that certainty with a few seconds of scan time is the right trade.
+        /// buying that certainty with a few seconds of sweep time is the right trade.
         /// </para>
         /// <para>
         /// It did NOT scale with the 2026-08-19 widening, and that is deliberate. What it
@@ -135,42 +135,10 @@ namespace OutlookAI.Core.Com
         /// of which is a function of how long the work was allowed to run: the result set is
         /// still capped at <c>SearchTopCap</c>, and the sweep is still capped per folder and
         /// by <c>OutlookComSession.SweepBodyBytesBudget</c>. Scaling it "proportionally"
-        /// would have reserved 77 s of a 615 s scan for a frame measured at 432 KB.
+        /// would have reserved 77 s for a frame measured at 432 KB.
         /// </para>
         /// </summary>
         public const int ResultReturnHeadroomMs = 15_000;
-
-        /// <summary>
-        /// Hard deadline for the exhaustive scan, which has a deadline class of its own
-        /// (<c>ComHostOperationClass.ExhaustiveScan</c>) rather than sharing
-        /// <see cref="OperationDeadlineMs"/>.
-        /// <para>
-        /// WHY A CLASS AND NOT A BIGGER SHARED NUMBER. <c>exhaustive: true</c> is the one
-        /// mode a caller picks BECAUSE completeness matters more than speed, and it is the
-        /// one operation whose expiry is a normal documented answer rather than an incident.
-        /// Dragging the shared deadline up to hold it would have made every other tool -
-        /// read, new_draft, list_folders, move_mail - wait ten minutes before a wedged
-        /// Outlook is reclaimed, and doubled that again before the breaker opened. The
-        /// per-class mechanism already existed for <c>Connect</c> and <c>HealthProbe</c>;
-        /// this is the third member and the reason the mechanism was worth having.
-        /// </para>
-        /// <para>
-        /// The number is the answer to a measurement: on the maintainer's real profile a
-        /// 60-day whole-store scan reached 3 folders of 32 before the old 105 s budget
-        /// stopped it, so the budget was the binding constraint on completeness rather than
-        /// a backstop. Ten minutes of scanning is roughly 6x that and is the figure the
-        /// maintainer named.
-        /// </para>
-        /// </summary>
-        public const int ExhaustiveScanDeadlineMs = 615_000;
-
-        /// <summary>
-        /// The most wall clock the exhaustive scan INSIDE the child may spend before it
-        /// must stop and hand back whatever it has. Derived, never written as a literal:
-        /// it is the scan's own hard deadline less the return trip, so a scan that runs
-        /// long degrades to "results are partial" instead of to a timeout and a host kill.
-        /// </summary>
-        public const int ExhaustiveScanWorkBudgetMs = ExhaustiveScanDeadlineMs - ResultReturnHeadroomMs;
 
         /// <summary>
         /// The gateway budget the freshness sweep declares - the number the supervisor
@@ -208,8 +176,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The most wall clock the freshness sweep INSIDE the child may spend before it must
         /// stop at a store or folder boundary and hand back what it covered. Derived, never
-        /// written as a literal, exactly as <see cref="ExhaustiveScanWorkBudgetMs"/> is and
-        /// for the same reason: an inner budget equal to its outer one can never degrade,
+        /// written as a literal: an inner budget equal to its outer one can never degrade,
         /// because the outer watchdog fires while the walk is still serializing its answer.
         /// </summary>
         public const int FreshnessSweepWorkBudgetMs = FreshnessSweepBudgetMs - ResultReturnHeadroomMs;
@@ -227,9 +194,7 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// DERIVED, NOT PICKED: it is one whole composed search - the index statement plus
         /// the sweep, which is <c>MailService.SearchBudgetMs</c> at 660 s - plus
-        /// <see cref="ResultReturnHeadroomMs"/> for the return trip, the same "+ the return
-        /// trip" shape <see cref="ExhaustiveScanDeadlineMs"/> stands in to its own work
-        /// budget. The two halves of that sum live in the service layer, which this type may
+        /// <see cref="ResultReturnHeadroomMs"/> for the return trip. The two halves of that sum live in the service layer, which this type may
         /// not reference (the dependency runs Services -> Com, never back), so the
         /// relationship is pinned from outside by T1 <c>FreshnessSweepClassTests</c> - the
         /// same idiom <c>SweepBodyCapTests</c> uses for <c>SweepBodyBytesBudget</c>.

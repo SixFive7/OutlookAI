@@ -327,7 +327,9 @@ public sealed class AuditLogToolTests
 
     [Theory]
     [Trait("TimeZone", "Machine")]
-    [InlineData("scan-0123456789abcdef0123456789abcdef", "another tool")]
+    // The shape of the removed full scan's tokens (question 260), which an older chat may still hold. No tool
+    // issues it any more, so the answer no longer says that it belongs to another tool.
+    [InlineData("scan-0123456789abcdef0123456789abcdef", "not a token audit_log issued")]
     [InlineData("not a token", "not a token audit_log issued")]
     [InlineData("pg1.AAAA.00000000", "not a token audit_log issued")]
     public void AResumeTokenAuditLogDidNotIssue_IsRefusedBeforeTheLogIsOpened(string token, string expected)

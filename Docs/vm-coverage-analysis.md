@@ -63,6 +63,13 @@ measurement records.
 >    closure note named the wrong third tool (see the note there), and question 2 was settled on
 >    2026-08-24 and never marked: `Requires` is declared per METHOD, and
 >    `T1/LiveTierInventoryTests.EveryLiveTestMethod_NamesItsOwnCapabilities` refuses a class-level one.
+> 10. **The full scan is gone (2026-12-26, question 260)**, and with it `LiveResumableScanTests`,
+>    `LiveExhaustiveSearchTests`, `ExhaustiveTimeBudgetMs`, `ExhaustiveScanDeadlineMs` and step 5 of
+>    `corpus-measurement-plan.md`. Everywhere below that names them is a record of the analysis's day;
+>    nothing there is left to measure or to test, and the release pass in section 6 no longer asks for
+>    a scan's time. What took the scan's place for a mailbox the index does not hold is one answer that
+>    says so, covered on both guests by
+>    `LiveFolderScopeTests.ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail`.
 
 **How to read the evidence markers.** `[V]` = verified this session by reading the code or by
 parsing it mechanically. `[R]` = recorded in this repository as a past measurement (I did not
@@ -575,7 +582,10 @@ defect, was settled today by `03a0857` on the real profile, and see 4.3 for why 
 `[R]` `live-tier-on-the-vm.md` section 6 already works this out: a corpus store is the **wrong shape**
 for the identity half of the guard. All four populated corpus folders (Inbox 10,912 / Sent 4,964 /
 Deleted 2,467 / Junk 1,663) exceed the 500-items-per-folder identity budget and fall back to counts,
-and Deleted Items and Junk are excluded from identity anyway. **The bystander store is the only place
+and Deleted Items and Junk are excluded from identity anyway. *(2026-12-21: the budget is 5,000 items
+per folder and 25,000 per store since `QUESTIONS.md` Q9 (b), so this corpus's Sent Items would now
+be walked item by item. The indexed guest's corpus is now the 160,000-item one, whose four folders
+each hold more than 5,000.)* **The bystander store is the only place
 the rewritten half of the guard runs at all, so it must have a few hundred items in it, not zero.**
 `[R]` And what broke the guard in the first place - a per-store census exceeding the 3-minute STA
 budget - is an Exchange delegate-store cost that the VM cannot reproduce even in principle.
@@ -822,9 +832,7 @@ Concretely, the gate is:
 1. **The 15 hard-floor methods** (delegate semantics, transport arrival, Exchange EntryID) plus the
    2 arity methods. Read-only wherever possible.
 2. **A measurement pass**, which is not a test tier at all but a script that records and diffs against
-   the last release: whole-store 7-day sweep elapsed and per-store breakdown; Inbox-only and
-   Inbox-with-subfolders exhaustive scan elapsed; a 60-day whole-store scan's `foldersScanned` and
-   `elapsedMs`; the census elapsed per store and `folders fell back to counting`; index frontier age
+   the last release: whole-store 7-day sweep elapsed and per-store breakdown; the census elapsed per store and `folders fell back to counting`; index frontier age
    sampled N times; `largestFrameBytes`; `sweep.sortRefusedFolders` (which should now read **zero** -
    `03a0857` made that claim checkable and nothing has checked it yet).
 3. **One write exercise**: the move/archive batch the maintainer already asked for, hub-only, under
@@ -887,7 +895,7 @@ this is the part the maintainer asked for directly:
 - [ ] The 15 impossible methods, plus the 2 arity ones, selectable by a single filter and pinned by a
       reflection test the way `LiveTierInventoryTests` pins the Portable set today. **If it is a
       filter string in a runbook, it will drift.**
-- [ ] The seven measurements in 6.4(2), written to a file, diffed against the previous release, with
+- [ ] The five measurements in 6.4(2), written to a file, diffed against the previous release, with
       a stated tolerance per measurement so the diff has a verdict and not just numbers.
 - [ ] `sweep.sortRefusedFolders == 0` asserted explicitly. It is the newest claim in the codebase and
       nothing has checked it on a real profile since the fix.
@@ -1125,10 +1133,8 @@ constants.
 2. **`C:\Users\<user>\Downloads\tmp-aitrace\failing-now.txt`** holds stale output from before `03a0857`:
    `T1/SweepSortPropertyTests` failing on the namespace-reference sort. That defect is fixed; the file
    is misleading if read now and should be deleted with the rest of the scratch folder.
-3. **`corpus-measurement-plan.md` step 5 (exhaustive scan throughput) has never been run**, on either
-   machine. It is the one measurement that would settle whether `ExhaustiveTimeBudgetMs` at 600 s is
-   sized correctly, and it is cheap and read-only on the VM. Worth doing first, since the plan already
-   says exactly how (use a term that matches nothing so the scan runs to the end of its budget).
+3. **`corpus-measurement-plan.md` step 5 (the full scan's throughput) had never been run**, on either
+   machine. Closed on 2026-12-26: the scan is gone (question 260), and the step with it.
 4. **`Assert.All(withAttachments.Hits, ...)` in `LiveIndexSearchTests.FilterShapes_...` passes
    vacuously on an empty collection**, on any machine with no attachment-bearing indexed mail in the
    first configured store. That is a pre-existing weak assertion, not a VM problem, and it is a

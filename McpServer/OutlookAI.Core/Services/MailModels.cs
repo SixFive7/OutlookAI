@@ -15,21 +15,10 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Which properties <see cref="Query"/> terms must appear in: subject OR
         /// body/attachment content (default), subject only, or body only. Honored
-        /// identically by all three tiers - index, freshness sweep and exhaustive scan
+        /// identically by both tiers - index and freshness sweep
         /// (D40/SF-6). Sender matching is never a search_in scope; that is <see cref="From"/>.
         /// </summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
-
-        /// <summary>
-        /// True = folder/date-bounded COM scan in place of the index query (correctness
-        /// beats speed; also works when the SystemIndex query is broken). On a store with
-        /// Instant Search its whole-word terms still go through Windows Search's index
-        /// (ci_phrasematch), so mail not yet indexed is not found (Docs/completeness-gaps.md
-        /// F6). Requires a store
-        /// plus a bound (folder or after date) to avoid multi-minute scans. False
-        /// (default) = index search + freshness gap-sweep, merged and deduped (D19/D34).
-        /// </summary>
-        public bool Exhaustive { get; set; }
 
         /// <summary>
         /// Test/diagnostic escape hatch: skip the freshness gap-sweep and return index
@@ -57,7 +46,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The scoped folder's names joined by '/', for reading only - set by the search from <see cref="FolderId"/>.</summary>
         internal string? ScopeFolderPath { get; set; }
 
-        /// <summary>The scoped folder's entry id (hex) - set by the search from <see cref="FolderId"/>; what the sweep and the scan open.</summary>
+        /// <summary>The scoped folder's entry id (hex) - set by the search from <see cref="FolderId"/>; what the sweep opens.</summary>
         internal string? ScopeFolderEntryId { get; set; }
 
         /// <summary>True when Outlook reports another folder with the scoped folder's names path - set by the search.</summary>
@@ -65,13 +54,11 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether <see cref="Folder"/> covers its SUBFOLDERS too. Default true (user
-        /// decision, soak fix 15) - it matches what the index tier always did and removes
-        /// the old asymmetry where an exhaustive folder scan silently covered less ground
-        /// than the same folder search.
+        /// decision, soak fix 15) - it matches what the index tier always did.
         /// <para>
-        /// Honored by all three tiers: index (recursive SCOPE vs SCOPE + folder-path
-        /// equality), freshness sweep (subtree walk vs single folder - and the flag is part
-        /// of the sweep cache key) and exhaustive scan (the ScanFolderTree recurse flag).
+        /// Honored by both tiers: index (recursive SCOPE vs SCOPE + folder-path
+        /// equality) and freshness sweep (subtree walk vs single folder - and the flag is part
+        /// of the sweep cache key).
         /// Ignored without a <see cref="Folder"/>: a whole store is recursive either way.
         /// </para>
         /// <para>
@@ -118,77 +105,6 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Snippet length per hit (0 disables snippets).</summary>
         public int SnippetChars { get; set; } = MailService.SnippetCharsDefault;
-
-        /// <summary>
-        /// Continuation handle from a previous exhaustive scan's
-        /// <c>exhaustive.nextToken</c>: continue that walk instead of starting a new one
-        /// (F2). Opaque, and only meaningful with <see cref="Exhaustive"/>.
-        /// <para>
-        /// Every other argument must arrive UNCHANGED; a resume whose question differs is
-        /// refused rather than silently honoured or silently ignored, because both of those
-        /// answer a different question under a claim of continuity.
-        /// <see cref="Top"/> and <see cref="SnippetChars"/> are the exceptions and may
-        /// differ per page: they shape the presentation of one page, not the question.
-        /// </para>
-        /// </summary>
-        public string? ResumeToken { get; set; }
-    }
-
-    /// <summary>
-    /// How far a paged exhaustive scan has got, in fields a caller can act on WITHOUT the
-    /// token (F2). Present exactly when the scan stopped early.
-    /// <para>
-    /// It is what makes the continuation survivable: the token lives in one server process,
-    /// so a server restart loses it - and a caller holding this block continues by hand with
-    /// <c>folder_id</c> and <c>before</c>, which are parameters <c>search</c> already has. That
-    /// is why the token itself can afford to be ten characters of context instead of a
-    /// kilobyte of self-describing state.
-    /// </para>
-    /// </summary>
-    public sealed class ScanPositionInfo
-    {
-        /// <summary>Mail folders the chain has finished, across every page so far.</summary>
-        public int FoldersDone { get; set; }
-
-        /// <summary>Mail folders in scope, counted by this page's own ordered enumeration.</summary>
-        public int FoldersTotal { get; set; }
-
-        /// <summary>Store-relative path of the folder the next page starts in - for reading only.</summary>
-        public string? ResumeFolder { get; set; }
-
-        /// <summary>
-        /// The ID of that folder (Q131): a hand resume - after a restart lost the token - passes it as
-        /// folder_id, with before set from resumeCursorUtc.
-        /// </summary>
-        public string? ResumeFolderId { get; set; }
-
-        /// <summary>True when the next page resumes PART WAY THROUGH that folder rather than at its top.</summary>
-        public bool ResumeWithinFolder { get; set; }
-
-        /// <summary>
-        /// The received-date bound the next page restricts on, when the folder's table sorted:
-        /// mail received BEFORE it. It is the second after the scan's cursor, so that every mail
-        /// of the cursor's own second is read again - the next page by token tells the ones it
-        /// already returned apart by id (Q229 (a)) - and it is what a hand resume passes as
-        /// <c>before</c>. Absent on the other two rungs, which have no date to resume from.
-        /// </summary>
-        public DateTime? ResumeCursorUtc { get; set; }
-
-        /// <summary>
-        /// Which rung of the resumption ladder the next page will use: <c>date</c> (the
-        /// folder sorted, so resumption is a narrower query), <c>ordinal</c> (the sort was
-        /// refused, so it is a verified row skip) or <c>restart</c> (the folder is re-read
-        /// from the top with duplicate suppression).
-        /// <para>
-        /// It is a cost signal and it is also evidence: <c>date</c> on a folder means
-        /// <c>Table.Sort</c> works there, which is the open question behind the freshness
-        /// sweep's own item cap.
-        /// </para>
-        /// </summary>
-        public string? ResumeTier { get; set; }
-
-        /// <summary>Pages of this chain served so far, this one included.</summary>
-        public int Page { get; set; }
     }
 
     /// <summary>One agent-facing hit: compact triage payload (v3.MD sections 8/12).</summary>
@@ -198,8 +114,7 @@ namespace OutlookAI.Core.Services
         public string Id { get; set; } = string.Empty;
 
         /// <summary>
-        /// "index" (SystemIndex row), "live" (freshness gap-sweep result, D19), "exhaustive"
-        /// (COM scan) or "com" (thread's live conversation walk). Everything but "index"
+        /// "index" (SystemIndex row), "live" (freshness gap-sweep result, D19) or "com" (thread's live conversation walk). Everything but "index"
         /// came from Outlook directly, so it carries no index-only field - notably
         /// <see cref="ConversationId"/>, which the COM snapshot does not read.
         /// </summary>
@@ -226,14 +141,14 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The folder within the store, its names from the store's top down joined by '/' - for reading
         /// only; <see cref="FolderId"/> is its address. The same form for every tier: index, live
-        /// (gap-sweep), exhaustive and conversation hits, as list_folders and read print a folder. A
+        /// (gap-sweep) and conversation hits, as list_folders and read print a folder. A
         /// delegate (shared) mailbox's index hit names only the folder itself, which is all that mailbox's
         /// index records.
         /// </summary>
         public string? Folder { get; set; }
 
         /// <summary>
-        /// The folder's ID (Q131) where the tier that found the hit knows it - live and exhaustive hits;
+        /// The folder's ID (Q131) where the tier that found the hit knows it - live hits;
         /// an index hit's folder is known by its names only, and read gives its folderId.
         /// </summary>
         public string? FolderId { get; set; }
@@ -266,14 +181,14 @@ namespace OutlookAI.Core.Services
         /// What this hit IS, when it is not ordinary mail - present only then, so it costs
         /// nothing on the usual result and its presence is itself the signal.
         /// <para>
-        /// It exists because the three search tiers stopped filtering by item class (gap
+        /// It exists because the search tiers stopped filtering by item class (gap
         /// B3): bounce reports, read receipts, meeting requests, responses, posts and
         /// sharing invitations now come back beside mail in every tier, and a widened result
         /// set a caller cannot tell apart is worse than the narrow one it replaced.
         /// </para>
         /// <para>
         /// TWO VOCABULARIES, ON PURPOSE, because the two kinds of tier know different
-        /// things. A hit from Outlook (<c>source</c> <c>live</c>/<c>exhaustive</c>/<c>com</c>)
+        /// things. A hit from Outlook (<c>source</c> <c>live</c>/<c>com</c>)
         /// carries the real MAPI message class - <c>REPORT.IPM.Note.NDR</c>,
         /// <c>IPM.Schedule.Meeting.Request</c>. A hit from the index carries
         /// <c>kind:&lt;System.Kind&gt;</c> instead (<c>kind:calendar</c>,
@@ -286,7 +201,7 @@ namespace OutlookAI.Core.Services
         public string? ItemClass { get; set; }
     }
 
-    /// <summary>Freshness gap-sweep diagnostics attached to (non-exhaustive) search results.</summary>
+    /// <summary>Freshness gap-sweep diagnostics attached to search results.</summary>
     public sealed class SweepInfo
     {
         /// <summary>
@@ -723,9 +638,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The text THIS tier matched the query's terms against
         /// (<see cref="FreshMerge.BodyScopeItemBody"/>), or null when no term was matched
-        /// against a body at all (gap B4). Compare <see cref="IndexTierInfo.BodyTextScope"/>
-        /// and <see cref="ExhaustiveInfo.BodyTextScope"/>: the three differ, and until now
-        /// only the README said so.
+        /// against a body at all (gap B4). Compare <see cref="IndexTierInfo.BodyTextScope"/>:
+        /// the two differ.
         /// </summary>
         public string? BodyTextScope { get; set; }
 
@@ -775,256 +689,6 @@ namespace OutlookAI.Core.Services
         public string? Error { get; set; }
     }
 
-    /// <summary>Exhaustive-scan diagnostics attached to exhaustive:true results.</summary>
-    public sealed class ExhaustiveInfo
-    {
-        /// <summary>
-        /// Term engine used: "ci_phrasematch" (index-backed DASL), "like" (substring scan), or "ci_phrasematch+like".
-        /// "ci_phrasematch" means Windows Search's index answered the terms, so mail it has not indexed yet was not
-        /// matched (Docs/completeness-gaps.md F6). "like" also for a scan whose terms are all prefix terms, or that has
-        /// none: no ci_phrasematch clause ran (since 2026-12-15; they were reported as "ci_phrasematch").
-        /// </summary>
-        public string Engine { get; set; } = string.Empty;
-
-        /// <summary>Store.IsInstantSearchEnabled as reported by Outlook (the ci_* gate).</summary>
-        public bool InstantSearchEnabled { get; set; }
-
-        /// <summary>Mail folders the scan filtered.</summary>
-        public int FoldersScanned { get; set; }
-
-        /// <summary>Folders where the filter failed under both engines.</summary>
-        public int FoldersSkipped { get; set; }
-
-        /// <summary>True when the result cap stopped the scan (results may be incomplete).</summary>
-        public bool Truncated { get; set; }
-
-        /// <summary>True when the time budget stopped the scan (results may be incomplete).</summary>
-        public bool TimedOut { get; set; }
-
-        /// <summary>
-        /// True when the scan refused one or more subtrees for sitting deeper than
-        /// <c>OutlookComSession.FolderWalkDepthGuard</c>, so those folders were never opened
-        /// (<see cref="FreshMerge.ScanGapDepthLimit"/>, gap F4).
-        /// <para>
-        /// The walk had NO depth bound at all until 2026-08-18, which made a cyclic or
-        /// pathological folder graph an uncatchable <c>StackOverflowException</c> that ended
-        /// the COM host - reported to the caller as Outlook having disappeared. The bound is
-        /// the one the sweep walk and the folder-listing walk already use; this flag is what
-        /// keeps hitting it from being the silent truncation those two were fixed for
-        /// (gaps G3/G4).
-        /// </para>
-        /// </summary>
-        public bool DepthLimitReached { get; set; }
-
-        /// <summary>
-        /// Rows the scan examined and did not admit, for ANY reason - the same counter, with
-        /// the same meaning, that the index tier keeps as
-        /// <c>IndexSearch.IndexSearchResult.RowsDropped</c>. One shape across tiers rather
-        /// than a second vocabulary for the third one.
-        /// <para>
-        /// It is a DIAGNOSTIC, not a coverage hole, and raises nothing on its own. Most of
-        /// it is the scan's deliberate item-class filter: only <c>IPM.Note</c> mail is
-        /// admitted, so meeting requests and responses, NDRs and read receipts, posts and
-        /// sharing invitations are counted here and dropped. Subtract
-        /// <see cref="RowsUnreadable"/> to get exactly that number - which is the measurement
-        /// the tier-asymmetry question (gap B3) needs and nothing has ever reported.
-        /// </para>
-        /// </summary>
-        public int RowsDropped { get; set; }
-
-        /// <summary>
-        /// The subset of <see cref="RowsDropped"/> that was a FAILURE rather than a filter:
-        /// a row with no usable EntryID, one Outlook would not open, one whose item class
-        /// could not be read (<see cref="FreshMerge.ScanGapRowsUnreadable"/>, gap F5). Any
-        /// of them may have been a match.
-        /// </summary>
-        public int RowsUnreadable { get; set; }
-
-        /// <summary>
-        /// Scanned items dropped because a property one of the request's own filters needs
-        /// could not be read (<see cref="FreshMerge.ScanGapFilterUnreadable"/>) - the sweep's
-        /// gap I1 in this tier. <see cref="FiltersUnevaluated"/> names which filters.
-        /// </summary>
-        public int ItemsFilterUnreadable { get; set; }
-
-        /// <summary>
-        /// The request filters that could not be evaluated on at least one scanned item.
-        /// Only <c>unread_only</c> and <c>has_attachments</c> are reachable here - this
-        /// mode's date bounds are applied by the DASL filter, not read back off the item.
-        /// Null when every filter could be evaluated on every item.
-        /// </summary>
-        public IReadOnlyList<string>? FiltersUnevaluated { get; set; }
-
-        /// <summary>
-        /// The request filters this mode could only apply AFTER its own result cap -
-        /// <c>from</c>, <c>unread_only</c>, <c>has_attachments</c>, in request order
-        /// (<see cref="FreshMerge.PostCapFilters"/>, gap F3). Null when the request passed
-        /// none.
-        /// <para>
-        /// The scan's <c>maxItems</c> is <c>top</c> and it counts items the DASL filter
-        /// matched. These three are read off the returned snapshots, so they thin the list
-        /// the cap already closed - which is how an exhaustive search returns 2 rows with
-        /// <see cref="Truncated"/> set while thousands of items match. Present whether or
-        /// not the cap fired, because it says how the answer was BUILT; it is the pairing
-        /// with <see cref="Truncated"/> that raises
-        /// <see cref="FreshMerge.ScanGapPostCapFilter"/>.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string>? PostCapFilters { get; set; }
-
-        /// <summary>
-        /// Scanned items one of <see cref="PostCapFilters"/> evaluated and EXCLUDED - the
-        /// caller asked for them to go, so this is not a coverage hole and raises nothing on
-        /// its own (gap F3).
-        /// <para>
-        /// It is the size of the thinning, and it is what turns
-        /// <see cref="FreshMerge.ScanGapPostCapFilter"/> from an abstract warning into a
-        /// measurement: a scan that stopped at <c>top</c> = 25 and returned 2 rows spent 23
-        /// of its 25 on items the filter then dropped, so the cap was reached on candidates
-        /// rather than on results. Distinct from <see cref="ItemsFilterUnreadable"/>, which
-        /// counts items those filters could not be evaluated on at all.
-        /// </para>
-        /// </summary>
-        public int ItemsFilteredOut { get; set; }
-
-        /// <summary>
-        /// Every coverage hole this scan left, as machine-readable codes
-        /// (<c>FreshMerge.ScanGap*</c>), on the same contract
-        /// <see cref="SweepInfo.CoverageGaps"/> carries for the sweep and
-        /// <c>ThreadLiveInfo</c> for the conversation walk. Null when the scan covered its
-        /// whole scope.
-        /// <para>
-        /// The counters above each state ONE fact; this states the conclusion drawn from all
-        /// of them, and <see cref="SearchOutcome.Freshness"/> is recomputed from it
-        /// (<see cref="FreshMerge.ClassifyExhaustiveFreshness"/>) so a code can never ship
-        /// beside <c>freshness: "live"</c>. Each code has exactly one advice sentence,
-        /// emitted from this same list by <c>MailService.DescribeExhaustiveCoverage</c>.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<string>? CoverageGaps { get; set; }
-
-        /// <summary>Scan wall-clock cost.</summary>
-        public long ElapsedMs { get; set; }
-
-        /// <summary>
-        /// Which bound ENDED the walk: <c>complete</c>, <c>time_budget</c> or
-        /// <c>result_cap</c> (<c>ComScanStopReasons</c>). RECORDED by the walk at the moment
-        /// it stopped, never derived here from <see cref="Truncated"/> and
-        /// <see cref="TimedOut"/>.
-        /// <para>
-        /// Those two are independent booleans and both can be true, while their remedies
-        /// point in opposite directions - measured: on Exchange the token exists because of
-        /// the time budget (a 110 000-item folder at roughly 12 items/s), on a local PST
-        /// because of the result cap (roughly 1 200 items/s, so the clock never fires). A
-        /// budget stop means "keep resuming, there is no cheaper route"; a cap stop means
-        /// "keep resuming, or narrow with folder/after, and narrowing is cheaper". An agent
-        /// that cannot tell them apart gives the wrong advice about half the time.
-        /// </para>
-        /// <para>
-        /// <see cref="DepthLimitReached"/> is deliberately NOT a value here: the depth guard
-        /// bounds one subtree and every sibling branch is still walked, so it never ends a
-        /// walk however true it is.
-        /// </para>
-        /// </summary>
-        public string? StopReason { get; set; }
-
-        /// <summary>
-        /// The handle that continues this scan, or null when there is nothing left to do
-        /// (F2). Pass it back as <c>resume_token</c> with every other argument unchanged.
-        /// <para>
-        /// Absent EXACTLY when the walk covered its scope, so a paging caller terminates on
-        /// this field being missing rather than on a count - a count cannot distinguish "the
-        /// last page happened to be short" from "there is no more".
-        /// </para>
-        /// <para>
-        /// It can also be absent on a scan that DID stop, when no resumable position could be
-        /// formed; the advice says so in that case rather than leaving the caller to infer
-        /// completeness from a missing field.
-        /// </para>
-        /// </summary>
-        public string? NextToken { get; set; }
-
-        /// <summary>
-        /// Hits returned across every page of this token chain, this page included.
-        /// <para>
-        /// <c>top</c> counts PER PAGE, which is how every other paging surface here behaves,
-        /// and the accumulation across pages is exactly the context cost the <c>top</c> cap of
-        /// 100 exists to bound. This number is what makes that cost visible so an agent can
-        /// stop deliberately instead of discovering it afterwards.
-        /// </para>
-        /// </summary>
-        public int? ItemsReturnedTotal { get; set; }
-
-        /// <summary>Where the next page carries on. Present exactly when the walk stopped early.</summary>
-        public ScanPositionInfo? Position { get; set; }
-
-        /// <summary>
-        /// Folders that appeared in scope since the token was issued (added, moved, or
-        /// renamed into an earlier position) plus folders the chain had finished that are no
-        /// longer there. The appeared ones are SCANNED, never skipped; the departed ones were
-        /// already covered. Zero on a scan that was not resumed.
-        /// </summary>
-        public int? TreeChangedFolders { get; set; }
-
-        /// <summary>True when the folder the previous page stopped inside was gone on resume.</summary>
-        public bool? CursorFolderMissing { get; set; }
-
-        /// <summary>True when a resumed folder had to be re-read from its beginning.</summary>
-        public bool? ResumedUnsorted { get; set; }
-
-        /// <summary>True when a resumed folder's recorded row position no longer identified the same row.</summary>
-        public bool? ResumePositionLost { get; set; }
-
-        /// <summary>True when the per-folder duplicate-suppression set filled, so duplicates may now appear.</summary>
-        public bool? DedupCapacityReached { get; set; }
-
-        /// <summary>True when this page continues an earlier scan rather than starting one.</summary>
-        public bool? Resumed { get; set; }
-
-        /// <summary>
-        /// The text THIS tier matched the query's terms against
-        /// (<see cref="FreshMerge.BodyScopePlainTextBody"/>), or null when no term was matched
-        /// against a body at all (gap B4).
-        /// <para>
-        /// It is the NARROWEST of the three, and this is the mode a caller chooses when they
-        /// want the complete answer, so the mismatch matters here more than anywhere. The scan
-        /// restricts on <c>urn:schemas:httpmail:textdescription</c>, the MAPI plain-text body:
-        /// no attachment text (see <see cref="AttachmentTextCovered"/>) and no rendering step,
-        /// so a message that carries only an HTML body may have nothing in that property for
-        /// the restriction to match.
-        /// </para>
-        /// </summary>
-        public string? BodyTextScope { get; set; }
-
-        /// <summary>
-        /// How THIS tier matched the query's terms, from the engine it actually used
-        /// (<see cref="FreshMerge.ExhaustiveTermMatch"/>), or null when it had no terms
-        /// (gap B5). <see cref="Engine"/> has always carried the fact; this is the same fact
-        /// in the vocabulary the other two tiers now answer in, so an agent can compare them
-        /// without knowing what <c>ci_phrasematch</c> is.
-        /// </summary>
-        public string? TermMatch { get; set; }
-
-        /// <summary>
-        /// <c>false</c> when this query's terms could have matched inside an attachment and
-        /// the scan cannot look there; null when the question does not arise. Deliberately the
-        /// SAME name, the same never-true shape and the same rule as
-        /// <see cref="SweepInfo.AttachmentTextCovered"/> (gap B2) - the hole is the same hole
-        /// and a caller should not have to learn one vocabulary per tier.
-        /// <para>
-        /// It was missing here while being reported for the sweep, which put the claim the
-        /// wrong way round: an agent reading <c>sweep.attachmentTextCovered: false</c> and
-        /// nothing on the exhaustive block could reasonably conclude that switching to
-        /// <c>exhaustive:true</c> would find the attachment. It will not - only the index tier
-        /// ever reads attachment text. Exhaustive mode does not query that tier, and where its
-        /// terms do go through Windows Search's index - <c>ci_phrasematch</c> on a store with
-        /// Instant Search (Docs/completeness-gaps.md F6) - they are matched against the subject
-        /// and the plain-text body only.
-        /// </para>
-        /// </summary>
-        public bool? AttachmentTextCovered { get; set; }
-    }
-
     /// <summary>
     /// How a folder-scoped search was actually resolved (present only when the request
     /// carried a folder). Exists so a caller can SEE the answer's real breadth instead of
@@ -1056,7 +720,7 @@ namespace OutlookAI.Core.Services
         /// True - and present only then - when another folder of the store has the same path (a folder of the
         /// same name beside it, or beside a folder above it): the search index files both under one path, so
         /// the index tier's results can include the other folder's mail. advice says so; the freshness sweep
-        /// and exhaustive:true open this exact folder by its ID.
+        /// opens this exact folder by its ID.
         /// </summary>
         public bool? PathShared { get; set; }
 
@@ -1094,8 +758,7 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// What the INDEX TIER did on this search: present on every non-exhaustive search,
-    /// absent on an exhaustive one, which does not run the index tier's query.
+    /// What the INDEX TIER did on this search.
     /// <para>
     /// It exists because these three numbers were computed on every search and reached
     /// nobody. <c>IndexSearchResult.RowsDropped</c> was the count of what the tier refused,
@@ -1123,8 +786,7 @@ namespace OutlookAI.Core.Services
         /// It exists because <see cref="RowsScanned"/> 0 cannot say this. "The statement ran
         /// and matched nothing" and "no statement ran, and none could have" lead to different
         /// next moves: the first means there is no such mail, the second means this answer
-        /// rests on the freshness sweep alone and <c>exhaustive:true</c> is the way to read
-        /// the store in full. <c>sweep.storesWithoutIndex</c> names the store, and this says
+        /// rests on the freshness sweep alone. <c>sweep.storesWithoutIndex</c> names the store, and this says
         /// the tier was skipped rather than merely empty.
         /// </para>
         /// <para>
@@ -1147,8 +809,7 @@ namespace OutlookAI.Core.Services
         /// two are not interchangeable - <c>storeNotIndexed</c> means no statement ran, this
         /// means the statement ran and its folder predicate matched nothing - and either way
         /// the consequence is the one worth branching on: for that scope this answer rests
-        /// on the freshness sweep alone, so nothing older than the sweep window is covered
-        /// and <c>exhaustive: true</c> is the way to read the folder in full.
+        /// on the freshness sweep alone, so nothing older than the sweep window is covered.
         /// </para>
         /// <para>
         /// It exists because the fact was PROSE-only and, worse, conditional on the merged
@@ -1202,9 +863,7 @@ namespace OutlookAI.Core.Services
         public int RowsScanned { get; set; }
 
         /// <summary>
-        /// Rows the index tier examined and did not admit - deliberately the same name and
-        /// meaning as <see cref="ExhaustiveInfo.RowsDropped"/>, so the two tiers report one
-        /// counter shape rather than two vocabularies.
+        /// Rows the index tier examined and did not admit.
         /// <para>
         /// A DIAGNOSTIC, not a coverage hole: it raises nothing and never degrades a search.
         /// What lands here is rows outside the mapi namespace (only reachable when the
@@ -1269,12 +928,6 @@ namespace OutlookAI.Core.Services
         /// what it has always meant, and because narrowing it to the worst store would make
         /// search and outlook_health report different numbers for the same profile.
         /// </para>
-        /// <para>
-        /// One exception, stated rather than papered over: an <c>exhaustive</c> search
-        /// reports the PROFILE-wide value. That path resolves no index scope by design - it
-        /// answers from COM alone - and this block is context there, not the basis of the
-        /// answer.
-        /// </para>
         /// </summary>
         public DateTime? NewestIndexedUtc { get; set; }
 
@@ -1296,8 +949,8 @@ namespace OutlookAI.Core.Services
         /// one store is in scope and its frontier is both the newest and the oldest.
         /// Unscoped search: the earliest of the per-store frontiers the sweep planner
         /// measured, i.e. the figure the freshness advice already quotes. Absent when no
-        /// per-store frontier was measured at all - an exhaustive search (no index scope by
-        /// design) or an unscoped search whose store catalog could not be read - and absence
+        /// per-store frontier was measured at all - an unscoped search whose store catalog
+        /// could not be read - and absence
         /// means "not measured", never "no lag". A store the index holds nothing for has no
         /// frontier to be oldest and is named in <see cref="SweepInfo.StoresWithoutIndex"/>
         /// instead.
@@ -1310,7 +963,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether OUTLOOK.EXE is running (the index only advances while it runs).
-        /// Snapshot taken AFTER the freshness sweep/scan, so an Outlook the sweep just
+        /// Snapshot taken AFTER the freshness sweep, so an Outlook the sweep just
         /// autostarted reports true (D34 self-consistency fix).
         /// </summary>
         public bool OutlookRunning { get; set; }
@@ -1340,15 +993,6 @@ namespace OutlookAI.Core.Services
         /// a caller must NOT do is infer the reason from <c>freshness == "index-only"</c>:
         /// that value still means, exactly as before, that the sweep never ran.
         /// </para>
-        /// <para>
-        /// On an EXHAUSTIVE search there is no index to lag behind, and the flag keeps the
-        /// meaning that survives the change of tier: this answer covers less than it was
-        /// asked to. It is set when the scan timed out, skipped folders it could not filter,
-        /// or stopped at the result cap partway through the folder tree - facts
-        /// <c>exhaustive.*</c> already carried while these two flags stayed absent, which
-        /// left the mode chosen FOR completeness the only one that could not say it had
-        /// fallen short.
-        /// </para>
         /// </summary>
         public bool? Degraded { get; set; }
 
@@ -1356,14 +1000,6 @@ namespace OutlookAI.Core.Services
         /// <c>"live"</c> when the freshness sweep ran and covered its whole scope,
         /// <c>"partial"</c> when it ran but left coverage holes (see
         /// <see cref="SweepInfo.CoverageGaps"/>), <c>"index-only"</c> when it could not run.
-        /// <para>
-        /// An EXHAUSTIVE search carries the same three-value contract read over its own
-        /// single tier (<see cref="FreshMerge.ClassifyExhaustiveFreshness"/>): the scan IS
-        /// the live check, so it is <c>"live"</c> when it covered its scope and
-        /// <c>"partial"</c> when its own counters say it did not - timed out, skipped
-        /// folders, or stopped at the result cap mid-walk. <c>"index-only"</c> cannot occur
-        /// there; it names the state this mode exists to avoid.
-        /// </para>
         /// </summary>
         public string? Freshness { get; set; }
 
@@ -1377,22 +1013,19 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool Truncated { get; set; }
 
-        /// <summary>Index query wall-clock cost (0 for exhaustive searches - the index is bypassed).</summary>
+        /// <summary>Index query wall-clock cost.</summary>
         public long IndexElapsedMs { get; set; }
 
-        /// <summary>Freshness-sweep diagnostics (absent on exhaustive searches).</summary>
+        /// <summary>Freshness-sweep diagnostics.</summary>
         public SweepInfo? Sweep { get; set; }
 
-        /// <summary>Index-tier diagnostics (absent on exhaustive searches, which bypass the index).</summary>
+        /// <summary>Index-tier diagnostics.</summary>
         public IndexTierInfo? Index { get; set; }
-
-        /// <summary>Exhaustive-scan diagnostics (exhaustive searches only).</summary>
-        public ExhaustiveInfo? Exhaustive { get; set; }
 
         /// <summary>How the folder scope resolved (folder-scoped searches only).</summary>
         public SearchScopeInfo? Scope { get; set; }
 
-        /// <summary>Staleness self-report (R7/D19). Best-effort on exhaustive searches.</summary>
+        /// <summary>Staleness self-report (R7/D19).</summary>
         public StalenessInfo Staleness { get; set; } = new StalenessInfo();
 
         /// <summary>Agent-facing advice when results may be incomplete.</summary>
@@ -1836,7 +1469,7 @@ namespace OutlookAI.Core.Services
         /// Whether the local index holds anything for this store. False means searches of
         /// it are served by the freshness sweep alone, over a fixed fallback window: mail
         /// older than that is not findable through this server at all until the store is
-        /// indexed (or an <c>exhaustive:true</c> search names it). Null when the store was
+        /// indexed. Null when the store was
         /// not probed - never guessed - and for an <c>ambiguous</c> store, whose mail the index
         /// may hold under an index store it shares with another.
         /// </summary>

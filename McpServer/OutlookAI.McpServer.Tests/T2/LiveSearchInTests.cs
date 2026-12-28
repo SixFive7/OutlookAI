@@ -21,8 +21,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// expectation instead of breaking the test.
 /// </para>
 /// <para>
-/// The scope semantics (subject-only / body-only) are then pinned across all three
-/// tiers - index, freshness sweep and exhaustive COM scan - on the tiny hub store (S2),
+/// The scope semantics (subject-only / body-only) are then pinned across both
+/// tiers - index and freshness sweep - on the tiny hub store (S2),
 /// using terms derived live from its COM ground truth. Everything here is READ-ONLY: no
 /// mailbox writes, no test artifacts, nothing to clean up. Logging is counts and
 /// timings only (S4).
@@ -122,30 +122,6 @@ public sealed class LiveSearchInTests
         Assert.Empty(byBody.Hits);
     }
 
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "ProbePopulation")]
-    [Trait("Writes", "Nothing")]
-    public void Sf6DiscoveryCase_ExhaustiveTier_HonorsSearchIn()
-    {
-        SearchRequest subjectScoped = NewProbeRequest(SearchIn.SubjectOnly);
-        subjectScoped.Exhaustive = true;
-        SearchRequest bodyScoped = NewProbeRequest(SearchIn.BodyOnly);
-        bodyScoped.Exhaustive = true;
-
-        Stopwatch clock = Stopwatch.StartNew();
-        SearchOutcome bySubject = Service.Search(subjectScoped);
-        clock.Stop();
-        SearchOutcome byBody = Service.Search(bodyScoped);
-
-        _output.WriteLine(
-            $"exhaustive tier: subject={bySubject.Hits.Count} ({clock.ElapsedMilliseconds} ms, "
-            + $"engine={bySubject.Exhaustive?.Engine}) body={byBody.Hits.Count}");
-
-        Assert.True(bySubject.Hits.Count > 0, "exhaustive subject scope found none of the subject-only population");
-        Assert.Empty(byBody.Hits);
-    }
-
     // ------------------------------------------------ latency delta of the OR-pair (measured)
 
     [Fact]
@@ -188,7 +164,7 @@ public sealed class LiveSearchInTests
         }
     }
 
-    // ------------------------------------------------ scope semantics across all three tiers
+    // ------------------------------------------------ scope semantics across both tiers
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -220,10 +196,6 @@ public sealed class LiveSearchInTests
         // --- tool tier (index + freshness sweep merged, D34)
         AssertToolTierSeparation(subjectOnlyTerm, expectedInSubjectScope: true);
         AssertToolTierSeparation(bodyOnlyTerm, expectedInSubjectScope: false);
-
-        // --- exhaustive tier (index bypassed; bounded whole-hub date scan)
-        AssertExhaustiveSeparation(subjectOnlyTerm, expectedInSubjectScope: true);
-        AssertExhaustiveSeparation(bodyOnlyTerm, expectedInSubjectScope: false);
     }
 
     private void AssertToolTierSeparation(string term, bool expectedInSubjectScope)
@@ -235,37 +207,6 @@ public sealed class LiveSearchInTests
         _output.WriteLine($"tool tier: default={byDefault} subject={bySubject} body={byBody} (subjectSide={expectedInSubjectScope})");
 
         Assert.True(byDefault > 0, "the default scope must find a term that exists in the hub corpus");
-        if (expectedInSubjectScope)
-        {
-            Assert.True(bySubject > 0);
-            Assert.Equal(0, byBody);
-        }
-        else
-        {
-            Assert.True(byBody > 0);
-            Assert.Equal(0, bySubject);
-        }
-    }
-
-    private void AssertExhaustiveSeparation(string term, bool expectedInSubjectScope)
-    {
-        SearchRequest MakeRequest(SearchIn scope)
-        {
-            SearchRequest request = NewHubRequest(term, scope);
-            request.Exhaustive = true;
-            request.AfterUtc = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            return request;
-        }
-
-        SearchOutcome byDefault = Service.Search(MakeRequest(SearchInValues.Default));
-        int bySubject = Service.Search(MakeRequest(SearchIn.SubjectOnly)).Hits.Count;
-        int byBody = Service.Search(MakeRequest(SearchIn.BodyOnly)).Hits.Count;
-
-        _output.WriteLine(
-            $"exhaustive tier: default={byDefault.Hits.Count} subject={bySubject} body={byBody} "
-            + $"engine={byDefault.Exhaustive?.Engine} (subjectSide={expectedInSubjectScope})");
-
-        Assert.True(byDefault.Hits.Count > 0, "the exhaustive default scope must find a term that exists in the hub corpus");
         if (expectedInSubjectScope)
         {
             Assert.True(bySubject > 0);

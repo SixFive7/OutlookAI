@@ -20,7 +20,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// PST, not in the Windows Search index, Outlook connected and responsive. <c>list_folders</c>
 /// on that store answered. An UNSCOPED search answered and degraded honestly
 /// (<c>degraded:true</c>, <c>freshness:"partial"</c>, <c>coverageGaps:["no_index_frontier"]</c>,
-/// four folders swept). An exhaustive search of the same store answered <c>freshness:"live"</c>.
+/// four folders swept).
 /// Only the ordinary store-SCOPED search failed, every time, with
 /// <c>InvalidArgument: Store 'Outlook Data File' was not found in the local index. Known
 /// stores: . Use list_accounts for the full store list.</c> - three defects in one sentence:
@@ -29,12 +29,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <item><description>
 /// The scope was resolved against the LOCAL INDEX rather than against Outlook, so on any
 /// profile whose stores are not indexed - a PST, an archive-only store, a fresh install, a
-/// machine where indexing is off or excluded by policy - every non-exhaustive store-scoped
+/// machine where indexing is off or excluded by policy - every store-scoped
 /// search failed outright. Worse than the unscoped case, which degrades and says so.
 /// </description></item>
 /// <item><description>
 /// A REAL store and a TYPO produced the identical message, so an agent could not choose
-/// between retrying with <c>exhaustive:true</c> and correcting the name.
+/// between having the store indexed and correcting the name.
 /// </description></item>
 /// <item><description>
 /// <c>Known stores: .</c> - an empty enumeration, because the list came from the index's own
@@ -115,13 +115,34 @@ public sealed class UnindexedStoreScopeTests
 
         // The one fact none of the above can state: the index tier did not RUN. rowsScanned 0
         // alone reads as "a statement ran and matched nothing", which points an agent at "no
-        // such mail" instead of at exhaustive:true.
+        // such mail" when the mailbox was never searched.
         Assert.True(outcome.Index!.StoreNotIndexed);
         Assert.Equal(0, outcome.Index.RowsScanned);
 
         // And the scope block says which shape resolved, so a folder-scoped call cannot claim
         // a narrowing the index never performed.
         Assert.Equal("store_not_indexed", outcome.Scope!.Shape);
+    }
+
+    [Fact]
+    public void ThatSearch_SaysFirstThatTheMailboxIsNotIndexed_AndWhatToDo()
+    {
+        // The full scan was the only way to search such a mailbox and is gone (question 260), so the answer
+        // may never read as "no such mail": the first line names the store, says what was read instead, and
+        // names the remedy.
+        using MailService service = Service(AliceMailbox.NothingIndexed());
+
+        SearchOutcome outcome = service.Search(Request(PstStore));
+
+        string first = outcome.Advice![0];
+        Assert.StartsWith("NOT IN THE SEARCH INDEX - TELL THE USER:", first, StringComparison.Ordinal);
+        Assert.Contains(PstStore, first, StringComparison.Ordinal);
+        Assert.Contains(
+            "the last " + MailService.EmptyIndexSweepWindow.TotalDays.ToString(System.Globalization.CultureInfo.InvariantCulture) + " days",
+            first, StringComparison.Ordinal);
+        Assert.Contains("does NOT mean the mail does not exist", first, StringComparison.Ordinal);
+        Assert.Contains(MailService.IndexTheStoreRemedy, first, StringComparison.Ordinal);
+        Assert.DoesNotContain(outcome.Advice, a => a.Contains("exhaustive", StringComparison.Ordinal));
     }
 
     [Fact]

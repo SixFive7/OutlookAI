@@ -8,7 +8,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
 /// T3 live acceptance for the Phase-3 tools (v3.MD section 0.6): open_in_outlook,
-/// goto_folder, show_search_results and exhaustive search called over REAL stdio
+/// goto_folder and show_search_results called over REAL stdio
 /// MCP against the built server exe with golden-shape asserts. All UI targets the
 /// test-hub store (S2/S5). The test uses its own COM session to verify/close windows
 /// the server opened on its behalf (closing test-caused windows is allowed, S7) and to
@@ -30,17 +30,13 @@ public sealed class Phase3LiveMcpToolShapeTests
     [Fact]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "GeneratedPopulation")]
-    public async Task ShowMe_And_ExhaustiveSearch_GoldenShapes_OverRealStdio()
+    public async Task ShowMe_GoldenShapes_OverRealStdio()
     {
         string hub = _settings.TestHubStoreDisplayName;
 
-        // The session budget bounds EVERY read and write for this client's whole lifetime,
-        // and this session ends with an exhaustive scan - the one tool the product lets run
-        // for minutes on purpose. So it is derived from that tool's own deadline plus room
-        // for the show-me calls before it, rather than written as a flat six minutes: at six
-        // minutes a scan the product would have completed was reported here as a hang.
+        // The session budget bounds EVERY read and write for this client's whole lifetime.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
-            TimeSpan.FromMilliseconds(ComOperationBudgets.ExhaustiveScanDeadlineMs) + TimeSpan.FromMinutes(6),
+            TimeSpan.FromMinutes(6),
             environment: null,
             McpStdioClient.OutlookReachingToolsAllowed);
         using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: true);
@@ -142,30 +138,6 @@ public sealed class Phase3LiveMcpToolShapeTests
         }
 
         _output.WriteLine($"show_search_results advice tracks uiSearchBackend={backend}: advicePresent={hasAdvice}");
-
-        // --- search exhaustive=true: golden shape (engine block, source, no sweep, no
-        // mode field - D34).
-        JsonElement exhaustive = await client.CallToolAsync("search", new
-        {
-            query = _settings.ProbeTerm,
-            exhaustive = true,
-            store_id = WireIds.StoreId(hub),
-            after = "2000-01-01",
-            top = 50,
-        });
-        Assert.False(exhaustive.TryGetProperty("mode", out _), "search results must not carry a mode field (D34)");
-        JsonElement info = exhaustive.GetProperty("exhaustive");
-        Assert.False(string.IsNullOrEmpty(info.GetProperty("engine").GetString()));
-        Assert.True(info.GetProperty("foldersScanned").GetInt32() >= 1);
-        Assert.True(info.TryGetProperty("instantSearchEnabled", out _));
-        Assert.False(exhaustive.TryGetProperty("sweep", out _), "exhaustive must not carry sweep diagnostics");
-        foreach (JsonElement hit in exhaustive.GetProperty("hits").EnumerateArray())
-        {
-            Assert.Equal("exhaustive", hit.GetProperty("source").GetString());
-        }
-
-        _output.WriteLine($"search exhaustive: engine={info.GetProperty("engine").GetString()} "
-            + $"folders={info.GetProperty("foldersScanned").GetInt32()} hits={exhaustive.GetProperty("hits").GetArrayLength()}");
 
         Assert.True(await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(30)), "server must exit on stdin close");
     }

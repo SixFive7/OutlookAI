@@ -61,9 +61,8 @@ namespace OutlookAI.Core.Services
         /// lead somewhere different. <c>item_cap</c> says the oldest end of the window is
         /// missing: an agent can narrow with <c>after</c>, page the bound, or tell the user
         /// which mail to expect to be absent. This one says none of that is available - the
-        /// hole is a random 200-item slice - so the only remedies are to make the window
-        /// small enough to fit under the cap or to read the folder with
-        /// <c>exhaustive: true</c>.
+        /// hole is a random 200-item slice - so the only remedy is to make the window
+        /// small enough to fit under the cap.
         /// </para>
         /// <para>
         /// The failure it reports was previously swallowed with the note that an unsorted
@@ -156,11 +155,6 @@ namespace OutlookAI.Core.Services
         /// <c>foldersSwept</c> - a folder reporting full coverage having produced nothing.
         /// The folder-level counters cannot express this, because the folder really was
         /// enumerated; only a row-level counter can.
-        /// </para>
-        /// <para>
-        /// Shared with the exhaustive scan (<see cref="ScanGapRowsUnreadable"/>, gap F5),
-        /// which loses rows the same three ways. One token, because it is one fact about one
-        /// kind of loss and an agent should not have to learn a second name for it per tier.
         /// </para>
         /// </summary>
         public const string GapRowsUnreadable = "rows_unreadable";
@@ -337,176 +331,6 @@ namespace OutlookAI.Core.Services
         /// </para>
         /// </summary>
         public const string ThreadGapUnqueriedStore = "unqueried_store";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: the scan's wall-clock budget stopped it, so the
-        /// folders it had not reached yet were never opened. Deliberately the SAME token the
-        /// freshness sweep uses (<see cref="GapTimeBudget"/>) - the hole is the same hole,
-        /// and a caller should not have to learn one vocabulary per tier.
-        /// </summary>
-        public const string ScanGapTimeBudget = GapTimeBudget;
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: folders whose table neither filter engine would
-        /// open. Same token as the sweep's (<see cref="GapFoldersSkipped"/>), same reason.
-        /// </summary>
-        public const string ScanGapFoldersSkipped = GapFoldersSkipped;
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: a subtree was refused for sitting deeper than the
-        /// folder-walk depth guard, so its folders were never opened (gap F4). The SAME token
-        /// the sweep's walk uses (<see cref="GapDepthLimit"/>) - one bound, one name, one
-        /// remedy - because it is literally the same guard at the same number.
-        /// <para>
-        /// New in the sense that this walk had no bound to report: it recursed without one,
-        /// so a cyclic folder graph ended the COM host process rather than truncating an
-        /// answer. Adding the guard without this code would have replaced a crash with a
-        /// silent hole, which in the mode chosen FOR completeness is the worse of the two.
-        /// </para>
-        /// </summary>
-        public const string ScanGapDepthLimit = GapDepthLimit;
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: the result cap stopped the walk partway through
-        /// the folder tree.
-        /// <para>
-        /// Its own token rather than the sweep's <see cref="GapItemCap"/>, because the two
-        /// caps lose different things. The sweep's per-folder cap truncates ONE folder's
-        /// newest-first window, and the folders after it are still swept; the exhaustive cap
-        /// stops the whole walk in the order the tree happened to come (gap F2), so what is
-        /// missing is whole folders that were never opened, and raising <c>top</c> is capped
-        /// at 100 rather than pageable.
-        /// </para>
-        /// </summary>
-        public const string ScanGapResultCap = "result_cap";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: rows the scan could not turn into items (gap F5).
-        /// The same token as the sweep's <see cref="GapRowsUnreadable"/> - one fact, one
-        /// name.
-        /// <para>
-        /// Counts only the FAILURES: a row with no usable EntryID, one Outlook would not
-        /// open, one whose <c>Class</c> would not read. A row dropped because its class is
-        /// not <c>IPM.Note</c> is a deliberate filter, not a failure, and is counted apart
-        /// in <see cref="ExhaustiveInfo.RowsDropped"/> without raising anything - the same
-        /// distinction <see cref="SweepInfo.FoldersAbsent"/> draws one level up, and for the
-        /// same reason: a flag that cries wolf is worse than no flag.
-        /// </para>
-        /// </summary>
-        public const string ScanGapRowsUnreadable = GapRowsUnreadable;
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: a scanned item was dropped because a property one
-        /// of the caller's own filters needs could not be read - the same hole gap I1 names
-        /// in the sweep, in the tier that post-filters the same snapshots, so the same token.
-        /// <para>
-        /// Only <c>unread_only</c> and <c>has_attachments</c> can raise it here: this mode's
-        /// date bounds go into the DASL filter rather than a post-filter, so there is no
-        /// <c>before</c>/<c>after</c> read to fail.
-        /// </para>
-        /// </summary>
-        public const string ScanGapFilterUnreadable = GapFilterUnreadable;
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: the scan's result cap stopped the walk, and the
-        /// request's <c>from</c> / <c>unread_only</c> / <c>has_attachments</c> filters were
-        /// then applied to what the cap had already kept (gap F3).
-        /// <para>
-        /// The cap counts items the DASL filter matched, before any of those three run, so
-        /// the returned list can be a handful of rows while the store holds thousands of
-        /// matches - and <c>truncated: true</c> beside two results reads as "a couple more
-        /// exist" rather than "the scan stopped after <c>top</c> candidates and most of them
-        /// were then discarded". Neither number on its own says which happened; only the
-        /// pairing does.
-        /// </para>
-        /// <para>
-        /// Raised ONLY together with <see cref="ScanGapResultCap"/>, which is what makes it
-        /// free of false alarms: with no cap the post-filter saw the whole matched set and
-        /// removed exactly what the caller asked to remove, and with no such filter the cap
-        /// truncated a list nothing later thinned. So this code adds no degradation of its
-        /// own - the scan is already <c>partial</c> when it fires - it adds the explanation
-        /// the result cap's own sentence could not give.
-        /// </para>
-        /// <para>
-        /// Distinct from <see cref="ScanGapFilterUnreadable"/>, which is about items those
-        /// same filters could not be EVALUATED on. Here they were evaluated and worked; the
-        /// hole is that they ran over a truncated input.
-        /// </para>
-        /// </summary>
-        public const string ScanGapPostCapFilter = "post_cap_filter";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: THIS ANSWER IS ONE PAGE of a longer scan, reached
-        /// by a continuation token (F2).
-        /// <para>
-        /// It is a hole in the plainest sense - the page in hand is not the whole answer -
-        /// and it is the code that keeps <c>degraded</c> honest across a paged scan. Without
-        /// it the LAST page of a chain, which by itself covered everything it was asked for,
-        /// would report <c>freshness: "live"</c> and no <c>degraded</c> flag at all, and an
-        /// agent relaying that page would tell the user the search was complete when it had
-        /// seen a hundred of several thousand matches.
-        /// </para>
-        /// <para>
-        /// Every other resumption code implies this one, which is what keeps them from
-        /// weakening the flag on their own: they are only reachable on a page that already
-        /// carries it.
-        /// </para>
-        /// </summary>
-        public const string ScanGapResumed = "scan_resumed";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: folders were added, moved or removed inside the
-        /// scope between two pages of one chain (F2).
-        /// <para>
-        /// A folder that appeared before the cursor is SCANNED rather than skipped, and a
-        /// finished folder that vanished had already been covered - so in the ordinary case
-        /// no mail is lost and the code reports motion rather than absence. The case that
-        /// does lose mail is the folder the chain stopped INSIDE disappearing, which takes
-        /// its unread remainder with it; that one is reported here too, and the advice names
-        /// it, because a caller cannot tell the two apart from a count.
-        /// </para>
-        /// </summary>
-        public const string ScanGapTreeChanged = "tree_changed";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: a resumed folder was re-read from its beginning
-        /// because its table would not sort, so rows already covered were read a second time.
-        /// <para>
-        /// The ANSWER is still right - the rows read again are suppressed by EntryID - so
-        /// what this code reports is cost, and cost that grows with every page spent in the
-        /// same folder. The cheap remedy is a narrower <c>after</c>/<c>before</c> window,
-        /// which is why the code exists rather than the scan simply being slower in silence.
-        /// </para>
-        /// </summary>
-        public const string ScanGapResumedUnsorted = "resumed_unsorted";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: a resumed folder's recorded row position no longer
-        /// identified the same row, so the table's order had not held between pages.
-        /// <para>
-        /// MAPI documents that an unsorted table has no guaranteed row order and that rows
-        /// are LIVE - additions and deletions in the folder are reflected in them - so this
-        /// is a documented possibility rather than a fault. It is reported instead of being
-        /// resumed through, because carrying on from a position that no longer means anything
-        /// is precisely how a paged scan silently skips mail. The folder is restarted with
-        /// duplicate suppression, so nothing is lost and the page costs more.
-        /// </para>
-        /// </summary>
-        public const string ScanGapResumePositionLost = "resume_position_lost";
-
-        /// <summary>
-        /// Exhaustive-scan coverage hole: the per-folder duplicate-suppression set reached its
-        /// cap, so items already returned by an earlier page of this chain may come back
-        /// again (F2).
-        /// <para>
-        /// The cap is a bound on server memory and on what crosses the process boundary each
-        /// page. Reaching it means one folder has been re-read across a hundred pages, which
-        /// is far past the point where narrowing the scan is the better answer. Duplicates
-        /// are the failure mode chosen deliberately: the alternative - dropping rows to stay
-        /// inside the cap - would lose mail in the mode picked BECAUSE completeness matters.
-        /// </para>
-        /// </summary>
-        public const string ScanGapDedupCapacity = "dedup_capacity";
 
         /// <summary>Whether a search's window leaves the freshness sweep anything to find.</summary>
         public enum SweepWindowVerdict
@@ -755,142 +579,6 @@ namespace OutlookAI.Core.Services
             }
 
             return gaps.Count == 0 ? null : gaps;
-        }
-
-        /// <summary>
-        /// Every way an EXHAUSTIVE scan that ran can still have covered less than its scope -
-        /// the third tier's <see cref="DescribeCoverageGaps"/>, pure for the same reason and
-        /// pinned in T1 the same way.
-        /// <para>
-        /// The scan always runs (it IS the live check), so unlike the sweep and the thread
-        /// walk there is no "did it run" gate here and null means one thing only: it covered
-        /// what it was asked.
-        /// </para>
-        /// <para>
-        /// Order is severity-first, and it is also the order the advice sentences come out
-        /// in: the two bounds that stopped the WALK (so whole folders were never opened),
-        /// then the folders it reached and could not filter, then the rows it opened and
-        /// lost. <see cref="ExhaustiveInfo.RowsDropped"/> raises nothing on its own - a row
-        /// dropped for its item class is the mode working as designed, not a hole.
-        /// </para>
-        /// </summary>
-        public static IReadOnlyList<string>? DescribeExhaustiveCoverageGaps(ExhaustiveInfo exhaustive)
-        {
-            if (exhaustive == null)
-            {
-                throw new ArgumentNullException(nameof(exhaustive));
-            }
-
-            List<string> gaps = new List<string>();
-            if (exhaustive.TimedOut)
-            {
-                gaps.Add(ScanGapTimeBudget);
-            }
-
-            if (exhaustive.Truncated)
-            {
-                gaps.Add(ScanGapResultCap);
-            }
-
-            if (exhaustive.FoldersSkipped > 0)
-            {
-                gaps.Add(ScanGapFoldersSkipped);
-            }
-
-            if (exhaustive.DepthLimitReached)
-            {
-                gaps.Add(ScanGapDepthLimit);
-            }
-
-            if (exhaustive.RowsUnreadable > 0)
-            {
-                gaps.Add(ScanGapRowsUnreadable);
-            }
-
-            if (exhaustive.ItemsFilterUnreadable > 0)
-            {
-                gaps.Add(ScanGapFilterUnreadable);
-            }
-
-            // Last, and conditional on the cap having actually fired: it explains a hole the
-            // codes above already declared rather than declaring one of its own (gap F3).
-            if (exhaustive.Truncated
-                && exhaustive.PostCapFilters != null
-                && exhaustive.PostCapFilters.Count > 0)
-            {
-                gaps.Add(ScanGapPostCapFilter);
-            }
-
-            // The resumption codes (F2), after the bounds and before nothing. ScanGapResumed
-            // comes first of them because the other four are only reachable on a page that
-            // already carries it, and a reader should meet the general fact before its
-            // consequences.
-            if (exhaustive.Resumed == true)
-            {
-                gaps.Add(ScanGapResumed);
-            }
-
-            if (exhaustive.TreeChangedFolders > 0 || exhaustive.CursorFolderMissing == true)
-            {
-                gaps.Add(ScanGapTreeChanged);
-            }
-
-            if (exhaustive.ResumedUnsorted == true)
-            {
-                gaps.Add(ScanGapResumedUnsorted);
-            }
-
-            if (exhaustive.ResumePositionLost == true)
-            {
-                gaps.Add(ScanGapResumePositionLost);
-            }
-
-            if (exhaustive.DedupCapacityReached == true)
-            {
-                gaps.Add(ScanGapDedupCapacity);
-            }
-
-            return gaps.Count == 0 ? null : gaps;
-        }
-
-        /// <summary>
-        /// The request filters an exhaustive scan can only apply AFTER its own result cap,
-        /// in the order they appear on the request, or null when the request passed none
-        /// (gap F3).
-        /// <para>
-        /// These three are read off the item snapshots the scan returns, so the scan cannot
-        /// push them into its DASL filter and cannot count toward its cap only the items
-        /// that pass them. Contrast <c>before</c>/<c>after</c>, which DO go into the filter
-        /// and therefore bound the scan itself; they are absent here for that reason and not
-        /// by omission.
-        /// </para>
-        /// <para>
-        /// Pure and T1-pinned, so the names in the payload and the names in the advice
-        /// sentence are one list. They are the caller's own parameter names, which is what
-        /// makes the sentence actionable: the remedy is to drop one of them and let the cap
-        /// count the matches instead.
-        /// </para>
-        /// </summary>
-        public static IReadOnlyList<string>? PostCapFilters(
-            bool hasFrom, bool hasUnreadOnly, bool hasAttachmentsFilter)
-        {
-            List<string> names = new List<string>(3);
-            if (hasFrom)
-            {
-                names.Add("from");
-            }
-
-            if (hasUnreadOnly)
-            {
-                names.Add("unread_only");
-            }
-
-            if (hasAttachmentsFilter)
-            {
-                names.Add("has_attachments");
-            }
-
-            return names.Count == 0 ? null : names;
         }
 
         /// <summary>
@@ -1201,56 +889,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The freshness verdict for an EXHAUSTIVE search - the same three-value contract,
-        /// over the one tier that mode has.
-        /// <para>
-        /// It set neither <c>freshness</c> nor <c>degraded</c> at all (gap F1), so a scan
-        /// that timed out after four folders and skipped nine more came back looking
-        /// identical, on the exact two fields the search description teaches agents to read
-        /// and relay, to one that covered everything. The facts were already in
-        /// <c>exhaustive.*</c>; the two flags an agent branches on were the ones missing.
-        /// </para>
-        /// <para>
-        /// WHAT THE THREE VALUES MEAN HERE, and why no fourth is added. They answer "did the
-        /// LIVE check run, and did it cover its scope". An exhaustive scan IS the live check
-        /// - it reads Outlook's folders directly and consults no index - so it has run by
-        /// the time there is a result to classify, and <see cref="FreshnessIndexOnly"/> is
-        /// therefore unreachable rather than merely unused: that value means "nothing was
-        /// checked live", which is the precise inverse of this mode. What remains is whether
-        /// the scan covered what it was asked, which is <see cref="FreshnessLive"/> against
-        /// <see cref="FreshnessPartial"/>, decided by the counters the scan already reports.
-        /// A fourth value such as "com-only" would say something true about the METHOD and
-        /// nothing about the COVERAGE, and every caller already taught to treat
-        /// <c>live</c> as "complete" would stop matching a complete answer.
-        /// </para>
-        /// <para>
-        /// TRUNCATION COUNTS HERE AND DOES NOT IN THE MERGED PATH, and that asymmetry is the
-        /// point rather than an oversight. An indexed search's <c>truncated</c> caps a
-        /// SORTED complete match set - the provider ordered every match by date and the
-        /// caller got the newest <c>top</c> of them, so raising <c>top</c> or moving the
-        /// <c>before</c> bound pages through the rest. The exhaustive scan stops walking the
-        /// moment it has <c>top</c> items, in whatever order the folder tree happened to
-        /// come (gap F2), so its truncation means folders were never opened at all. That is
-        /// a coverage hole in the plainest sense, and it is not pageable.
-        /// </para>
-        /// </summary>
-        public static string ClassifyExhaustiveFreshness(ExhaustiveInfo? exhaustive)
-        {
-            if (exhaustive == null)
-            {
-                throw new ArgumentNullException(nameof(exhaustive));
-            }
-
-            // Recomputed from the gap codes rather than restating their conditions, so the
-            // verdict and the codes cannot disagree about the same scan - the shape
-            // ClassifyFreshness and ClassifyThreadFreshness already use for their tiers.
-            // Before this, adding a hole meant remembering to widen a boolean expression
-            // here as well, which is precisely how a code ships next to freshness "live".
-            IReadOnlyList<string>? gaps = DescribeExhaustiveCoverageGaps(exhaustive);
-            return gaps == null || gaps.Count == 0 ? FreshnessLive : FreshnessPartial;
-        }
-
-        /// <summary>
         /// Why the freshness sweep cannot answer this request at all, or null when it can
         /// (D47 - the rule stated in ONE place, and pinned in T1).
         /// <para>
@@ -1262,8 +900,7 @@ namespace OutlookAI.Core.Services
         /// <list type="bullet">
         /// <item><description><b>attachment hits ONLY</b> - the caller asked for rows the
         /// sweep can never produce, so merging its message rows would return exactly what
-        /// the filter excludes. The sweep is refused (and reported), matching the
-        /// exhaustive tier, which refuses such a search outright for the same reason.</description></item>
+        /// the filter excludes. The sweep is refused (and reported).</description></item>
         /// <item><description><b>attachment hits EXCLUDED</b> - the caller asked for
         /// message rows, which is all the sweep produces. It runs normally; nothing to
         /// filter.</description></item>
@@ -1292,10 +929,9 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// The index tier's body scope is <c>System.Search.Contents</c>, which is body plus
         /// attachment content. The freshness sweep reads <c>MailItem.Subject</c> and
-        /// <c>MailItem.Body</c> through COM and never opens an attachment, and the
-        /// exhaustive scan reads <c>urn:schemas:httpmail:textdescription</c>. So for any
+        /// <c>MailItem.Body</c> through COM and never opens an attachment. So for any
         /// query whose terms are matched against the body scope, attachment text is covered
-        /// by exactly one of the three tiers - and the one that does not cover it is the one
+        /// by exactly one of the two tiers - and the one that does not cover it is the one
         /// responsible for everything newer than the index frontier.
         /// </para>
         /// <para>
@@ -1334,25 +970,13 @@ namespace OutlookAI.Core.Services
         public const string BodyScopeItemBody = "item_body";
 
         /// <summary>
-        /// Exhaustive scan: the MAPI plain-text body property
-        /// (<c>urn:schemas:httpmail:textdescription</c>), matched provider-side. It is neither
-        /// of the other two: no attachment text, and no rendering step - a message carrying
-        /// only an HTML body may have nothing in this property at all, and MAPI documents a
-        /// restriction over a property the message does not have as UNDEFINED rather than
-        /// false, so such a mail is admitted or dropped at the provider's discretion.
-        /// </summary>
-        public const string BodyScopePlainTextBody = "plain_text_body";
-
-        /// <summary>
         /// Which text a tier matched this query's terms against, or null when the question
         /// does not arise - a subject-only search, or one with no terms at all (gap B4).
         /// <para>
-        /// <c>search_in: "body"</c> named three different bodies and said so only in the
+        /// <c>search_in: "body"</c> named two different bodies and said so only in the
         /// README: the index matched body plus attachment content, the sweep matched
-        /// <c>MailItem.Body</c>, and the exhaustive scan matched the plain-text body property.
-        /// A caller comparing two tiers' results, or choosing <c>exhaustive:true</c> BECAUSE
-        /// it is the complete one, had no field to read it off - and the third of those is the
-        /// narrowest of the three while belonging to the mode chosen for completeness.
+        /// <c>MailItem.Body</c>. A caller comparing the two tiers' results had no field to
+        /// read it off.
         /// </para>
         /// <para>
         /// The GATE is shared with <see cref="AttachmentTextMatchable"/> deliberately: "did
@@ -1374,29 +998,6 @@ namespace OutlookAI.Core.Services
         /// everything the whole-word reading would and more.
         /// </summary>
         public const string TermMatchSubstring = "substring";
-
-        /// <summary>
-        /// How the EXHAUSTIVE scan matched terms, read off the engine it actually used, or
-        /// null when it had no terms to match (gap B5).
-        /// <para>
-        /// The engine string already carried this and only a human could read it:
-        /// <c>ci_phrasematch</c> is whole-word, <c>like</c> is a substring scan, and
-        /// <c>ci_phrasematch+like</c> means some folders downgraded part-way through. The
-        /// mixed case answers <see cref="TermMatchSubstring"/>, which is the honest reading of
-        /// a set of results that is broader than whole-word somewhere and cannot say where.
-        /// </para>
-        /// </summary>
-        public static string? ExhaustiveTermMatch(string? engine, bool hasTerms)
-        {
-            if (!hasTerms)
-            {
-                return null;
-            }
-
-            return engine != null && engine.IndexOf("like", StringComparison.Ordinal) >= 0
-                ? TermMatchSubstring
-                : TermMatchWholeWord;
-        }
 
         /// <summary>
         /// Applies the search terms (ANDed; a trailing '*' marks a prefix stem and is

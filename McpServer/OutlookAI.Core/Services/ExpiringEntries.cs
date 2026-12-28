@@ -4,11 +4,9 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// What the server's short-lived stores - resumable exhaustive scans
-    /// (<see cref="ExhaustiveScanCursors"/>) and update_draft intents
-    /// (<see cref="DraftUpdateIntents"/>), and until Q257 the send confirmation tokens - each did
-    /// alike when it pruned: list the entries whose time to live has run out. Each removes them its
-    /// own way; until the code-sharing refactor's stage S6 (Q154) each also listed them its own way.
+    /// What a short-lived store of the server's - the update_draft intents
+    /// (<see cref="DraftUpdateIntents"/>) - does when it prunes: list the entries whose time to live
+    /// has run out.
     /// </summary>
     internal static class ExpiringEntries
     {

@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Pins the DASL date literal (measured defect, 2026-08-18). Outlook parses a DASL
 /// date literal in the MACHINE locale, and both DASL formatters used to emit the
 /// invariant US "MM/dd/yyyy". On a day-first machine that transposes day and month for
-/// every date whose DAY is 12 or lower - roughly 40% of days - so an exhaustive search
+/// every date whose DAY is 12 or lower - roughly 40% of days - so a search of a folder
 /// bounded to 1-5 August 2026 answered about 8 January to 8 June instead, and a
 /// freshness sweep whose window opened on a low day either over-selected months of mail
 /// or (when the transposed date landed in the future) selected NOTHING while still
@@ -80,27 +80,6 @@ public sealed class DaslDateLiteralTests
         foreach (string name in CultureNames)
         {
             RunUnderCulture(name, () => Assert.Equal(Expected, DaslDateLiteral.FormatUtc(utc)));
-        }
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ExhaustiveFilter_DateClauses_AreIdenticalUnderEveryThreadCulture()
-    {
-        // The formatter is pure, but the defect shipped inside the FILTER - so the filter
-        // is pinned under the same cultures, not just the helper it now calls.
-        DateTime since = new(2026, 8, 1, 8, 30, 0, DateTimeKind.Utc);
-        DateTime before = new(2026, 8, 6, 0, 0, 0, DateTimeKind.Utc);
-        string expected = ExhaustiveDaslFilter.Build(null, since, before, ExhaustiveEngine.Like);
-
-        Assert.Contains("'2026-08-01 08:30:00'", expected, StringComparison.Ordinal);
-        Assert.Contains("'2026-08-06 00:00:00'", expected, StringComparison.Ordinal);
-
-        foreach (string name in CultureNames)
-        {
-            RunUnderCulture(
-                name,
-                () => Assert.Equal(expected, ExhaustiveDaslFilter.Build(null, since, before, ExhaustiveEngine.Like)));
         }
     }
 

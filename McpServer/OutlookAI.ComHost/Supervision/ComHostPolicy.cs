@@ -134,7 +134,7 @@ namespace OutlookAI.ComHost.Supervision
         /// Derived from <see cref="ComOperationBudgets"/> rather than written here, because
         /// the service layer sizes its INNER budgets against this number and cannot see
         /// this assembly (Core has no dependency on ComHost). Two literals that happen to
-        /// agree is what produced the exhaustive-scan composition defect.
+        /// agree is how an inner budget once came to equal its outer one.
         /// </para>
         /// </summary>
         internal const long DefaultOperationDeadlineMilliseconds = ComOperationBudgets.OperationDeadlineMs;
@@ -156,20 +156,6 @@ namespace OutlookAI.ComHost.Supervision
         /// </para>
         /// </summary>
         internal const long HealthProbeDeadlineMilliseconds = ComOperationBudgets.HealthProbeDeadlineMs;
-
-        /// <summary>
-        /// Budget for one exhaustive scan, which gets a class of its own rather than
-        /// sharing <see cref="DefaultOperationDeadlineMilliseconds"/>.
-        /// <para>
-        /// The scan is the one operation whose expiry is a documented ANSWER - it stops at
-        /// the next folder boundary and returns what it found with a coverage gap - so it
-        /// is a work limit, and a work limit is allowed to be long. Every other tool keeps
-        /// the ordinary hang detector, which is the entire reason this is a class and not a
-        /// larger shared number: raising the shared one would have made <c>read</c> and
-        /// <c>move_mail</c> wait ten minutes to discover a wedged Outlook.
-        /// </para>
-        /// </summary>
-        internal const long ExhaustiveScanDeadlineMilliseconds = ComOperationBudgets.ExhaustiveScanDeadlineMs;
 
         /// <summary>
         /// Budget for one freshness check - the search path's folder sweep and
@@ -514,9 +500,7 @@ namespace OutlookAI.ComHost.Supervision
         /// the sweep falls back to index-only results and says so. Reaching that budget
         /// says the work was big, not that the host is deaf. The unqualified class
         /// deadlines are the hang detectors, and their expiry does count: the ordinary
-        /// operation deadline, the connect deadline, the exhaustive scan's own class
-        /// deadline (whose INNER budget stops it gracefully long before, so reaching the
-        /// outer one really is a wedge), and the health probe - which is dispatched for the
+        /// operation deadline, the connect deadline, and the health probe - which is dispatched for the
         /// express purpose of finding out, and is the only class whose short budget is
         /// itself the instrument.
         /// </para>
@@ -602,7 +586,6 @@ namespace OutlookAI.ComHost.Supervision
             {
                 ComHostOperationClass.Connect => ConnectDeadlineMilliseconds,
                 ComHostOperationClass.HealthProbe => HealthProbeDeadlineMilliseconds,
-                ComHostOperationClass.ExhaustiveScan => ExhaustiveScanDeadlineMilliseconds,
                 ComHostOperationClass.FreshnessSweep => FreshnessSweepDeadlineMilliseconds,
                 _ => DefaultOperationDeadlineMilliseconds,
             };

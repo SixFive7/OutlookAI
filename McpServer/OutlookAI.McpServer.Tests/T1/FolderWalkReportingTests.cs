@@ -409,7 +409,33 @@ public sealed class FolderWalkReportingTests
         string sentence = MailService.DescribeTruncatedFolderNames(
             FolderScopeResolver.ForDelegateStore(
                 OwnerPrefix + "/1/" + DelegateStore, "Archive", true, new[] { "Archive" }, true))!;
-        Assert.Contains("exhaustive:true", sentence, StringComparison.Ordinal);
+        Assert.Contains("include_subfolders:false", sentence, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SiblingOrder_IsByNameThenByCollectionPosition_SoTwoWalksCannotDisagree()
+    {
+        // Microsoft documents NO ordering for Folder.Folders, so the order list_folders pages by exists
+        // only because this comparator imposes it.
+        List<(string Name, int Index)> siblings = new List<(string, int)>
+        {
+            ("Zebra", 1),
+            ("archive", 2),
+            ("Archive", 3),
+            ("Inbox", 4),
+        };
+
+        siblings.Sort(OutlookComSession.CompareSiblings);
+
+        Assert.Equal(
+            new[] { "archive", "Archive", "Inbox", "Zebra" },
+            siblings.Select(s => s.Name).ToArray());
+
+        // The tiebreak: two siblings may share a name, and without a second key the pair could swap
+        // between two pages of the listing, so one is shown twice and the other never.
+        Assert.True(OutlookComSession.CompareSiblings(("Archive", 2), ("Archive", 3)) < 0);
+        Assert.True(OutlookComSession.CompareSiblings(("Archive", 3), ("archive", 2)) > 0);
+        Assert.Equal(0, OutlookComSession.CompareSiblings(("Archive", 3), ("archive", 3)));
     }
 
     // ================================================================== fixtures

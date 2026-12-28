@@ -78,10 +78,10 @@ namespace OutlookAI.Core.Services
         /// It bounds a genuine hazard rather than tidiness: the pre-image describes the
         /// draft as it was, and the longer it sits the more likely the user has edited that
         /// draft in Outlook themselves - at which point completing the interrupted update
-        /// would be reasoning from a state that no longer holds. Ten minutes is well past
-        /// any operation deadline (the longest is 615 s) and well short of a working
-        /// session, so it covers "the agent retried the call that just failed" and nothing
-        /// else.
+        /// would be reasoning from a state that no longer holds. Ten minutes is twice the
+        /// deadline of the calls <c>update_draft</c> makes (<c>OperationDeadlineMs</c>, 300 s)
+        /// and well short of a working session, so it covers "the agent retried the call that
+        /// just failed" and nothing else.
         /// </para>
         /// </summary>
         public static readonly TimeSpan DefaultTimeToLive = TimeSpan.FromMinutes(10);
