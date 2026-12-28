@@ -93,16 +93,55 @@ asks for the pieces:
 | `zebrafinch@example.com` | `"zebrafinch*"` AND `"example*"` AND `"com*"`, or the address whole |
 | `"zebra-finch"`, in quotes | `"zebra finch"` OR `"zebra-finch"`, no star |
 | `28-12-2026` | the three numbers, each with a star, or the date whole |
-| `1.234,56` | the amount whole, uncut |
+| `1.234,56` | the amount whole, uncut; other keyboard, other answer: see below |
 | `zebrafinch_part` | whole: an underscore does not cut |
 | `-walnut`, `NOT walnut` | the word shut out; `AND` and `OR` work in capitals only, in small letters they are words |
 
 The rule that follows: cut an unquoted word at every character that is not a letter, a digit or an underscore, ask each piece with a
 star, all required; in quotes, turn those characters into spaces and ask one phrase without a star. 42 of the 50 queries
-compare the rule with the box, over the 17 properties below: **38 gave the box's list.** The other four are the operators
+of that run compare the rule with the box, over the 17 properties below: **38 gave the box's list.** The other four are the operators
 `-walnut`, `AND` and `OR`, which the rule does not know, and `"zebra-finch"`, which it still sent with its hyphen: 23 mails too many,
 where Outlook's phrase with the space gave the box's list. Over every property (`CONTAINS(*, ...)`) two more differ, with mails too many:
 `zebrafinch#1` and `zebrafinch not walnut`.
+
+**The language number**, the third argument of `CONTAINS` (`guest-q8-language-numbers.txt`, run 20261228-080306): 64 mails, 51 queries in the
+box, and each condition asked with no number, 0, 1033, 1043, 1031, 8192 and 127. The guest's user format is nl-NL (1043), its system language
+1033, its keyboard en-NL (8192). The number decides how Windows cuts the words that are asked, and so which mails it finds.
+
+- **Outlook sends the language of its window's keyboard**: 8192 as the guest stands, 1033, 1043 and 1031 after the keyboard was switched to
+  English, Dutch and German. The same words typed on two PCs can so give two lists.
+- **No number is 1043, the user's regional format**: the same list in 188 of 188 conditions. It is not the keyboard's and not the system's.
+- 0, 1031, 8192 and 127 gave one and the same list in 188 of 188.
+- **1033, the system's language, is the only number that finds every one of these mails.** The mails behave as if they were cut in 1033. What
+  decides how a mail is cut - the system's language or a property of the mail - is not measured.
+
+What the rule finds, "the pieces, or the word in one piece", against the box as the guest stands (8192):
+
+| Typed | the box | no number, or 1043 | 1033 |
+| --- | --- | --- | --- |
+| `1.234,56` | nothing | nothing | the mail |
+| `v1.2.3` | nothing | nothing | the mail |
+| `3.5` | the mail with 3.5 | the mail with 3,5 and not the one with 3.5 | the mail with 3.5 |
+| `3,5` | nothing | the mail with 3.5 | the mail with 3,5 |
+| `192.0.2.10`, `+31 20 1234567`, `020.123.4567`, `€50`, `50` | nothing | the mail | the mail |
+| `12:30` | the mail with 12 and 30 apart | that one and the mail with 12:30 | the same two |
+| `O'Brien`, `O’Brien` | nothing | the mails with the name | the mails with the name |
+| `28.12.2026` | the mail written so | that one, 28-12-2026 and 28/12/2026 | the same three |
+| `zebra-finch` | 2 mails | 26, those with `zebrafinch` too | 26 |
+
+- **So Outlook's box misses mails that hold exactly what was typed**, eleven of those tried, and which ones depends on the keyboard. With 1033 the rule missed none that the box showed, but for `body:`, a field it does not know.
+- **The word in one piece adds mails** the pieces miss with no number, 1033 and 1043 (`12:30`, both spellings of `O'Brien`, and `v1.2.3` with
+  1033), never with 0, 1031, 8192 or 127. It is also what brings the 26 for `zebra-finch`. Outlook's box shows the same 26 with an
+  English or a Dutch keyboard.
+- **Amounts stay whole.** `1.234,56` cut into 1, 234 and 56 was found with none of the seven. With an English keyboard Outlook asks for
+  `1.234*` AND `56*`, or the whole, and finds the mail; with a Dutch or a German one it finds nothing.
+- **Dates**: cut into three numbers, `28.12.2026` also finds 2026-12-28 and the numbers standing apart: six mails, the same six Outlook shows
+  with an English or a Dutch keyboard. With a German one, or as the guest stands, it shows one.
+- With an English or a Dutch keyboard Outlook adds `FORMSOF(INFLECTIONAL,"word")` to words outside quotes. In the eight queries asked per
+  keyboard that added no mail.
+- Typographic quotes (`“annual report”`) are quotes to the box. `"annual rep*"` is asked as `"annual rep"` or `"annual rep*"`. `C#` asks for
+  `C*`. An emoji alone shows nothing, and its statement ends with `0x80041605`; `⚠️ Server down` finds the mail.
+  `Hauptstrasse` finds `Hauptstraße`. `|` is no operator. `importance:high` asks `System.Importance >= 5`.
 
 The clause, as our own client sends it and Windows Search accepts it. The group has to stand first in the `WHERE`:
 
@@ -155,20 +194,49 @@ The first round took at most 92 ms with the clause above, and at most 138 ms wit
 
 `System.Data.OleDb` cannot read this statement at all. That is why every count of the first night failed.
 
-**How long the counts differ after a change, measured on the guest** (the same run; Outlook's count read four times a second):
+A second run counted the same 24 folders 100 times more, right each time: the first in 159 ms, the middle one 165, the slowest 349. One row a
+mail ran into its limit of 120 s there (`0x80041607`).
 
-| What changed | Counts agree again after |
-| --- | --- |
-| one mail arrives | 10.3, 15.9 and 16.8 s |
-| 20 mails arrive at once | 16.0 s, 13.2 s after the last of them |
-| 300 mails arrive (first night, by the queue and the row count) | 23 s after the first, 8 s after the last |
-| one mail moved to another folder | 1.0, 8.1 and 8.3 s; 20 mails 7.4 s |
-| one mail deleted, into Deleted Items | 8.0, 8.5 and 11.2 s; 20 mails 7.7 s |
-| one mail deleted for good | 8.2, 8.3 and 8.3 s; 20 mails 7.8 s |
+**How long the counts differ after a change, measured on the guest** (`guest-q6-counts.txt`, 4 rounds, and `guest-q6-waits.txt`, run
+20261228-080306, 16 rounds; every one of the 20 agreed in the end):
+
+| What changed | One mail, 15 rounds | 20 mails at once, 5 rounds |
+| --- | --- | --- |
+| arrives | 5.3 to **16.8 s** | 5.4 to 16.0 s |
+| moved to another folder | 0.9 to 8.3 s | 5.3 to 8.5 s |
+| deleted, into Deleted Items | 4.4 to 11.6 s | 2.7 to 7.7 s |
+| deleted for good | 4.9 to 9.7 s | 4.2 to 7.8 s |
+
+300 mails at once (first night, by the queue and the row count) took 23 s after the first and 8 s after the last.
 
 **For nearly all of that time Windows says IDLE with nothing waiting**: 61 of 67 readings after the first mail, 15.5 s on end, and
 the first 17 of the 23 s for the 300 mails. Windows knows of nothing to do until Outlook hands the change over. The work itself is
 short: 300 mails were read in 5 s, and one mail with 13.6 million characters of text attached in 10 s.
+
+**How long is stuck, measured on the guest** (`guest-q7-frozen-readers.txt`, run 20261228-080306). One mail with a text attachment of 400,000
+words and five ordinary mails behind it, while a process of Windows Search stood frozen, as one that hangs would:
+
+| Frozen | Longest time nothing moved | What happened |
+| --- | --- | --- |
+| the reader of texts (`SearchFilterHost`), once | 135 s | Windows ended it after 227 s; the queue was empty after 252 s |
+| every new reader of texts | 135 s | ended after 418 s; the queue was empty after 289 s |
+| the fetcher of mails (`SearchProtocolHost`), once | 179 s | Windows went on without it; the queue was empty after 220 s |
+| every new fetcher of mails | **389 s** | another every 195 s, and the queue one shorter each time; done 21 s after they were let go |
+
+So an index in which neither the queue nor the number of entries moved for **8 minutes** is stuck: longer than anything seen, and twice what one bad
+mail does. What counts is that nothing moves, not how long it takes. A full disk is not measured.
+
+**A reader that hangs leaves things out for good, and Windows says it is done**, in the same run:
+
+- **A mail can stay out of the index.** One was missing after the first freeze, another after the frozen fetcher, two more after the last. With
+  IDLE and nothing waiting the first was still missing 76 minutes later, at the end of the test. The counts show it. Which mail it was is not recorded.
+- **An attachment can be in the index without its words.** After both freezes of the reader of texts the attachment had its entry and a word from
+  its very start gave no hit. **A count of mails does not show this**: it counts mails, and the attachment has its entry. After the
+  second freeze the number of missing mails had not grown; either no mail was lost that time, or the first came back and another went
+  missing.
+- How often this happens by itself is not known. Without a freeze 7 of 7 attachments that were asked for had their words, the largest with
+  13.6 million characters. An attachment Windows has no reader for has no words in the index either; that is not measured here.
+- What gives such an entry away, and what brings a mail or the words back, is the next measurement.
 
 **The service, measured on the guest** (run 20261226-063727):
 
@@ -188,10 +256,10 @@ and 24):
 
 | Reading | What it means | How sure |
 | --- | --- | --- |
-| counts equal | answer | the counts decide, not the status. One leftover and one missing mail cancel out (section 4) |
+| counts equal | answer | the counts decide, not the status. One leftover and one missing mail cancel out (section 4), and an attachment without its words does not show |
 | counts differ, IDLE, queues 0, for less than about 20 s | a change Outlook has not handed over yet | measured, the longest was 16.8 s. IDLE alone proves nothing |
-| counts differ, IDLE, queues 0, for longer than that | Windows considers itself done | unreadable, left over, or out of scope |
-| counts differ, queue above 0 or status not IDLE | busy, or stuck | cannot be told apart in one reading. The stuck index of 23 December read PROCESSING_NOTIFICATIONS with a growing queue, as a working one does. Falling queue or rising count means busy |
+| counts differ, IDLE, queues 0, for longer than that | Windows considers itself done | skipped by a reader that hung, unreadable, left over, or out of scope |
+| counts differ, queue above 0 or status not IDLE | busy, or stuck | cannot be told apart in one reading. The stuck index of 23 December read PROCESSING_NOTIFICATIONS with a growing queue, as a working one does. Falling queue or rising count means busy; nothing moved for 8 minutes means stuck |
 | the service is not running | stopped | certain, by the service manager, before the index is asked |
 | `IncludedInCrawlScopeEx` says no for the mailbox | left out of the index | certain, at once, and it needs no rights |
 
