@@ -195,11 +195,11 @@ internal sealed class SearchWorld
     // ------------------------------------------------------------------ the profile
 
     /// <summary>A data file, tied to its place in the index by its name and by the hash of its path.</summary>
-    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null)
+    internal Mailbox DataFile(string name, bool indexed = true, string? indexedFrom = null, int? position = null)
     {
         string file = FileOf(name);
         return Add(new Mailbox(
-            new ComStoreDetail(name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: name),
+            new ComStoreDetail(name, Convert.ToHexString(TestFolders.PstStoreEntryId(file)), 3, false, ownName: name, profilePosition: position),
             indexed ? PlaceOf(name, indexedFrom ?? file) : null, name, null));
     }
 
@@ -234,6 +234,13 @@ internal sealed class SearchWorld
     internal Mailbox Shared(string name, string storeEntryId, Mailbox account)
     {
         return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false), account.IndexPrefix, account.IndexName, account));
+    }
+
+    /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
+    internal Mailbox Unopened(int position, string failure)
+    {
+        ComStoreDetail detail = OutlookComSession.UnopenedStoreDetail(position, failure);
+        return Add(new Mailbox(detail, null, detail.DisplayName, null));
     }
 
     /// <summary>Any other mailbox, as the test describes it.</summary>

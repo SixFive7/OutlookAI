@@ -176,7 +176,7 @@ namespace OutlookAI.Core.Services
             {
                 if (outlook == null)
                 {
-                    IReadOnlyList<ComStoreDetail> open = AskOutlook(GetStoreListingNow, outlookMs);
+                    IReadOnlyList<ComStoreDetail> open = WithUnopenedByPlace(AskOutlook(GetStoreListingNow, outlookMs));
                     step = "the folder";
                     ComFolderDetail? folder = scope.FolderEntryId == null ? null : DescribeFolderToCheck(scope.FolderEntryId, outlookMs);
                     string? storeEntryId = scope.StoreEntryId ?? (scope.FolderEntryId == null ? null : StoreEntryIdOfFolder(scope.FolderEntryId, folder, open));
@@ -580,6 +580,7 @@ namespace OutlookAI.Core.Services
                 mailboxes.Add(mailbox);
                 if (!facts.Opened)
                 {
+                    mailbox.FoldersNotReadBecause = StoreOpenFailures.Describe(store.OpenFailure);
                     mailbox.Obstacles = MailboxReadiness.ObstaclesOf(facts);
                     continue;
                 }

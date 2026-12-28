@@ -69,7 +69,7 @@ namespace OutlookAI.Core.AddIn
 
             if (!IsStoreId(mailbox.StoreEntryId))
             {
-                throw new ArgumentException("A mailbox is left out by its store id, in hex.", nameof(mailbox));
+                throw new ArgumentException("A mailbox is left out by its store id, in hex, or by its place when Outlook does not open it.", nameof(mailbox));
             }
 
             string id = NameOf(mailbox.StoreEntryId);
@@ -108,7 +108,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static bool IsStoreId(string? storeEntryId) => Hex.TryDecode(storeEntryId, out _);
+        private static bool IsStoreId(string? storeEntryId) => Hex.TryDecode(storeEntryId, out _) || UnopenedMailbox.PlaceOf(storeEntryId) != null;
 
         /// <summary>A value's name is the store id itself: a name may have 16,383 characters, and an id with a file's path in it has some 1,200.</summary>
         private static string NameOf(string storeEntryId) => storeEntryId.ToUpperInvariant();

@@ -81,6 +81,24 @@ public sealed class LeftOutMailboxesTests
     }
 
     [Fact]
+    public void AMailboxOutlookDoesNotOpen_IsKeptByItsPlaceAndItsError()
+    {
+        string id = UnopenedMailbox.IdOf(3, unchecked((int)0x80040111));
+        Assert.Equal(("UNOPENED:3:80040111", 3), (id, UnopenedMailbox.PlaceOf(id)));
+        Assert.Equal("UNOPENED:12:00000000", UnopenedMailbox.IdOf(12, null));
+        LeftOutMailbox read = Assert.Single(ReadOne(Mark(id, UnopenedMailbox.NameOf(3))));
+        Assert.Equal((id, "a mailbox that Outlook does not open (3 in its list)"), (read.StoreEntryId, read.Name));
+        Assert.True(UnopenedMailbox.IsName(read.Name));
+
+        foreach (string other in new[] { Id, "UNOPENED:0:80040111", "UNOPENED:-1:80040111", "UNOPENED:3", "UNOPENED:3:4", "UNOPENED:3:8004011G", "UNOPENED:3:80040111:1" })
+        {
+            Assert.Null(UnopenedMailbox.PlaceOf(other));
+        }
+
+        Assert.Throws<ArgumentException>(() => ReadOne(Mark("UNOPENED:0:80040111")));
+    }
+
+    [Fact]
     public void ANulInAName_CutsNothingOff()
     {
         // Windows ends each line of such a value at a NUL.

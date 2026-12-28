@@ -6944,6 +6944,7 @@ namespace OutlookAI.Core.Services
                         NameUnreadable = true,
                         OpenFailure = StoreOpenFailures.Describe(store.OpenFailure),
                         MailboxOfAccount = mailboxOfUnopened,
+                        LeftOutOfSearches = MarkIn(leftOut, store),
                     });
                     continue;
                 }
@@ -6983,7 +6984,7 @@ namespace OutlookAI.Core.Services
                     OnlineOnly = onlineOnly,
                     LocallySearchable = inLocalIndex ?? !onlineOnly,
                     InLocalIndex = inLocalIndex,
-                    LeftOutOfSearches = MarkIn(leftOut, store.StoreId),
+                    LeftOutOfSearches = MarkIn(leftOut, store),
 
                     // Decision 207 (b): a second view of an indexed mailbox says whose, and that it is not a store of
                     // its own to search; its storeId is that mailbox's.
