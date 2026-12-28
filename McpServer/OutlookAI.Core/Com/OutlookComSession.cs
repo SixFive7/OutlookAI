@@ -8770,10 +8770,10 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// <paramref name="rowsUnreadable"/> closes the last silent drop in here (gap H1):
         /// a row with no usable EntryID column, or one <c>GetItemFromID</c> refuses, is
-        /// skipped AND does not count toward <paramref name="cap"/>, so a folder where every
-        /// row fails returns <see cref="SweepOutcome.Complete"/> with zero items and is
-        /// counted as fully swept. The outcome cannot say this - the folder really was
-        /// enumerated - so it is counted separately and reported as its own coverage code.
+        /// skipped, so a folder where every row fails returns
+        /// <see cref="SweepOutcome.Complete"/> with zero items and is counted as swept. The
+        /// outcome cannot say this - the folder really was enumerated - so it is counted
+        /// separately.
         /// </para>
         /// <para>
         /// <paramref name="sortApplied"/> closes gap H2, and it is the ONE fact that decides

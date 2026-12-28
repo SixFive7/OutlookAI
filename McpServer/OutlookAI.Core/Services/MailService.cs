@@ -931,7 +931,7 @@ namespace OutlookAI.Core.Services
         /// every item class, so a search can return a bounce report, a read receipt, a
         /// meeting request or - from the index tier, which has no folder-type column to
         /// narrow by - a calendar or contact item. That is the answer being MORE complete,
-        /// not less, so it degrades nothing and raises no coverage code; but an agent
+        /// not less; but an agent
         /// relaying "you have 4 mails about the invoice" when one of them is a delivery
         /// receipt is relaying something false, and nothing else in the payload would have
         /// told it.

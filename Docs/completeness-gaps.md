@@ -249,7 +249,7 @@ mutating call, it may not assert the negative.
 | Index rows that are no hits | 5,000 rows sifted at most | `index.rowsScanned`, `index.rowsDropped`; when the rows run out before `top` is reached the search refuses, `tooManyToSift` (B3, G6) |
 | Mailboxes that cannot answer | - | The refusal is about the worst one, and `refused.alsoNotComplete` names the others |
 | `NonMailClassAdviceCap` | 4 | distinct item classes the "not ordinary mail" advice names before ", ..."; the per-hit `itemClass` fields are the complete answer |
-| `MaxScopedSweepFolders` / time budget / depth of the check of new mail | 40 / 2000 ms / 64 | Not told: what the check did not reach shows in the numbers, and the search refuses |
+| `MaxScopedSweepFolders` / time budget / depth of the check of new mail | 40 / 585 s, the whole check's / 64 | Not told: what the check did not reach shows in the numbers, and the search refuses |
 | `SweptFolderListCap` | 12 | `sweep.folderListOmitted:true` |
 | The check of new mail could not run | — | `sweep.error`; refused where a number does not come out |
 | The check of new mail is always made | — | `after` and `before` no longer spare it, because the numbers come out only with every mail the index lacks. Only a search of attachments alone goes without: `sweep.error` says why |
