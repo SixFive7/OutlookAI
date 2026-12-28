@@ -58,6 +58,7 @@ public sealed class LiveHeadlessComposeParityTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void ComposedWithNoVisibleWindow_TheDraftIsFullyCapable_AndNothingIsPutOnScreen()
     {
         bool? headlessAtStart = HealthReporting.TryGetOutlookHeadless();

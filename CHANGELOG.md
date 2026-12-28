@@ -3735,6 +3735,12 @@ published under the MIT License and stay under it.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **Every test on a mailbox that makes a signature says so, so the Exchange test machine skips it.**
+  Whether Office on that machine copies signatures into the mailbox is not measured yet, so its run
+  leaves out every test marked `Requires=LocalSignatures`. Thirteen tests in seven classes made a
+  signature without the mark, and one more changed one through `manage_signature`. They carry it now,
+  and a test on the build VM fails one that makes a signature without it.
+
 - ✅ **The check for a custom form in a draft says which properties it could not read.**
   A mail that carries a custom form leaves Outlook as plain text with a `winmail.dat`. The live tests
   ask every draft for the properties that make such a form, and until 2026-12-28 a property Outlook

@@ -85,6 +85,7 @@ public sealed class LiveHuntDerivedDraftTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void Hunt_DerivedDraftsUntilTheLegEndsOrOutlookDoes()
     {
         HuntPlan? plan = HuntPlan.Parse(

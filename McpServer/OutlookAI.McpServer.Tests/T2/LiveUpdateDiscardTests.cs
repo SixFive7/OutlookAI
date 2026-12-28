@@ -52,6 +52,7 @@ public sealed class LiveUpdateDiscardTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void UpdateDraft_ReplacesTheBodyRegion_LeavingTheSignatureIntact()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -150,6 +151,7 @@ public sealed class LiveUpdateDiscardTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void UpdateDraft_ReportsAnInlineImageItCannotCarryOver_AndReapplyingTheSignatureRestoresIt()
     {
         // THE RESIDUAL LIMITATION (D47), proven rather than described. A draft composed

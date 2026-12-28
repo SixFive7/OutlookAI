@@ -149,6 +149,7 @@ public sealed class LiveOutlookHandleGrowthTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public async Task EachToolOfTheServer_Alone()
     {
         if (!_fixture.Begin(_output))
@@ -208,6 +209,7 @@ public sealed class LiveOutlookHandleGrowthTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public async Task EachToolOfTheServer_InAnOutlookWithoutAWindow()
     {
         if (!_fixture.Begin(_output))
