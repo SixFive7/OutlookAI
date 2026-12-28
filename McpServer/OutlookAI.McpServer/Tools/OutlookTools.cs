@@ -199,8 +199,9 @@ public static partial class OutlookTools
         + "in any order and in different parts of it if need be: subject, body, sender, recipients, attachment names "
         + "and text, categories (search_in narrows this). The beginning of a word is enough: invo finds invoice, "
         + "voice does not. A word is cut at its marks: report.pdf asks for report and pdf. \"In double quotes\" is a "
-        + "phrase of whole words. There are no operators and no from: or subject: prefixes: use the parameters, and "
-        + "for OR one search per alternative. Omit query to filter only by from / to, date and flags.\n\n"
+        + "phrase of whole words, and of whole numbers: \"2024\" does not find 20245. There are no operators and no from: "
+        + "or subject: prefixes: use the parameters, and for OR one search per alternative. show_search_results, which "
+        + "shows the user a list in Outlook, does take them. Omit query to filter only by from / to, date and flags.\n\n"
         + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
         + "answer is complete, an empty one too. Mail that came in just now is read from Outlook, which is started when "
         + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. A repair "
@@ -211,13 +212,14 @@ public static partial class OutlookTools
         + "archive_mail (ids last this session). Read advice whenever present and relay what concerns the user.")]
     public static async Task<CallToolResult> Search(
         [Description("The words to look for, all of them required, each the beginning of a word anywhere in the mail (see "
-            + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words. A file name, an "
-            + "e-mail address or a number can be given as it is. OR, NOT, a leading minus and prefixes such as from: are "
-            + "refused. Omit it to filter by sender, date or flags only.")]
+            + "search_in). Fewer and shorter words find more. \"In double quotes\" is a phrase of whole words; put a number in "
+            + "quotes to find that number and no longer one. A file name, an e-mail address or a number can be given as it "
+            + "is. OR, NOT, a leading minus and prefixes such as from: are refused, and the refusal says what to do instead. "
+            + "Omit it to filter by sender, date or flags only.")]
         string? query = null,
         [Description("Where the words of query have to be: everywhere (default: subject, body, sender, recipients, "
-            + "attachment names and text, categories), subject, or body (with attachment text). Narrow it when a word "
-            + "is noisy elsewhere.")]
+            + "attachment names and text, categories), subject (of mails, not names of attachments), or body (with "
+            + "attachment text). Narrow it when a word is noisy elsewhere.")]
         string? search_in = null,
         [Description("The store to search, by its storeId - from list_accounts (also shown by list_folders, "
             + "find_folder and every search hit). " + StoreIdRule + " Omit for all stores. The scope is honoured "
@@ -231,21 +233,22 @@ public static partial class OutlookTools
             + "is refused.")] string? folder_id = null,
         [Description("Whether folder_id covers its subfolders. Default true. Set false to search that one folder only.")]
         bool include_subfolders = true,
-        [Description("Sender filter: words of the name, or the address whole or from its beginning, read like those of "
-            + "query. Who sent a mail on another's behalf counts too.")] string? from = null,
-        [Description("Recipient filter (To, Cc and Bcc): words of a name, or an address whole or from its beginning, read "
-            + "like those of query.")] string? to = null,
+        [Description("Sender filter: words of the name, the address whole or from its beginning, or a domain "
+            + "(example.com), read like the words of query. Who sent a mail on another's behalf counts too.")] string? from = null,
+        [Description("Recipient filter (To, Cc and Bcc): words of a name, an address whole or from its beginning, or a "
+            + "domain (example.com), read like the words of query.")] string? to = null,
         [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
         [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,
         [Description("Filter on attachment presence.")] bool? has_attachments = null,
         [Description("Include attachment-CONTENT matches. The index reads EVERY attachment type - documents, "
             + "images, embedded messages, calendar invites, media - and those matches come back as separate hits "
-            + "with isAttachmentHit=true (read on such a hit opens the parent mail). Default true. Setting it "
+            + "with isAttachmentHit=true (read on such a hit opens the parent mail). A mail found by its attachment can so "
+            + "come twice, as itself and as the attachment, and take two places of top. Default true. Setting it "
             + "false drops only those hits. The text inside an attachment of a mail that came in just now is not "
             + "searched yet; advice says so.")]
         bool include_attachment_hits = true,
-        [Description("Max hits (1-100, default 25). Keep small - iterate instead. truncated=true in the response "
+        [Description("Max hits (1-100, default 25), attachment hits counted in. Keep small - iterate instead. truncated=true in the response "
             + "means more matches exist beyond top: narrow with store_id/folder_id/from/after rather than raising it.")]
         int top = 25,
         [Description("Snippet length per hit (0-1000, default 200; 0 = no snippets).")] int snippet_chars = 200,
@@ -678,7 +681,8 @@ public static partial class OutlookTools
     [McpServerTool(Name = "show_search_results")]
     [Description("Show the user a result list by driving Outlook's real search UI (the search box fills in and results appear on screen). "
         + "Use this to SHOW findings - for your own searching use the search tool instead. "
-        + "query supports Outlook search syntax (free text plus e.g. from:name, hasattachments:yes). "
+        + "query is Outlook's own search syntax: words, and also what the search tool refuses, such as OR, NOT, from:name and "
+        + "hasattachments:yes. "
         + "Optional folder_id (or store_id, for that store's Inbox) navigates the window there first; scope controls the "
         + "search breadth from that folder. "
         + "When Outlook's UI search runs server-assisted (local search tuning off), the result carries an 'advice' note that "

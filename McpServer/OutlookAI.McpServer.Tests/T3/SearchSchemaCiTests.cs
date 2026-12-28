@@ -163,12 +163,17 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("report.pdf", description, StringComparison.Ordinal);
         Assert.Contains("phrase of whole words", description, StringComparison.Ordinal);
         Assert.Contains("no operators", description, StringComparison.Ordinal);
+        Assert.Contains("\"2024\" does not find 20245", description, StringComparison.Ordinal);
+        Assert.Contains("show_search_results", description, StringComparison.Ordinal);
         foreach (string part in new[] { "subject", "body", "sender", "recipients", "attachment names", "categories" })
         {
             Assert.Contains(part, description, StringComparison.Ordinal);
         }
 
         Assert.Contains("from / to", description, StringComparison.Ordinal);
+        Assert.Contains("a domain", parameters.GetProperty("from").GetProperty("description").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("a domain", parameters.GetProperty("to").GetProperty("description").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("two places of top", parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!, StringComparison.Ordinal);
 
         // The retired claims must not come back: words no longer have to share one part, sender and recipients
         // are searched, a star says nothing any more, and no character is refused.

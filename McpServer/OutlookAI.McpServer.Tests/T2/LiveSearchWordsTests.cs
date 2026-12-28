@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// T2: the words of a search on a real mail (question 260). One mail, sent to the hub itself, holds what the maintainer
-/// missed in OutlookAI's searches and found in Outlook's own box - a file name, an e-mail address, half a word - beside
+/// missed in OutlookAI's searches and found in Outlook's own box - a file name, an e-mail address, the beginning of a word - beside
 /// marks, accents and numbers. Every query of the table is asked twice: of the mail as the freshness sweep reads it
 /// through Outlook, seconds after it arrived, and of the Windows index once that holds it. Both have to answer what the
 /// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with

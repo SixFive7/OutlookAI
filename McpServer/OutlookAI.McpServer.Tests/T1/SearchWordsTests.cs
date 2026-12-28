@@ -184,6 +184,21 @@ public sealed class SearchWordsTests
     }
 
     [Fact]
+    public void ADomain_FindsEverybodyThere_InFromAndInTo()
+    {
+        ComMailBrief mail = Mail("one", address: "alice@mail.example", recipientAddress: "bob@desk.test");
+        bool From(string domain) => FreshMerge.MatchesSender(mail, SearchWords.Parse(domain, "from"));
+        bool To(string domain) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(domain, "to"));
+
+        Assert.True(From("mail.example"));
+        Assert.True(From("@mail.example"));
+        Assert.True(To("desk.test"));
+        Assert.False(From("desk.test"));
+        Assert.False(To("mail.example"));
+        Assert.False(From("ail.example"));
+    }
+
+    [Fact]
     public void TheRecipientFilter_GivesTheListOfTheBoxsTo_AndCcBesides()
     {
         SearchWords? recipient = SearchWords.Parse("zebrafinch", "to");
