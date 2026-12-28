@@ -1556,10 +1556,10 @@ namespace OutlookAI.TaskPane
         private void SetupTooltips()
         {
             _toolTip = new ToolTip();
-            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nClears any previous AI draft.");
+            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nIt replaces the draft. When there is something in it, you are asked to press again.");
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
-            _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
+            _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nClaude writes the whole draft anew with that change in it, so look the rest over too.");
             _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched.");
             // The interval is asked for, never restated: it used to be spelled out here in
             // English, on screen, where changing PollInterval would have left it lying. The
