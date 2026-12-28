@@ -41,12 +41,15 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public static class SearchRemedies
     {
+        private const string UnreadableMails = "unreadableMails";
+
         /// <summary>
         /// The remedy for one mailbox's verdict; null when it can answer. <paramref name="obstacle"/> is the first of its
         /// obstacles, or null when its mails were compared. <see cref="SearchVerdict.MoreInIndex"/> answers here: whether a mail
-        /// is missing behind the entries too many is looked up before this is asked.
+        /// is missing behind the entries too many is looked up before this is asked. <paramref name="mailToSend"/> says that the
+        /// unreadable mails stand in the Outbox or in Drafts, or that Outlook would not say whether they do: none of those is moved.
         /// </summary>
-        public static SearchRemedy? For(SearchVerdict verdict, MailboxObstacle? obstacle, WindowsSearchCondition windows)
+        public static SearchRemedy? For(SearchVerdict verdict, MailboxObstacle? obstacle, WindowsSearchCondition windows, bool mailToSend = false)
         {
             switch (verdict)
             {
@@ -55,8 +58,10 @@ namespace OutlookAI.Core.SearchCheck
                     return null;
                 case SearchVerdict.Behind:
                     return new SearchRemedy("behind", null, LeavingOut.Never);
+                case SearchVerdict.UnreadableMails when mailToSend:
+                    return new SearchRemedy(UnreadableMails, null, LeavingOut.AtOnce);
                 case SearchVerdict.UnreadableMails:
-                    return new SearchRemedy("unreadableMails", SearchFixNames.MoveUnreadableMail, LeavingOut.WhenTheRepairIsRefused);
+                    return new SearchRemedy(UnreadableMails, SearchFixNames.MoveUnreadableMail, LeavingOut.WhenTheRepairIsRefused);
                 case SearchVerdict.Stopped:
                     return windows switch
                     {
@@ -80,6 +85,8 @@ namespace OutlookAI.Core.SearchCheck
                     return new SearchRemedy("notKeptOnThisPc", null, LeavingOut.AtOnce);
                 case MailboxObstacle.KeptOnlyPartly:
                     return new SearchRemedy("keptOnlyPartly", SearchFixNames.KeepAllMail, LeavingOut.WhenTheRepairIsRefused);
+                case MailboxObstacle.OutlookNotRestarted:
+                    return new SearchRemedy("outlookNotRestarted", null, LeavingOut.Never);
                 case MailboxObstacle.HeadersOnly:
                     return new SearchRemedy("headersOnly", null, LeavingOut.AtOnce);
                 case MailboxObstacle.LeftOutOfWindowsSearch:

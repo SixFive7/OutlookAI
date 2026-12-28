@@ -2,6 +2,7 @@ using System.Text;
 
 using OutlookAI.Core.Services;
 using Xunit;
+using static OutlookAI.McpServer.Tests.FakeProfile;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
@@ -15,50 +16,6 @@ public sealed class AccountOfflinePeriodWriterTests
 {
     private const string Hub = "hub-test@example.invalid";
     private const string Other = "other@example.invalid";
-    private const string ProfileRoot = @"Software\Microsoft\Office\16.0\Outlook\Profiles\Outlook\";
-
-    private sealed class FakeProfile : IProfileSectionRegistry
-    {
-        private readonly Dictionary<string, Dictionary<string, object?>> _sections = new(StringComparer.OrdinalIgnoreCase);
-
-        public List<string> Writes { get; } = new();
-
-        /// <summary>Value names a write of throws, as Windows would refuse it.</summary>
-        public HashSet<string> Refused { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>When set, writes are accepted and silently dropped.</summary>
-        public bool DropsWrites { get; set; }
-
-        public string Add(string section, params (string Name, object? Value)[] values)
-        {
-            string key = ProfileRoot + section;
-            var map = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-            foreach ((string name, object? value) in values)
-                map[name] = value;
-            _sections[key] = map;
-            return key;
-        }
-
-        public byte[]? GetBytes(string key, string name) => _sections[key].TryGetValue(name, out object? v) ? v as byte[] : null;
-
-        public IReadOnlyList<ProfileSection> ReadSections() =>
-            _sections.Select(s => new ProfileSection(s.Key, new Dictionary<string, object?>(s.Value, StringComparer.OrdinalIgnoreCase))).ToList();
-
-        public void SetBinary(string key, string valueName, byte[] value)
-        {
-            Writes.Add(key + "\\" + valueName + "=" + Convert.ToHexString(value));
-            if (Refused.Contains(valueName))
-                throw new UnauthorizedAccessException("Access to the registry key is denied.");
-            if (!_sections.ContainsKey(key))
-                throw new InvalidOperationException("The profile section no longer exists: " + key);
-            if (!DropsWrites)
-                _sections[key][valueName] = value;
-        }
-    }
-
-    private static byte[] Long(int value) => BitConverter.GetBytes(value);
-
-    private static byte[] Unicode(string text) => Encoding.Unicode.GetBytes(text + "\0");
 
     /// <summary>A profile like the Exchange VM's: the hub's section, another account's, and sections without the period.</summary>
     private static (FakeProfile Profile, string HubSection, string OtherSection) Profile(int months = 12, int days = 0)
@@ -214,6 +171,21 @@ public sealed class AccountOfflinePeriodWriterTests
         Assert.Contains("put back", result.Message, StringComparison.Ordinal);
         Assert.Equal(Long(12), profile.GetBytes(hub, "00036649"));
         Assert.Equal(Long(0), profile.GetBytes(hub, "0003665a"));
+    }
+
+    [Fact]
+    public void AHalfWrittenPairThatCannotBePutBack_IsItsOwnOutcome_BecauseSomethingWasChanged()
+    {
+        (FakeProfile profile, string hub, _) = Profile(months: 0, days: 7);
+        profile.RefusedFromWrite = 2;
+
+        AccountOfflinePeriodResult result = AccountOfflinePeriodWriter.Write(profile, Hub, 12, 0);
+
+        Assert.Equal(AccountOfflinePeriodOutcome.HalfWritten, result.Outcome);
+        Assert.False(result.Succeeded);
+        Assert.Contains("could not be put back either", result.Message, StringComparison.Ordinal);
+        Assert.Equal((12, 7), profile.PeriodOf(hub));
+        Assert.Equal(3, profile.Writes.Count);
     }
 
     [Fact]

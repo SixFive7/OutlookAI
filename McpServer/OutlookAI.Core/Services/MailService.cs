@@ -4706,7 +4706,7 @@ namespace OutlookAI.Core.Services
         /// <list type="number">
         /// <item>Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent:
         /// the answer shows what would go out - recipients, subject, text, attachments - with the confirm
-        /// code that sends it (<see cref="SendApproval"/>). The code has no clock and nothing to use up; it
+        /// code that sends it (<see cref="UserApproval"/>). The code has no clock and nothing to use up; it
         /// fits for as long as the draft is unchanged.</item>
         /// <item>With <paramref name="userDirection"/> - the user's own words, telling the AI to send without
         /// asking - one call sends, and the words go into the audit log. The words decide: a
@@ -4730,7 +4730,7 @@ namespace OutlookAI.Core.Services
 
             sentOnBehalfOf = string.IsNullOrWhiteSpace(sentOnBehalfOf) ? null : sentOnBehalfOf!.Trim();
             string? code = string.IsNullOrWhiteSpace(confirmToken) ? null : confirmToken!.Trim();
-            string? direction = SendApproval.NormaliseUserDirection(userDirection);
+            string? direction = UserApproval.NormaliseUserDirection(userDirection);
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
@@ -4820,28 +4820,18 @@ namespace OutlookAI.Core.Services
             // never be blocked on something mechanical"): the words send the draft as it is now, and a code beside
             // them that no longer fits - the draft changed since it was given, or it was never given for this draft -
             // is set aside, and both audit lines say so with the reason.
-            string? codeSetAside = null;
-            if (code != null)
+            UserApproval.Answer approval = UserApproval.Decide(code, direction, state.EntryId, contentHash);
+            string? codeSetAside = approval.CodeMisfit == null ? null
+                : approval.CodeMisfit == ApprovalCodeFit.Changed ? "draft_changed"
+                : "wrong_confirm_token";
+            if (approval.By == null)
             {
-                SendCodeFit fit = SendApproval.Check(code, state.EntryId, contentHash);
-                if (fit != SendCodeFit.Fits)
-                {
-                    string reason = fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token";
-                    if (direction == null)
-                    {
-                        throw RefuseSend(
-                            reason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                            fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
-                    }
-
-                    codeSetAside = reason;
-                }
+                throw RefuseSend(
+                    codeSetAside!, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                    approval.CodeMisfit == ApprovalCodeFit.Changed ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
             }
 
-            bool codeApproved = code != null && codeSetAside == null;
-            string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
-                : codeApproved ? "confirm_token"
-                : "user_direction";
+            string approvedBy = approval.By;
             AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
 
             // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
@@ -4974,7 +4964,7 @@ namespace OutlookAI.Core.Services
 
         private static SendOutcome PreviewSend(ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf)
         {
-            string code = SendApproval.CodeFor(state.EntryId, contentHash);
+            string code = UserApproval.CodeFor(state.EntryId, contentHash);
             try
             {
                 Audit.AuditLog.Append(

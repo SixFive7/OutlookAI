@@ -80,9 +80,19 @@ namespace OutlookAI.Core.Services
             }
 
             SearchVerdict verdict = worst?.Verdict ?? SearchVerdict.Complete;
+            bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder);
             return new MailboxStanding(
-                compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows), leftovers, heldWhole, missing,
+                compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend), leftovers, heldWhole, missing,
                 worst?.Missing ?? 0, notComplete);
+        }
+
+        /// <summary>
+        /// Whether these mails stand in the Outbox or in Drafts, as far as Outlook tells: no repair moves one of those, and none
+        /// is offered.
+        /// </summary>
+        private bool MayHoldMailToSend(FolderVerdict folder)
+        {
+            return folder.FolderEntryIds.Any(id => _gateway.Run(s => s.TryDescribeFolder(id, out _))?.HoldsMailToSend != false);
         }
 
         /// <summary>

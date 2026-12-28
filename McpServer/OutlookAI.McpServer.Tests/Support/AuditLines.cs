@@ -1,3 +1,4 @@
+using OutlookAI.Core.Audit;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests;
@@ -22,5 +23,43 @@ internal static class AuditLines
     {
         Assert.True(File.Exists(path), "the audit log must exist after the operations under test");
         return File.ReadAllLines(path).Skip(skip).ToList();
+    }
+
+    /// <summary>The lines of this process's own log that hold <paramref name="part"/>, an id no other test uses, oldest first.</summary>
+    public static IReadOnlyList<string> Of(string part)
+    {
+        if (!File.Exists(AuditLog.EffectiveLogPath))
+        {
+            return Array.Empty<string>();
+        }
+
+        // Shared for writing: other test classes append to the same log while this one reads it.
+        using FileStream stream = new FileStream(
+            AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using StreamReader reader = new StreamReader(stream);
+        List<string> lines = new List<string>();
+        for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
+        {
+            if (line.Contains(part, StringComparison.OrdinalIgnoreCase))
+            {
+                lines.Add(line);
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>Where the first line of <paramref name="operation"/> with <paramref name="field"/> stands; -1 when there is none.</summary>
+    public static int IndexOf(IReadOnlyList<string> lines, string operation, string field)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Contains(operation, StringComparison.Ordinal) && lines[i].Contains(field, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }

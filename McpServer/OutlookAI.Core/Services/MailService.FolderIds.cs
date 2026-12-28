@@ -1155,6 +1155,12 @@ namespace OutlookAI.Core.Services
                 throw DescribeCreateFolderFailure(error, parentId!, name!);
             }
 
+            return RecordCreatedFolder(created, parentId!);
+        }
+
+        /// <summary>The audit line of a folder that was made, and what the caller is told of it.</summary>
+        private CreateFolderOutcome RecordCreatedFolder(ComFolderDetail created, string parentId)
+        {
             string folderId = OutlookIds.FolderIdFromEntryId(created.EntryId) ?? string.Empty;
             string path = FolderScopeResolver.JoinNames(created.PathSegments);
             string parentPath = created.PathSegments.Count > 1
@@ -1189,7 +1195,7 @@ namespace OutlookAI.Core.Services
                 Folder = path,
                 Store = created.StoreDisplayName,
                 StoreId = storeId,
-                ParentId = OutlookIds.Canonical(parentId) ?? parentId!,
+                ParentId = OutlookIds.Canonical(parentId) ?? parentId,
                 ParentFolder = parentPath,
             };
         }
@@ -1218,13 +1224,24 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>What Outlook's side answers when the parent has a folder of that name already, before that folder's entry id.</summary>
+        private const string FolderExists = "FolderExists:";
+
+        /// <summary>The ID of the folder that was there already, by that answer; null for any other answer, or an id that does not read. Pure.</summary>
+        private static string? ExistingFolderIdOf(string? error)
+        {
+            return error != null && error.StartsWith(FolderExists, StringComparison.Ordinal)
+                ? OutlookIds.FolderIdFromEntryId(error.Substring(FolderExists.Length))
+                : null;
+        }
+
         /// <summary>What a refused or failed create_folder tells the caller - the outcome decided by where it stopped. Pure.</summary>
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
             const string nothing = " Nothing was created.";
-            if (error != null && error.StartsWith("FolderExists:", StringComparison.Ordinal))
+            if (error != null && error.StartsWith(FolderExists, StringComparison.Ordinal))
             {
-                string? existing = OutlookIds.FolderIdFromEntryId(error.Substring("FolderExists:".Length));
+                string? existing = ExistingFolderIdOf(error);
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "The parent folder already has a folder named '" + name + "' (Outlook compares names case-insensitively): "

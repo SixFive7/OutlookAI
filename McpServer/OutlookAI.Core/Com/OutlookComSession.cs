@@ -5684,12 +5684,37 @@ namespace OutlookAI.Core.Com
                 string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
-                    refused, complete, shared);
+                    refused, complete, shared, HoldsMailToSend(storeObject, session, folderObject, entryId, refused));
             }
             finally
             {
                 Release(store);
             }
+        }
+
+        /// <summary>
+        /// STA-side: whether a folder is the Outbox, or Drafts or under it; null when that cannot be told.
+        /// <paramref name="refusedAsTarget"/> is the move guard's verdict on it, which has looked for the Outbox already.
+        /// </summary>
+        private static bool? HoldsMailToSend(object storeObject, object session, object folderObject, string entryId, string? refusedAsTarget)
+        {
+            if (refusedAsTarget == SpecialFolderGuards.TargetIsOutbox)
+            {
+                return true;
+            }
+
+            string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
+            string? notInDrafts = SpecialFolderGuards.DraftsFolderRefusal(
+                new ComSpecialFolderStore(storeObject, session, storeId),
+                draftsEntryId => IsOrIsUnder(folderObject, entryId, draftsEntryId));
+            if (notInDrafts == null)
+            {
+                return true;
+            }
+
+            return notInDrafts == SpecialFolderGuards.NotInDraftsFolder && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable
+                ? false
+                : (bool?)null;
         }
 
         /// <summary>PR_RECORD_KEY, which every MAPI folder carries.</summary>

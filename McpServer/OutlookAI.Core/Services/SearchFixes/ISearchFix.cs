@@ -72,6 +72,12 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         /// <summary>What an agent should do next.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
+
+        /// <summary>The user's words it was carried out on, as the audit log keeps them. The frame sets it.</summary>
+        public string? UserDirection { get; set; }
+
+        /// <summary>Why a confirm_token passed beside those words did not fit and was set aside. The frame sets it.</summary>
+        public string? ConfirmTokenIgnored { get; set; }
     }
 
     /// <summary>One mail a repair moved.</summary>

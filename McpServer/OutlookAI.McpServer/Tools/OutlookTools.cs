@@ -13,6 +13,7 @@ using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.Services.SearchFixes;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.McpServer.Tools;
@@ -150,8 +151,8 @@ internal static class ServerRuntime
 /// <summary>
 /// The MCP tool surface (v3.MD section 0.5): search/thread/read/save_attachment,
 /// move_mail/archive_mail (D39), list_accounts/list_folders/list_signatures,
-/// manage_signature, the show-me tools, the draft tools, send, outlook_health and
-/// audit_log (Q93).
+/// manage_signature, the show-me tools, the draft tools, send, outlook_health,
+/// audit_log (Q93) and fix_search (question 260).
 /// Payloads are compact JSON (camelCase, nulls omitted - section 12 discipline);
 /// domain failures come back as an {"error": ...} object instead of protocol faults
 /// so agents can react.
@@ -454,15 +455,15 @@ public static partial class OutlookTools
     [McpServerTool(Name = "audit_log", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read OutlookAI's audit log: the record of every change made through OutlookAI on this machine, by this "
         + "session and any other - drafts created, revised and discarded, attachments saved, mail moved and archived, each "
-        + "send step (code given, started, sent, refused, outcome unknown), signature changes and mails opened on screen. Newest "
+        + "send step (code given, started, sent, refused, outcome unknown), search repairs, signature changes and mails opened on screen. Newest "
         + "first. Read-only: it changes nothing, never starts or touches Outlook, and works with Outlook closed.\n\n"
         + "Use it to answer what was done and when, to check whether a call that failed with outcome \"unknown\" actually "
         + "took effect, or to trace one item: entry_id matches every line naming that EntryID (entryId, newEntryId, "
         + "sourceEntryId), and a move or discard records the item's NEW EntryID as newEntryId - follow it to trace the "
         + "item further.\n\n"
         + "Each entry has utc, operation, pid (the server process that wrote it - one per session) and the line's fields - "
-        + "metadata only (ids, stores, accounts, folders, paths), never a subject or body. The one free text is a send's "
-        + "userDirection: the user's own words that let it go out without a question.\n\n"
+        + "metadata only (ids, stores, accounts, folders, paths), never a subject or body. Free text is userDirection, the "
+        + "user's own words that let a send or a search repair go ahead without a question, and a repair's result.\n\n"
         + "PAGING: top entries per page, newest first. truncated=true means older entries match: call again with "
         + "resume_token=nextToken and the SAME filters for the next older page, and page until nextToken is absent. Do "
         + "not page with after/before - entries can share a millisecond.\n\n"
@@ -477,7 +478,7 @@ public static partial class OutlookTools
         [Description("Operation name(s), comma-separated, matched case-insensitively - e.g. new_draft, reply_draft, "
             + "update_draft, discard_draft, send, send_refused, move_mail, archive_mail, save_attachment, manage_signature, "
             + "open_in_outlook. A trailing * matches a family: send* is every send step (send_token_issued, send_started, "
-            + "send, send_refused, send_outcome_unknown). When nothing matches, advice lists the operations the log does hold.")]
+            + "send, send_refused, send_outcome_unknown), fix_search* every step of a search repair. When nothing matches, advice lists the operations the log does hold.")]
         string? operation = null,
         [Description("EntryID (hex) of a mail or draft, as read, the draft tools and move results return it. Matches every "
             + "line naming it as entryId, newEntryId or sourceEntryId. A hit id (h12) is refused: hit ids belong to one "
@@ -1323,6 +1324,10 @@ public static partial class OutlookTools
             return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.Refusal.AskAgainInSeconds, refused: ex.Refusal);
         }
+        catch (SearchFixRefusedException ex)
+        {
+            return FixRefused(ex);
+        }
         catch (SendRefusedException ex)
         {
             // Until Q257 the advice sent every refusal back for "a fresh token" and a fresh confirmation, which
@@ -1431,9 +1436,11 @@ public static partial class OutlookTools
         string? outcome = null,
         int? retryAfterSeconds = null,
         string? writingRules = null,
-        SearchRefusal? refused = null)
+        SearchRefusal? refused = null,
+        SearchFixOffer? instead = null)
     {
-        // 'refused' stands beside the error and not in it: what a refused search is about, and the repairs it offers.
+        // 'refused' and 'instead' stand beside the error and not in it: what a refused search is about with the repairs it
+        // offers, and the repair a refused repair offers in its place.
         //
         // 'reason' is the machine-readable refusal code (send/draft/search refusals), and
         // 'retryAfterSeconds' is machine-readable retry guidance for the transient states
@@ -1450,7 +1457,7 @@ public static partial class OutlookTools
         // sentence is the one thing no test can check. Absent means this server is NOT
         // stating an outcome, which is deliberately different from stating that nothing
         // changed.
-        var payload = new { error = new { type, reason, outcome, message, advice, retryAfterSeconds, writingRules }, refused };
+        var payload = new { error = new { type, reason, outcome, message, advice, retryAfterSeconds, writingRules }, refused, instead };
         return new CallToolResult
         {
             IsError = true,

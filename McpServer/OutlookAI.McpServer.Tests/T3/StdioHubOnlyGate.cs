@@ -148,6 +148,14 @@ public sealed class StdioHubOnlyGate : IDisposable
                     + "roam signatures (Q147 R1). Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
                     + ", which this VM's filter leaves out.";
 
+            case "fix_search":
+                // Without a yes it only looks. With one it moves mail that is not this run's, or changes this machine.
+                return StringArgument(arguments, "confirm_token") == null && StringArgument(arguments, "user_direction") == null
+                    && !(arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("undo", out JsonElement undo) && undo.ValueKind == JsonValueKind.True)
+                    ? null
+                    : Refused + ": fix_search with a yes - it moves whatever mail Windows cannot read, which is not this run's own, or changes "
+                        + "a setting or a service of this machine. A test of a repair on this account needs a judgement of its own here.";
+
             case "new_draft":
                 return First(
                     AccountRefusal(arguments),
