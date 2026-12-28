@@ -1794,6 +1794,46 @@ published under the MIT License and stay under it.
   would overwrite the change or copy it into the mailbox, and says to use Outlook instead. Roaming on
   Microsoft 365 Apps itself is not tested: the test machines run perpetual Office only.
 
+- 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
+  On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
+  test runners had left in each checkout: archives of the commit, package feeds, published payloads,
+  add-in builds, build trees and crash dumps. Now a run that passed drops everything its commit can
+  make again once its verdict stands, and keeps every log, result, screenshot and crash dump. A run
+  that failed, or was never tested, keeps everything for whoever looks at it, and the next run in
+  any checkout of the repository clears its copies once it ended an hour ago: of the 352 runs that
+  did not pass between October and December, 95 in 100 had another run of their checkout after them
+  within 51 minutes. Every checkout is cleared because each lives only hours: with a run clearing
+  its own alone, those weeks would have left 36 GB, and this way 1 GB. Until now the live runner
+  dropped its payloads and build trees after every run, a failed one included, left the add-in
+  build, and left everything when it was stopped, which 54 runs were. A run holds a lock file while
+  it goes, so no other run takes its files. A link is never followed, a path over 260 characters is
+  no obstacle, a build tree that holds uncommitted work, or that somebody locked, is left, and a
+  file in use is left and named without changing the verdict. The summary says in one line how much
+  was freed. Of several dumps of one crash the first is kept, which holds the process as it was at
+  the fault; the reading of each stays. The shared part is `Testbed/host/RunCopies.ps1`, and
+  `Testbed/host/Clear-RunCopies.ps1` does the same by hand and holds the self-test.
+
+- ✅ **The PowerShell 5.1 guard refuses a `try` whose errors end up in the wrong `catch`.**
+  Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
+  under Windows PowerShell 5.1, which after that sends an error to the wrong clause. In the clean-up
+  of test runs that left a file in use without a word, and only the self-test on the build VM showed
+  it (2026-12-28). One clause that names both types was right in 400 of 400 calls.
+  `Tools/Checks/check-powershell-51.ps1` now fails on the shape, and no other script had it.
+
+- ✅ **The live tier's count tripwire identifies up to 5,000 items per folder and 25,000 per store.**
+  It was 500 and 3,000. Before and after every live run the tripwire takes a census of every store
+  the suite must not change: it counts every folder, and walks a folder inside this budget item by
+  item, which is what lets it say which items left and tell mail that was filed from mail that was
+  deleted. The budget was set when the walk cost five cross-process calls per item; since 2026-08-20
+  it is a table read of 200 rows per call, so 25,000 items cost about 125 calls. The live runs of
+  2026-12-16 measured each store's census at 179 to 774 ms, in stores where it walked 300 items at
+  most, and on 2026-12-21 the root chat decided `QUESTIONS.md`'s Q9 on the maintainer's behalf as
+  option (b). A 100,000-item Archive and every folder of the 160,000-item test corpus are still only
+  counted, the census still stops walking a store after 120 s and counts the rest, and its time limit
+  stays as it is (Q10 (a)). T1 holds the new numbers at their edges: a folder of 5,000 is walked and
+  one of 5,001 counted, a store stops at 25,000, and a folder walked before the run is walked again
+  after it up to 20,000.
+
 - ✅ **The draft tests open a draft themselves only after the product's last call on it.**
   Hunts on 2026-12-16 crashed Outlook in 8 of 8 runs when a draft carried a signature and the test
   opened it a second time, directly, between OutlookAI's calls, each time in the product's own
@@ -3049,8 +3089,10 @@ published under the MIT License and stay under it.
   would have taken an ordinary search for a complete one. `exhaustive: false` still passes, and
   `audit_log` keeps its own `resume_token`. A mailbox Windows Search does not hold, such as a data
   file it has not indexed, could be searched only that way. A search of it now begins its advice with
-  "NOT IN THE SEARCH INDEX - TELL THE USER": it read only the mail of the last seven days, finding
-  nothing does not mean there is no such mail, and how to have the mailbox indexed. The fields
+  "NOT IN THE SEARCH INDEX - TELL THE USER". The advice says what was read instead: the mail of the
+  last seven days, or nothing at all when the search asked for older mail or Outlook could not be
+  read. It adds that finding nothing does not mean there is no such mail, and how to have the mailbox
+  indexed. The fields
   `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too, as before. With the scan
   went its cursors, its time limits, its result block `exhaustive`, its tests and its measurements;
   what was unreleased about it is out of this list as well.
@@ -3080,7 +3122,8 @@ published under the MIT License and stay under it.
   path used to make the missing folders before that check, and could leave a new folder in Deleted
   Items. The `store` and `folder` arguments of `search`, `thread`, `list_folders`, `goto_folder` and
   `show_search_results` are gone too, replaced by `store_id` and `folder_id`. A call that still
-  passes one is refused, naming what replaced it.
+  passes one is refused, naming what replaced it. The two answers that advised narrowing a search
+  with `store` or `folder` name the new arguments.
 
 - 🗑️ **The pinned-constants guard's check 7 is retired with the add-in's status codes.**
   It held `McpRegistrationService`'s status codes to the list `McpServer/README.md` published for
@@ -3127,13 +3170,13 @@ published under the MIT License and stay under it.
   to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during a
   longer call. That happens when agents of one chat work side by side: of 19,188 calls in this PC's
   logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found by
-  reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in the server for its turn
-  and its limit starts when Outlook gets it. One whose time is up before that gives up on its own
-  wait, says which request it waited for and that nothing was changed (`OutlookBusy`), and the
-  request in front goes on. `outlook_health` names that request too, and then leaves out
-  `comConnected`, which it could not ask. A request that hangs is still ended at its own limit. The tests in
-  `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that answers after a set
-  time.
+  reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in
+  the server for its turn and its limit starts when Outlook gets it. One whose time is up before that
+  gives up on its own wait, says which request it waited for and that nothing was changed
+  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, and then
+  leaves out `comConnected`, which it could not ask. A request that hangs is still ended at its own
+  limit. The tests in `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that
+  answers after a set time.
 
 - 🐛 **A draft OutlookAI opens for you stands on a monitor, never only in the taskbar.**
   The maintainer reported it on v3.1.0.325: "I can see it in the taskbar, but the position is
@@ -3518,6 +3561,25 @@ published under the MIT License and stay under it.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **The live test that closes Outlook waits until Outlook says it quits.**
+  It closes Outlook's last window, checks that OutlookAI lets go of Outlook by itself, and that the
+  next call starts it again. Whether Outlook had stayed was read from the list of running programs 3
+  seconds after the close. On a busy host on 2026-12-26 Outlook had said it quit and was still
+  ending, so the test took it for one that stays, asked it something, which started a new Outlook,
+  and then waited 45 seconds for that one to go. The test now waits up to 15 seconds for Outlook's
+  own word and then for that program to end. The product did what it should.
+
+- ✅ **The count tripwire reads a mail's received time in the zone its table column reports it in.**
+  Outlook reports a received time in local time under the column name the census asks for first,
+  `ReceivedTime`, and in UTC under its second spelling, `urn:schemas:httpmail:datereceived` (Q11,
+  measured 2026-10-03). OutlookAI itself has read it by its spelling since then; the census read
+  every value as UTC. Its two readings of a store still agreed with each other, but the received
+  time it prints beside an item that left was off by the machine's distance from UTC, and the same
+  mail read under one spelling in one folder and under the other in another got two fingerprints, so
+  a filing between them could not be told from a loss. The census now hands the spelling it found to
+  the shared date reading. T1 pins both spellings in a zone of the test's own, the row Q11 measured,
+  a filing read through the two spellings, and that the live census passes the machine's zone.
+
 - ✅ **A live test that restarts Outlook no longer stops the Exchange machine's next run at staging.**
   Run 20261216-112226 on the Exchange test machine stopped at staging, exit 3: the swap that puts a
   run's tests in place could not rename the last run's copy of the source ("Access to the path
@@ -3818,14 +3880,6 @@ published under the MIT License and stay under it.
   discarded draft with the same subject. A data file keeps a message's id when the message is
   deleted, and OutlookAI only looked for a new one, as an Exchange mailbox hands out; on any mailbox
   that is not Exchange it now first checks whether the old id opens in Deleted Items.
-
-- 🐛 **A complete search handed out page by page no longer repeats or skips mail.**
-  It could repeat a message on a later page, or, on a computer west of UTC, skip mail and still call
-  itself complete. Outlook reports a message's received time in local time under the column name
-  OutlookAI asks for first, and in UTC only under a second spelling of the same column; OutlookAI
-  read both as UTC, so where each page stopped was off by the computer's distance from UTC. Measured
-  on the first full run on a test machine, which settles an open question about the zone those
-  columns report in (Q11).
 
 - 🐛 **The Archive folder Outlook makes in a .pst data file is found without asking Outlook for it.**
   When mail is archived in a POP3, IMAP or data-file mailbox that has no Archive folder, Outlook
@@ -4517,14 +4571,11 @@ published under the MIT License and stay under it.
   mailbox emptied and the test run lost. It happened twice in a day. Nothing that ships to users is
   affected.
 
-- ✅ **Three mailbox checks the first full test-machine run caught asking the wrong question are fixed.**
-  The check that a complete search of one folder returns exactly that folder's mail never said "this
-  folder only", so since folders came to include their subfolders by default it compared a whole
-  subtree against one folder's mail; it now asks for the folder alone and, separately, checks the
-  default against the subtree. The check that repeated searches are answered from memory now runs
-  only where the search index holds mail, because without one every search is meant to look afresh.
-  And the health check's test now expects what the tool says when the search index is reachable but
-  holds no mail - a problem, not advice.
+- ✅ **Two mailbox checks the first full test-machine run caught asking the wrong question are fixed.**
+  The check that repeated searches are answered from memory now runs only where the search index
+  holds mail, because without one every search is meant to look afresh. And the health check's test
+  now expects what the tool says when the search index is reachable but holds no mail - a problem,
+  not advice.
 
 - ✅ **Mailbox checks work on a test machine that runs none of the search-index checks.**
   The check that the local mail server answers, the check that no mail is left queued from an

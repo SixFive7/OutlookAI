@@ -1408,16 +1408,24 @@ namespace OutlookAI.Core.Services
                 switch (gap)
                 {
                     case FreshMerge.GapNoIndexFrontier:
+                        // What was read instead of the index depends on whether the sweep ran at all,
+                        // and the sentence says which: a sweep that was not needed or could not run read
+                        // nothing of that mail, and "the last 7 days at most" would hide that.
+                        string sweepDays = "the last "
+                            + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture) + " days";
                         advice.Add("NOT IN THE SEARCH INDEX - TELL THE USER: Windows Search holds no mail for "
                             + (DescribeUnindexedStoreList(
                                 sweep.StoresWithoutIndex,
                                 sweep.StoresWithoutIndexTruncated == true,
                                 sweep.StoresWithoutIndexTotal,
                                 "sweep.storesWithoutIndexTotal") ?? "this profile")
-                            + ", so of that mail this search read the last "
-                            + EmptyIndexSweepWindow.TotalDays.ToString("F0", CultureInfo.InvariantCulture)
-                            + " days at most, in "
-                            + (folderScoped ? "the folder you named" : "Inbox, Sent Items, Deleted Items and Junk Email")
+                            + ", so of that mail this search read "
+                            + (sweep.Performed
+                                ? sweepDays + " at most, in "
+                                  + (folderScoped ? "the folder you named" : "Inbox, Sent Items, Deleted Items and Junk Email")
+                                : sweep.NotNeeded == true
+                                    ? "NOTHING: without the index it reaches " + sweepDays + " only, and you asked for older mail"
+                                    : "NOTHING: its live check of " + sweepDays + " in Outlook did not run")
                             + ". Finding nothing, or little, does NOT mean the mail does not exist: older mail there "
                             + "cannot be found by search. " + IndexTheStoreRemedy);
                         break;
@@ -1548,7 +1556,7 @@ namespace OutlookAI.Core.Services
                             + "cut would have been missed and those items MAY be hits this answer does not have. "
                             + (sweep.BodyBudgetExhausted == true
                                 ? "The sweep as a whole carried more body text than one answer holds, so later items "
-                                  + "kept little or none of theirs: narrow the search with store, folder or 'after' so "
+                                  + "kept little or none of theirs: narrow the search with store_id, folder_id or 'after' so "
                                   + "fewer items are swept."
                                 : "These are individually enormous mails; read one with 'read' (its body pages via "
                                   + "body_offset) to search it in full.")

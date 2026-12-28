@@ -181,8 +181,9 @@ store is the hub gets a guard that censuses, reports zero failures, and is struc
 reporting anything else - and the tier refuses to start on it (`NO STORE THIS CENSUS WATCHES CAN
 PRODUCE A FAILURE`). The bystander must therefore be a store **no test ever touches**, and it must hold
 a few hundred items rather than none, because an empty store exercises the item-by-item identity path
-over nothing. A corpus is the wrong shape for that: the identity budget is 500 items per folder and
-3,000 per store, and a corpus is over both in every populated folder, so it falls back to bare counts.
+over nothing. A corpus is the wrong shape for that: the identity budget is 5,000 items per folder and
+25,000 per store (500 and 3,000 until `QUESTIONS.md` Q9 (b), 2026-12-21), and each of the four
+folders of the 160,000-item corpus holds more than 5,000, so that corpus falls back to bare counts.
 
 **It is populated by the generator** (`corpus-build --population bystander`, section 3b) - 300 dated
 items in four mail folders, every one inside the identity budget, two of them subfolders of the one
@@ -4654,6 +4655,9 @@ Outlook dump as a crash even when its event was missed, and puts `host/Read-Cras
 `summary.txt`. Proved on both guests (`-ProveCrashDumps`): a throwaway copy of `rundll32.exe`, crashed on
 `DebugBreak` in session 1 NOT elevated, as Outlook runs, left a 30 MB full dump within seconds. Outlook's
 own dumps are about 1 GB (989 MB the first); every one of the 30 taken here was fetched and read.
+*Since 2026-12-26 a run keeps one dump a crash, the first, and the reading of every one
+(`Select-SpareDump` in the runner says why). The dumps this runbook calls kept were deleted that night,
+44 files and 40 GB, when the disk was nearly full; their readings, `<dump>.txt`, stay in each run.*
 
 **2. Reading them with what ships with Windows.** `host/Read-CrashDump.ps1` parses the minidump itself and
 unwinds the faulting thread with `dbghelp.dll`'s `StackWalk64`, fed the dump's memory and each module's
@@ -6915,13 +6919,11 @@ Six guards arm themselves; none needs remembering.
 * `PROVED NOTHING:` - a test that ran but found no population to test. On a machine declaring
   `machineProfile: "Portable"`
   that is expected for the handful of tests that discover their own population; on a Production
-  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes all four
-  `LiveResumableScanTests`**, on a hub whose exhaustive scan fits one page of two: they need a
-  chain of pages, so at least five mail items in the hub, which the rebuilt hub population has -
-  on a guest, read it first as a hub nobody rebuilt. It also includes `LiveStaleIndexRowTests`
+  machine it throws instead. **Since 2026-09-27 (Q76) that handful includes `LiveStaleIndexRowTests`**
   when the delegate's folder tree does not list the probe folder nested at that moment, a
-  delegate test and so in practice a refusal on a Production machine. Both used to return green
-  with a line that did not say so.
+  delegate test and so in practice a refusal on a Production machine. It used to return green
+  with a line that did not say so. (The four `LiveResumableScanTests` that were part of it went with
+  the full scan on 2026-12-26, question 260.)
 * **A non-empty Outbox fails `LiveDisconnectRecoveryTests` on every profile** - not a skip and
   not a `PROVED NOTHING:` (Q76, 2026-09-27). The test closes Outlook, which S7 forbids while
   anything is queued, and on a guest nothing but a test ever queues mail, so a count above zero

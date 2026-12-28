@@ -303,11 +303,11 @@ public sealed class SweepBodyCapTests
         SearchOutcome perItem = itemService.Search(Request("needle"));
 
         Assert.True(budget.Sweep!.BodyBudgetExhausted);
-        Assert.Contains(budget.Advice!, a => a.Contains("narrow the search with store, folder or 'after'", StringComparison.Ordinal));
+        Assert.Contains(budget.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
 
         Assert.Null(perItem.Sweep!.BodyBudgetExhausted);
         Assert.Contains(perItem.Advice!, a => a.Contains("body_offset", StringComparison.Ordinal));
-        Assert.DoesNotContain(perItem.Advice!, a => a.Contains("narrow the search with store, folder or 'after'", StringComparison.Ordinal));
+        Assert.DoesNotContain(perItem.Advice!, a => a.Contains("narrow the search with store_id, folder_id or 'after'", StringComparison.Ordinal));
     }
 
     [Fact]

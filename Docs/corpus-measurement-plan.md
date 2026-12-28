@@ -1,21 +1,21 @@
-# Measuring the sweep and scan budgets against a known corpus
+# Measuring the sweep budget against a known corpus
 
-> **SUPERSEDED IN PART, 2026-08-19.** Both budgets have since been measured and changed, so
+> **THE FULL SCAN IS GONE, 2026-12-26 (question 260).** This plan was written for two budgets: the
+> freshness sweep's, and that of the full scan (`exhaustive: true`), which searched a mailbox without
+> the index. The scan and its budget went together, and what this plan said about measuring it is out.
+>
+> **SUPERSEDED IN PART, 2026-08-19.** The sweep's budget has since been measured and changed, so
 > everything below that reads as "what to decide" is now a record of how the question was
 > framed rather than an open one. What actually happened: **the sweep was measured** on this
 > corpus at ~12 s for ONE store with the 200-per-folder cap engaged (13.6 / 11.8 / 10.7 /
 > 11.9 s over four runs, 758 items each), which extrapolates to ~60 s on the maintainer's
 > five-store profile and is the direct explanation for the 30 s timeout seen there.
 > `SweepBudgetMs` is now **180 s** (3x that) with a derived inner budget
-> `SweepWorkBudgetMs` of 165 s that stops the walk gracefully at a folder boundary; the scan
-> got its **own deadline class** (`ComHostOperationClass.ExhaustiveScan`, 615 s) rather than
-> dragging the shared deadline up, so `ExhaustiveTimeBudgetMs` is **600 s** while every other
-> tool keeps a 300 s hang detector. The same run also measured a frame high-water of
+> `SweepWorkBudgetMs` of 165 s that stops the walk gracefully at a folder boundary, and every
+> other tool keeps a 300 s hang detector. The same run also measured a frame high-water of
 > 10,734,599 bytes from one store, which makes `SweepBodyBytesBudget` load-bearing rather than
 > insurance. Current values and their derivations: `Docs/magic-numbers.md` and section 2 of
-> `Docs/autonomous-session-log.md`. Two symbols named below no longer exist under those names:
-> `ComOperationBudgets.ChildWorkBudgetMs` is now `ExhaustiveScanWorkBudgetMs`, and it derives
-> from `ExhaustiveScanDeadlineMs` rather than from the shared operation deadline.
+> `Docs/autonomous-session-log.md`.
 
 ---
 
@@ -74,9 +74,8 @@ placement rung writes every item twice.
 
 ---
 
-**What this file is for.** Two budgets in the MCP server are set by argument rather than by
-measurement, and one of them is about to be changed. This is the plan for replacing both
-arguments with numbers, using the synthetic corpus that
+**What this file is for.** The freshness sweep's budget in the MCP server was set by argument
+rather than by measurement. This is the plan for replacing the argument with numbers, using the synthetic corpus that
 `OutlookAI.RemediationTools corpus-build` puts into a local PST on the Hyper-V test VM. It
 says what to run, in what order, and what each number would settle.
 
@@ -150,19 +149,18 @@ certainty - no predicate, no allowlist, no partial run.
 **Run `corpus-verify` before quoting any number on this page.** A measurement taken against a
 stale corpus is a measurement of an empty window.
 
-**Why a corpus is needed at all.** The two questions are about volume, and the developer
-profile cannot ask them. Every store on it is indexed, so the freshness sweep's window comes
+**Why a corpus is needed at all.** The question is about volume, and the developer
+profile cannot ask it. Every store on it is indexed, so the freshness sweep's window comes
 from each store's index frontier and the seven-day fallback never engages; and the only
 unindexed store to hand is the test VM's, which is empty. A corpus is the missing half: a
 store that is local, unindexed, and holds a known number of items of known sizes at known
 ages.
 
-**The state of the two numbers, and where they come from.**
+**The state of the number, and where it comes from.**
 
 | Constant | Value now | Where | How it was arrived at |
 | --- | --- | --- | --- |
 | `MailService.SweepBudgetMs` | ~~`30_000`~~ **`180_000` since 2026-08-19** | `McpServer/OutlookAI.Core/Services/MailService.cs` | Was a model (four folders x 200 items x five stores at ~15 ms per item opened). Now MEASURED on this corpus: ~12 s per store with the cap engaged, ~60 s extrapolated to five stores, and the budget is 3x that. |
-| `MailService.ExhaustiveTimeBudgetMs` | ~~`105_000`~~ **`600_000` since 2026-08-19** (derived from `ComOperationBudgets.ExhaustiveScanWorkBudgetMs`, itself `ExhaustiveScanDeadlineMs` less the return trip) | `McpServer/OutlookAI.Core/Services/MailService.cs`, `McpServer/OutlookAI.Core/Com/ComOperationBudgets.cs` | Derived from the COM operation deadline minus the result-return headroom. Never measured against volume: on the real profile a sixty-day scan reached three folders of thirty-two in 105 s and stopped there. |
 
 **The one model that already exists**, from `Docs/magic-numbers.md`: roughly **19 ms per
 folder** fixed plus **15 ms per item opened**, fitted over 215 sweeps on the real profile. It
@@ -175,7 +173,7 @@ was wrong.
 
 ## Read this before proposing 180 s
 
-> **RESOLVED 2026-08-19: 180 s fits now.** The composition below was the real blocker and it was cleared exactly as this section says it must be - in one pass, moving `OperationDeadlineMs` with the sweep. `SearchBudgetMs` is now 240 s (60 s index + 180 s sweep) inside a 300 s operation deadline, and the exhaustive scan was taken OUT of that composition entirely by giving it its own deadline class. The paragraph below is kept because the constraint it describes is permanent, even though this particular instance of it is settled.
+> **RESOLVED 2026-08-19: 180 s fits now.** The composition below was the real blocker and it was cleared exactly as this section says it must be - in one pass, moving `OperationDeadlineMs` with the sweep. `SearchBudgetMs` is now 240 s (60 s index + 180 s sweep) inside a 300 s operation deadline. The paragraph below is kept because the constraint it describes is permanent, even though this particular instance of it is settled.
 
 **180 s did not fit.** `MailService.SearchBudgetMs` is
 `(SearchIndexTimeoutSeconds * 1000) + SweepBudgetMs`, and T1
@@ -183,17 +181,16 @@ was wrong.
 asserts that sum is at most `ComOperationBudgets.OperationDeadlineMs`, which is `120_000`.
 With `SweepBudgetMs = 180_000` the sum is 195 s against a 120 s deadline, so that test fails
 before anything reaches a mailbox. Raising the sweep budget past about **105 s** is therefore
-not a one-constant change: it moves `OperationDeadlineMs`, and with it the child work budget
-`ExhaustiveTimeBudgetMs` and the supervisor's own timing. **Decide the shape of that change
-before the measurement, so the measurement can be aimed at the right question.**
+not a one-constant change: it moves `OperationDeadlineMs`, and with it the supervisor's own
+timing. **Decide the shape of that change before the measurement, so the measurement can be
+aimed at the right question.**
 
-**The sweep's timeout is not a graceful stop, and the scan's is.** When the sweep budget is
-exceeded the gateway raises a `TimeoutException`, the supervisor kills and replaces the COM
-host, and the search degrades to index-only. The exhaustive scan instead latches a
-`TimedOut` flag and returns partial results, which is what `ResultReturnHeadroomMs` buys. So
-"how long may the sweep take" is really "how long may a user wait before the COM host is
-destroyed", and that is a different question from "how long may a scan run". Any number
-proposed for the sweep should be justified against the harsher consequence.
+**The sweep's timeout is not a graceful stop.** When the sweep budget is exceeded the gateway
+raises a `TimeoutException`, the supervisor kills and replaces the COM host, and the search
+degrades to index-only. So "how long may the sweep take" is really "how long may a user wait
+before the COM host is destroyed", and any number proposed for the sweep should be justified
+against that. (Since 2026-08-19 the walk has an inner budget as well, `SweepWorkBudgetMs`, and
+stops at a folder boundary before this happens.)
 
 ---
 
@@ -262,8 +259,8 @@ OutlookAI.RemediationTools corpus-build --store "<PST display name>" --allow-sto
     --manifest D:\corpus\vm1.jsonl --execute
 ```
 
-The build reports items per second and total body bytes. That is not one of the two numbers
-being chased, but write it down anyway: it is the only figure on record for how long a rebuild
+The build reports items per second and total body bytes. That is not the number being
+chased, but write it down anyway: it is the only figure on record for how long a rebuild
 after a VM rollback will take, and the plan is deterministic, so it will be the same next time.
 
 **Confirm before continuing, in this order:**
@@ -365,11 +362,6 @@ quoted threads rather than ordinary mail. `SweepBodyBytesBudget` is 32 MiB, so a
 reaches it will report `bodyBudgetExhausted` and the frame will stop growing - confirming the
 bound works is as valuable as the timing.
 
-## Step 5 - gone
-
-It measured the throughput of the full scan (`exhaustive: true`), which was removed on 2026-12-26 (question 260),
-with its deadline and budgets. Nothing takes its place.
-
 ## What each number settles
 
 | Measurement | Settles |
@@ -382,7 +374,6 @@ with its deadline and budgets. Nothing takes its place.
 | `itemsBodyCapped` vs the plan, step 4 | That the body cap fires when it should, and what it costs. |
 | `largestFrameBytes` under a big-body sweep, step 4 | How much of the 152x frame headroom is real once bodies dominate. |
 | `bodyBudgetExhausted`, step 4 | That the 32 MiB accumulation bound is reachable and works. |
-| Folders/second and items/second, step 5 | Whether 105 s can scan a real profile's 32 folders, and what window size it can afford. |
 
 ## Deciding the sweep budget from the numbers
 
@@ -421,8 +412,6 @@ of this document rather than merely annotating it:
   the per-row `GetItemFromID` directly against the Drafts folder, which holds the whole corpus
   and is a perfectly good folder for measuring per-item cost. The coefficients are what the
   budget arithmetic needs; the folder they were measured in does not matter.
-- **Step 5 still works** if the scan is scoped to the folder the corpus is in. The exhaustive
-  scan walks named folders rather than the sweep's fixed four.
 - **Say so in the results.** A sweep number taken against a drafts-placed corpus is a number
   about an empty folder set, and it will read like a fast sweep.
 
@@ -437,8 +426,7 @@ with unusable dates unless `--allow-undated` is passed. If it comes to that, the
 corpus is still worth having, and it is worth being precise about what changes:
 
 - **Still measurable:** per-item and per-folder sweep cost at a known item count; the body cap
-  and the byte budget; frame size; exhaustive scan throughput scoped to a folder; everything
-  in steps 2, 4 and 5 that does not name a window.
+  and the byte budget; frame size; everything in steps 2 and 4 that does not name a window.
 - **Not measurable:** anything involving a date window at all. This is worse than it sounds
   and the first run got it wrong: undated items are **not** "all recent", they are *absent*
   from the sweep. The restriction is `(datereceived >= X) OR (date >= X)`, so an item exposing

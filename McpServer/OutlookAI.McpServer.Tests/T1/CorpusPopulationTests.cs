@@ -1341,9 +1341,11 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheBystanderIsAFewHundredItems_EveryFolderInsideTheCensusIdentityBudget()
     {
-        // The census identity budget is 500 items per folder and 3,000 per store: inside it a store
-        // is walked item by item, outside it only counted. The bystander is the one store the guard
-        // can DECIDE on, so it must be walked (Docs/live-tier-on-the-vm.md section 1.3).
+        // The census identity budget is 5,000 items per folder and 25,000 per store (500 and 3,000
+        // until QUESTIONS.md's Q9 (b), 2026-12-21): inside it a store is walked item by item, outside
+        // it only counted. The bystander is the one store the guard can DECIDE on, so it must be
+        // walked (Docs/live-tier-on-the-vm.md section 1.3), and at a few hundred items it is well
+        // inside both - which the 500 below holds it to, as it did when 500 was the limit.
         CorpusPlan bystander = Bystander();
         int items = bystander.FixedItemCount!.Value;
         Assert.InRange(items, 200, 500);

@@ -106,15 +106,19 @@ public sealed class UnindexedStoreReportingTests
     public void ThatSearch_SaysWhichStore_InProseAsWellAsInFields()
     {
         // The code and the sentence are two renderings of one decision, so a caller that
-        // reads advice and a caller that branches on fields learn the same thing.
+        // reads advice and a caller that branches on fields learn the same thing. The sentence
+        // also has to say that NOTHING of that mail was read: the live check reaches the last
+        // week and this search asks for older mail, so "the last 7 days at most" would claim a
+        // look that never happened.
         using MailService service = Service(AliceMailbox.OnlyAliceIndexed());
 
         SearchOutcome outcome = service.Search(OldMailRequest());
 
-        Assert.Contains(
-            outcome.Advice!,
-            a => a.Contains(PstStore, StringComparison.Ordinal)
-                && a.Contains("NEITHER tier", StringComparison.Ordinal));
+        string line = Assert.Single(outcome.Advice!, a => a.Contains(PstStore, StringComparison.Ordinal));
+        Assert.StartsWith("NOT IN THE SEARCH INDEX - TELL THE USER:", line, StringComparison.Ordinal);
+        Assert.Contains("this search read NOTHING", line, StringComparison.Ordinal);
+        Assert.Contains("you asked for older mail", line, StringComparison.Ordinal);
+        Assert.Contains(MailService.IndexTheStoreRemedy, line, StringComparison.Ordinal);
     }
 
     // ================================================ (2) the sweep that was refused
@@ -139,6 +143,8 @@ public sealed class UnindexedStoreReportingTests
         Assert.True(outcome.Sweep.IndexFrontierMissing);
         Assert.Equal(new[] { PstStore }, outcome.Sweep.StoresWithoutIndex);
         Assert.Contains(FreshMerge.GapNoIndexFrontier, outcome.Sweep.CoverageGaps!);
+        Assert.Contains(outcome.Advice!, a => a.Contains(PstStore, StringComparison.Ordinal)
+            && a.Contains("this search read NOTHING: its live check of the last 7 days in Outlook did not run", StringComparison.Ordinal));
     }
 
     // ================================================== (3) the sweep that could not run

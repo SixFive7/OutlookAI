@@ -30,7 +30,9 @@ public sealed class LocateFailureAdviceTests
         string message = LocateFailureAdvice.Describe("url:StoreNotFound fallback:StoreNotFound");
 
         Assert.Contains("not open in this Outlook profile", message, StringComparison.Ordinal);
-        Assert.Contains("list_accounts", message, StringComparison.Ordinal);
+        // The argument search takes: it refuses the retired 'store' (Q135 (i)), which this remedy still named.
+        Assert.Contains("storeId from list_accounts as store_id", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("store=", message, StringComparison.Ordinal);
     }
 
     [Fact]
