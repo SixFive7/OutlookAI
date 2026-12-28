@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.Core.SearchCheck
 {
@@ -23,8 +24,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What Windows Search is doing.</summary>
         public WindowsSearchView? WindowsSearch { get; set; }
 
-        /// <summary>One entry per mailbox and data file.</summary>
+        /// <summary>One entry per mailbox and data file that searches cover.</summary>
         public IReadOnlyList<MailboxCheckView>? Mailboxes { get; set; }
+
+        /// <summary>The mailboxes the user left out of searches, as a search's answer names them. Absent when there are none.</summary>
+        public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
         /// <summary>How long the whole check took.</summary>
         public long ElapsedMs { get; set; }

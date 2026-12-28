@@ -130,6 +130,28 @@ public sealed class SearchRefusalTextsTests
         }
     }
 
+    [Theory]
+    [InlineData(WindowsSearchCondition.NoAnswer, "windowsSearchDoesNotAnswer")]
+    [InlineData(WindowsSearchCondition.Stopped, "windowsSearchPaused")]
+    [InlineData(WindowsSearchCondition.Stuck, "windowsSearchStuck")]
+    public void AMailboxNotInTheIndexOfAWindowsSearchThatStandsStill_IsNotGivenUp_ForWindowsSearchIsWhatHasToGoOn(
+        WindowsSearchCondition windows, string reason)
+    {
+        foreach (MailboxObstacle obstacle in new[] { MailboxObstacle.NotInTheIndex, MailboxObstacle.IndexedAtAnotherPlace })
+        {
+            SearchRemedy remedy = SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, windows)!;
+            Assert.Equal((reason, LeavingOut.Never), (remedy.Reason, remedy.LeavingOut));
+            SearchRefusedException refused = Refusal(windows, TimeSpan.FromMinutes(23), AtObstacle(obstacle, windows));
+            Reads(refused, remedy);
+            Assert.Equal(Mailbox, refused.Refusal.Store);
+            Assert.Contains(MailboxReadiness.Describe(obstacle, Mailbox).TrimEnd('.'), refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("nothing more to do", refused.Message, StringComparison.Ordinal);
+
+            // The restart is about this PC, not about the mailbox.
+            Assert.False(refused.Refusal.Repair?.Arguments.ContainsKey("store_id") ?? false);
+        }
+    }
+
     [Fact]
     public void KeptOnlyPartly_OffersTheChange_AndSaysHowItIsDoneByHand()
     {
@@ -314,7 +336,7 @@ public sealed class SearchRefusalTextsTests
             .Append(SearchRemedies.For(SearchVerdict.UnreadableMails, null, WindowsSearchCondition.Done)!);
         List<string> reasons = all.Where(r => r.LeavingOut != LeavingOut.Never).Select(r => r.Reason).Distinct().ToList();
         Assert.True(reasons.Count >= 9, string.Join(", ", reasons));
-        Assert.All(reasons, reason => Assert.Contains(' ', SearchRefusalTexts.InWords(reason)));
-        Assert.Equal("a word of a later version", SearchRefusalTexts.InWords("a word of a later version"));
+        Assert.All(reasons, reason => Assert.Contains(' ', LeftOutTexts.Why(reason)));
+        Assert.Equal("a word of a later version", LeftOutTexts.Why("a word of a later version"));
     }
 }

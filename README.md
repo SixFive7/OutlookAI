@@ -143,6 +143,8 @@ The Cached Mode settings are written as your own Outlook settings (`HKCU\Softwar
 
 An **OutlookAI Settings** button on the main Mail ribbon opens a small dialog (light/dark theme aware) where each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
+The **Search** group also lists the mailboxes that Claude's searches leave out, while there are any. A search that cannot find every mail of a mailbox refuses instead of leaving something out unsaid; when neither time nor a repair helps, the assistant asks you whether to go on without that mailbox. After your yes every answer names it as not searched, and it takes part again by itself as soon as it can be searched. **Search again** beside a mailbox takes it back at once; when it still cannot be searched, the next search says so.
+
 The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
 - **Keep OutlookAI registered in …** — a switch for every AI app OutlookAI knows how to register in: Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness. Each is on by default; OutlookAI checks the apps at every install, update and Outlook start and puts its entry back if need be. Unticking one removes OutlookAI's entry from that app and keeps it out. Under each switch a line says what the app holds, with what went wrong or is left for you to do. See [Setup and Registration](#setup-and-registration).

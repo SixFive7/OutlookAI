@@ -271,7 +271,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.SharesItsIndexStore:
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
-                    return "Not all folders of " + name + " could be read" + (foldersNotReadBecause == null ? "." : ": " + foldersNotReadBecause + ".");
+                    return "Not all folders of " + name + " could be read" + (foldersNotReadBecause == null ? "." : ": " + foldersNotReadBecause.TrimEnd('.', ' ') + ".");
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }

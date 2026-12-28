@@ -55,7 +55,7 @@ namespace OutlookAI.Core.Services
                 new MoveUnreadableMail(this),
                 new RestartWindowsSearch(this, new WindowsSearchService()),
                 new KeepAllMail(this, new LiveProfileSectionRegistry(), new OfflinePeriodChanges()),
-                // new LeaveMailboxOut(this),
+                new LeaveMailboxOut(this),
             };
             set => _searchFixes = value;
         }
@@ -101,11 +101,6 @@ namespace OutlookAI.Core.Services
             ISearchFix? fix = SearchFixes.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
             if (fix == null)
             {
-                if (string.Equals(name, SearchFixNames.LeaveMailboxOut, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new SearchFixRefusedException("notBuilt", "Leaving a mailbox out of searches is not built yet. Nothing was changed.");
-                }
-
                 throw new ArgumentException(
                     (name.Length == 0 ? "fix is required" : "'" + name + "' is no repair of this tool")
                     + ": it is one of " + string.Join(", ", SearchFixes.Select(f => f.Name))

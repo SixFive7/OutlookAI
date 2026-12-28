@@ -6835,6 +6835,7 @@ namespace OutlookAI.Core.Services
             }
 
             List<StoreView> storeViews = new List<StoreView>(stores.Count);
+            IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
             int[] keptEntryOf = StoreTwins.KeptEntryOf(stores);
             for (int position = 0; position < stores.Count; position++)
             {
@@ -6888,6 +6889,7 @@ namespace OutlookAI.Core.Services
                     OnlineOnly = onlineOnly,
                     LocallySearchable = inLocalIndex ?? !onlineOnly,
                     InLocalIndex = inLocalIndex,
+                    LeftOutOfSearches = MarkIn(leftOut, store.StoreId),
 
                     // Decision 207 (b): a second view of an indexed mailbox says whose, and that it is not a store of
                     // its own to search; its storeId is that mailbox's.

@@ -409,8 +409,8 @@ public static partial class OutlookTools
     // officeVersion follows that same rule and is why it is only NAMED here: the field costs
     // eight words in the coverage list plus four in the degradation list, and the sentence
     // explaining what an absent one implies lives in HealthReporting.NoOfficeVersionProblem,
-    // which the payload already carries whenever it applies. Measured after that addition:
-    // 1445 units of the 2048 client cap, 91 below the 1536 warn line.
+    // which the payload already carries whenever it applies. Measured 2026-12-28: 1658
+    // units of the 2048 client cap.
     [McpServerTool(Name = "outlook_health")]
     [Description("One-call, read-only health and freshness report covering everything this server depends on: Outlook "
         + "itself (running, installed version, its Office registry major as officeVersion, probed COM session liveness, "
@@ -429,7 +429,7 @@ public static partial class OutlookTools
         + "left waiting, and restarting Outlook clears that), a COM host restart and what wedged it, a stopped WSearch, "
         + "an unwritable audit log, no supported Office version (registry answers then read EMPTY). advice carries the "
         + "freshness guidance. Read both and relay whatever concerns the "
-        + "user.")]
+        + "user. searchCheck.notSearched names the mailboxes the user left out of searches.")]
     public static async Task<CallToolResult> OutlookHealth(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
@@ -504,7 +504,9 @@ public static partial class OutlookTools
         + "(false: the index holds nothing of it, so local search cannot see it) and inLocalIndex. Each store's storeId is what every store_id argument takes (search, thread, list_folders, "
         + "find_folder, goto_folder, show_search_results), and its rootFolderId is the parent_id for a top-level "
         + "create_folder. Display names are for reading only: two stores may share one. A store Outlook cannot open is "
-        + "listed under a placeholder label with openFailure, what it answered, and no storeId.")]
+        + "listed under a placeholder label with openFailure, what it answered, and no storeId. leftOutOfSearches is on a "
+        + "store the user left out of searches: none covers it, until it can be searched again or fix_search "
+        + "(fix=leave_mailbox_out, store_id, undo=true) takes it back.")]
     public static async Task<CallToolResult> ListAccounts(CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ListAccounts());

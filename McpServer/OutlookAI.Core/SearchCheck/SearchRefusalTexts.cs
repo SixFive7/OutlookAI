@@ -121,7 +121,7 @@ namespace OutlookAI.Core.SearchCheck
                 (mailboxes.Count == 1
                         ? Quote(first.Name) + " was left out of searches on " + since
                         : "every mailbox of this search was left out of searches, " + Quote(first.Name) + " on " + since)
-                    + " after the user's yes: " + InWords(first.Reason) + ". It still cannot be searched.",
+                    + " after the user's yes: " + LeftOutTexts.Why(first.Reason) + ". It still cannot be searched.",
                 "It takes part again by itself as soon as it can be searched. The user can take it back sooner in OutlookAI Settings, or with "
                     + SearchFixNames.Tool + " (fix=" + SearchFixNames.LeaveMailboxOut + ", undo=true); a search then says what is wrong now.",
                 OtherPlacesWork);
@@ -185,35 +185,6 @@ namespace OutlookAI.Core.SearchCheck
         {
             return Count(mails, "mail") + (mails == 1 ? " stands" : " stand") + " in the folder " + Quote(NotSearchableFolder.Name) + " of " + Quote(mailbox)
                 + ", which searches leave out: Windows Search cannot read " + (mails == 1 ? "it." : "them.");
-        }
-
-        /// <summary>A <see cref="SearchRemedies"/> reason as a clause; another word stays as it is.</summary>
-        internal static string InWords(string reason)
-        {
-            switch (reason)
-            {
-                case "notOpened":
-                    return "Outlook did not open it";
-                case "notKeptOnThisPc":
-                    return "it is not kept on this PC";
-                case "keptOnlyPartly":
-                    return "only a part of it is kept on this PC";
-                case "headersOnly":
-                    return "Outlook downloads only its headers";
-                case "leftOutOfWindowsSearch":
-                    return "Windows Search is set to leave it out";
-                case "sharesItsIndexStore":
-                    return "the index cannot tell its mail from another mailbox's";
-                case "sharedNotInTheIndex":
-                case "notInTheIndex":
-                    return "the index holds nothing of it";
-                case "indexedAtAnotherPlace":
-                    return "the index holds it at another place";
-                case "unreadableMails":
-                    return "Windows Search cannot read some of its mails";
-                default:
-                    return reason;
-            }
         }
 
         private static SearchRefusedException OfFailure(SearchJudgement judged)
@@ -301,28 +272,32 @@ namespace OutlookAI.Core.SearchCheck
                     AboutMailbox(refusal, worst);
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix);
                     what = ServiceState(judged) + ". " + MissingOf(worst) + " missing from the index.";
-                    help = remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away." : RestartHelp;
+                    help = EndOfAStandstill(remedy);
                     works = WithoutTheIndexWorks;
                     break;
                 default:
                     MailboxObstacle? obstacle = mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : mailbox.Obstacles[0];
                     bool working = judged.Windows == WindowsSearchCondition.Working;
+                    bool notTakenIn = obstacle is MailboxObstacle.NotInTheIndex or MailboxObstacle.IndexedAtAnotherPlace;
+                    bool standsStill = notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done;
 
                     // Outlook gave its number, and the index has more folders than one count goes through.
                     bool tooManyFolders = obstacle == null && folder?.InOutlook != null;
                     refusal.AskAgainInSeconds = tooManyFolders ? null : AskAgainFor(obstacle, working);
-                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, mailbox.StoreId);
+                    refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, standsStill ? null : mailbox.StoreId);
                     what = obstacle == null
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
-                    help = Join(
-                        obstacle == MailboxObstacle.NotInTheIndex || obstacle == MailboxObstacle.IndexedAtAnotherPlace
-                            ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
-                            : null,
-                        obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working),
-                        remedy.Fix == null ? null : AskFirst("repair"));
+                        : (standsStill ? ServiceState(judged) + ". " : null) + MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.FoldersNotReadBecause);
+                    help = standsStill
+                        ? EndOfAStandstill(remedy)
+                        : Join(
+                            notTakenIn
+                                ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
+                                : null,
+                            obstacle == null ? "outlook_health says more." : refusal.ByHand = ForObstacle(obstacle.Value, working),
+                            remedy.Fix == null ? null : AskFirst("repair"));
                     break;
             }
 
@@ -382,6 +357,12 @@ namespace OutlookAI.Core.SearchCheck
 
         private static readonly string RestartHelp =
             "Restarting the Windows Search service cured that before. It harms no mail, and Windows asks for administrator rights. " + AskFirst("repair");
+
+        /// <summary>What gets a Windows Search that stands still going again.</summary>
+        private static string EndOfAStandstill(SearchRemedy remedy)
+        {
+            return remedy.Fix == null ? "It does not go on by itself: what stops it is for the user to take away." : RestartHelp;
+        }
 
         private static string AskFirst(string field)
         {
@@ -474,8 +455,13 @@ namespace OutlookAI.Core.SearchCheck
         {
             refusal.What = what;
             string? also = refusal.AlsoNotComplete == null ? null : "Not complete either: " + string.Join(", ", refusal.AlsoNotComplete.Select(Quote)) + ".";
-            string? again = refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
-            return new SearchRefusedException(refusal, Opening + Join(what, again, help, also, works));
+            return new SearchRefusedException(refusal, Opening + Join(what, WhenToSearchAgain(refusal), help, also, works));
+        }
+
+        /// <summary>The sentence for <see cref="SearchRefusal.AskAgainInSeconds"/>; null where searching again does not help.</summary>
+        internal static string? WhenToSearchAgain(SearchRefusal refusal)
+        {
+            return refusal.AskAgainInSeconds == null ? null : "Search again in " + Seconds(refusal.AskAgainInSeconds.Value) + ".";
         }
 
         internal static string Join(params string?[] sentences)

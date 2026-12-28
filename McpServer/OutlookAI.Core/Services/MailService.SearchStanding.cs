@@ -14,7 +14,7 @@ namespace OutlookAI.Core.Services
         private readonly FolderLooks _looks = new FolderLooks();
 
         /// <summary>The mailboxes left out of searches after the user's yes, which a test replaces.</summary>
-        internal ILeftOutMailboxes LeftOut { get; set; } = new NoneLeftOut();
+        internal ILeftOutMailboxes LeftOut { get; set; } = new LeftOutMailboxesRegistry();
 
         /// <summary>Compares the folders in <paramref name="scope"/> and says of each mailbox whether it can answer, and what helps when it cannot.</summary>
         internal SearchStanding LookAt(SearchCheckScope scope)
@@ -212,15 +212,6 @@ namespace OutlookAI.Core.Services
             internal bool HeldWhole { get; set; }
 
             internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
-        }
-
-        private sealed class NoneLeftOut : ILeftOutMailboxes
-        {
-            public IReadOnlyList<LeftOutMailbox> Read() => Array.Empty<LeftOutMailbox>();
-
-            public void LeaveOut(LeftOutMailbox mailbox) => throw new NotSupportedException();
-
-            public bool TakeBack(string storeEntryId) => false;
         }
     }
 }

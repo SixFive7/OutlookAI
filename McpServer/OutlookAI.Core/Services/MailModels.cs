@@ -1433,6 +1433,9 @@ namespace OutlookAI.Core.Services
         /// <summary>Whether any indexed item was found for this store (null = not probed).</summary>
         public bool? InLocalIndex { get; set; }
 
+        /// <summary>Set when the user left this mailbox out of searches (question 270); null for every other store.</summary>
+        public LeftOutOfSearchesView? LeftOutOfSearches { get; set; }
+
         /// <summary>
         /// Why the store would not open (question 243), in words; null for every store that opened. Such a store is listed
         /// under a label (nameUnreadable: true) with no storeId: nothing can be searched or opened in it until Outlook can

@@ -297,7 +297,7 @@ internal sealed class SearchWorld
             ReadOfflinePeriods = () => Periods,
             SearchCheckClock = () => Now,
         };
-        service.LeftOut = leftOut ?? service.LeftOut;
+        service.LeftOut = leftOut ?? new LeftOutInMemory();
 
         // A repair reaches this scene and never the PC: no registry, no service, no prompt.
         service.SearchFixes = service.SearchFixes.Select(fix => fix.Name switch
@@ -335,6 +335,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetStoreDetails), _ => OutlookIsGone
                 ? throw new OutlookUnavailableException("Outlook is not running and could not be started.")
                 : TestFolders.WithRoots(_mailboxes.Select(m => m.Detail)));
+            s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
             {
                 Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0]);

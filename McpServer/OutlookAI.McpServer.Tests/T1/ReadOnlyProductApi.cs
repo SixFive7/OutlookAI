@@ -233,6 +233,14 @@ internal static class ReadOnlyProductApi
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
 
+        // The mailboxes left out of searches (question 270, 2026-12-28): OutlookAI's own list, under
+        // HKCU\Software\OutlookAI\Search\LeftOut. A search that finds one of them complete again takes its mark away, so that
+        // the mailbox takes part from then on and one server says so. Only the taking back is let through, and only there:
+        // leaving a mailbox out is a finding on every path.
+        ["OutlookAI.Core.Services.MailService.Answer|ILeftOutMailboxes.TakeBack"] =
+            "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
+            + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
+
         // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
             "sets how long the ADODB connection this member has just made waits for one question to the Windows Search index, "
