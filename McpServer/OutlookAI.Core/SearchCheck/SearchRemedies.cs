@@ -41,7 +41,11 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public static class SearchRemedies
     {
-        private const string UnreadableMails = "unreadableMails";
+        /// <summary>The reason word where Windows Search has not taken mail in yet.</summary>
+        internal const string Behind = "behind";
+
+        /// <summary>The reason word where it cannot read mails.</summary>
+        internal const string UnreadableMails = "unreadableMails";
 
         /// <summary>
         /// The remedy for one mailbox's verdict; null when it can answer. <paramref name="obstacle"/> is the first of its
@@ -60,7 +64,7 @@ namespace OutlookAI.Core.SearchCheck
                 case SearchVerdict.MoreInIndex:
                     return null;
                 case SearchVerdict.Behind:
-                    return new SearchRemedy("behind", null, LeavingOut.Never);
+                    return new SearchRemedy(Behind, null, LeavingOut.Never);
                 case SearchVerdict.UnreadableMails when mailToSend:
                     return new SearchRemedy(UnreadableMails, null, LeavingOut.AtOnce);
                 case SearchVerdict.UnreadableMails:

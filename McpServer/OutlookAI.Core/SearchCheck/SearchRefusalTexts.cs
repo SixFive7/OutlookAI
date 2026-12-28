@@ -22,6 +22,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>See <see cref="IndexChangingReason"/>: new mail whose text was not read whole.</summary>
         internal const string NewMailNotReadReason = "newMailNotRead";
 
+        /// <summary>See <see cref="IndexChangingReason"/>: a large folder is being looked at mail by mail.</summary>
+        internal const string BeingLookedAtReason = "beingLookedAt";
+
         /// <summary>See <see cref="IndexChangingReason"/>: Outlook did not answer.</summary>
         internal const string OutlookDoesNotAnswerReason = "outlookDoesNotAnswer";
 
@@ -82,6 +85,15 @@ namespace OutlookAI.Core.SearchCheck
             return worst == null
                 ? Refuse(new SearchRefusal { Reason = "notChecked" }, "Outlook has no mailbox open.", null, WithoutTheIndexWorks)
                 : OfMailbox(worst, judged, cannot);
+        }
+
+        /// <summary>
+        /// Whether a search refused because of what it read in Outlook: with numbers some seconds old that says nothing, and with
+        /// new ones the same search can answer.
+        /// </summary>
+        internal static bool GoesByNumbers(SearchRefusal refusal)
+        {
+            return refusal.Reason is SearchRemedies.Behind or SearchRemedies.UnreadableMails or NewMailNotReadReason;
         }
 
         /// <summary>The index gave other numbers after the search than before it, each time it was tried.</summary>
@@ -268,6 +280,14 @@ namespace OutlookAI.Core.SearchCheck
             string works = OtherPlacesWork;
             switch (worst.Verdict)
             {
+                case SearchVerdict.Behind when worst.LookedAtInSeconds != null:
+                    AboutFolder(refusal, worst);
+                    refusal.Reason = BeingLookedAtReason;
+                    refusal.InIndex = folder!.Held;
+                    refusal.AskAgainInSeconds = worst.LookedAtInSeconds;
+                    what = "OutlookAI is comparing " + Quote(folder.Path) + " of " + Quote(mailbox.Name) + " with the index mail by mail now, because the two numbers do "
+                        + "not tell whether a mail is missing there. That takes a while for " + Count(Math.Max(folder.InOutlook ?? 0, folder.Held), "mail") + ".";
+                    break;
                 case SearchVerdict.Behind when judged.Windows == WindowsSearchCondition.Done:
                     AboutFolder(refusal, worst);
                     refusal.AskAgainInSeconds = Math.Max(5, DifferenceWatch.NextLook(worst.FolderStood).Seconds);

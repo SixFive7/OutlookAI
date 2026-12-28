@@ -122,16 +122,19 @@ namespace OutlookAI.Core.Services
         /// Asks Outlook once more for the numbers of these folders, by their entry ids: a search does that for the few in
         /// which something came in while it was looking.
         /// </summary>
-        private void CountAgain(OutlookSide outlook, ICollection<string> folderEntryIds)
+        private IReadOnlyDictionary<string, long?> CountAgain(OutlookSide outlook, ICollection<string> folderEntryIds)
         {
+            var counted = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
             foreach (MailboxToJudge mailbox in outlook.Mailboxes)
             {
                 mailbox.Folders = mailbox.Folders
                     .Select(f => f.EntryId == null || !folderEntryIds.Contains(f.EntryId)
                         ? f
-                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
+                        : new OutlookFolderCount(f.Path, f.Name, f.EntryId, counted[f.EntryId] = CountItems(mailbox, f.EntryId), isMailFolder: f.IsMailFolder))
                     .ToList();
             }
+
+            return counted;
         }
 
         private long? CountItems(MailboxToJudge mailbox, string folderEntryId)
@@ -397,12 +400,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The same for a folder that was already found in both: <paramref name="indexPath"/> in the index, and in Outlook
-        /// every folder the index files there.
+        /// every folder the index files there. <paramref name="rest"/> is called after each page, with the time that took.
         /// </summary>
         private MissingMailsView FindMissingMails(
-            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds)
+            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action<TimeSpan>? rest = null)
         {
-            List<ComFolderRow> mails = folderEntryIds.SelectMany(id => ReadMails(id, storeEntryId)).ToList();
+            List<ComFolderRow> mails = folderEntryIds.SelectMany(id => ReadMails(id, storeEntryId, rest)).ToList();
             IReadOnlyList<IndexFolderRow> entries = ReadIndexFolder(mailbox.IndexStore!, indexPath);
             MissingMailsResult pairs = MissingMails.Pair(mails, entries);
             return new MissingMailsView
@@ -433,13 +436,13 @@ namespace OutlookAI.Core.Services
         /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too,
         /// the answer can lack a mail, but it never holds one twice: that would make a mail look missing that is not.
         /// </summary>
-        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId)
+        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId, Action<TimeSpan>? rest)
         {
-            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, out bool shifted);
-            return shifted ? ReadPages(folderEntryId, storeEntryId, out _) : mails;
+            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, rest, out bool shifted);
+            return shifted ? ReadPages(folderEntryId, storeEntryId, rest, out _) : mails;
         }
 
-        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, out bool shifted)
+        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, Action<TimeSpan>? rest, out bool shifted)
         {
             List<ComFolderRow> mails = new List<ComFolderRow>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -450,7 +453,9 @@ namespace OutlookAI.Core.Services
             do
             {
                 int skip = Math.Max(0, read - 1);
+                Stopwatch clock = Stopwatch.StartNew();
                 page = _gateway.Run(s => s.ReadFolderRows(folderEntryId, storeEntryId, skip));
+                rest?.Invoke(clock.Elapsed);
                 shifted |= last != null && !string.Equals(page.Rows.FirstOrDefault()?.EntryId, last, StringComparison.OrdinalIgnoreCase);
                 mails.AddRange(page.Rows.Where(row => seen.Add(row.EntryId)));
                 read = skip + page.Rows.Count;
@@ -693,9 +698,18 @@ namespace OutlookAI.Core.Services
             // The top of a mailbox is the mailbox: it has no folder path of its own.
             string above = folder == null || folder.IsStoreRoot ? string.Empty : FolderScopeResolver.JoinNames(folder.PathSegments);
             mailbox.WholeMailbox = above.Length == 0 && (folder == null || scope.IncludeSubfolders);
-            ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
-                store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,
-                timeLeftMs() is int left ? Math.Max(1, left) : 0));
+            ComFolderCounts Count(string? top, bool below, bool untilMail) => _gateway.Run(s => s.CountFolders(
+                store.StoreId, store.ProfilePosition, top, below, FolderWalkAbsoluteCap, untilMail, timeLeftMs() is int left ? Math.Max(1, left) : 0));
+            ComFolderCounts Read(bool whole, bool untilMail)
+            {
+                string? top = whole ? null : folder!.EntryId;
+                bool below = whole || scope.IncludeSubfolders;
+                return untilMail || scope.Counted == null
+                    ? Count(top, below, untilMail)
+                    : scope.Counted.Of(
+                        store.StoreId, store.ProfilePosition, top, below, counts.Of(mailbox.IndexStore!), () => Count(top, below, untilMail: false));
+            }
+
             ComFolderCounts LookForMail(bool whole)
             {
                 string place = store.StoreId + (whole ? string.Empty : "/" + folder!.EntryId + "/" + scope.IncludeSubfolders);
