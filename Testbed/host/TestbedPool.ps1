@@ -558,6 +558,56 @@ function Restore-TestbedCheckpoint {
     return $after
 }
 
+# EVERY POWERSHELL DIRECT SESSION OPENS HERE (2026-12-28). That night two live runs were lost to one opening that
+# failed - "Opening the remote session failed with an unexpected state. State Broken." - one with its tests done, one
+# half an hour in, both with the host's processors 99 % busy. In the first the next opening, a second later, worked.
+# So an opening that fails is tried again, over a new connection, until -Minutes have passed: three, which the
+# build-VM runner and the trust probe gave it already. Then it throws, and the run is not tested, as before.
+# -Minutes 0 is one try, for a caller that asks again itself. Only the opening is repeated, never a command, since one
+# that was sent may have run in the guest. Two failures no time heals: a VM that does not run or is not there ends it
+# at once; and a refused password ends it at the third refusal, 30 s apart, because each is a failed logon in the
+# guest, whose tenth in ten minutes locks the account (Invoke-ExchangeSignIn.ps1's banner).
+$TestbedConnectMinutes = 3
+$TestbedConnectPauseSeconds = 2
+$TestbedRefusedPauseSeconds = 30
+function Open-TestbedSession {
+    param([string] $VMName = '', [string] $VMId = '', [pscredential] $Credential, [double] $Minutes = $TestbedConnectMinutes, [scriptblock] $Say = $null)
+    $target = @{ VMName = $VMName }
+    if ($VMId) { $target = @{ VMId = $VMId } }
+    $deadline = (Get-Date).AddMinutes($Minutes)
+    $refusals = 0
+    for ($attempt = 1; $true; $attempt++) {
+        try { return (New-PSSession @target -Credential $Credential -ErrorAction Stop) }
+        catch {
+            $why = $_.Exception.Message
+            $pause = $TestbedConnectPauseSeconds
+            if ($why -match 'credential is invalid') { $refusals++; $pause = $TestbedRefusedPauseSeconds }
+            if ($Minutes -le 0 -or $refusals -ge 3 -or [string]$_.FullyQualifiedErrorId -like 'InvalidVM*') { throw }
+            if ((Get-Date).AddSeconds($pause) -ge $deadline) { throw "PowerShell Direct did not answer within $Minutes minutes: $why" }
+            if ($null -ne $Say) { & $Say "PowerShell Direct to $VMName$VMId did not open at try ${attempt}: $why - again over a new connection in $pause s" }
+            Start-Sleep -Seconds $pause
+        }
+    }
+}
+
+# A guest's clock beside this host's, over a session of its own: this host's read on both sides of one short call,
+# their middle taken for the instant the guest answered. The session is open and the guest's zone read before the
+# first of the two, so that neither a second try at the opening nor the guest loading a module comes between them.
+function Read-TestbedGuestClock {
+    param([string] $VMName, [pscredential] $Credential, [double] $Minutes = $TestbedConnectMinutes, [scriptblock] $Say = $null)
+    $session = Open-TestbedSession -VMName $VMName -Credential $Credential -Minutes $Minutes -Say $Say
+    try {
+        $zone = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { $tz = Get-TimeZone; [pscustomobject]@{ Id = $tz.Id; OffsetMinutes = [int]$tz.GetUtcOffset([DateTime]::UtcNow).TotalMinutes } }
+        $before = [DateTime]::UtcNow
+        $ticks = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { [DateTime]::UtcNow.Ticks }
+        $after = [DateTime]::UtcNow
+    }
+    finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    $hostUtc = $before.AddTicks([long](($after - $before).Ticks / 2))
+    $guestUtc = [DateTime]::new([long]$ticks, [DateTimeKind]::Utc)
+    return [pscustomobject]@{ GuestUtc = $guestUtc; HostUtc = $hostUtc; Skew = ($guestUtc - $hostUtc); Zone = [string]$zone.Id; OffsetMinutes = [int]$zone.OffsetMinutes }
+}
+
 # WHAT A RUN BRINGS BACK FROM ITS VM, TRIED AGAIN OVER A NEW CONNECTION (2026-12-28). That night a live run's
 # tests had ended with exit 0, the connection their results were to come back over did not open - "Opening the
 # remote session failed with an unexpected state. State Broken." - and the runner put the guest back: a finished

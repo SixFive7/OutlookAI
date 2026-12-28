@@ -397,9 +397,12 @@ while ($null -ne ($line = $reader.ReadLine())) {
     [System.IO.File]::WriteAllText($standIn, $standInText)
     $standInShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $s = $null
+    $inputBefore = [Console]::InputEncoding
     try {
+        # The hard case for the start: a console set to UTF-8, whose byte-order mark must not reach the server.
+        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($true)
         $s = Start-McpStdioServer -ServerExe $standInShell -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $standIn + '"') -TimeoutSeconds 30
-        Assert-SelfTestEqual 'the client starts a server and initializes it: request 1, then the initialized notification' 2 $s.NextId
+        Assert-SelfTestEqual 'the client starts a server and initializes it, also from a UTF-8 console: request 1, then the initialized notification' 2 $s.NextId
         Assert-SelfTestEqual 'a request is answered by its own reply, past a notification that carries its id' 'tools/list' ([string](Invoke-McpRequest -Session $s -Method 'tools/list').result.method)
         $slowId = Send-McpRequest -Session $s -Method 'slow'
         Assert-SelfTestEqual 'a request sent now is numbered next, for a reply read later' 3 $slowId
@@ -417,6 +420,7 @@ while ($null -ne ($line = $reader.ReadLine())) {
     }
     finally {
         if ($null -ne $s) { [void](Stop-McpStdioServer -Session $s -WaitMilliseconds 5000 -KillIfStillRunning) }
+        [Console]::InputEncoding = $inputBefore
         Remove-Item -LiteralPath $standIn -Force -ErrorAction SilentlyContinue
     }
 
