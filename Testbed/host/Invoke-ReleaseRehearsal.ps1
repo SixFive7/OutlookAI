@@ -370,7 +370,7 @@ try {
     Say "leased $guest"
 
     $checkpoint = Get-RestingCheckpoint $guest $testbed
-    if (-not $checkpoint -or -not (Get-VMSnapshot -VMName $guest -Name $checkpoint -ErrorAction SilentlyContinue)) { throw "$guest has no frozen checkpoint '$checkpoint'" }
+    if (-not $checkpoint -or @(Get-TestbedCheckpointNames (Get-TestbedVmId $guest)) -notcontains $checkpoint) { throw "$guest has no frozen checkpoint '$checkpoint'" }
     if (@(Get-VMNetworkAdapter -VMName $guest | Where-Object { $_.SwitchName }).Count -gt 0) { throw "$guest has a network - the released version must reach no real GitHub from there" }
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $guest
     $touched = $true

@@ -381,6 +381,7 @@ function Test-ClaudeEntry($Entry, [bool] $On) {
 }
 
 function Complete-Phase {
+    foreach ($l in @(Get-ChildItem -Path (Join-Path $env:TEMP '*etup Log *.txt'), (Join-Path $env:TEMP 'Uninstall Log *.txt') -ErrorAction SilentlyContinue)) { Copy-Item -LiteralPath $l.FullName -Destination $results -Force -ErrorAction SilentlyContinue }
     $bad = @($script:checks | Where-Object { -not $_.ok })
     $script:facts.checks = @($script:checks.ToArray())
     $script:facts.ok = ($bad.Count -eq 0 -and $script:checks.Count -gt 0)
@@ -744,8 +745,11 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     $asked = @()
     $window = $null
     $quietSince = $null
+    $script:flashes = @()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         $all = @(Get-Windows)
+        # A window of a program the add-in starts beside Outlook: a person should never see one.
+        foreach ($w in @($all | Where-Object { $_.Process -match '^(OutlookAI\.|RegisterAI|claude|codex|node|cmd|conhost|reg|certutil)' })) { $t = "$($w.Process) '$($w.Title)'"; if ($script:flashes -notcontains $t) { $script:flashes += $t; Save-Picture 'another-window' } }
         $prompt = @($all | Where-Object { $_.Title -eq $TrustPromptTitle }) | Select-Object -First 1
         if ($prompt) {
             $quietSince = $null
@@ -767,7 +771,7 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
             if ($null -eq $quietSince) { $quietSince = $clock.Elapsed.TotalSeconds }
             if ($Quick -or $clock.Elapsed.TotalSeconds - $quietSince -gt 15) { break }
         }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 150
     }
     foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -ne 'rctrl_renwnd32' -and $_.Title })) { $asked += "$($w.Class) '$($w.Title)'" }
     return [pscustomobject]@{ Window = $window; Asked = @($asked); Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1) }
@@ -933,7 +937,12 @@ function Test-AfterUpdate {
         Add-Check 'the other server and the person''s own rule are as they were' $e.Others "$($e.Others)"
     }
     $f = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet-setup.log'
-    if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination $results -Force }
+    if (Test-Path -LiteralPath $f) {
+        Copy-Item -LiteralPath $f -Destination $results -Force
+        if ($config.runtime -ne 'served') { Note "the runtime's log: $(@([System.IO.File]::ReadAllLines((Join-Path $results 'dotnet-setup.log')) | Select-Object -Last 2) -join ' | ')" }
+    }
+    $folders = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'OutlookAI') -Directory -Filter 'dotnet.setup-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    Add-Check 'the download leaves nothing half-done behind' ($folders.Count -eq 0) ($folders -join ', ')
     $script:facts.leftInTemp = @(Get-ChildItem -Path (Join-Path $env:TEMP 'OutlookAI-*.exe') -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" })
 }
 
@@ -1113,6 +1122,7 @@ try {
         $o = Start-OutlookAsAPerson
         $script:facts.start = [ordered]@{ seconds = $o.Seconds; asked = $o.Asked }
         Add-Check 'Outlook opens with the new version and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $(if (@($o.Asked).Count) { $o.Asked -join ', ' } else { 'nothing' })"
+        Add-Check 'and no window of another program flashes up' ($script:flashes.Count -eq 0) "$($script:flashes -join ', ')"
         $w = Get-ExplorerWindow
         if (-not $w) { Complete-Phase }
         [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
@@ -1457,7 +1467,8 @@ try {
             Save-Picture 'settings-without-the-runtime'
             $texts = @(Get-Texts $s)
             [System.IO.File]::WriteAllLines((Join-Path $results 'settings-without-the-runtime.txt'), $texts)
-            Add-Check 'OutlookAI Settings says that the runtime is missing' (@($texts | Where-Object { $_ -match '\.NET|runtime' }).Count -gt 0) "$((@($texts | Where-Object { $_ -match '\.NET|runtime|not ' })) -join ' | ')"
+            $said = @($texts | Where-Object { $_ -match '\.NET \d+ runtime' })
+            Add-Check 'OutlookAI Settings says that the runtime is missing' ($said.Count -gt 0) ($said -join ' | ')
             [OaiRehearsalDesk]::Close($s.Handle)
         }
         else { Save-Picture 'no-settings'; Add-Check 'OutlookAI Settings opens' $false 'no window' }
@@ -1483,8 +1494,12 @@ try {
         $o = Start-OutlookAsAPerson
         Add-Check 'Outlook opens again, with nothing asked' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $there = Wait-Until 240 { @((Get-InstalledState).privateRuntimes) -contains $config.runtimeVersion }
+        $there = Wait-Until 360 { @((Get-InstalledState).privateRuntimes) -contains $config.runtimeVersion }
         $new = @(Read-ServerLog | Where-Object { $_.host -eq 'builds.dotnet.microsoft.com' } | Select-Object -Skip $asked)
+        Add-Check 'and no window shows meanwhile' ($script:flashes.Count -eq 0) "$($script:flashes -join ', ')"
+        [void](Wait-Until 30 { @(Get-Process -Name 'OutlookAI.RuntimeSetup' -ErrorAction SilentlyContinue).Count -eq 0 })
+        $folders = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'OutlookAI') -Directory -Filter 'dotnet*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        Add-Check 'there is one runtime folder, and nothing half-done beside it' (($folders -join ',') -eq 'dotnet') ($folders -join ', ')
         Add-Check 'the runtime comes by itself, with nobody doing anything' ([bool]$there) "$([int]$clock.Elapsed.TotalSeconds) s after Outlook stood there; asked of Microsoft since: $((@($new | ForEach-Object { "$($_.status) $($_.bytes) bytes" })) -join '; ')"
         [void](Wait-Until 60 { try { -not $config.aiApps -or (Get-AppEntries 'with-the-runtime').Codex.command -eq $ServerExe } catch { $false } })
         $h = Get-ServerHealth 'with-the-runtime'
