@@ -10,27 +10,56 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class HeldBackOnceTests
 {
     [Fact]
-    public void TheSameCall_GoesThroughTheSecondTime_AndEveryTimeAfterIt()
+    public void TheSameCall_IsHeldBackOnce_UntilItHasGoneThrough()
     {
         HeldBackOnce held = new HeldBackOnce();
 
-        Assert.False(held.WasTold("send draft-1", "content-1"));
-        Assert.True(held.WasTold("send draft-1", "content-1"));
+        Assert.False(held.WasTold("search a"));
+        Assert.True(held.WasTold("search a"));
 
-        // A send that went through and then failed is repeated without being held back again.
-        Assert.True(held.WasTold("send draft-1", "content-1"));
+        // The repeat failed for another reason: it is not held back a second time.
+        Assert.True(held.WasTold("search a"));
+
+        held.WentThrough("search a");
+        Assert.False(held.WasTold("search a"));
     }
 
     [Fact]
-    public void SomethingElse_IsHeldBackAnew()
+    public void EachCall_IsRememberedByItself()
+    {
+        // An AI sends several at once and repeats them in any order.
+        HeldBackOnce held = new HeldBackOnce();
+        Assert.False(held.WasTold("search a"));
+        Assert.False(held.WasTold("search b"));
+
+        Assert.True(held.WasTold("search a"));
+        held.WentThrough("search a");
+        Assert.True(held.WasTold("search b"));
+        Assert.False(new HeldBackOnce().WasTold("search b"));
+    }
+
+    [Fact]
+    public void WhatCallsWereHeldBackFor_CanBeOver_ForThoseAlone()
     {
         HeldBackOnce held = new HeldBackOnce();
-        held.WasTold("send draft-1", "content-1");
+        held.WasTold("mailbox 1, search a");
+        held.WasTold("mailbox 1, search b");
+        held.WasTold("mailbox 2, search a");
 
-        Assert.False(held.WasTold("send draft-1", "content-2"));
-        Assert.False(held.WasTold("send draft-1", "content-1"));
-        Assert.False(held.WasTold("send draft-2", "content-1"));
-        Assert.False(new HeldBackOnce().WasTold("send draft-2", "content-1"));
+        held.Forget(call => call.StartsWith("mailbox 1,", StringComparison.Ordinal));
+
+        Assert.False(held.WasTold("mailbox 1, search a"));
+        Assert.False(held.WasTold("mailbox 1, search b"));
+        Assert.True(held.WasTold("mailbox 2, search a"));
+    }
+
+    [Fact]
+    public void WhatTheAnswerWillLack_StandsRightBeforeTheEnding()
+    {
+        Assert.Equal(
+            "Held back once, and the call is valid: nothing was searched, because of this. Mail after 10:00 will not be in it. "
+            + "If you meant it, send exactly the same call again and it will go through.",
+            new HeldBackException("nothing was searched, because of this.", "Mail after 10:00 will not be in it.").Message);
     }
 
     [Fact]
@@ -46,7 +75,7 @@ public sealed class HeldBackOnceTests
         Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
         Assert.Equal(
             "Held back once, and the call is valid: the mail was not sent, because of this. "
-            + "If it is right, make exactly the same call again: it goes through.",
+            + "If you meant it, send exactly the same call again and it will go through.",
             error.GetProperty("message").GetString());
     }
 }
