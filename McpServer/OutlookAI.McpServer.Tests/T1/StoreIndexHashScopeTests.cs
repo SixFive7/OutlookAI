@@ -12,11 +12,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// Which place in the index a search takes for a mailbox (Q92/Q99), under the maintainer's Q113 (a) decision: matched by rule,
 /// never by a guess.
 /// <list type="bullet">
-/// <item>A store Outlook reports as not Exchange - a data file, an IMAP or Outlook.com .ost - is at the index store carrying its
-/// own NAME AND its HASH, whatever the profile calls it. One no index store carries both for is not in the index, whatever store
+/// <item>A store is at the index store carrying its NAME AND its HASH; a data file's name is its own, whatever the profile calls
+/// it. One no index store carries both for is not in the index, whatever store
 /// of its name, or of its hash under another name, the index holds; a search of it is refused.</item>
 /// <item>Two stores the index cannot tell apart, sharing both name and hash, are refused as well.</item>
-/// <item>THE ONE OPEN EXCEPTION: an Exchange store keeps the name rule (Q113 (b)), which every test here with an account rests on.</item>
 /// <item>A hit comes back under the name Outlook gives its store.</item>
 /// </list>
 /// The scenes carry a DECOY: a place in the index whose name is the one the profile gives the mailbox, and whose hash is another
@@ -150,10 +149,8 @@ public sealed class StoreIndexHashScopeTests
         // Measured on the Exchange guest (2026-11-17): after an .ost is rebuilt, Windows Search keeps the old copy of the mailbox
         // as a second place of the same name and folder paths. The mailbox is tied to the live one by its hash, so the other is
         // the stale one (decided 2026-11-18). Where nothing ties it, it is refused: SearchAnswerOrRefusalTests has that case.
-        const string signature = "0A0B0C0D";
-        string hash = StoreHash.Compute(Convert.FromHexString(signature)).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
         SearchWorld world = new();
-        Mailbox alice = world.Account("alice@example.com", "AA10", hash, signature);
+        Mailbox alice = world.Account("alice@example.com", "AA10", "b37770e");
         world.PutIndexed(alice.Holding(world, "Inbox", 3), "invoice that is there", Noon.AddDays(-3));
         world.PutIndexed(world.OldCopy(alice, "9b7b502").Holding(world, "Inbox", 9), "invoice deleted since", Noon.AddDays(-2));
         using MailService service = world.Service();

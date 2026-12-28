@@ -194,18 +194,11 @@ namespace OutlookAI.Core.IndexSearch
         public IReadOnlyList<string>? FolderPathsAnyOf { get; set; }
 
         /// <summary>
-        /// Whole-store prefixes (<c>mapi16://{SID}/name($hash)</c>) whose rows are NOT admitted:
-        /// index stores two Outlook stores share by name and hash, whose mail the index cannot
-        /// attribute to either (Q113 (a)). Applied in code over the over-fetched candidates, like the
-        /// kind filter - counted in <see cref="IndexSearchResult.RowsDropped"/>, and a candidate list
-        /// it runs dry is <see cref="IndexSearchResult.CandidatesExhausted"/> - so <see cref="Top"/>
-        /// still means admitted rows. Null or empty excludes nothing.
-        /// </summary>
-        public IReadOnlyList<string>? ExcludedStorePrefixes { get; set; }
-
-        /// <summary>
-        /// Which entries may be hits, for a rule only the caller knows: a search shows no entry of mail that is gone and
-        /// none of a mailbox it leaves out. Applied like <see cref="ExcludedStorePrefixes"/>. Null admits everything.
+        /// Which entries may be hits, for a rule only the caller knows: a search shows no entry of mail that is gone, none of a
+        /// mailbox it leaves out and none of a place no open mailbox is tied to. Applied in code over the over-fetched candidates,
+        /// like the kind filter - counted in <see cref="IndexSearchResult.RowsDropped"/>, and a candidate list it runs dry is
+        /// <see cref="IndexSearchResult.CandidatesExhausted"/> - so <see cref="Top"/> still means admitted rows. Null admits
+        /// everything.
         /// </summary>
         internal Func<IndexHit, bool>? Admits { get; set; }
 

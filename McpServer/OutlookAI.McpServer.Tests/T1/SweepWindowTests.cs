@@ -8,8 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How far back a search over everything reads new mail from Outlook. Each store goes by its own newest indexed mail, less a
-/// margin. A store the index has never heard of gets the widest window, read off the wall clock: by the newest mail of the
+/// How far back a search over everything reads new mail from Outlook. Each store goes by the newest mail at its own place in
+/// the index, less a margin. A store without one gets the widest window, read off the wall clock: by the newest mail of the
 /// profile, the one store whose window cannot be measured would get the narrowest one of all.
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -19,15 +19,19 @@ public sealed class SweepWindowTests
     private static readonly TimeSpan SafetyMargin = TimeSpan.FromMinutes(10);
 
     [Fact]
-    public void AStoreTheIndexDoesNotKnow_IsReadBackFromTheWallClock_AndTheOtherFromItsNewestIndexedMail()
+    public void AStoreWithoutAPlaceInTheIndex_IsReadBackFromTheWallClock_AndTheOtherFromItsNewestIndexedMail()
     {
-        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
-        world.DataFile("Archive", indexed: false).Holding(world, "Inbox", 1);
+        // A place that only bears the other store's name is another store's, and its newest mail says nothing about this one.
+        SearchWorld world = new();
+        SearchWorld.Mailbox alice = world.DataFile("alice@example.com"), archive = world.DataFile("Archive", indexed: false);
+        world.PutIndexed(alice.Holding(world, "Inbox", 3), "the newest here", SearchWorld.Noon.AddHours(-1));
+        archive.Holding(world, "Inbox", 1);
+        world.PutIndexed(world.OldCopy(archive, "abc1").Holding(world, "Inbox", 3), "the newest there", SearchWorld.Noon);
         using MailService service = world.Service();
 
-        // The mail is read before the search looks whether it can answer, which it cannot with a mailbox the index does not hold.
+        // The mail is read before the search finds that it cannot answer for the mailbox without a place.
         DateTime before = DateTime.UtcNow;
-        Assert.Equal("notInTheIndex", SearchWorld.Refused(service).Refusal.Reason);
+        Assert.Equal("indexedAtAnotherPlace", SearchWorld.Refused(service).Refusal.Reason);
         DateTime after = DateTime.UtcNow;
 
         (string? onlyStore, DateTime since, IReadOnlyDictionary<string, DateTime>? perStore) = Assert.Single(world.Swept);
@@ -36,7 +40,7 @@ public sealed class SweepWindowTests
             since,
             before - MailService.EmptyIndexSweepWindow - SafetyMargin,
             after - MailService.EmptyIndexSweepWindow - SafetyMargin);
-        KeyValuePair<string, DateTime> own = Assert.Single(perStore!);
-        Assert.Equal((inbox.Mailbox.StoreEntryId, SearchWorld.Noon.AddDays(-1) - SafetyMargin), (own.Key, own.Value));
+        KeyValuePair<string, DateTime> only = Assert.Single(perStore!);
+        Assert.Equal((alice.StoreEntryId, SearchWorld.Noon.AddHours(-1) - SafetyMargin), (only.Key, only.Value));
     }
 }

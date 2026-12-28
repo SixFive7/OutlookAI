@@ -286,22 +286,6 @@ public sealed class FolderIdToolTests
             && a.Contains("'" + Name + "' in 'Work'", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void SeveralIndexStoresOfOneName_AreNamedInTheRefusal_WithTheOstRebuildCause()
-    {
-        // Measured on the Exchange guest: after an .ost rebuild the index keeps the old copy as a second root.
-        StoreScopeInfo stale = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($9b7b502)")!;
-        StoreScopeInfo live = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($b37770e)")!;
-
-        string refusal = MailService.DescribeSeveralIndexStoresNamed("someone@example.com", new[] { stale, live });
-
-        Assert.Contains("2 stores named 'someone@example.com'", refusal, StringComparison.Ordinal);
-        Assert.Contains("($9b7b502)", refusal, StringComparison.Ordinal);
-        Assert.Contains("($b37770e)", refusal, StringComparison.Ordinal);
-        Assert.Contains(".ost", refusal, StringComparison.Ordinal);
-        Assert.Contains("Rebuilding the Windows Search index", refusal, StringComparison.Ordinal);
-    }
-
     // ------------------------------------------------------------------ the store an ID names
 
     [Fact]
