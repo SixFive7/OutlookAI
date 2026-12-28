@@ -1102,7 +1102,7 @@ namespace OutlookAI.Core.Services
         /// <summary>To/Cc/Bcc recipients (capped - check RecipientsTruncated).</summary>
         public IReadOnlyList<RecipientView> Recipients { get; set; } = Array.Empty<RecipientView>();
 
-        /// <summary>True when Recipients was capped at the payload limit (present only then).</summary>
+        /// <summary>True when Recipients was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
         public bool? RecipientsTruncated { get; set; }
 
         /// <summary>Real recipient count before capping (present only when capped).</summary>
@@ -1166,7 +1166,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public IReadOnlyList<AttachmentView> Attachments { get; set; } = Array.Empty<AttachmentView>();
 
-        /// <summary>True when Attachments was capped at the payload limit (present only then).</summary>
+        /// <summary>True when Attachments was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
         public bool? AttachmentsTruncated { get; set; }
 
         /// <summary>Real attachment count before capping (present only when capped).</summary>
@@ -2397,6 +2397,19 @@ namespace OutlookAI.Core.Services
         /// <summary>For signature="none": true when the draft's signature was removed, false when it had none to remove.</summary>
         public bool? SignatureRemoved { get; set; }
 
+        /// <summary>
+        /// The pictures, tables, charts and Office objects the draft held before this call and still holds, each as its marker
+        /// (<c>[[picture:1]]</c>, a table's with its text), numbered as the draft now stands. What came with the new body is
+        /// not among them.
+        /// </summary>
+        public IReadOnlyList<string>? ObjectsKept { get; set; }
+
+        /// <summary>The ones this call took out, numbered as the draft stood before it.</summary>
+        public IReadOnlyList<string>? ObjectsRemoved { get; set; }
+
+        /// <summary>What to do about <see cref="ObjectsKept"/>, and what the body's own markers did not do.</summary>
+        public string? ObjectsAdvice { get; set; }
+
         /// <summary>File names this call added.</summary>
         public IReadOnlyList<string>? AttachmentsAdded { get; set; }
 
@@ -2588,8 +2601,17 @@ namespace OutlookAI.Core.Services
         /// <summary>True while the add-in installer holds the OutlookAISetup mutex (D17: COM tools retry later).</summary>
         public bool InstallerMutexHeld { get; set; }
 
-        /// <summary>True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1).</summary>
-        public bool ComConnected { get; set; }
+        /// <summary>
+        /// True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1). Null
+        /// when Outlook was not asked, because an earlier call still had it; <see cref="Busy"/> then names that call.
+        /// </summary>
+        public bool? ComConnected { get; set; }
+
+        /// <summary>
+        /// That Outlook is at work for an earlier call of this server, which one, and that its stores were therefore not
+        /// read. Null otherwise. Not a problem, so it leaves the report's status alone.
+        /// </summary>
+        public string? Busy { get; set; }
 
         /// <summary>
         /// Whether Outlook is servicing its message queue, according to Windows itself -
@@ -2900,16 +2922,16 @@ namespace OutlookAI.Core.Services
         public string? RegisteredCommand { get; set; }
 
         /// <summary>
-        /// What OutlookAI keeps each app - Claude Code and Codex, the ChatGPT app's agent - at, what
-        /// RegisterAI read each to hold under OutlookAI's name, and each app's last check (Q246, Q250,
-        /// Q252). The reading is at most ten minutes old; outlook_health never runs RegisterAI.
+        /// What RegisterAI says every AI app it knows holds under OutlookAI's name, the apps a person
+        /// switched off, and each app's last check (Q246, Q250, Q252). The reading is at most ten minutes
+        /// old; outlook_health never runs RegisterAI.
         /// </summary>
         public RegisterAiHealthView? RegisterAi { get; set; }
     }
 
     /// <summary>
     /// outlook_health's registration.registerAi block (Q246): RegisterAI's own reading of every app's
-    /// entry, judged by the install folder, and the record of the last pass in Codex.
+    /// entry, judged by the install folder, and the record of the last pass in each.
     /// </summary>
     public sealed class RegisterAiHealthView
     {
@@ -2937,47 +2959,47 @@ namespace OutlookAI.Core.Services
         /// <summary>Why RegisterAI was not asked or gave no answer, or null.</summary>
         public string? Problem { get; set; }
 
-        /// <summary>One row per app, in RegisterAI's order; null when it did not answer.</summary>
+        /// <summary>One row per app RegisterAI knows, in its order, one OutlookAI has never heard of included; null when it did not answer.</summary>
         public IReadOnlyList<RegisterAiClientHealthView>? Clients { get; set; }
 
-        /// <summary>What OutlookAI Settings keep each app at, one row per app. Always there: it is read from the registry, not from RegisterAI.</summary>
-        public IReadOnlyList<RegisterAiSettingHealthView>? Settings { get; set; }
+        /// <summary>
+        /// The apps a person switched off in OutlookAI Settings, by RegisterAI's ids; null when none is.
+        /// OutlookAI registers itself in every other app.
+        /// </summary>
+        public IReadOnlyList<string>? SwitchedOff { get; set; }
+
+        /// <summary>
+        /// Whether OutlookAI lets the apps run its tools without asking - one switch for every app:
+        /// <c>approve</c> where a person turned it on, <c>unset</c> where a person turned it off, and
+        /// <c>default</c> while nobody used it, which is on: RegisterAI approves where the entry says nothing of
+        /// it, and a line somebody wrote there stays.
+        /// </summary>
+        public string? ToolApproval { get; set; }
 
         /// <summary>
         /// Each app's last check - setup's at install, update or uninstall, the add-in's at an Outlook start,
         /// or OutlookAI Settings' - one row per app that has one; null when none was recorded.
         /// </summary>
         public IReadOnlyList<RegisterAiPassHealthView>? LastPasses { get; set; }
-    }
 
-    /// <summary>What OutlookAI Settings keep one app at (the maintainer's model of 2026-12-15, Q250, Q252).</summary>
-    public sealed class RegisterAiSettingHealthView
-    {
-        /// <summary>RegisterAI's id for the app: <c>claude-code</c> or <c>codex</c>.</summary>
-        public string Client { get; set; } = "";
-
-        /// <summary>Whether OutlookAI keeps itself registered there - on unless a person turned it off.</summary>
-        public bool Registered { get; set; }
-
-        /// <summary>
-        /// Whether OutlookAI lets the app run its tools without asking - one switch for every app:
-        /// <c>approve</c> where a person turned it on, <c>unset</c> where a person turned it off, and
-        /// <c>default</c> while nobody used it, which is on: RegisterAI approves where the entry says nothing of
-        /// it, and a line somebody wrote there stays. It reaches the apps the installed RegisterAI sets it in.
-        /// </summary>
-        public string? ToolApproval { get; set; }
+        /// <summary>What kept the last check from doing its work in any app - nothing to run, no answer, no app found - or null.</summary>
+        public RegisterAiPassHealthView? LastProblem { get; set; }
     }
 
     /// <summary>One app's entry under OutlookAI's name, as RegisterAI reads it.</summary>
     public sealed class RegisterAiClientHealthView
     {
-        /// <summary>RegisterAI's id for the app: <c>claude-code</c> or <c>codex</c>.</summary>
+        /// <summary>RegisterAI's id for the app.</summary>
         public string Client { get; set; } = "";
 
+        /// <summary>The app's name, as RegisterAI gives it.</summary>
+        public string Name { get; set; } = "";
+
         /// <summary>
-        /// RegisterAI's state word: <c>ours</c> (this install's entry, naming a file that exists),
-        /// <c>ours-stale</c> (this install's entry naming a file that is gone), <c>foreign</c> (an entry
-        /// OutlookAI did not write), <c>absent</c>, <c>unreadable</c> or <c>unknown</c> (the app was not found).
+        /// RegisterAI's state word: <c>ours</c> (this install's entry, naming its mail server),
+        /// <c>ours-stale</c> (an entry of OutlookAI's naming a file that is gone or another one), <c>foreign</c> (an
+        /// entry OutlookAI did not write), <c>absent</c>, <c>unreadable</c>, <c>unknown</c> (the app was not
+        /// found), or a word a later RegisterAI adds.
         /// </summary>
         public string State { get; set; } = "unknown";
 
@@ -2987,28 +3009,30 @@ namespace OutlookAI.Core.Services
         /// <summary>The file that command resolves to, as the app resolves it.</summary>
         public string? ResolvesTo { get; set; }
 
-        /// <summary>The app's executable RegisterAI found, or null.</summary>
+        /// <summary>The app's program RegisterAI found, or null when the app is not on this PC.</summary>
         public string? ClientPath { get; set; }
 
-        /// <summary>RegisterAI's reason when the state is not a plain answer, or null.</summary>
-        public string? Error { get; set; }
-
-        /// <summary>RegisterAI's advice codes for the entry, or null when there are none.</summary>
-        public IReadOnlyList<string>? Advice { get; set; }
-
         /// <summary>
-        /// Whether the app asks before the entry's tools, in RegisterAI's word: <c>approve</c>, another word as
-        /// it stands, or <c>none</c> where the entry has no line; null where the installed RegisterAI says
-        /// nothing of it - an app it does not set it in, or an entry that is not OutlookAI's.
+        /// Whether the app runs the server's tools without asking, in RegisterAI's word: <c>approve</c> when it
+        /// does, <c>none</c> where the entry says nothing, or the app's own word; null where RegisterAI does not say.
         /// </summary>
         public string? ToolApproval { get; set; }
+
+        /// <summary>What went wrong in this app, in RegisterAI's words, or null.</summary>
+        public string? Error { get; set; }
+
+        /// <summary>What a person still has to do or know, in RegisterAI's words, or null.</summary>
+        public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>The record of one registration pass in an app (HKCU\Software\OutlookAI\Mcp\Clients\&lt;client&gt;).</summary>
+    /// <summary>The record of one registration pass, in one app or as a whole (HKCU\Software\OutlookAI\Mcp\Clients).</summary>
     public sealed class RegisterAiPassHealthView
     {
-        /// <summary>RegisterAI's id for the app the check was about.</summary>
-        public string Client { get; set; } = "";
+        /// <summary>RegisterAI's id for the app the check was about; null for the pass as a whole.</summary>
+        public string? Client { get; set; }
+
+        /// <summary>The app's name, as RegisterAI gave it; null for the pass as a whole.</summary>
+        public string? Name { get; set; }
 
         /// <summary><c>install</c>, <c>update</c>, <c>launch</c>, <c>settings</c> or <c>uninstall</c>.</summary>
         public string Pass { get; set; } = "";
@@ -3019,10 +3043,10 @@ namespace OutlookAI.Core.Services
         /// <summary>RegisterAI's own word for what it did, or null when it did not run or gave no answer.</summary>
         public string? Action { get; set; }
 
-        /// <summary>The sentence a person reads, with the line to run by hand when something was not done.</summary>
+        /// <summary>The sentences a person reads, with RegisterAI's error and advice.</summary>
         public string Detail { get; set; } = "";
 
-        /// <summary>The command the entry names afterwards, or that would have been registered.</summary>
+        /// <summary>The command the entry names afterwards, or null.</summary>
         public string? Command { get; set; }
 
         /// <summary>When the pass ran, ISO 8601 UTC.</summary>

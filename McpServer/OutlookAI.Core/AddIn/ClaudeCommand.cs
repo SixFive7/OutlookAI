@@ -13,9 +13,14 @@ namespace OutlookAI.Core.AddIn
     /// </para>
     /// <para>
     /// <b>No file that the text names.</b> Claude Code replaces <c>@C:/Users/.../notes.txt</c> in a prompt by what that
-    /// file holds, also in a run without tools, so a mail could have had any file of this PC sent along (measured on
-    /// 2.1.358, 2026-12-28). CLAUDE_CODE_DISABLE_ATTACHMENTS leaves such words as they are; pictures and documents that
-    /// a message brings itself still go.
+    /// file holds, <c>@folder/</c> by the names in it, and a picture by the picture, also in a run without tools: any mail
+    /// could have had any file of this PC sent along. Two locks, each enough by itself:
+    /// CLAUDE_CODE_DISABLE_ATTACHMENTS leaves such words as they are, and the denied reads hold should a later Claude Code
+    /// drop that switch, or a company's policy, which outranks this line, turn it off. The person's own CLAUDE.md and what
+    /// it imports still go along, and so do pictures and documents that a message brings itself. Measured on 2026-12-28
+    /// with every Claude Code at hand that takes this line, 2.0.76 to 2.1.358; an older one stops at
+    /// <c>--no-session-persistence</c>. Nothing else in a prompt made it read, run or fetch anything: a path to another
+    /// computer, a web address, <c>!</c>, <c>#</c>, or <c>/</c> on a line of its own.
     /// </para>
     /// <para>
     /// <b>The effort goes in twice.</b> CLAUDE_CODE_EFFORT_LEVEL outranks <c>--effort</c>, and the <c>env</c> block
@@ -47,7 +52,9 @@ namespace OutlookAI.Core.AddIn
         public const string Effort = "max";
 
         /// <summary>The settings of a run, which outrank the person's own.</summary>
-        private const string Settings = "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\",\"DISABLE_COMPACT\":\"1\"}}";
+        private const string Settings =
+            "{\"env\":{\"CLAUDE_CODE_EFFORT_LEVEL\":\"" + Effort + "\",\"CLAUDE_CODE_DISABLE_ATTACHMENTS\":\"1\",\"DISABLE_COMPACT\":\"1\"},"
+            + "\"permissions\":{\"deny\":[\"Read(//**)\",\"Read(~/**)\",\"Read(/**)\",\"Read(**)\"]}}";
 
         /// <summary>
         /// The options a request can do without, each with its value. The effort is asked for in <c>--settings</c> too,

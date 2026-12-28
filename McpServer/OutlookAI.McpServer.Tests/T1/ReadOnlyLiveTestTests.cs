@@ -103,6 +103,29 @@ public sealed class ReadOnlyLiveTestTests
         }
     }
 
+    /// <summary>
+    /// A property set on a late-bound object is how a mail is changed, so the reviewed ones are listed here by name as
+    /// well: the one there is sets a time limit on the connection to Windows Search. A second one goes in both places,
+    /// by somebody who has looked at whose object it is.
+    /// </summary>
+    [Fact]
+    public void AnExemptedPropertySet_IsNeverOnOutlook()
+    {
+        string[] sets = ReadOnlyProductApi.InProductExemptions.Keys
+            .Where(key => key.Contains("|" + ReadOnlyProductApi.PropertySet, StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(new[] { "OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|set CommandTimeout" }, sets);
+
+        // The reviewed one is let through, and the same walk still sees a property set on a mail.
+        MethodBase limit = typeof(OutlookAI.Core.IndexSearch.AdodbIndexClient).GetMethod("CreateConnection", Everything)!;
+        Assert.Empty(WritePathAnalyzer.WalkProduct(new[] { (limit, "control") }).Findings);
+
+        MethodBase draft = typeof(OutlookAI.Core.Com.OutlookComSession).GetMethod("TryCreateNewDraft", Everything)!;
+        Assert.Contains(
+            WritePathAnalyzer.WalkProduct(new[] { (draft, "control") }).Findings,
+            f => f.Reason.Contains("SETS a property 'Subject'", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void EveryRefusalOnlyToolName_StillPointsAtRealCode()
     {

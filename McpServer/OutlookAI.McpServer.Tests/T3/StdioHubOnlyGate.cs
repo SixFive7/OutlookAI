@@ -136,6 +136,7 @@ public sealed class StdioHubOnlyGate : IDisposable
             case "show_search_results":
             case "save_attachment":
             case "find_folder":
+            case "wait_for_result":
                 return null;
 
             case "create_folder":

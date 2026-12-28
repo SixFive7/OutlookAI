@@ -66,9 +66,9 @@ namespace OutlookAI.Core.AddIn
                 over = _stream.HasResult;
             }
 
-            _progress?.Invoke(detail);
             if (over)
                 _result.Set();
+            _progress?.Invoke(detail);
         }
 
         /// <summary>What it came to.</summary>
@@ -95,6 +95,9 @@ namespace OutlookAI.Core.AddIn
     {
         internal const int PollMs = 250;
 
+        /// <summary>How many characters of stderr are kept: its first words say what went wrong, and a flood must not fill Outlook's memory.</summary>
+        internal const int ErrorKept = 64 * 1024;
+
         /// <summary>How long Claude Code gets to exit, or to stop an answer, and its pipes to close.</summary>
         internal static readonly TimeSpan Grace = TimeSpan.FromSeconds(10);
 
@@ -115,31 +118,48 @@ namespace OutlookAI.Core.AddIn
             _turn = turn;
             _process = new Process { StartInfo = start };
             _job = ChildJobObject.CreateOrInert();
+
+            // Both run on a pool thread, where an exception that gets out ends Outlook. So none does: not over what a line
+            // holds, not from the caller's progress, not over a line that comes when the request is over.
             _process.OutputDataReceived += (s, e) =>
             {
-                if (e.Data == null)
+                try
                 {
-                    _outputEnded.Set();
-                    return;
-                }
+                    if (e.Data == null)
+                    {
+                        _outputEnded.Set();
+                        return;
+                    }
 
-                ClaudeTurn current;
-                lock (_gate)
+                    ClaudeTurn current;
+                    lock (_gate)
+                    {
+                        _heard = true;
+                        current = _turn;
+                    }
+
+                    current.Read(e.Data);
+                }
+                catch (Exception)
                 {
-                    _heard = true;
-                    current = _turn;
+                    // The answer does not depend on it: progress only shows what goes on.
                 }
-
-                current.Read(e.Data);
             };
             _process.ErrorDataReceived += (s, e) =>
             {
-                if (e.Data == null)
-                    return;
-                lock (_gate)
+                try
                 {
-                    _heard = true;
-                    _error.AppendLine(e.Data);
+                    if (e.Data == null)
+                        return;
+                    lock (_gate)
+                    {
+                        _heard = true;
+                        ClaudeStream.Keep(_error, e.Data, ErrorKept);
+                    }
+                }
+                catch (Exception)
+                {
+                    // No memory for it.
                 }
             };
         }
@@ -213,7 +233,7 @@ namespace OutlookAI.Core.AddIn
             return _process.WaitForExit(milliseconds);
         }
 
-        /// <summary>What it wrote to stderr since the last <see cref="Begin"/>.</summary>
+        /// <summary>What it wrote to stderr since the last <see cref="Begin"/>, the first <see cref="ErrorKept"/> characters of it.</summary>
         internal string Error
         {
             get
@@ -304,11 +324,7 @@ namespace OutlookAI.Core.AddIn
                 if (result)
                     return TurnEnd.Result;
                 if (_process.HasExited)
-                {
-                    // Bounded: a process a hook left behind can hold the pipe open for good.
-                    _outputEnded.Wait(Grace);
-                    return TurnEnd.Exited;
-                }
+                    return WaitForLastLines(turn, stop) ? TurnEnd.Exited : TurnEnd.Stopped;
 
                 bool heard;
                 lock (_gate)
@@ -322,6 +338,23 @@ namespace OutlookAI.Core.AddIn
                 if (watch.Look(clock.Elapsed, heard))
                     return TurnEnd.Silent;
             }
+        }
+
+        /// <summary>
+        /// It has exited, and its last lines may still be on their way. The end of its output is not worth waiting for once
+        /// the answer is in: a process that a hook left behind can hold it open for good. False when
+        /// <paramref name="stop"/> said so first.
+        /// </summary>
+        private bool WaitForLastLines(ClaudeTurn turn, Func<bool> stop)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            while (!_outputEnded.Wait(PollMs) && !turn.HasResult && clock.Elapsed < Grace)
+            {
+                if (stop())
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -346,7 +379,6 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            _outputEnded.Wait(Grace);
             _job.LetGo();
             return true;
         }
@@ -354,31 +386,50 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Ends Claude Code and every process it started.</summary>
         internal void End()
         {
+            End(_process, _inJob ? _job.End : (Func<bool>)(() => TaskKill(_process)));
+        }
+
+        /// <summary>Ends a process and what it started by <paramref name="endAll"/>, and the process alone where that fails.</summary>
+        internal static void End(Process process, Func<bool> endAll)
+        {
             try
             {
-                if (_inJob)
-                    _job.End();
-                else if (!_process.HasExited)
+                bool asked;
+                try
                 {
-                    using (Process? taskkill = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
-                        Arguments = "/T /F /PID " + _process.Id.ToString(CultureInfo.InvariantCulture),
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    }))
-                    {
-                        taskkill?.WaitForExit((int)Grace.TotalMilliseconds);
-                    }
+                    asked = endAll();
+                }
+                catch (Win32Exception)
+                {
+                    // There is no taskkill here, or Windows would not start it.
+                    asked = false;
                 }
 
-                if (!_process.WaitForExit((int)Grace.TotalMilliseconds))
-                    _process.Kill();
+                if (!asked || !process.WaitForExit((int)Grace.TotalMilliseconds))
+                    process.Kill();
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
             {
                 // Gone already.
             }
+        }
+
+        private static bool TaskKill(Process process)
+        {
+            if (process.HasExited)
+                return true;
+            using (Process? taskkill = Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
+                Arguments = "/T /F /PID " + process.Id.ToString(CultureInfo.InvariantCulture),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }))
+            {
+                taskkill?.WaitForExit((int)Grace.TotalMilliseconds);
+            }
+
+            return true;
         }
 
         public void Dispose()

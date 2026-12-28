@@ -19,6 +19,8 @@ namespace OutlookAI.Core.AddIn
         private object? _result;
         private bool _tryingAgain;
         private bool _shortened;
+        private bool _wroteText;
+        private bool _cutOff;
 
         /// <summary>What Claude Code is doing, in a few words, or null.</summary>
         public string? Detail { get; private set; }
@@ -38,24 +40,33 @@ namespace OutlookAI.Core.AddIn
             get { return _result != null; }
         }
 
-        /// <summary>Takes one line.</summary>
+        /// <summary>Takes one line, whatever is in it: one that cannot be read is kept as it came.</summary>
         public void Read(string? line)
         {
             if (string.IsNullOrWhiteSpace(line))
                 return;
 
-            object? document;
             try
             {
-                document = JsonTree.Parse(line!);
+                ReadDocument(JsonTree.Parse(line!));
             }
-            catch (FormatException)
+            catch (Exception)
             {
                 // Not a document: a hook or an old version printed it. Kept for the message when no answer comes.
-                KeepRaw(line!);
-                return;
+                Keep(_raw, line!, RawKept);
             }
+        }
 
+        /// <summary>Adds a line to what is kept of a text, as far as there is room for it.</summary>
+        internal static void Keep(StringBuilder kept, string line, int most)
+        {
+            int room = most - kept.Length;
+            if (room > 0)
+                kept.Append(line, 0, Math.Min(line.Length, room)).Append('\n');
+        }
+
+        private void ReadDocument(object? document)
+        {
             switch (JsonTree.Text(document, "type"))
             {
                 case "result":
@@ -66,7 +77,7 @@ namespace OutlookAI.Core.AddIn
                     break;
                 case "stream_event":
                     _tryingAgain = false;
-                    ReadEvent(JsonTree.Member(document, "event"));
+                    ReadEvent(document);
                     break;
                 case "assistant":
                     if (JsonTree.Text(document, "api_error") == "media_removed")
@@ -88,6 +99,8 @@ namespace OutlookAI.Core.AddIn
                 return ClaudeAnswer.Failed(ClaudeFailure.OfResult(JsonTree.Text(_result, "subtype"), ResultText, stderr));
             if (string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal))
                 return ClaudeAnswer.Failed("Claude declined this request, so your draft stays as you have it.");
+            if (_cutOff)
+                return ClaudeAnswer.Failed("Claude's answer was too long and came back incomplete, so your draft stays as you have it. Please try again, or ask for a shorter text.");
             if (string.IsNullOrWhiteSpace(ResultText))
                 return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft stays as you have it. Please try again.");
             return ClaudeAnswer.Of(ResultText!);
@@ -168,25 +181,43 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private void ReadEvent(object? item)
+        private void ReadEvent(object? document)
         {
-            if (!string.Equals(JsonTree.Text(item, "type"), "content_block_start", StringComparison.Ordinal))
-                return;
-            switch (JsonTree.Text(JsonTree.Member(item, "content_block"), "type"))
+            object? item = JsonTree.Member(document, "event");
+            object? delta = JsonTree.Member(item, "delta");
+
+            // A subagent's events name the call that started it; only the answer's own messages can cut the answer off.
+            bool own = JsonTree.Member(document, "parent_tool_use_id") == null;
+            switch (JsonTree.Text(item, "type"))
             {
-                case "thinking":
-                    Detail = "thinking";
+                case "message_start":
+                    if (own)
+                        _wroteText = false;
                     break;
-                case "text":
-                    Detail = "writing";
+                case "content_block_start":
+                    switch (JsonTree.Text(JsonTree.Member(item, "content_block"), "type"))
+                    {
+                        case "thinking":
+                            Detail = "thinking";
+                            break;
+                        case "text":
+                            Detail = "writing";
+                            break;
+                    }
+
+                    break;
+                case "content_block_delta":
+                    if (own && !string.IsNullOrWhiteSpace(JsonTree.Text(delta, "text")))
+                        _wroteText = true;
+                    break;
+                case "message_delta":
+                    // The API stopped at the limit on one message. Claude Code then asks for the rest, and its result holds
+                    // only the last message, marked as a success (measured on 2.1.358, 2026-12-28). A message that was
+                    // still thinking loses nothing: the whole text comes in the next one.
+                    if (own && _wroteText && JsonTree.Text(delta, "stop_reason") == "max_tokens")
+                        _cutOff = true;
                     break;
             }
-        }
-
-        private void KeepRaw(string line)
-        {
-            if (_raw.Length < RawKept)
-                _raw.Append(line.Length > RawKept ? line.Substring(0, RawKept) : line).Append('\n');
         }
     }
 
@@ -236,8 +267,6 @@ namespace OutlookAI.Core.AddIn
             "unauthorized", "not logged in", "auth required", "not authenticated", "please login", "please run /login",
             "authentication failed", "api key", "invalid key",
         };
-
-        private static readonly string[] MissingWords = { "not recognized", "not found", "no such file" };
 
         /// <summary>Claude Code is not where OutlookAI looks for it.</summary>
         public static string NotInstalled(string path)
@@ -305,8 +334,6 @@ namespace OutlookAI.Core.AddIn
                 return "Node.js is required for Claude Code CLI but was not found.\n\n" +
                        "Install Node.js from https://nodejs.org\n\n" +
                        "Then restart Outlook.";
-            if (ContainsAny(stderr, MissingWords))
-                return "Claude Code CLI is not installed or not on PATH.\n\n" + InstallInstructions;
             if (ContainsAny(stderr, SignInWords))
                 return NotSignedIn;
             if (ContainsAny(stderr, new[] { "rate limit", "too many" }))

@@ -63,14 +63,16 @@ public sealed class AtomicityClaimsTests
     [InlineData("not_in_drafts_folder")]
     [InlineData("drafts_folder_unreadable")]
     [InlineData("compose_surface_unavailable")]
+    [InlineData("edit_not_kept")]
     [InlineData("signature_file_missing")]
     [InlineData("not_created_by_this_server")]
     [InlineData("outlook_failed_before_delete")]
     public void ANamedRefusal_KeepsTheClaimItEarns(string reason)
     {
         // The other half, and it matters just as much: every named refusal IS decided before
-        // the first write, so removing the claim from all of them would be a different bug -
-        // an agent told to go looking for changes that provably were not made.
+        // the first write - or, for edit_not_kept, by reading the saved draft and finding it as it
+        // was - so removing the claim from all of them would be a different bug: an agent told to
+        // go looking for changes that provably were not made.
         Assert.Contains("Nothing was changed or deleted", OutlookTools.DraftRefusalAdvice(reason), StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(reason));
     }
@@ -895,6 +897,44 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("UNKNOWN", item.Error!, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnItemThatNeverGotItsTurn_ReportsUnchanged(bool archive)
+    {
+        // It waited behind an earlier request until its time was up, and was never sent: the one way out of a
+        // time limit over a move that proves the mail stayed where it was.
+        RecordingSession session = new RecordingSession { MoveBusy = true };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        MoveItemView item = Assert.Single(archive
+            ? service.ArchiveMail(new[] { ItemId }).Items
+            : service.MoveMail(new[] { ItemId }, TestFolders.FolderId("Work", "Archive")).Items);
+
+        Assert.False(item.Ok);
+        Assert.Equal(MutationOutcome.Unchanged, item.Outcome);
+        Assert.DoesNotContain("UNKNOWN", item.Error!, StringComparison.Ordinal);
+        Assert.Contains("SweepFoldersNewerThan", item.Error!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACallThatNeverGotItsTurn_SaysSoToTheAgent()
+    {
+        ModelContextProtocol.Protocol.CallToolResult result = await OutlookTools.GuardAsync<int>(
+            CancellationToken.None, () => throw Busy(nameof(IOutlookSession.TryCreateNewDraft)));
+
+        using JsonDocument parsed = JsonDocument.Parse(ErrorJson(result));
+        JsonElement error = parsed.RootElement.GetProperty("error");
+        Assert.Equal("OutlookBusy", error.GetProperty("type").GetString());
+        Assert.Equal(MutationOutcome.Unchanged, error.GetProperty("outcome").GetString());
+        Assert.Contains("repeat this call", error.GetProperty("advice").GetString()!, StringComparison.Ordinal);
+    }
+
+    private static OutlookBusyException Busy(string operation)
+    {
+        return new OutlookBusyException(operation, nameof(IOutlookSession.SweepFoldersNewerThan), 5_000);
+    }
+
     [Fact]
     public void APerItemArchiveTimeout_ReportsUnknownToo()
     {
@@ -1145,6 +1185,8 @@ public sealed class AtomicityClaimsTests
 
         internal bool MoveTimeout { get; set; }
 
+        internal bool MoveBusy { get; set; }
+
         internal bool ArchiveTimeout { get; set; }
 
         internal string? SendRefusal { get; set; }
@@ -1193,6 +1235,11 @@ public sealed class AtomicityClaimsTests
 
                 case nameof(IOutlookSession.TryMoveItemToFolder):
                     MoveCalls++;
+                    if (MoveBusy)
+                    {
+                        throw Busy(method.Name);
+                    }
+
                     if (MoveTimeout)
                     {
                         // What a killed COM host looks like from the parent: no answer, and
@@ -1227,6 +1274,11 @@ public sealed class AtomicityClaimsTests
                     return new ComArchiveFolderInfo("Work", "store-work", "folder-archive", "Archive", "Archive", "designated");
 
                 case nameof(IOutlookSession.TryMoveItemToFolderId):
+                    if (MoveBusy)
+                    {
+                        throw Busy(method.Name);
+                    }
+
                     if (ArchiveTimeout)
                     {
                         throw new TimeoutException("Outlook did not respond to 'TryMoveItemToFolderId' within 240000 ms.");

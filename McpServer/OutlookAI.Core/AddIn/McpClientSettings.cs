@@ -1,33 +1,53 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// What OutlookAI keeps each app at - the maintainer's model of 2026-12-15, in his words: <i>"I want
-    /// registration (if enabled in the browserai settings and by default it is) to make sure the
-    /// registration is re-done if need be on every install, update and launch so that it follows the
+    /// The two apps OutlookAI knows by RegisterAI's id, each for something an earlier OutlookAI left behind: Claude
+    /// Code for the add-in's old opt-in (<see cref="McpClientSettingsStore.From"/>), Codex for the time limits once
+    /// written on its entry (<see cref="RegisterAiOptions.LimitsToTakeOff"/>). <b>No list of where OutlookAI
+    /// registers, nor of the switches in OutlookAI Settings:</b> both come from RegisterAI (decided by the maintainer
+    /// 2026-12-26: <i>"If at a later date we add more providers and harnesses to registerai I do not want to have to
+    /// change the code of browserai or outlookai other than including the latest registerai."</i>).
+    /// </summary>
+    public static class McpClients
+    {
+        /// <summary>Claude Code.</summary>
+        public const string ClaudeCode = "claude-code";
+
+        /// <summary>Codex, the ChatGPT app's coding agent.</summary>
+        public const string Codex = "codex";
+    }
+
+    /// <summary>
+    /// What a person chose in OutlookAI Settings about the AI apps - the maintainer's model of 2026-12-15, in
+    /// his words: <i>"I want registration (if enabled in the browserai settings and by default it is) to make
+    /// sure the registration is re-done if need be on every install, update and launch so that it follows the
     /// settings as set in browserai. Communicate to outlookai that I want it to function there the same
-    /// way."</i> One switch per app; one for every app at once, whether it runs OutlookAI's tools without
-    /// asking; and for Codex its two timeouts. Every switch starts on.
-    /// <see cref="McpClientReconciler"/> brings each app's entry to these, writing only where it differs.
+    /// way."</i> OutlookAI registers in every app but the ones a person switched off, an app nobody here has heard of
+    /// included; and one switch for all of them says whether they run OutlookAI's tools without asking.
+    /// <see cref="McpClientReconciler"/> brings the apps to these.
     /// </summary>
     public sealed class McpClientSettings
     {
-        public McpClientSettings(bool claudeCode, bool codex, bool? toolsWithoutAsking, int? codexStartupTimeoutSeconds, int? codexToolTimeoutSeconds)
+        public McpClientSettings(IEnumerable<string>? switchedOff = null, bool? toolsWithoutAsking = null, IEnumerable<string>? removalOwed = null)
         {
-            ClaudeCode = claudeCode;
-            Codex = codex;
+            SwitchedOff = (switchedOff ?? Enumerable.Empty<string>()).ToList();
             ToolsWithoutAsking = toolsWithoutAsking;
-            CodexStartupTimeoutSeconds = codexStartupTimeoutSeconds;
-            CodexToolTimeoutSeconds = codexToolTimeoutSeconds;
+            RemovalOwed = SwitchedOff.Intersect(removalOwed ?? Enumerable.Empty<string>(), StringComparer.Ordinal).ToList();
         }
 
-        /// <summary>Whether OutlookAI keeps itself registered in Claude Code.</summary>
-        public bool ClaudeCode { get; }
+        /// <summary>The apps a person switched off, by RegisterAI's ids.</summary>
+        public IReadOnlyList<string> SwitchedOff { get; }
 
-        /// <summary>Whether OutlookAI keeps itself registered in Codex, the ChatGPT app's agent.</summary>
-        public bool Codex { get; }
+        /// <summary>
+        /// The switched-off apps OutlookAI still has to take its entry out of, whatever RegisterAI reads there
+        /// (<see cref="AddInServerContract.McpClientRemovalOwedValueName"/>).
+        /// </summary>
+        public IReadOnlyList<string> RemovalOwed { get; }
 
         /// <summary>
         /// The one switch for every app, as a person left it: true, the apps run OutlookAI's tools without
@@ -37,24 +57,14 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public bool? ToolsWithoutAsking { get; }
 
-        /// <summary>The least Codex's <c>startup_timeout_sec</c> may be for the entry, in seconds, or null to leave it as it is.</summary>
-        public int? CodexStartupTimeoutSeconds { get; }
-
-        /// <summary>The least Codex's <c>tool_timeout_sec</c> may be for the entry, in seconds, or null to leave it as it is.</summary>
-        public int? CodexToolTimeoutSeconds { get; }
-
-        /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>.</summary>
+        /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>: in every app, unless a person switched it off.</summary>
         public bool Wants(string client)
         {
-            if (string.Equals(client, McpClients.ClaudeCode, StringComparison.Ordinal))
-                return ClaudeCode;
-            if (string.Equals(client, McpClients.Codex, StringComparison.Ordinal))
-                return Codex;
-            return false;
+            return !SwitchedOff.Contains(client, StringComparer.Ordinal);
         }
 
         /// <summary>
-        /// That switch in one word, for <c>outlook_health</c>: <c>approve</c> where a person turned it on,
+        /// The approval switch in one word, for <c>outlook_health</c>: <c>approve</c> where a person turned it on,
         /// <c>unset</c> where a person turned it off - the words OutlookAI passes RegisterAI - and
         /// <see cref="NobodyChose"/> while nobody used it.
         /// </summary>
@@ -76,105 +86,135 @@ namespace OutlookAI.Core.AddIn
         {
             get { return ToolsWithoutAsking ?? McpClientDefaults.ToolsWithoutAsking; }
         }
-
-        /// <summary>These settings with every app kept out: the uninstaller's.</summary>
-        public static McpClientSettings NoneWanted
-        {
-            get { return new McpClientSettings(false, false, null, null, null); }
-        }
     }
 
-    /// <summary>The defaults, in one place. Each is a decision.</summary>
+    /// <summary>The default of the approval switch. Every app is registered by default too: <see cref="McpClientSettings.Wants"/>.</summary>
     public static class McpClientDefaults
     {
-        /// <summary>Every app is on until a person turns it off: "and by default it is".</summary>
-        public const bool Registered = true;
-
         /// <summary>
         /// Every app runs OutlookAI's tools without asking until a person turns it off, <c>send</c> included.
         /// Decided by the maintainer 2026-12-21, in his words: <i>"I want this true for everything RegisterAI
         /// registers. All mcp servers all tools, all projects. So also outlookai."</i>, and the same day, for
         /// Claude Code too: <i>"for every tool from every mcp on every harness for every llm registerd by
         /// RegisterAI. Coordinate with outlookai to get this always works everywhere without asking setup
-        /// across the board."</i> RegisterAI writes that default itself, in the apps it can.
+        /// across the board."</i> RegisterAI writes that default itself, in every app.
         /// </summary>
         public const bool ToolsWithoutAsking = true;
-
-        /// <summary>
-        /// How long Codex waits for the mail server to start - its answer to <c>initialize</c> - in seconds: the
-        /// maintainer's answer to Q251, (b) 60 s, against Codex's own 30 s, after which it gives a start up and
-        /// tries once more (measured by the BrowserAI chat at codex-cli 0.178.0-alpha.5). The server's start
-        /// waits on nothing: Outlook, the helper that talks to it and the search index are first touched by a
-        /// tool call. A start through <c>initialize</c> took 0.42 to 0.45 s warm on the build VM and 3.1 s the
-        /// first time, so 60 s leaves a slow PC's first start room. Written only where the entry has less.
-        /// </summary>
-        public const int CodexStartupTimeoutSeconds = 60;
-
-        /// <summary>
-        /// How long Codex waits for one tool call of OutlookAI's, in seconds: the maintainer's answer to Q251,
-        /// (b) 700 s, against Codex's own 300 s, which cut off a call answered after 330 s (measured by the
-        /// BrowserAI chat at codex-cli 0.178.0-alpha.5; with 700 s the same call came back). It covers the
-        /// longest single wait one call can have: the freshness sweep's budget, 600 s
-        /// (<c>ComOperationBudgets.FreshnessSweepBudgetMs</c>), after waiting behind a start of the helper
-        /// that talks to Outlook and starting it again, up to 30 s each (<c>HandshakeBudgetMs</c>) - 660 s. It
-        /// does not cover a whole call whose steps each run to their limit: nothing bounds one, and then 14 of
-        /// the 24 tools pass 700 s (<c>TODO.md</c>, one deadline per call, with Q253's design). T1
-        /// <c>McpClientSettingsTests</c> holds it above those budgets. Written only where the entry has less.
-        /// </summary>
-        public const int CodexToolTimeoutSeconds = 700;
     }
 
     /// <summary>
     /// Where the settings live, under <see cref="AddInServerContract.McpClientsKeyPath"/>: read by setup's
-    /// helper, the add-in and the mail server, written by OutlookAI Settings. Reading never throws: a key
-    /// that cannot be read gives the defaults.
+    /// helper, the add-in and the mail server, written by OutlookAI Settings.
     /// </summary>
     public static class McpClientSettingsStore
     {
-        /// <summary>The settings as stored, with the defaults where nothing is.</summary>
+        /// <summary>
+        /// The settings as stored, with the defaults where nothing is, to show them. Never throws: what cannot be read
+        /// shows as its default.
+        /// </summary>
         public static McpClientSettings Read()
         {
-            int? claudeCode = null, codex = null, legacy = null, toolsWithoutAsking = null;
+            return Read(toShow: true);
+        }
+
+        /// <summary>
+        /// The settings as stored, to act on them. Throws where they cannot be read: taken for the defaults, a pass would
+        /// register OutlookAI in an app a person switched off, and let it send without asking.
+        /// </summary>
+        public static McpClientSettings ReadToActOn()
+        {
+            return Read(toShow: false);
+        }
+
+        private static McpClientSettings Read(bool toShow)
+        {
+            var registered = new Dictionary<string, int>(StringComparer.Ordinal);
+            var owed = new List<string>();
+            int? legacy = null, toolsWithoutAsking = null;
             try
             {
                 using (RegistryKey? mcp = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpKeyPath, writable: false))
                     legacy = mcp?.GetValue(AddInServerContract.McpGlobalRegistrationValueName) as int?;
                 using (RegistryKey? clients = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath, writable: false))
+                {
                     toolsWithoutAsking = clients?.GetValue(AddInServerContract.McpToolsWithoutAskingValueName) as int?;
-                claudeCode = ReadRegistered(McpClients.ClaudeCode);
-                codex = ReadRegistered(McpClients.Codex);
+                    foreach (string client in clients?.GetSubKeyNames() ?? Array.Empty<string>())
+                    {
+                        using (RegistryKey? key = clients!.OpenSubKey(client, writable: false))
+                        {
+                            if (key?.GetValue(AddInServerContract.McpClientRegisteredValueName) is int value)
+                                registered[client] = value;
+                            if (key?.GetValue(AddInServerContract.McpClientRemovalOwedValueName) is int still && still != 0)
+                                owed.Add(client);
+                        }
+                    }
+                }
             }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            catch (Exception ex) when (toShow && !(ex is OutOfMemoryException))
             {
                 System.Diagnostics.Debug.WriteLine("MCP client settings read: " + ex.Message);
             }
 
-            return From(claudeCode, legacy, codex, toolsWithoutAsking);
+            return From(registered, legacy, toolsWithoutAsking, owed);
         }
 
         /// <summary>
-        /// The settings from the stored values (pure, T1-pinned). <paramref name="legacyClaudeCode"/> is the
-        /// add-in's old opt-in, 1 on, 0 off, absent never asked: only its 0 carries over, and only while
-        /// Claude Code's own switch was never set.
+        /// The settings from the stored values (pure, T1-pinned): each app's own switch by its id, where one was
+        /// ever used. <paramref name="legacyClaudeCode"/> is the add-in's old opt-in, 1 on, 0 off, absent never
+        /// asked: only its 0 carries over, and only while Claude Code's own switch was never set.
         /// </summary>
-        public static McpClientSettings From(int? claudeCode, int? legacyClaudeCode, int? codex, int? toolsWithoutAsking)
+        public static McpClientSettings From(IReadOnlyDictionary<string, int> registered, int? legacyClaudeCode, int? toolsWithoutAsking, IEnumerable<string>? removalOwed = null)
         {
-            bool claude = claudeCode.HasValue ? claudeCode.Value != 0 : legacyClaudeCode != 0 && McpClientDefaults.Registered;
-            bool chatGpt = codex.HasValue ? codex.Value != 0 : McpClientDefaults.Registered;
-            bool? withoutAsking = toolsWithoutAsking.HasValue ? toolsWithoutAsking.Value != 0 : (bool?)null;
-            return new McpClientSettings(claude, chatGpt, withoutAsking, McpClientDefaults.CodexStartupTimeoutSeconds, McpClientDefaults.CodexToolTimeoutSeconds);
+            List<string> off = registered.Where(pair => pair.Value == 0).Select(pair => pair.Key).ToList();
+            if (legacyClaudeCode == 0 && !registered.ContainsKey(McpClients.ClaudeCode))
+                off.Add(McpClients.ClaudeCode);
+            return new McpClientSettings(off, toolsWithoutAsking.HasValue ? toolsWithoutAsking.Value != 0 : (bool?)null, removalOwed);
         }
 
-        /// <summary>Records whether OutlookAI keeps itself registered in <paramref name="client"/>. Never throws; false when it could not be written.</summary>
+        /// <summary>
+        /// A person's switch for <paramref name="client"/>. Off is kept, with the removal the next pass owes; on is
+        /// keeping nothing, Claude Code's old opt-in included, whose 0 would switch it off again. Never throws; false
+        /// when it could not be written.
+        /// </summary>
         public static bool WriteWanted(string client, bool wanted)
         {
-            return Write(AddInServerContract.McpClientsKeyPath + "\\" + client, AddInServerContract.McpClientRegisteredValueName, wanted);
+            string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
+            if (!wanted)
+                return Write(keyPath, AddInServerContract.McpClientRegisteredValueName, false) && Write(keyPath, AddInServerContract.McpClientRemovalOwedValueName, true);
+            return Delete(keyPath, AddInServerContract.McpClientRegisteredValueName)
+                && Delete(keyPath, AddInServerContract.McpClientRemovalOwedValueName)
+                && (client != McpClients.ClaudeCode || Delete(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName));
+        }
+
+        /// <summary>Records whether the next pass still owes <paramref name="client"/>, which is off, a removal. Never throws; false when it could not be written.</summary>
+        public static bool WriteRemovalOwed(string client, bool owed)
+        {
+            string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
+            return owed
+                ? Write(keyPath, AddInServerContract.McpClientRemovalOwedValueName, true)
+                : Delete(keyPath, AddInServerContract.McpClientRemovalOwedValueName);
         }
 
         /// <summary>Records whether every app runs OutlookAI's tools without asking. Never throws; false when it could not be written.</summary>
         public static bool WriteToolsWithoutAsking(bool withoutAsking)
         {
             return Write(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName, withoutAsking);
+        }
+
+        /// <summary>Deletes one value; there being none, or no key, is done already.</summary>
+        private static bool Delete(string keyPath, string valueName)
+        {
+            try
+            {
+                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
+                    key?.DeleteValue(valueName, throwOnMissingValue: false);
+                return true;
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                System.Diagnostics.Debug.WriteLine("MCP client setting delete: " + ex.Message);
+                return false;
+            }
         }
 
         private static bool Write(string keyPath, string valueName, bool on)
@@ -194,12 +234,6 @@ namespace OutlookAI.Core.AddIn
                 System.Diagnostics.Debug.WriteLine("MCP client setting write: " + ex.Message);
                 return false;
             }
-        }
-
-        private static int? ReadRegistered(string client)
-        {
-            using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath + "\\" + client, writable: false))
-                return key?.GetValue(AddInServerContract.McpClientRegisteredValueName) as int?;
         }
     }
 }

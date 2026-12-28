@@ -18,82 +18,23 @@
   Settings button, right after an install. Done when a test machine with 3.1.0.325 updates itself to the release
   candidate and shows (2) and (3).
 
-- [ ] **No OutlookAI release before RegisterAI 1.0.0 is out and built in** (decided by the maintainer 2026-12-25). The
-  RegisterAI chat says when it is released, with its length, SHA-256, schema number and changes. Then in one commit: the
-  pin in `Testbed/MEDIA.md` and `Testbed/host/Publish-AddInPayload.ps1`, the schema number OutlookAI reads, and the texts.
-  With it land, from a branch of their own, the calls that name no app and pass no time limit (decided by the maintainer
-  2026-12-26; `QUESTIONS.md` decision log), and never without the fast tool calls of the next item: without the 700 seconds
-  Codex gives up after 300, and the strictest app after 60.
+- [ ] **Before a build with RegisterAI 1.0.1 runs on the maintainer's workstation, tell him that its registration writes
+  `mcp__outlookai__*` into his own Claude Code settings.**
 
-- [ ] **Every tool call answers fast; slow work goes on in the background and is asked for by its id** (decided by the
-  maintainer 2026-12-26: *"make everything either fast or async for slow calls so they become fast as well"*). The strictest
-  app gives up after 60 seconds, so every call has to end well before that, on a start of Outlook too. How is put to him
-  first, with what a write does that is still running when its call has answered. What was read from the code on 2026-12-21,
-  not measured: with every wait at its limit 14 of the 24 tools could pass 700 s, the worst `thread` with a store, about
-  2,135 s plus about 180 s for each further mailbox in the search index, because each step opens a wait of its own and
-  nothing bounds a call as a whole; and one fallback path of the index, the ADO one, has no limit of its own.
-  T1 `McpClientSettingsTests` still holds the budgets to 700 s.
+- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) Keys typed in Outlook itself while an
+  agent makes a draft can become recipients of that draft (4 of 4). (2) `update_draft` on a reply to a plain-text mail
+  writes over its signature, which Outlook marks nowhere in plain text (3 of 3 on 2026-12-28). The live tests that read a
+  mail as it leaves name (2) in their output and do not fail on it (`DraftsOnTheWire.KnownFault`); whoever repairs it
+  takes that out. Both go with question 223.
 
-- [ ] **A short call can end the helper that talks to Outlook under a longer one.** The helper serves one call at a time,
-  but a call's deadline starts when it is sent, not when the helper takes it (`ComHostSupervisor.InvokeAsync`, `ArmDeadline`
-  before `SendAsync`), and at the deadline the helper is ended whatever it is doing. So `outlook_health`, which waits
-  5 seconds, asked while another call has longer to go, ends the helper under that call, a write included. Read in the code
-  on 2026-12-26, not tried; 3.1.0.325 has no helper process and so not this fault. Wanted: the clock starts when the helper
-  takes the call, and `outlook_health` says what the helper is busy with. Comes before the background work of the item
-  above, and before the next release.
+- [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`, `replyall_draft`,
+  `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook refuses one, it is left
+  out with no sign, where `send` refuses such a draft and `read` sets `recipientsTruncated`. The flag is there:
+  `ComDraftInfo.RecipientsComplete`. Done when all five answers set `recipientsTruncated` from it, with a test.
 
-- [ ] **A draft the app gave up on is not registered or logged.** `new_draft`, `reply_draft`, `replyall_draft` and
-  `forward_draft` register and log their draft after the helper returns, so a call cancelled in between leaves a draft in
-  Drafts that `discard_draft` refuses, and a repeat makes a second one. Read in the code on 2026-12-26. Comes with the fast
-  tool calls.
-
-- [ ] **Four faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only" replaces
-  the whole draft, although its tooltip says otherwise. (2) HTML mails, replies and forwards arrive with the signature's
-  picture as an attachment that is not marked hidden (6 of 6). (3) Keys typed in Outlook itself while an agent makes a draft
-  can become recipients of that draft (4 of 4). (4) A reply to a plain-text mail loses the quoted text (4 of 4). (1) and (2)
-  go with the drafts that keep their objects, (3) and (4) with question 223.
-
-- [ ] **Move to the RegisterAI release after 0.4.0 once it is out: Claude Code's approval, project scope,
-  and a person's rule for one tool kept across a rewrite.** OutlookAI carries RegisterAI 0.4.0 since
-  2026-12-21, which sets the approval and the two time limits in Codex at user scope only. The maintainer's
-  answer to BrowserAI's question 232 (b), 2026-12-21, wants every tool of every server RegisterAI registers
-  run without asking in every app: *"again, for every tool from every mcp on every harness for every llm
-  registerd by RegisterAI."* What the next release is meant to add, and OutlookAI then takes up:
-  1. Claude Code's approval, `mcp__outlookai__*` in the person's own Claude Code settings: OutlookAI
-     already passes `--tool-approval` on every register while a person has used the switch, and reads the
-     `toolApproval` member, so a release that sets it there needs the pin in
-     `Testbed/host/Publish-AddInPayload.ps1` and `Testbed/MEDIA.md`, the texts that say Claude Code follows
-     its own permission settings (`McpServer/OutlookAI.Core/AddIn/RegisterAiOptions.cs`, the AI apps tab),
-     and the measurement of 2026-12-21 again. That release writes the line into the person's own Claude
-     Code settings itself, for which Claude Code has no command (BrowserAI's question 232 (b), in
-     `AGENTS.md`'s RegisterAI exception), so the texts that say RegisterAI never edits an app's
-     configuration file itself change with it: the registration entry in `CHANGELOG.md` while it is
-     unreleased, and a new entry once it is, `README.md`'s "Registered for you" paragraph, the first
-     paragraph of "Registration follows OutlookAI Settings" in `McpServer/README.md`, and
-     `Testbed/MEDIA.md`'s RegisterAI section.
-  2. Approvals at project scope, and then the project button: **Add to a specific project...** writes
-     `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`); it goes through RegisterAI once
-     RegisterAI sets the approval there.
-  3. A person's rule for one tool kept across a rewrite, with an advice that names what it could not keep.
-     Until then: a rule set by hand in Codex for one OutlookAI tool - `approval_mode = "prompt"` under
-     `[mcp_servers.outlookai.tools.send]`, say - and a `disabled_tools` list stay through every
-     registration while the entry names the installed server. RegisterAI 0.4.0 writes the entry anew
-     only when the command it names changed, that is when a release moves the server inside the install
-     folder (`{localappdata}\OutlookAI\Setup`, which itself does not move); the new entry then has neither,
-     and `send` runs without asking like every other tool while the switch is on. RegisterAI's answer says
-     nothing of it (measured on the build VM 2026-12-21, codex 0.179.0-alpha.5.1 and 0.178.0-alpha.5).
-  4. What OutlookAI's own code changes with it, read from the code at `edb31a07` against the contract of
-     that release's candidate `5125db9` on 2026-12-21, nothing run: `NewSessionNote` adds "a session
-     already open does not see the change" to Claude Code's `updated` text, where under that release a
-     running session takes the new rule at its next turn; `SettingsNotSet` reads only
-     `codex-settings-not-set`, so Claude Code's `claude-settings-not-set` never reaches the report;
-     `ApprovalWords` shows Claude Code's `deny` as "It asks as set by hand"; and the AI apps tab's
-     sentence that a rule set for one tool lasts only until the server moves
-     (`TaskPane/SettingsDialog.ChatGpt.cs`) stops being true with the rewrite in place, as do point 3 and
-     the security entry in `CHANGELOG.md`. The tab's Claude Code note already switches once `toolApproval`
-     carries a word.
-  5. Before a build with it runs on the maintainer's workstation, tell him that its registration writes
-     `mcp__outlookai__*` into his own Claude Code settings.
+- [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
+  writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
+  RegisterAI 1.0.1 registers for the user alone.
 
 - [ ] **A RegisterAI.exe still running at uninstall stays behind with its folders, and nothing removes it
   later.** Measured on the build VM on 2026-12-21, with the installer that carries RegisterAI 0.4.0: while
@@ -139,7 +80,9 @@
   RegisterAI. At uninstall and at update it waits, up to 60 s, for every `RegisterAI.exe` from
   `{app}\RegisterAI` to end before it removes or replaces a file, in place of Restart Manager ending it;
   past that, the uninstall leaves the file to be removed at the next restart (Inno Setup's
-  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty.
+  `uninsrestartdelete`) and says so; and setup removes the two folders whenever they are empty. RegisterAI 1.0.0
+  takes what it started along when it is ended from outside (its own measurement of 2026-12-25, 25 of 25), so with it
+  a client no longer outlives its RegisterAI, and what stays of the reason is a write cut off half way.
 
 - [ ] **Two leftovers of our live tests still stand in the test account, and no sweep took them away.** Seen read-only on
   2026-12-28: one tagged mail in its Outbox, made on 2026-11-18 at 03:35, and an empty folder `OutlookAI-McpTest-Folder-Nested`
@@ -1627,3 +1570,130 @@
   address, so read back after saving; numbers pasted from a phone can hold invisible characters, so compare ordinal;
   `AddStoreEx` type 3 is the old ANSI format, which loses characters, and 2 is Unicode; .vcf files come in Windows-1252 and in
   UTF-8; reading `ItemProperties` per contact is very slow, asking for named fields is fast.
+
+- [ ] **An update leaves its installer, 44 to 48 MB, in `%TEMP%`, and another copy at every Windows shutdown before it got
+  through.** From the release review of 2026-12-28, like the items below it. `UpdateService` downloads to a new random name each
+  time and hands the file to the hidden PowerShell that waits for Outlook; nobody deletes it. Repair: that script removes the file
+  after `Start-Process ... -Wait` and before its early `exit`, and a download first deletes files of exactly the updater's own name
+  form that are older than a day. The reason in `Tools/Build/RiskyCalls.targets` then needs that sentence. The leftovers were
+  measured in two rehearsals (47,175,136 and 47,763,632 bytes); the repeat at a shutdown is read from the code.
+
+- [ ] **An Outlook opened while setup still runs has no working OutlookAI until it is closed again.** `ThisAddIn_Startup` sees setup's
+  mutex, skips all start-up work and never looks again: the pane does not open by itself, there is no update check, no registering
+  and no start-up stamp. It was a matter of seconds; since Q172 the download of the .NET runtime is inside it, half a minute on a
+  slow line and up to 20 minutes at worst. Repair: a timer that looks every few seconds and runs the same start-up once the mutex is
+  gone. Two more things make that time shorter: setup's silent window says nothing while it downloads (`WizardSilent` hides the
+  text although `/SILENT` shows the window), and it could end before the AI apps are done, because the next Outlook start does the
+  same pass.
+
+- [ ] **Setup, the uninstaller, a server and Outlook starting at the same moment: five races nobody has seen happen.**
+  (1) An update that waits for Outlook to close, while the person closes it and uninstalls at once: setup can give the settings key
+  its name back just before the uninstaller deletes it, and everything goes. Repair: a mutex the uninstaller holds and
+  `InitializeSetup` looks at, and `InitializeUninstall` looking at `OutlookAISetup`. (2) A server that starts between "stop the
+  servers" and the copy of its files: Inno Setup shows Abort, Retry, Skip, also in a silent update, and Skip leaves a mix of two
+  versions. A second stop just before the first server file narrows it. (3) An Outlook opened 2 to 7 seconds after the last one
+  closed is found in use and closed without asking; what Outlook then does with unsent text has not been measured. (4) An Outlook
+  start's pass that waited behind the uninstaller's can register again before the files are gone, because `Run` reads the install
+  folder before it has the claim. (5) The .NET helper that the add-in started can still download when OutlookAI is uninstalled, and
+  then puts the runtime back; the uninstaller stops nothing that runs.
+
+- [ ] **Small faults of setup and the runtime helper.** (1) A Windows user folder with an apostrophe breaks the PowerShell line that
+  stops the running servers, so none is stopped; double the apostrophe in `AppDir`. v3.1.0.325 has it too. (2) `PrivateRuntime.Log` can
+  throw on a full disk, also inside `Run`'s own catch. (3) On an ARM64 PC `ServerDotnetRuntime.IsMachineWideInstalled` can take the
+  ARM64 runtime for one the x64 server can use. (4) Every version leaves `Application Files\OutlookAI_<version>`, about 1.6 MB, in
+  the install folder until an uninstall, and files a new version no longer has stay too. (5) The update line says "v3.2.0.0
+  ready", with 0 for the last part.
+
+- [ ] **At the next move of the .NET runtime's version: a server that runs on the older copy counts as one that cannot start.**
+  `ServerDotnetRuntime.IsAvailable` asks for exactly the pinned version in the private folder. When the pin moves and the download fails,
+  the server still starts on the older 11.x, but OutlookAI registers it nowhere new and says no app can start it. Repair: count any
+  complete runtime of the same major there as available, and let `SetUpMissingRuntime` ask for the pinned one. The first release
+  on .NET 11 has no older copy, so it is not needed before the pin moves. Nothing outside setup says either that a new runtime is a
+  security release: `Tools/Test-VulnerablePackages.ps1` looks at packages, not at the pinned runtime.
+
+- [ ] **What v3.1.0.325 left behind that nothing takes away or tells.** (1) Five values under `HKCU\Software\OutlookAI\Mcp`
+  (`Status`, `Detail`, `Command`, `ResolvedServerPath`, `Healed`) that nobody reads and that go on showing the state from before the
+  update. (2) `~/.claude.json.outlookai-backup`, a full copy of the person's Claude Code configuration, which can hold other servers'
+  keys; it stays after an uninstall too. (3) .NET 10 for the whole machine, which OutlookAI no longer needs and cannot know whether
+  another program does. (4) The comment in `Installer.iss` on what an uninstall leaves names less than what stays: `tmp`,
+  `claude-work`, `outlook-sessions.txt` and `outlook-start.log` too. (5) Somebody who runs the v3.1.0.325 setup over a newer
+  version and uninstalls then keeps entries for a program that is gone in every AI app.
+
+- [ ] **An uninstall that leaves OutlookAI's entry in an AI app tells nobody.** When an app does not answer or its file cannot be read,
+  its entry stays and names a program that is gone; Settings, which would say so, is gone as well. Only the uninstaller's log has
+  it. Repair: one message box when the uninstall is not silent and the helper's exit code is neither 0 nor 23. With it: the
+  uninstaller can stand still for up to about 212 s without a text that says why, and the log's sentence for exit code 22 says
+  something is not installed also when another pass did not finish in time.
+
+- [ ] **The AI apps tab shows some states wrongly.** (1) An app whose program is gone but whose file still holds OutlookAI's entry keeps a
+  red line for good, with "The next check points it at this install", which no check can do without the app's own program; the
+  last check's own words say something else. One sentence in both places, and not red while the app is switched on. (2) When
+  RegisterAI replaces an entry of ours that had arguments or variables a person added - the update from v3.1.0.325's
+  `${LOCALAPPDATA}` entry does - the line does not say that they were not carried over (`Before.HasMore` and not `After.HasMore`);
+  `RegisterAiFake` judges that entry wrongly and no T1 test has it. (3) A window opened again while a switch of the previous one is
+  still being applied shows the reading from before it; storing a switch should forget it. (4) With the mail server's file missing
+  the text gives nothing to do. (5) The line under a switch is not tied to it for a screen reader, a problem is shown by colour
+  alone, and an `&` in a path disappears, because the label reads it as a shortcut key.
+
+- [ ] **The registration pass: what the review found to be right on a normal day only.** (1) It writes its record after it has let go of
+  its claim, so a slow earlier pass can write over a later one's; and a reading of the apps that began before a pass can be kept
+  after it for ten minutes. (2) The claim is per Windows session, so two sessions of one user can run a pass at once. (3) An Outlook
+  run as administrator holds it in a way a normal process is probably refused rather than kept waiting. (4) It waits 180 s, counted for
+  three apps; a fourth makes the longest pass 192 s. (5) A RegisterAI that says its time was too short is not given more. (6) A
+  run that ends just before its limit gets no time to hand over its last output. (7) A word for a state that this OutlookAI does
+  not know counts as "nothing of ours" when an app is switched off. (8) An entry that names OutlookAI's server under another name, in
+  a project's `.mcp.json`, or in a Claude Code file elsewhere than RegisterAI looks, is seen by nobody. (9) The rule that approves
+  every tool of `outlookai` stays when the person puts a server of their own under that name in an app that is switched off.
+  (10) "The next Outlook start tries again" also stands in an uninstall that did not get its turn.
+
+- [ ] **Texts and code around the AI apps that the review found needless or out of date.** `outlook_health`'s
+  `registration.status` is about Claude Code alone and reads `absent` for a server that Codex started. Setup does not say at an
+  install that the apps run every tool without asking; README and Settings do. README says the installer downloads .NET Framework 4.8
+  and the VSTO runtime; it carries the second and only reports the first. Outdated comments: `AddInServerContract`,
+  `McpClientReconcileResult.Reading`, `McpRegistrationHealthView`, `_preferredCommand` and `_resolvedServerPath`. No caller or no
+  use: `SettingsDialog.RefreshIfOpen`, `TryWriteAtomically`'s `keepBackup`, `RegisterAiProblem.Said(...)`, `RegisterAiResult.Said` and
+  `.Config`. Twice: `Blank`, and `ReadAppString` beside `McpClientRegistrar.InstalledDirectory`. Simpler: the two `usUninstall` blocks in
+  `CurUninstallStepChanged`, the try and catch around `ReconcileClients` in `ThisAddIn`, the two flags for a reading before the
+  Settings window has a handle, and `Reconcile`'s eleven arguments.
+
+- [ ] **The practice run of an update has not covered these.** The runtime over a real, slow or blocked network; a Claude Code or Codex chat
+  that is open across the update, and its next mail call; a server or chat that starts while setup copies; Outlook opened again
+  during setup; setup by double-click over an Outlook with a dialog, several windows or administrator rights; setup killed, a full
+  disk, two setups at once; the next update, with the runtime already there or an older one being replaced; a PC with .NET 11
+  for the whole machine, an ARM64 PC, a user folder with an apostrophe.
+
+- [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
+  changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
+  - **`McpServer/README.md` does not say yet:** (a) for whoever changes the code: how the hidden lifetime pin is shared and
+    closed; that a window opened for a person goes through one class; that another Windows user's Outlook does not count;
+    that the server watches no file and keeps to its own folder; that a COM object an `Add` hands back is held and
+    released; that a time to live runs on `MonotonicClock`; which second walks and second tries the code allows; that a new
+    package needs its licence named, or the installer is not built; one trap of Outlook's and one of the SDK's at the build.
+    (b) On tests: the mark for a test that reads the machine's time zone; the ledger of items by EntryID; how a live test
+    says that it found nothing to test, and how it waits for its mail; the fields of the live-test settings.
+    (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
+    Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
+    how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
+    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
+    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
+    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
+    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
+    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
+    1 MB; that a server that ends lets a change finish.
+  - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
+    deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
+  - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`
+    (section 0) and `Docs/live-tier-on-the-vm.md` (sections 8 and 9). It holds for reading only: past its grace Outlook makes
+    no item, as `Testbed/MEDIA.md` itself says further down.
+  - **`Docs/live-tier-on-the-vm.md` section 4.5** calls the cause of the moving guest clock open; section 4.5c has it.
+  - **`Testbed/MEDIA.md`** says that nothing outside the project prunes `.work/`; the PC clears what was not touched for 31 days
+    (`Testbed/host/RunCopies.ps1`), and the installation media stand there: check that they are spared. It also says that
+    the add-in is not on the Exchange VM, where it has been since 2026-11-17.
+  - **Comments:** `Testbed/guest/OutlookMapiInterop.ps1` (the cause it calls unknown is settled further down),
+    `Testbed/host/New-TestbedVm.ps1` and step 3a of `Testbed/README.md` (`-CompleteInstall` has run),
+    `Testbed/host/New-TestbedClone.ps1` (the memory rule from before 236 (d)), and `T2/LiveRunFilters.cs` (the signature tests
+    are out "until it is measured" whether the Exchange VM's Office roams signatures; it does).
+  - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
+    running time, "Select the best signature" and the version line.
+  - **Windows 10.** Microsoft supports .NET 11 there only for the LTSC and Enterprise editions, and all test machines run
+    Windows 11. `README.md` says so. Whether to go on naming Windows 10 is the maintainer's choice; setup does not check it.

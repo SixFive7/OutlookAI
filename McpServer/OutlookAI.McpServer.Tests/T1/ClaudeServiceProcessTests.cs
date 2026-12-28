@@ -1,3 +1,7 @@
+using System.Text.RegularExpressions;
+
+using OutlookAI.Core.AddIn;
+
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -51,7 +55,7 @@ public sealed class ClaudeServiceProcessTests
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
         Assert.Contains("first = DraftRound.First(draft, startsOver: freshDraft);", action, StringComparison.Ordinal);
-        Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,", action);
+        Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
         string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", panePath));
         Assert.Contains("ClaudeService.ProcessEmailAsync(actionLabel, _editHistory, round, stop, progress)", ask, StringComparison.Ordinal);
     }
@@ -68,7 +72,13 @@ public sealed class ClaudeServiceProcessTests
         Assert.Equal(1, Occurrences(pane, "ClaudeService.ProcessEmailAsync("));
         Assert.Equal(1, Occurrences(pane, "put: (round, answer) => PutAnswerIntoDraft("));
         Assert.Equal(2, Occurrences(pane, "PutAnswerIntoDraft("));
-        Assert.Equal(1, Occurrences(pane, "WriteDraftToDocument(turn.Result"));
+        Assert.Equal(2, Occurrences(pane, "WriteAnswerToDocument("));
+        Assert.Matches(@"read: \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*return ReadDraftVersion\(doc, selection\);\s*\}", pane);
+
+        // Whether an answer can go in at all is asked before the AI is, and a new draft is written as one.
+        Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft)", StringComparison.Ordinal)
+            < pane.IndexOf("DraftRound.RunAsync(", StringComparison.Ordinal));
+        Assert.Matches(@"round\.StartsOver\s*\? DraftAnswer\.ReadNew\(answer, sent: round\.Draft\.Text, request\)", pane);
 
         string prompt = SourceText.CodeOnly(SourceText.MemberBody(ServiceLines(), "private static string BuildIterativePrompt(", "        ", ServicePath));
         Assert.Contains("round.AppendWhatChanged(sb);", prompt, StringComparison.Ordinal);
@@ -87,15 +97,93 @@ public sealed class ClaudeServiceProcessTests
         string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
         string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
 
-        foreach ((string[] lines, string member, string file) in new[]
+        foreach ((string[] lines, string member, string file, string call) in new[]
         {
-            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs"),
-            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs"),
-            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs"),
+            (pane, "partial void DisposeCustomResources(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (pane, "public void ResetForNewEmail(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (pane, "internal bool EndRequestWithItsReply(", "TaskPane/AITaskPane.cs", "StopRequest();"),
+            (addIn, "private void EndRequestOf(", "ThisAddIn.cs", "pane.EndRequestWithItsReply()"),
+            (addIn, "private void Explorer_InlineResponseClose(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
+            (addIn, "private void Explorer_InlineResponse(", "ThisAddIn.cs", "EndRequestOf(ctrl);"),
         })
         {
-            Assert.Contains("StopRequest();", SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
+            Assert.Contains(call, SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", file)), StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// And the person is told, once, where the reply is: in the window it was popped out into, whichever of the two Outlook
+    /// reports first, else in the reading pane when a reply is there again. The order Outlook really keeps was not seen.
+    /// </summary>
+    [Fact]
+    public void ARequestThatEndedWithItsReply_IsToldOnce_InThePaneTheReplyIsIn()
+    {
+        object reading = new object();
+        object window = new object();
+        TimeSpan At(double seconds) => TimeSpan.FromSeconds(100 + seconds);
+
+        var closedFirst = new RequestLeftBehind();
+        Assert.Null(closedFirst.Ended(reading, At(0)));
+        Assert.True(closedFirst.OpenedInAWindow(window, At(1)));
+        Assert.False(closedFirst.ReplyIsBack(reading));
+
+        var openedFirst = new RequestLeftBehind();
+        Assert.False(openedFirst.OpenedInAWindow(window, At(0)));
+        Assert.Same(window, openedFirst.Ended(reading, At(1)));
+        Assert.False(openedFirst.ReplyIsBack(reading));
+
+        var anotherMail = new RequestLeftBehind();
+        Assert.False(anotherMail.OpenedInAWindow(window, At(0)));
+        Assert.Null(anotherMail.Ended(reading, At(6)));
+        Assert.False(anotherMail.OpenedInAWindow(new object(), At(12)));
+        Assert.False(anotherMail.ReplyIsBack(new object()));
+        Assert.True(anotherMail.ReplyIsBack(reading));
+        Assert.False(anotherMail.ReplyIsBack(reading));
+
+        GC.KeepAlive(window);
+    }
+
+    /// <summary>
+    /// What goes on after a wait goes on on Outlook's thread, where a mail may be read and written: every handler of the
+    /// add-in that waits says so in its first line. Further down it does not hold for the handler (<c>UiThread</c>).
+    /// </summary>
+    [Fact]
+    public void EveryHandlerThatWaits_ComesBackToOutlooksThread_FromItsFirstLine()
+    {
+        int handlers = 0;
+        foreach (string name in new[] { "AITaskPane.cs", "SettingsDialog.cs", "SettingsDialog.Prompts.cs" })
+        {
+            string code = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", name)));
+            MatchCollection first = Regex.Matches(code, @"\basync void (\w+)\([^)]*\)\s*\{\s*(\S+)");
+            Assert.Equal(Occurrences(code, "async void "), first.Count);
+            Assert.All(first, handler => Assert.Equal("UiThread.ComeBackHere();", handler.Groups[2].Value));
+            handlers += first.Count;
+        }
+
+        Assert.Equal(7, handlers);
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(RepoPaths.RepoRoot(), "*.cs").Concat(Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "Services"), "*.cs")),
+            file => SourceText.CodeOnly(File.ReadAllText(file)).Contains("async void ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Two main windows can each have a reply open, and the active one is not always the one the pane stands in: a pane
+    /// reads and writes the mail of its own window, and a reply's events reach the pane of the window they came from.
+    /// Until 2026-12-28 both asked for the active window. Not driven in Outlook: no live test opens a second main window.
+    /// </summary>
+    [Fact]
+    public void APaneIsForTheReplyOfItsOwnWindow_NeverOfTheActiveOne()
+    {
+        string pane = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
+        Assert.DoesNotContain("ActiveExplorer(", pane, StringComparison.Ordinal);
+        Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponse;", pane, StringComparison.Ordinal);
+        Assert.Contains("((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;", pane, StringComparison.Ordinal);
+
+        // The one left is at Outlook's start, which begins to listen to the window that is there.
+        string addIn = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
+        Assert.Equal(1, Occurrences(addIn, "ActiveExplorer("));
+        Assert.Contains("_opened = item => addIn.Explorer_InlineResponse(explorer, item);", addIn, StringComparison.Ordinal);
+        Assert.Contains("_closed = () => addIn.Explorer_InlineResponseClose(explorer);", addIn, StringComparison.Ordinal);
     }
 
     [Fact]

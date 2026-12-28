@@ -33,8 +33,8 @@ public sealed class Phase5CiToolShapeTests
         Assert.True(sendTool != null, "the send tool must be advertised");
         string description = sendTool!.Value.GetProperty("description").GetString()!;
 
-        // The description IS the steering: in an app that runs every tool without asking - ChatGPT,
-        // as OutlookAI registers itself - it is all that stands before a mail goes out. Assert the
+        // The description IS the steering: in an app that runs every tool without asking - as
+        // OutlookAI registers itself - it is all that stands before a mail goes out. Assert the
         // phrases that carry it survive to the wire verbatim enough to steer a model.
         Assert.Contains("NEVER SEND A MAIL ON YOUR OWN INITIATIVE", description, StringComparison.Ordinal);
         Assert.Contains("The user has NOT told you to send without asking", description, StringComparison.Ordinal);

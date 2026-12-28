@@ -143,12 +143,13 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// Sends a mail from <paramref name="smtpAddress"/> to itself (refuses to run when
     /// that account is not in the profile - the D20 grant is hub-to-hub
-    /// only). Returns the UTC send timestamp.
+    /// only). Returns the UTC send timestamp. With <paramref name="plainText"/> the mail is a plain-text one; without it
+    /// Outlook makes it in the format it writes new mail in, HTML on every test guest.
     /// </summary>
-    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath)
+    public static DateTime SendSelfMail(string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath });
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText);
     }
 
     /// <summary>
@@ -156,7 +157,7 @@ public static class LiveOutlookTestMailer
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -190,6 +191,11 @@ public static class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
+                    if (plainText)
+                    {
+                        mail.BodyFormat = 1; // olFormatPlain
+                    }
+
                     mail.Body = body;
                     mail.To = smtpAddress;
                     if (attachmentPaths != null && attachmentPaths.Count > 0)
@@ -4830,10 +4836,8 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3). Every compose since Q208 B (2026-11-18) that reads its editor without activating commits
-    /// through the inspector's "Message" form page and <c>Close(olSave)</c>; a form page could make the item a one-off
-    /// form, which is sent as a TNEF attachment. Q149's B3 and W7 found none (100 of 100), on drafts saved by the close
-    /// alone; the product's new drafts, replies and forwards are saved once more after it, which this reads.
+    /// checked first, S3): <see cref="LiveComposeProbe.FormPropertiesPresent"/>. A draft with a form of its own is sent as
+    /// plain text with a winmail.dat.
     /// </summary>
     public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -5089,12 +5093,14 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
-    /// question 262): the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is stored unless
-    /// <paramref name="saveAndClose"/> closes the window with olSave. False when no open window shows the draft.
+    /// question 262): the write guard, and the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is
+    /// stored unless <paramref name="saveAndClose"/> closes the window with olSave, or Outlook saves the draft by itself. False
+    /// when no open window shows the draft.
     /// </summary>
     internal static bool WorkInOpenDraft(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object> work, bool saveAndClose = false)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkInOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
@@ -5115,6 +5121,7 @@ public static class LiveOutlookTestMailer
     /// </summary>
     internal static bool SaveOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SaveOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>

@@ -3,6 +3,7 @@ using System.Reflection;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
+using OutlookAI.McpServer.Tools;
 
 using Xunit;
 
@@ -413,6 +414,34 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     }
 
     [Fact]
+    public void AnUpdateThatNeverGotItsTurn_LeavesNothingToFinish()
+    {
+        RecordingSession session = new RecordingSession { NextUpdateIsBusy = true };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        _ = Assert.Throws<OutlookBusyException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+
+        session.NextUpdateIsBusy = false;
+        Assert.NotEqual(true, service.UpdateDraft(DraftId, subject: "New subject").Resumed);
+        Assert.Null(session.LastResume);
+    }
+
+    [Fact]
+    public void ARepeatOfAKilledUpdate_ThatFindsOutlookBusy_StillHasSomethingToFinish()
+    {
+        RecordingSession session = new RecordingSession { FailNextUpdate = true };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+        _ = Assert.Throws<OperationOutcomeException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+
+        session.FailNextUpdate = false;
+        session.NextUpdateIsBusy = true;
+        _ = Assert.Throws<OutlookBusyException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+
+        session.NextUpdateIsBusy = false;
+        Assert.True(service.UpdateDraft(DraftId, subject: "New subject").Resumed);
+    }
+
+    [Fact]
     public void ARepeatOfAKilledUpdate_CarriesThePreImageIntoTheComLayer()
     {
         // The end-to-end shape: attempt one dies where the COM host would have been killed,
@@ -475,6 +504,42 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         _ = service.UpdateDraft(DraftId, subject: "New subject");
 
         Assert.Null(session.LastResume);
+    }
+
+    [Fact]
+    public void ARefusalBeforeAnythingWasSaved_SaysThisCallChangedNothing_AndWhy()
+    {
+        // The night of 2026-12-26: a draft with a floating drawing was refused with "nothing was changed", and the
+        // catch-all wrapped that in "WHETHER IT WAS APPLIED IS UNKNOWN - re-issue this exact call".
+        RecordingSession session = new RecordingSession
+        {
+            UpdateRefusal = OutlookComSession.RevisionFailure(saveStarted: false, ComposeDocument.FloatingDrawingRefusal),
+        };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
+            () => service.UpdateDraft(DraftId, subject: "New subject"));
+        Assert.Equal("revision_not_applied", refusal.Reason);
+        Assert.StartsWith("THIS CALL CHANGED NOTHING", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("floats beside the text", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
+
+        session.UpdateRefusal = null;
+        _ = service.UpdateDraft(DraftId, subject: "New subject");
+        Assert.Null(session.LastResume);
+    }
+
+    [Theory]
+    [InlineData(false, "COMException 0x80004005", "RevisionNotSaved:COMException 0x80004005")]
+    [InlineData(true, "COMException 0x80004005", "COMException 0x80004005")]
+    [InlineData(false, "NoWordEditor:COMException 0x80004005", "NoWordEditor:COMException 0x80004005")]
+    [InlineData(false, "ActivateFailed:COMException 0x80004005", "ActivateFailed:COMException 0x80004005")]
+    [InlineData(false, "SignatureFileMissing", "SignatureFileMissing")]
+    [InlineData(false, "NoInspector", "NoInspector")]
+    public void AFailedRevision_IsUnknownOnlyFromTheSaveOn(bool saveStarted, string error, string expected)
+    {
+        Assert.Equal(expected, OutlookComSession.RevisionFailure(saveStarted, error));
     }
 
     [Fact]
@@ -597,6 +662,9 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         /// <summary>True to make the next update die the way a killed child does.</summary>
         internal bool FailNextUpdate { get; set; }
 
+        /// <summary>True to have the next update give up before its turn, never sent.</summary>
+        internal bool NextUpdateIsBusy { get; set; }
+
         /// <summary>COM-side refusal token to answer the update with, instead of a result.</summary>
         internal string? UpdateRefusal { get; set; }
 
@@ -645,6 +713,11 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                 case nameof(IOutlookSession.TryDiscardDraft):
                     return new ComDraftDiscardResult(DraftId, DraftId, "Work", "Drafts", "Deleted Items", "A subject");
                 case nameof(IOutlookSession.TryUpdateDraft):
+                    if (NextUpdateIsBusy)
+                    {
+                        throw new OutlookBusyException(method.Name, null, 5_000);
+                    }
+
                     LastResume = args?[12] as ComDraftUpdateResume;
                     if (FailNextUpdate)
                     {

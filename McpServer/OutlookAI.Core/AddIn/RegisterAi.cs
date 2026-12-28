@@ -66,10 +66,11 @@ namespace OutlookAI.Core.AddIn
     /// Windows holds a new process's first thread suspended until the call that creates it returns: a
     /// RegisterAI ended inside that call leaves the client suspended for good, its image locked and
     /// nothing to end it (measured by BrowserAI on 2026-11-18, 10 of 10, its
-    /// <c>docs/evidence/2026-11-18-registerai-orphan</c>). So every caller hands RegisterAI its own
-    /// <c>--timeout</c>, a little under the wait given here, and when the wait runs out anyway the run
-    /// is abandoned: it reports <see cref="RegisterAiRun.TimedOut"/>, and RegisterAI goes on to its own
-    /// budget's end and exits by itself.
+    /// <c>docs/evidence/2026-11-18-registerai-orphan</c>). RegisterAI 1.0.0 takes what it started along
+    /// when it is ended, and the rule stays, because one ended while it writes leaves that write half
+    /// done. So every caller waits a little longer than the 30 s RegisterAI gives itself, and when the wait
+    /// runs out anyway the run is abandoned: it reports <see cref="RegisterAiRun.TimedOut"/>, and
+    /// RegisterAI goes on to its own budget's end and exits by itself.
     /// </para>
     /// <para>
     /// <b>Each pipe's text is kept as it arrives.</b> A client RegisterAI starts inherits RegisterAI's
@@ -126,11 +127,17 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static bool MayStart(string path)
         {
+            return IsProgram(path, FileName);
+        }
+
+        /// <summary>Whether <paramref name="path"/> is a full path to a file named <paramref name="fileName"/>: the one test every program OutlookAI starts passes.</summary>
+        internal static bool IsProgram(string path, string fileName)
+        {
             if (!IsFullPath(path))
                 return false;
             try
             {
-                return string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase);
+                return string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase);
             }
             catch (ArgumentException)
             {

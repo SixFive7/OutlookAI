@@ -54,10 +54,14 @@ namespace OutlookAI.Core.Com
             string? internetMessageId,
             string? headers,
             string? htmlBody = null,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            bool recipientsComplete = true,
+            bool attachmentsComplete = true)
         {
             HtmlBody = htmlBody;
             FolderEntryId = folderEntryId;
+            RecipientsComplete = recipientsComplete;
+            AttachmentsComplete = attachmentsComplete;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             FolderPath = folderPath;
@@ -148,6 +152,12 @@ namespace OutlookAI.Core.Com
         /// folder's ID (<see cref="OutlookAI.Core.Mapi.OutlookIds"/>). Null when it would not read.
         /// </summary>
         public string? FolderEntryId { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>The same for <see cref="Attachments"/>.</summary>
+        public bool AttachmentsComplete { get; }
     }
 
     /// <summary>One profile account (COM-free data).</summary>
@@ -974,8 +984,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComRecipientInfo> recipients,
             string? conversationTopic = null,
             int? importance = null,
-            bool readReceiptRequested = false)
+            bool readReceiptRequested = false,
+            bool recipientsComplete = true)
         {
+            RecipientsComplete = recipientsComplete;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             StoreId = storeId;
@@ -1033,6 +1045,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>MailItem.ReadReceiptRequested.</summary>
         public bool ReadReceiptRequested { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
     }
 
     /// <summary>
@@ -1045,24 +1060,44 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComDraftBody
     {
-        private ComDraftBody(bool isHtml, string text, string html)
+        private ComDraftBody(bool isHtml, string text, string html, bool leavesText, AddIn.DraftWriteOptions options)
         {
             IsHtml = isHtml;
             Text = text;
             Html = html;
+            LeavesText = leavesText;
+            Options = options;
         }
 
         /// <summary>Plain-text body (line breaks preserved, everything escaped on the way in).</summary>
         public static ComDraftBody FromText(string text)
         {
-            return new ComDraftBody(false, text ?? string.Empty, string.Empty);
+            return new ComDraftBody(false, text ?? string.Empty, string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
 
         /// <summary>HTML body - the fragment MUST already have passed <c>HtmlFragmentNormalizer</c>.</summary>
         public static ComDraftBody FromHtml(string normalizedHtml)
         {
-            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty);
+            return new ComDraftBody(true, string.Empty, normalizedHtml ?? string.Empty, false, AddIn.DraftWriteOptions.KeepEverything);
         }
+
+        /// <summary>No new text: a revision that only takes out of the draft what <paramref name="options"/> names.</summary>
+        public static ComDraftBody NoText(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(false, string.Empty, string.Empty, true, options);
+        }
+
+        /// <summary>This body, taking out of the draft what <paramref name="options"/> names.</summary>
+        public ComDraftBody With(AddIn.DraftWriteOptions options)
+        {
+            return new ComDraftBody(IsHtml, Text, Html, LeavesText, options);
+        }
+
+        /// <summary>True when the draft's text stays as it is (<see cref="NoText"/>).</summary>
+        public bool LeavesText { get; }
+
+        /// <summary>What a revision may take out of the draft beside its text. A new draft holds nothing it could name.</summary>
+        public AddIn.DraftWriteOptions Options { get; }
 
         /// <summary>True when the body is HTML and must be inserted as markup, not as characters.</summary>
         public bool IsHtml { get; }
@@ -1442,8 +1477,16 @@ namespace OutlookAI.Core.Com
             string? resolvedAccountSmtp,
             IReadOnlyList<ComRecipientInfo> recipients,
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
-            string? bodyHtmlDigest = null)
+            string? bodyHtmlDigest = null,
+            bool recipientsComplete = true,
+            bool attachmentsComplete = true,
+            bool subjectRead = true,
+            bool textRead = true)
         {
+            RecipientsComplete = recipientsComplete;
+            AttachmentsComplete = attachmentsComplete;
+            SubjectRead = subjectRead;
+            TextRead = textRead;
             EntryId = entryId;
             StoreId = storeId;
             StoreDisplayName = storeDisplayName;
@@ -1496,6 +1539,49 @@ namespace OutlookAI.Core.Com
 
         /// <summary>To/Cc/Bcc recipients currently on the item.</summary>
         public IReadOnlyList<ComRecipientInfo> Recipients { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>The same for <see cref="Attachments"/>.</summary>
+        public bool AttachmentsComplete { get; }
+
+        /// <summary>Whether Outlook gave the subject; false is a refusal, not a mail without one.</summary>
+        public bool SubjectRead { get; }
+
+        /// <summary>The same for the text, as plain text and as HTML.</summary>
+        public bool TextRead { get; }
+
+        /// <summary>
+        /// What Outlook did not give of the draft, in words, or null when it gave it all. A draft with such a part
+        /// is neither shown for a yes nor sent: the mail would say something, carry a file or go to somebody that
+        /// nobody was shown.
+        /// </summary>
+        public string? UnreadPart()
+        {
+            List<string> parts = new List<string>();
+            if (!SubjectRead)
+            {
+                parts.Add("the subject");
+            }
+
+            if (!TextRead)
+            {
+                parts.Add("the text");
+            }
+
+            if (!RecipientsComplete)
+            {
+                parts.Add("all the recipients");
+            }
+
+            if (!AttachmentsComplete)
+            {
+                parts.Add("all the attachments");
+            }
+
+            return parts.Count == 0 ? null : string.Join(" and ", parts);
+        }
     }
 
     /// <summary>
@@ -1995,9 +2081,11 @@ namespace OutlookAI.Core.Com
             string? signatureOverrideError,
             bool? conversationTopicPreserved,
             int inlineImagesDropped = 0,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            AddIn.DraftWriteReport? objects = null)
         {
             SignatureOutcome = signatureOutcome;
+            Objects = objects;
             InlineImagesDropped = inlineImagesDropped;
             Draft = draft;
             ChangedFields = changedFields;
@@ -2017,10 +2105,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements the stored body LOST across this revision
-        /// (D47). Non-zero only for a draft whose inline image was still a
-        /// <c>file:///</c> LINK rather than an embedded <c>cid:</c> resource - Word cannot
-        /// re-serialize such a link and replaces it with a placeholder shape. Never
-        /// silent: the outcome reports it and names the remedy.
+        /// (D47), as a net count over the whole body. The usual cause is an inline image
+        /// that was still a <c>file:///</c> LINK rather than an embedded <c>cid:</c>
+        /// resource - Word cannot re-serialize such a link and replaces it with a
+        /// placeholder shape. Never silent: the outcome reports it and says what helps.
         /// </summary>
         public int InlineImagesDropped { get; }
 
@@ -2069,6 +2157,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Which signature the revision put in or took out, and why (null when the signature was left alone).</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }
+
+        /// <summary>What became of the draft's pictures, tables and other objects; null when neither text nor objects were asked for.</summary>
+        public AddIn.DraftWriteReport? Objects { get; }
 
         /// <summary>Only set when the subject was replaced: whether threading survived it (A3).</summary>
         public bool? ConversationTopicPreserved { get; }

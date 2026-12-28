@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,7 +11,7 @@ namespace OutlookAI.Core.AddIn
     /// before it and what the person changed since. Pure.
     /// <para>
     /// A request for a new draft starts over, so no call for it is given what stood in the draft when the button was
-    /// pressed (question 262): the first gets an empty draft, a later one only what was typed after that.
+    /// pressed (question 262): the first gets an empty draft, a later one only what was put in after that.
     /// </para>
     /// </summary>
     public sealed class DraftRound
@@ -20,10 +19,14 @@ namespace OutlookAI.Core.AddIn
         private static readonly IReadOnlyList<DraftChange> None = new DraftChange[0];
 
         private readonly DraftVersion _atPress;
+        private readonly bool _selectionChanged;
 
-        private DraftRound(DraftVersion atPress, DraftVersion draft, bool startsOver, string? previousAnswer, IReadOnlyList<DraftChange> changes)
+        private DraftRound(
+            DraftVersion atPress, DraftVersion draft, bool startsOver, string? previousAnswer, IReadOnlyList<DraftChange> changes,
+            bool selectionChanged)
         {
             _atPress = atPress;
+            _selectionChanged = selectionChanged;
             Draft = draft;
             StartsOver = startsOver;
             PreviousAnswer = previousAnswer;
@@ -47,7 +50,7 @@ namespace OutlookAI.Core.AddIn
         /// <param name="startsOver">Whether the request is for a new draft.</param>
         public static DraftRound First(DraftVersion draft, bool startsOver)
         {
-            return new DraftRound(draft, startsOver ? draft.WithText("") : draft, startsOver, null, None);
+            return new DraftRound(draft, startsOver ? draft.WithText("") : draft, startsOver, null, None, selectionChanged: false);
         }
 
         /// <summary>
@@ -61,7 +64,9 @@ namespace OutlookAI.Core.AddIn
             DraftVersion given = StartsOver ? now.WithText(DraftChange.Typed(_atPress.Text, now.Text)) : now;
             return Draft.StillStandsIn(given)
                 ? null
-                : new DraftRound(_atPress, given, StartsOver, answer, DraftChange.Between(Draft, given));
+                : new DraftRound(
+                    _atPress, given, StartsOver, answer, DraftChange.Between(Draft, given),
+                    selectionChanged: DraftChange.ReadsOtherwise(Draft.Selected ?? "", given.Selected ?? ""));
         }
 
         /// <summary>
@@ -70,17 +75,20 @@ namespace OutlookAI.Core.AddIn
         /// True when an answer went in.
         /// <para>
         /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing can
-        /// be typed between the two. An exception from any part ends it with the draft as the person has it.
+        /// be typed between the two, and it waits while Outlook asks something about the mail
+        /// (<see cref="WhenOutlookIsFree"/>). An exception from any part ends it with the draft as the person has it.
         /// </para>
         /// </summary>
         /// <param name="first">The first call.</param>
         /// <param name="ask">Makes one call and returns its answer.</param>
         /// <param name="onOutlooksThread">Runs its argument there and waits for it; may not run it when the pane has gone.</param>
+        /// <param name="isFree">Whether Outlook asks nothing about the mail at this moment.</param>
+        /// <param name="waits">Tells the person that the answer waits for that.</param>
         /// <param name="read">Reads the draft as it stands.</param>
         /// <param name="put">Puts the answer of a call in the draft; false, having said why, when it did not go in.</param>
         /// <param name="stop">The person's Stop, which holds for every call and for the moment between two.</param>
         public static async Task<bool> RunAsync(
-            DraftRound first, Func<DraftRound, Task<string>> ask, Action<Action> onOutlooksThread,
+            DraftRound first, Func<DraftRound, Task<string>> ask, Action<Action> onOutlooksThread, Func<bool> isFree, Action waits,
             Func<DraftVersion> read, Func<DraftRound, string, bool> put, CancellationToken stop)
         {
             DraftRound round = first;
@@ -90,24 +98,14 @@ namespace OutlookAI.Core.AddIn
 
                 DraftRound? next = null;
                 bool went = false;
-                ExceptionDispatchInfo? failed = null;
-                onOutlooksThread(() =>
-                {
-                    try
+                await WhenOutlookIsFree.RunAsync(
+                    onOutlooksThread, isFree, waits,
+                    () =>
                     {
-                        if (stop.IsCancellationRequested)
-                            throw new OperationCanceledException(ClaudeProgressText.Stopped);
                         next = round.After(answer, ReadAgain(read));
                         went = next == null && put(round, answer);
-                    }
-                    catch (Exception ex)
-                    {
-                        // Carried over by hand: the way back from Outlook's thread drops some exceptions.
-                        failed = ExceptionDispatchInfo.Capture(ex);
-                    }
-                });
-
-                failed?.Throw();
+                    },
+                    stop);
                 if (next == null)
                     return went;
                 round = next;
@@ -185,21 +183,10 @@ namespace OutlookAI.Core.AddIn
                     "Adapt your previous answer to the draft as it stands now: keep what is still right in it, and take the user's changes "
                     + "into account where they fit this action. What the user typed or took out is their own decision and stays that way, "
                     + "unless the action clearly asks otherwise.";
-                return SelectionStillReadsThatWay()
-                    ? adapt
-                    : adapt + " The user has also changed the text they had selected; the action is about what it has become.";
+                return _selectionChanged
+                    ? adapt + " The user has also changed the text they had selected; the action is about what it has become."
+                    : adapt;
             }
-        }
-
-        private bool SelectionStillReadsThatWay()
-        {
-            string selected = OneWayOfEnding(Draft.Selected ?? "").Trim();
-            return OneWayOfEnding(Draft.Text).Contains(selected);
-        }
-
-        private static string OneWayOfEnding(string text)
-        {
-            return string.Join("\n", DraftChange.SplitLines(text));
         }
     }
 }

@@ -95,9 +95,7 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class SignatureRtf
     {
-        private static readonly Regex PictureToken = new Regex(
-            @"\[\[picture:(?<n>\d+)(?:[^\]]*)\]\]",
-            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        private static readonly Regex PictureToken = ObjectTokens.For(ObjectTokens.PictureWord);
 
         private static readonly Regex PictureFileToken = new Regex(
             @"\[\[picture-file:(?<file>[^\]\|]+?)(?:\|(?<w>\d+)x(?<h>\d+))?\]\]",
@@ -194,7 +192,7 @@ namespace OutlookAI.Core.AddIn
             foreach (RtfPicture picture in pictures)
             {
                 result.Append(rtf, at, picture.Start - at);
-                result.Append("[[picture:").Append(picture.Number.ToString(CultureInfo.InvariantCulture)).Append("]]");
+                result.Append(ObjectTokens.Write(DraftObjectKind.Picture, picture.Number));
                 at = picture.Start + picture.Length;
             }
 
@@ -451,7 +449,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string EscapeText(string text, Encoding? ansi = null)
         {
-            Encoding codePage = StrictSingleByte(ansi ?? Encoding.GetEncoding(1252));
+            Encoding codePage = SignatureText.StrictCodePage(ansi?.CodePage ?? 1252);
             StringBuilder rtf = new StringBuilder(text.Length + 16);
             string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
             for (int i = 0; i < normalized.Length; i++)
@@ -497,7 +495,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string EscapeNonAscii(string rtf)
         {
-            Encoding codePage = StrictSingleByte(DocumentEncoding(rtf));
+            Encoding codePage = SignatureText.StrictCodePage(DocumentEncoding(rtf).CodePage);
             StringBuilder result = new StringBuilder(rtf.Length + 64);
             int i = 0;
             while (i < rtf.Length)
@@ -841,7 +839,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>A regex matching <paramref name="find"/> as RTF source would spell it.</summary>
         private static string FindPattern(string find, Encoding ansi)
         {
-            Encoding strict = StrictSingleByte(ansi);
+            Encoding strict = SignatureText.StrictCodePage(ansi.CodePage);
             StringBuilder pattern = new StringBuilder(find.Length * 8);
             for (int i = 0; i < find.Length; i++)
             {
@@ -897,22 +895,14 @@ namespace OutlookAI.Core.AddIn
             {
                 try
                 {
-                    _ = SignatureText.AnsiCodePage; // registers the code-page provider on .NET
-                    return Encoding.GetEncoding(codePage);
+                    return SignatureText.CodePage(codePage);
                 }
                 catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
                 {
                 }
             }
 
-            _ = SignatureText.AnsiCodePage;
-            return Encoding.GetEncoding(1252);
-        }
-
-        private static Encoding StrictSingleByte(Encoding encoding)
-        {
-            _ = SignatureText.AnsiCodePage;
-            return Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            return SignatureText.CodePage(1252);
         }
 
         private static bool TryEncodeByte(Encoding strict, char ch, out byte value)

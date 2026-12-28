@@ -17,14 +17,24 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string SmtpAddressProperty = "http://schemas.microsoft.com/mapi/proptag/0x39FE001F";
 
+        /// <summary>The recipients of <paramref name="item"/> as <see cref="Read(object, out bool)"/> gives them, for a caller that only shows them.</summary>
+        public static List<ComRecipientInfo> Read(object item) => Read(item, out _);
+
         /// <summary>
-        /// Every recipient of <paramref name="item"/>, in Outlook's order. A recipient whose type cannot be
-        /// read counts as "to"; one whose SMTP address cannot be read keeps its <c>Address</c>; and a COM
-        /// failure ends the list where it happened, with what was read so far. Every reference is released.
+        /// The recipients of <paramref name="item"/>, in Outlook's order, and whether they are all of them. A
+        /// recipient whose type cannot be read counts as "to"; one whose SMTP address cannot be read keeps its
+        /// <c>Address</c>; one Outlook refuses is left out, and the rest are still read. Every reference is released.
         /// </summary>
-        public static List<ComRecipientInfo> Read(object item)
+        /// <param name="item">The mail item.</param>
+        /// <param name="complete">
+        /// Whether Outlook gave its count and, for each one it counted, a name or an address. An item that is
+        /// no mail and has no recipients list at all, a contact or a delivery report, is complete with none.
+        /// </param>
+        public static List<ComRecipientInfo> Read(object item, out bool complete)
         {
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
+            int unread = 0;
+            complete = false;
             object? recipientsObject = null;
             try
             {
@@ -51,15 +61,26 @@ namespace OutlookAI.Core.AddIn
                         string? name = TryGetString(() => (string?)r.Name);
                         string? address = TryGetSmtpAddress(recipient!) ?? TryGetString(() => (string?)r.Address);
                         recipients.Add(new ComRecipientInfo(kind, name, address));
+                        if (name == null && address == null)
+                        {
+                            unread++;
+                        }
+                    }
+                    catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+                    {
+                        unread++;
                     }
                     finally
                     {
                         ComObjects.Release(recipient);
                     }
                 }
+
+                complete = unread == 0;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
+                complete = recipientsObject == null && IsNoMail(item);
             }
             finally
             {
@@ -67,6 +88,22 @@ namespace OutlookAI.Core.AddIn
             }
 
             return recipients;
+        }
+
+        /// <summary>
+        /// Whether Outlook says that <paramref name="item"/> is something else than a mail (<c>OlObjectClass</c> 43),
+        /// so that a list it will not give may be one it does not have. False when Outlook does not say.
+        /// </summary>
+        internal static bool IsNoMail(object item)
+        {
+            try
+            {
+                return (int)((dynamic)item).Class != 43;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
         }
 
         private static string? TryGetSmtpAddress(object recipient)

@@ -100,6 +100,19 @@ namespace OutlookAI.Core.AddIn
             return new DecodedSignatureText(Latin1.GetString(bytes), Latin1.WebName, Latin1.CodePage, false, bytes.Length);
         }
 
+        /// <summary>
+        /// A code page by its number. The one way in for all of Core and the server, with
+        /// <see cref="StrictCodePage"/>: .NET knows the Windows code pages only once this class has
+        /// registered them, so a caller that asks <see cref="Encoding"/> itself is refused when it is the
+        /// first to need one in its process - as <c>manage_signature</c>'s create was.
+        /// <c>T1/SignatureCodePageTests</c> fails on a second way in.
+        /// </summary>
+        internal static Encoding CodePage(int codePage) => Encoding.GetEncoding(codePage);
+
+        /// <summary><see cref="CodePage"/>, throwing on a character or a byte the code page does not hold.</summary>
+        internal static Encoding StrictCodePage(int codePage) =>
+            Encoding.GetEncoding(codePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
         /// <summary>ISO-8859-1: the byte-for-byte mapping the RTF rendition is read and written through.</summary>
         public static Encoding Latin1 => Encoding.GetEncoding(28591);
 
@@ -237,10 +250,7 @@ namespace OutlookAI.Core.AddIn
                     return new UTF8Encoding(false).GetBytes(text);
                 }
 
-                Encoding ansi = Encoding.GetEncoding(
-                    previous.CodePage == 20127 ? AnsiCodePage : previous.CodePage,
-                    EncoderFallback.ExceptionFallback,
-                    DecoderFallback.ExceptionFallback);
+                Encoding ansi = StrictCodePage(previous.CodePage == 20127 ? AnsiCodePage : previous.CodePage);
                 try
                 {
                     return ansi.GetBytes(text);
@@ -397,7 +407,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static byte[] EncodeWithReferences(string html, Encoding declared)
         {
-            Encoding strict = Encoding.GetEncoding(declared.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            Encoding strict = StrictCodePage(declared.CodePage);
             try
             {
                 return strict.GetBytes(html);

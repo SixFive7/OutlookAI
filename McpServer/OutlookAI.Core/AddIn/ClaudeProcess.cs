@@ -57,7 +57,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What Claude Code said about using another model, or null.</summary>
         public string? ModelNotice { get; }
 
-        /// <summary>What Claude Code wrote to stderr.</summary>
+        /// <summary>What Claude Code wrote to stderr, the first <see cref="ClaudeRunning.ErrorKept"/> characters of it.</summary>
         public string Error { get; }
 
         /// <summary>What kind of trouble left it without an answer.</summary>
@@ -111,16 +111,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether <paramref name="path"/> is one that may be started: a full path to a file named claude.exe.</summary>
         public static bool MayStart(string path)
         {
-            if (!RegisterAiTool.IsFullPath(path))
-                return false;
-            try
-            {
-                return string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase);
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
+            return RegisterAiTool.IsProgram(path, FileName);
         }
 
         /// <summary>

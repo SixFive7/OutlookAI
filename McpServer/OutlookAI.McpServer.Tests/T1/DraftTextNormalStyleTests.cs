@@ -18,17 +18,20 @@ public sealed class DraftTextNormalStyleTests
     [Fact]
     public void TextWrittenAboveASignature_TakesTheNormalStyle_OnceTheSignaturesMarkerIsBack()
     {
-        string body = MemberCode("private static (bool Inserted, string? Error) WriteDraftRegion(");
-        int restored = body.IndexOf("restoredMark = bm.Add(boundary, restoreRange);", StringComparison.Ordinal);
-        int styled = body.IndexOf("GiveTheWrittenTextTheNormalStyle(document, writtenEnd);", StringComparison.Ordinal);
-        int done = body.IndexOf("return (true, null);", StringComparison.Ordinal);
-        Assert.True(restored > 0, "WriteDraftRegion no longer puts the signature's marker back where this test expects it");
+        // One member writes into the draft, and the other runs it as one undo step and only then reports success.
+        string body = MemberCode("private static DraftWriteReport WriteLookedInto(");
+        string caller = MemberCode("private static (bool Inserted, string? Error) WriteDraftRegion(");
+        int restored = body.IndexOf("restoredMark = bm.Add(boundary.Marker, restoreRange);", StringComparison.Ordinal);
+        int styled = body.IndexOf("GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);", StringComparison.Ordinal);
+        int written = caller.IndexOf("written = WriteLookedInto(", StringComparison.Ordinal);
+        int done = caller.IndexOf("(true, null)", StringComparison.Ordinal);
+        Assert.True(restored > 0, "WriteLookedInto no longer puts the signature's marker back where this test expects it");
         Assert.True(styled > restored, "the text must take the Normal style after the signature's marker is back over the signature");
-        Assert.True(done > styled, "the Normal style must be given before the write reports success");
+        Assert.True(written > 0 && done > written, "the Normal style must be given before the write reports success");
 
         // Text only - an HTML body keeps the styles Word's converter gave its headings, lists and tables - and only
         // above a signature: with no signature the text already is in the paragraph typed text would be in.
-        int guard = body.LastIndexOf("if (html == null && boundary == SignatureBookmark)", styled, StringComparison.Ordinal);
+        int guard = body.LastIndexOf("if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)", styled, StringComparison.Ordinal);
         Assert.True(guard > restored, "the Normal style must be given to a text body written above a signature, and only to that");
     }
 

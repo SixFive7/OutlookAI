@@ -487,7 +487,7 @@ namespace OutlookAI.Services
                     // heading onto a second line.
                     string label = turn.Label == null ? string.Empty : turn.Label.Trim();
                     if (!string.IsNullOrEmpty(turn.SelectedText))
-                        label += " (applied to selection)";
+                        label += " (only for the part of the draft that was selected then)";
                     sb.AppendLine($"### Turn {i + 1} - {label}");
                     sb.AppendLine("Result:");
                     Fence(sb, turn.Result);
@@ -508,6 +508,11 @@ namespace OutlookAI.Services
                     sb.AppendLine(DraftRound.TypedIntoANewEmail);
                 Fence(sb, draftText);
             }
+
+            // How its format is written, and what the markers in it stand for when it has any. Not one of the
+            // editable sections: it is what the pane reads the answer by.
+            sb.AppendLine();
+            sb.AppendLine(DraftAnswer.Rules(draftText, selectedText));
             sb.AppendLine();
 
             // Signature context
@@ -545,9 +550,11 @@ namespace OutlookAI.Services
             // Selection constraint
             if (!string.IsNullOrWhiteSpace(selectedText))
             {
-                sb.AppendLine("The user has selected the following text in the draft. Modify ONLY that portion - keep all other text exactly as-is:");
+                sb.AppendLine("The user selected this part of the draft. Your answer takes its place, and nothing else in the draft changes:");
                 Fence(sb, selectedText);
                 sb.AppendLine();
+                sb.AppendLine("Write only the new text for that part. Do not repeat the text before or after it.");
+                return sb.ToString();
             }
 
             sb.AppendLine("Write the updated draft text only.");

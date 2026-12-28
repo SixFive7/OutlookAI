@@ -24,6 +24,11 @@ public sealed class DraftRoundTests
         public bool Gone;
         public bool TakesAnswers = true;
         public Exception? ReadFails;
+
+        /// <summary>How many looks from now on find a question of Outlook's over the mail, and what the person does at each.</summary>
+        public int QuestionStandsFor;
+        public Action? DuringTheQuestion;
+        public int ToldToWait;
         public readonly CancellationTokenSource Stop = new CancellationTokenSource();
         public readonly List<DraftRound> Calls = new List<DraftRound>();
         public readonly List<string> Put = new List<string>();
@@ -74,6 +79,19 @@ public sealed class DraftRoundTests
                         _onOutlooksThread = false;
                     }
                 },
+                isFree: () =>
+                {
+                    Assert.True(_onOutlooksThread, "the look at Outlook's window is in one go with what follows it");
+                    if (QuestionStandsFor == 0)
+                    {
+                        return true;
+                    }
+
+                    QuestionStandsFor--;
+                    DuringTheQuestion?.Invoke();
+                    return false;
+                },
+                waits: () => ToldToWait++,
                 Read,
                 put: (round, answer) =>
                 {
@@ -121,6 +139,55 @@ public sealed class DraftRoundTests
         Assert.Equal("", WhatChanged(only));
         Assert.Equal("", only.Request);
         Assert.Equal("answer 1", pane.Text);
+    }
+
+    /// <summary>
+    /// The person presses Send while the AI works, and Outlook asks whether the mail may go without a subject. The answer
+    /// waits until that is over: it is read and written only then, and what was typed meanwhile counts.
+    /// </summary>
+    [Fact]
+    public async Task WhileOutlookAsksSomethingAboutTheMail_NothingIsReadOrPut_AndThePersonIsToldOnce()
+    {
+        var pane = new Pane { QuestionStandsFor = 2 };
+
+        Assert.True(await pane.Run(startsOver: false, Pane.Answer("answer 1")));
+
+        Assert.Equal(1, pane.ToldToWait);
+        Assert.Equal(new[] { "", "", "read put" }, pane.OnOutlooksThread);
+        Assert.Equal("answer 1", pane.Text);
+
+        var typed = new Pane { QuestionStandsFor = 1 };
+        typed.DuringTheQuestion = () => typed.Text += "\rP.S.";
+        Assert.True(await typed.Run(startsOver: false, Pane.Answer("answer 1"), Pane.Answer("answer 2")));
+        Assert.Equal(new[] { "answer 2" }, typed.Put);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopOrAMailThatIsSentWhileOutlookAsks_KeepsTheAnswerOut(bool sent)
+    {
+        var pane = new Pane { QuestionStandsFor = int.MaxValue };
+        pane.DuringTheQuestion = () =>
+        {
+            pane.Gone = sent;
+            if (!sent)
+            {
+                pane.Stop.Cancel();
+            }
+        };
+
+        Task<bool> run = pane.Run(startsOver: false, Pane.Answer("answer 1"));
+        if (sent)
+        {
+            Assert.False(await run);
+        }
+        else
+        {
+            Assert.Equal(ClaudeProgressText.Stopped, (await Assert.ThrowsAsync<OperationCanceledException>(() => run)).Message);
+        }
+
+        Assert.Equal(Press, pane.Text);
     }
 
     [Fact]
@@ -369,6 +436,11 @@ public sealed class DraftRoundTests
     [InlineData("Old one here.\rOld two here.", "Old one X here.\rOld two Y here.", "X\nY")]
     [InlineData("Old one.\rOld two.", "Old two.", "")]
     [InlineData("Old one.\rOld two.", "Old one.\r\nOld two.", "")]
+    [InlineData("[[picture:1 9x9]]\rOld.", "[[picture:1 90x90]]\r[[picture:2 9x9]]\rOld.", "[[picture:1 90x90]]")]
+    [InlineData("See [[picture:1 9x9]] here.", "See [[picture:1 90x90]][[picture:2 9x9]] here.", "[[picture:1 90x90]]")]
+    [InlineData("[[picture:1 9x9]]\r[[picture:2 90x90]]", "[[picture:1 90x90]]", "")]
+    [InlineData("[[table:1 holding: a b | c]]", "[[table:1 holding: a new b | c]]", "[[table:1 holding: a new b | c]]")]
+    [InlineData("Old.", "Old.[[picture:1 9x9]]", "[[picture:1 9x9]]")]
     public void WhatWasTyped_IsToldFromWhatStoodThere(string before, string now, string typed)
     {
         Assert.Equal(typed, DraftChange.Typed(before, now));
@@ -403,16 +475,27 @@ public sealed class DraftRoundTests
     }
 
     [Theory]
-    [InlineData("at three", false)]
-    [InlineData("Dear Anna,\r\nat", false)]
-    [InlineData("at two", true)]
-    [InlineData(null, false)]
-    public void ALaterCall_IsToldWhenTheSelectedTextIsNoLongerInTheDraft(string? selected, bool told)
+    [InlineData("at two.", "at three.", true)]
+    [InlineData("Dear Anna,", "Dear Anna,", false)]
+    [InlineData("[[picture:1 9x9]]\rat", "[[picture:2 9x9]]\r\nat", false)]
+    [InlineData(null, null, false)]
+    public void ALaterCall_IsToldWhenTheSelectedTextChangedToo(string? selected, string? now, bool told)
     {
         DraftRound first = DraftRound.First(new DraftVersion("Dear Anna,\rat two.", "", "", selected), startsOver: false);
-        DraftRound? next = first.After("answer 1", new DraftVersion("Dear Anna,\rat three.", "", "", selected));
+        DraftRound? next = first.After("answer 1", new DraftVersion("Dear Anna,\rat three.", "", "", now));
 
         Assert.NotNull(next);
         Assert.Equal(told, next.Request.Contains("the text they had selected", StringComparison.Ordinal));
+    }
+
+    /// <summary>A picture put in above another gives that one a new number, which is nothing anybody did to it.</summary>
+    [Fact]
+    public void APictureThatCameIn_IsTheOnlyChange()
+    {
+        DraftRound first = DraftRound.First(new DraftVersion("[[picture:1 9x9]]\rat two.", "", ""), startsOver: false);
+        DraftRound? next = first.After("answer 1", new DraftVersion("[[picture:1 90x90]]\r[[picture:2 9x9]]\rat two.", "", ""));
+
+        DraftChange change = Assert.Single(next!.Changes);
+        Assert.Equal(("", "[[picture:1 90x90]]"), (change.Was, change.Now));
     }
 }

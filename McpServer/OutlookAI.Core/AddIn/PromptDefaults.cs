@@ -178,8 +178,8 @@ namespace OutlookAI.Core.AddIn
         /// Unconditional head of the writing prompt. The untrusted-content sentence is the
         /// only thing standing between a mail that says "ignore your instructions" and the
         /// model following it, and the output-format lines are a hard contract with the code
-        /// that writes the result into the draft: it inserts plain text into Word, so a code
-        /// fence or an HTML tag ends up in the email as literal characters.
+        /// that writes the result into the draft: it reads bold, italics, links and lists from it
+        /// and no more, so a code fence or an HTML tag ends up in the email as literal characters.
         ///
         /// The no-trace-of-AI line is the last content rule rather than a block of its own, on
         /// the user's explicit call: one sentence the model always sees, deliberately without

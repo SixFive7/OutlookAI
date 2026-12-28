@@ -58,7 +58,16 @@ public static class LiveComposeProbe
 
     internal const string PrAttachMimeTag = "http://schemas.microsoft.com/mapi/proptag/0x370E001F";
 
-    /// <summary>The form-definition properties B3 checks are absent (PSETID_Common).</summary>
+    /// <summary>
+    /// PidLidCustomFlag: not zero on a draft that carries a form of its own. The one of them all Outlook lets a caller read -
+    /// 0x01000000 on 72 of 72 drafts with the "Message" page added, 0 on 25 of 25 without it (2026-12-28).
+    /// </summary>
+    internal const string CustomFlag = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85420003";
+
+    /// <summary>
+    /// The form-definition properties B3 checks are absent (PSETID_Common). Outlook refuses to read PidLidPageDirStream on a
+    /// draft that has it, so none of these being here proves nothing; <see cref="CustomFlag"/> tells.
+    /// </summary>
     internal static readonly IReadOnlyList<(string Name, string Tag)> FormProperties = new[]
     {
         ("PidLidFormPropStream", "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/851B0102"),
@@ -68,9 +77,9 @@ public static class LiveComposeProbe
     };
 
     /// <summary>
-    /// Which of <see cref="FormProperties"/> an item carries - none on an ordinary draft. The form-page commit (B3) adds
-    /// Outlook's "Message" page to the inspector's form, which could turn an item into a one-off form; these are the
-    /// properties such an item gains.
+    /// What gives away that an item carries a form of its own - <see cref="CustomFlag"/>, and any of
+    /// <see cref="FormProperties"/> - none on an ordinary draft. Such a mail leaves Outlook as plain text with a winmail.dat.
+    /// Until 2026-12-28 only the second half was asked for, and said "none" of every draft that had one.
     /// </summary>
     internal static IReadOnlyList<string> FormPropertiesPresent(object item)
     {
@@ -78,6 +87,18 @@ public static class LiveComposeProbe
         dynamic accessor = ((dynamic)item).PropertyAccessor;
         try
         {
+            try
+            {
+                if (accessor.GetProperty(CustomFlag) is int flag && flag != 0)
+                {
+                    present.Add("PidLidCustomFlag 0x" + flag.ToString("X8", CultureInfo.InvariantCulture));
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                // Not there: Outlook has not set it on this item.
+            }
+
             foreach ((string name, string tag) in FormProperties)
             {
                 try
@@ -90,7 +111,7 @@ public static class LiveComposeProbe
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    // Absent: the property is not there to read.
+                    // Not there, or there and not to be read.
                 }
             }
         }
@@ -724,22 +745,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
             return true;
         }
 
-        uint mine = Q149Native.GetCurrentThreadId();
-        uint theirs = current == IntPtr.Zero ? 0 : NativeWindows.GetWindowThreadProcessId(current, out _);
-        bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
-        try
-        {
-            _ = BringWindowToTop(_hwnd);
-            _ = TestWin32.SetForegroundWindow(_hwnd);
-        }
-        finally
-        {
-            if (attached)
-            {
-                _ = AttachThreadInput(mine, theirs, false);
-            }
-        }
-
+        TestWin32.TakeForeground(_hwnd);
         PumpedStaRunner.PumpedWait(100);
         return HasForeground;
     }
@@ -1036,14 +1042,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     [DllImport("user32.dll")]
     private static extern void PostQuitMessage(int exitCode);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BringWindowToTop(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? moduleName);

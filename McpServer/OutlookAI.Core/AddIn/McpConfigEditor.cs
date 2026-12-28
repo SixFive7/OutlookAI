@@ -16,7 +16,7 @@ namespace OutlookAI.Core.AddIn
     /// Two files, one shape:
     ///  - Claude Code's user configuration, <c>~/.claude.json</c> or its <c>.config.json</c> —
     ///    every project of this user. Only READ here since 2026-12-15, by <c>outlook_health</c>:
-    ///    RegisterAI writes OutlookAI's entry, through Claude Code's own command line (Q250, Q252);
+    ///    RegisterAI brings about OutlookAI's entry, with Claude Code's own command (Q250, Q252);
     ///  - a project's <c>.mcp.json</c> — committed to source control, and approved once
     ///    per project by Claude Code before it is used; the settings dialog's button writes it.
     /// Both carry a top-level <c>mcpServers</c> object, and the project file is spliced by the
@@ -144,8 +144,7 @@ namespace OutlookAI.Core.AddIn
         /// place its path is built. Claude Code keeps its user configuration in <c>.config.json</c>
         /// inside its configuration folder when that file exists, and otherwise in <c>.claude.json</c> -
         /// inside <c>CLAUDE_CONFIG_DIR</c> when that is set, beside the profile when it is not. That is
-        /// RegisterAI's rule (its <c>ClientRules.ConfigFile</c>, read from Claude Code's own code at
-        /// 2.1.278), and since 2026-12-15 RegisterAI writes the entry, so health reads the file it writes:
+        /// RegisterAI's rule, read from Claude Code's own code at 2.1.278, and since 2026-12-15 RegisterAI writes the entry, so health reads the file it writes:
         /// measured that day, with <c>.config.json</c> there, Claude Code put the entry in it and left
         /// <c>.claude.json</c> without one. It touches no file but to ask whether <c>.config.json</c> is there.
         /// </summary>
@@ -299,8 +298,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The splice <see cref="TryBuildProjectConfig"/> makes. Until 2026-12-15 the add-in's user-scope
-        /// builder for <c>~/.claude.json</c> shared it; RegisterAI writes that entry now, through Claude Code's
-        /// own command line (Q250, Q252).
+        /// builder for <c>~/.claude.json</c> shared it; RegisterAI brings that entry about now, with Claude
+        /// Code's own command (Q250, Q252).
         /// </summary>
         private static bool TryBuildConfigWithServer(
             string raw, bool fileExists, string command,

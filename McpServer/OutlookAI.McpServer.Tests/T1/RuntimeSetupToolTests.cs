@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Globalization;
+
+using OutlookAI.Core.AddIn;
+using OutlookAI.McpServer.Tests.T2;
+using OutlookAI.RuntimeSetup;
+
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// The add-in's run of the helper that sets up the mail server's .NET runtime, where setup could not (the release
+/// review, 2026-12-28), with a program compiled here in the helper's place and under its name: what may be started, how,
+/// and what a person reads of its answer. When it runs is <see cref="McpClientReconcilerTests"/>'.
+/// </summary>
+public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.StandIn>
+{
+    /// <summary>A program under the helper's name that notes how it was started, waits, and exits, as the files beside it say.</summary>
+    public sealed class StandIn : IDisposable
+    {
+        private const string Source = """
+            using System;
+            using System.IO;
+            using System.Threading;
+            class Program
+            {
+                static int Main(string[] args)
+                {
+                    string own = AppDomain.CurrentDomain.BaseDirectory;
+                    File.WriteAllText(Path.Combine(own, "started.txt"), args.Length + "|" + Environment.CurrentDirectory);
+                    string[] orders = File.ReadAllText(Path.Combine(own, "orders.txt")).Split(' ');
+                    Thread.Sleep(int.Parse(orders[1]));
+                    return int.Parse(orders[0]);
+                }
+            }
+            """;
+
+        public StandIn()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Executable)!);
+            string source = Path.Combine(InstallDir, "standin.cs");
+            File.WriteAllText(source, Source);
+            ClaudeCliStandIn.Compile(source, Executable);
+        }
+
+        public string InstallDir { get; } = Path.Combine(Path.GetTempPath(), "OutlookAI-RuntimeSetupToolTests-" + Guid.NewGuid().ToString("N"));
+
+        public string Executable => RuntimeSetupTool.PathUnder(InstallDir);
+
+        public string Started => Path.Combine(Path.GetDirectoryName(Executable)!, "started.txt");
+
+        public void Order(int exitCode, int milliseconds = 0)
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(Executable)!, "orders.txt"), exitCode.ToString(CultureInfo.InvariantCulture) + " " + milliseconds.ToString(CultureInfo.InvariantCulture));
+            File.Delete(Started);
+        }
+
+        public void Dispose() => ScratchFiles.TryDeleteTree(InstallDir);
+    }
+
+    private readonly StandIn _standIn;
+
+    public RuntimeSetupToolTests(StandIn standIn) => _standIn = standIn;
+
+    [Fact]
+    public void TheHelperOfTheInstallRunsWithoutArguments_InItsOwnFolder()
+    {
+        _standIn.Order(0);
+
+        Assert.Null(RuntimeSetupTool.Run(_standIn.Executable, TimeSpan.FromMinutes(1)));
+
+        Assert.Equal(Path.Combine(_standIn.InstallDir, "RuntimeSetup", "OutlookAI.RuntimeSetup.exe"), _standIn.Executable);
+        Assert.Equal("0|" + Path.GetDirectoryName(_standIn.Executable), File.ReadAllText(_standIn.Started), ignoreCase: true);
+    }
+
+    [Theory]
+    [InlineData(PrivateRuntime.ExitCode.DownloadFailed, "could not download it")]
+    [InlineData(PrivateRuntime.ExitCode.PackageRejected, "another file than the one Microsoft publishes")]
+    [InlineData(PrivateRuntime.ExitCode.UnpackFailed, "could not unpack it")]
+    [InlineData(PrivateRuntime.ExitCode.SwapFailed, "could not put it in place")]
+    [InlineData(PrivateRuntime.ExitCode.Failed, "(code 14)")]
+    [InlineData(PrivateRuntime.ExitCode.BadArguments, "(code 2)")]
+    public void EachFailureOfTheHelpersIsOneSentence(PrivateRuntime.ExitCode code, string said)
+    {
+        _standIn.Order((int)code);
+
+        string? sentence = RuntimeSetupTool.Run(_standIn.Executable, TimeSpan.FromMinutes(1));
+
+        Assert.Contains(said, sentence, StringComparison.Ordinal);
+        Assert.EndsWith(".", sentence, StringComparison.Ordinal);
+        Assert.Contains(sentence + " OutlookAI fetches it", ServerDotnetRuntime.MissingText(sentence), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARunThatDoesNotEndIsLetBe()
+    {
+        _standIn.Order(0, milliseconds: 8000);
+        Stopwatch clock = Stopwatch.StartNew();
+
+        string? sentence = RuntimeSetupTool.Run(_standIn.Executable, TimeSpan.FromSeconds(1));
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6), "it waited " + clock.Elapsed);
+        Assert.StartsWith("The last try was not done within", sentence, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoOtherProgramIsStarted_AndAMissingOneIsSaid()
+    {
+        string other = Path.Combine(_standIn.InstallDir, "other.exe");
+        File.Copy(_standIn.Executable, other, overwrite: true);
+
+        Assert.False(RuntimeSetupTool.MayStart(other));
+        Assert.False(RuntimeSetupTool.MayStart(RuntimeSetupTool.FileName));
+        Assert.False(RuntimeSetupTool.MayStart(Path.Combine("RuntimeSetup", RuntimeSetupTool.FileName)));
+        Assert.True(RuntimeSetupTool.MayStart(_standIn.Executable));
+        foreach (string refused in new[] { other, RuntimeSetupTool.PathUnder(Path.Combine(_standIn.InstallDir, "nowhere")) })
+            Assert.Equal("The program that fetches it is missing from OutlookAI's own folder.", RuntimeSetupTool.Run(refused, TimeSpan.FromMinutes(1)));
+    }
+
+    /// <summary>Setup and the add-in can both start the helper: the second waits for the first, and then finds the runtime there.</summary>
+    [Fact]
+    public void TwoRunsOfTheHelperNeverWorkAtOnce()
+    {
+        string root = Path.Combine(_standIn.InstallDir, "claim", ServerDotnetRuntime.FolderName);
+        foreach (string file in new[]
+        {
+            Path.Combine("host", "fxr", ServerDotnetRuntime.Version, "hostfxr.dll"),
+            Path.Combine("shared", "Microsoft.NETCore.App", ServerDotnetRuntime.Version, "System.Private.CoreLib.dll"),
+        })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, file))!);
+            File.WriteAllText(Path.Combine(root, file), "x");
+        }
+
+        using var held = new ManualResetEventSlim();
+        using var letGo = new ManualResetEventSlim();
+        var first = new Thread(() =>
+        {
+            using (ProcessClaim.Take(PrivateRuntime.ClaimName, TimeSpan.FromSeconds(30)))
+            {
+                held.Set();
+                letGo.Wait(TimeSpan.FromSeconds(60));
+            }
+        });
+        first.Start();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(30)));
+
+        PrivateRuntime.ExitCode code = PrivateRuntime.ExitCode.Failed;
+        var second = new Thread(() => code = PrivateRuntime.Run(null, root));
+        second.Start();
+        Assert.False(second.Join(TimeSpan.FromSeconds(2)), "the second run did not wait");
+        Assert.False(File.Exists(PrivateRuntime.LogPath(root)));
+        Assert.Null(ProcessClaim.Take(PrivateRuntime.ClaimName, TimeSpan.Zero));
+
+        letGo.Set();
+        Assert.True(second.Join(TimeSpan.FromSeconds(30)), "the second run still waits");
+        first.Join();
+        Assert.Equal(PrivateRuntime.ExitCode.Ready, code);
+        Assert.Contains("already installed", File.ReadAllText(PrivateRuntime.LogPath(root)), StringComparison.Ordinal);
+    }
+}

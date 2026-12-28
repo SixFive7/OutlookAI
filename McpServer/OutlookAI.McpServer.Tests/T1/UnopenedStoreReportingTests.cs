@@ -188,6 +188,15 @@ public sealed class UnopenedStoreReportingTests
         string waited = MailService.DescribeStoreProbeFailure(new TimeoutException("budget"), 5000);
         Assert.StartsWith("Outlook is running but did not answer within 5s when asked for its stores", waited, StringComparison.Ordinal);
 
+        // A probe that waited behind an earlier request says that, and never that Outlook did not answer.
+        string busy = MailService.DescribeStoreProbeFailure(new OutlookBusyException("GetStoreDetails", "TryCreateNewDraft", 5_000), 5000);
+        Assert.DoesNotContain("did not answer", busy, StringComparison.Ordinal);
+        Assert.Contains("'TryCreateNewDraft'", busy, StringComparison.Ordinal);
+
+        // Nor does it send the agent to search for an answer at once: that waits for its turn behind the same request.
+        Assert.EndsWith("search answers too, but waits for its turn as well.", busy, StringComparison.Ordinal);
+        Assert.EndsWith("search answers too, but waits for its turn as well.", OutlookBusyException.AgentAdvice, StringComparison.Ordinal);
+
         // What master said for everything, a failure that answered at once included.
         string failed = MailService.DescribeStoreProbeFailure(new COMException("logon failed", unchecked((int)0x80040111)), 5000);
         Assert.DoesNotContain("did not answer", failed, StringComparison.Ordinal);
@@ -227,6 +236,9 @@ public sealed class UnopenedStoreReportingTests
         Assert.Equal(
             "Outlook did not answer when asked for its stores (TimeoutException)",
             MailService.DescribeStoreListUnavailable(new TimeoutException()));
+        Assert.Equal(
+            "Outlook did not answer when asked for its stores (it is still working on an earlier call of this server)",
+            MailService.DescribeStoreListUnavailable(new OutlookBusyException("GetStoreDetails", "TryCreateNewDraft", 5_000)));
         string failed = MailService.DescribeStoreListUnavailable(new COMException("x", unchecked((int)0x8004011D)));
         Assert.StartsWith("Outlook's store list could not be read (", failed, StringComparison.Ordinal);
         Assert.Contains("MAPI_E_FAILONEPROVIDER", failed, StringComparison.Ordinal);
