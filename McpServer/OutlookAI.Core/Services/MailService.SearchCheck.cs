@@ -399,16 +399,16 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The same for a folder that was already found in both: <paramref name="indexPath"/> in the index, and in Outlook
-        /// every folder the index files there. <paramref name="betweenSteps"/> is called after each page, and ends the look by throwing.
+        /// every folder the index files there. <paramref name="beforeStep"/> is called before each page, and ends the look by throwing.
         /// </summary>
         private MissingMailsView FindMissingMails(
-            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action? betweenSteps = null)
+            MailboxToJudge mailbox, string storeEntryId, string folderPath, string indexPath, IReadOnlyList<string> folderEntryIds, Action? beforeStep = null)
         {
             List<ComFolderRow> mails = new List<ComFolderRow>();
             var folderOf = new Dictionary<ComFolderRow, string>();
             foreach (string folderEntryId in folderEntryIds)
             {
-                foreach (ComFolderRow mail in ReadMails(folderEntryId, storeEntryId, betweenSteps))
+                foreach (ComFolderRow mail in ReadMails(folderEntryId, storeEntryId, beforeStep))
                 {
                     mails.Add(mail);
                     folderOf[mail] = folderEntryId;
@@ -446,13 +446,13 @@ namespace OutlookAI.Core.Services
         /// it, and when another mail stands there the folder is read again from its start, once. Should it shift then too,
         /// the answer can lack a mail, but it never holds one twice: that would make a mail look missing that is not.
         /// </summary>
-        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId, Action? betweenSteps)
+        private IReadOnlyList<ComFolderRow> ReadMails(string folderEntryId, string storeEntryId, Action? beforeStep)
         {
-            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, betweenSteps, out bool shifted);
-            return shifted ? ReadPages(folderEntryId, storeEntryId, betweenSteps, out _) : mails;
+            IReadOnlyList<ComFolderRow> mails = ReadPages(folderEntryId, storeEntryId, beforeStep, out bool shifted);
+            return shifted ? ReadPages(folderEntryId, storeEntryId, beforeStep, out _) : mails;
         }
 
-        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, Action? betweenSteps, out bool shifted)
+        private IReadOnlyList<ComFolderRow> ReadPages(string folderEntryId, string storeEntryId, Action? beforeStep, out bool shifted)
         {
             List<ComFolderRow> mails = new List<ComFolderRow>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -463,8 +463,13 @@ namespace OutlookAI.Core.Services
             do
             {
                 int skip = Math.Max(0, read - 1);
+                beforeStep?.Invoke();
                 page = _gateway.Run(s => s.ReadFolderRows(folderEntryId, storeEntryId, skip));
-                betweenSteps?.Invoke();
+                if (page.Rows.Count == 0 && page.More)
+                {
+                    continue;
+                }
+
                 shifted |= last != null && !string.Equals(page.Rows.FirstOrDefault()?.EntryId, last, StringComparison.OrdinalIgnoreCase);
                 mails.AddRange(page.Rows.Where(row => seen.Add(row.EntryId)));
                 read = skip + page.Rows.Count;

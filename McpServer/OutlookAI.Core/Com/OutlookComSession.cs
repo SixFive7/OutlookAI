@@ -11152,6 +11152,7 @@ namespace OutlookAI.Core.Com
                     // session that heard Outlook's Quit closes it regardless, so the user's exit wins for every session.
                     LeaveRegistry();
 
+                    EndReading();
                     ComposeSurface.ForgetPin(_composeSurfacePin);
                     Release(_composeSurfacePin);
                     _composeSurfacePin = null;

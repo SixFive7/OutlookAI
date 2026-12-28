@@ -475,39 +475,51 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
-                object? folder = null;
-                object? table = null;
+                Stopwatch clock = Stopwatch.StartNew();
+                string about = folderEntryId + "/" + storeEntryId;
+                bool more = false;
                 try
                 {
-                    folder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
-                        ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
-                    table = ((dynamic)folder).GetTable();
-                    dynamic t = table!;
-                    SetTableColumns(table!, FolderRowColumns);
-
-                    int left = skipRows;
-                    while (left > 0 && !(bool)t.EndOfTable)
+                    if (_reading == null || _readingAbout != about || !_reading.GoesOnAt(skipRows))
                     {
-                        left -= ReadTableRows(t, Math.Min(left, TableRowsPerCall)).GetLength(0);
+                        EndReading();
+                        _readFolder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
+                            ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
+                        _readTable = ((dynamic)_readFolder).GetTable();
+                        dynamic t = _readTable!;
+                        SetTableColumns(_readTable!, FolderRowColumns);
+                        _readingAbout = about;
+                        _reading = new FolderReading(() => (bool)t.EndOfTable, rows => FolderRowsOf(ReadTableRows(t, rows)));
                     }
 
-                    List<ComFolderRow> rows = new List<ComFolderRow>();
-                    long bytes = 0;
-                    while (bytes < SweepBodyBytesBudget && !(bool)t.EndOfTable)
-                    {
-                        List<ComFolderRow> read = FolderRowsOf(ReadTableRows(t, TableRowsPerCall));
-                        rows.AddRange(read);
-                        bytes += read.Sum(EncodedRowByteCeiling);
-                    }
-
-                    return new ComFolderRows(rows, !(bool)t.EndOfTable);
+                    ComFolderRows page = _reading.Step(skipRows, SweepBodyBytesBudget, EncodedRowByteCeiling, () => clock.ElapsedMilliseconds);
+                    more = page.More;
+                    return page;
                 }
                 finally
                 {
-                    Release(table);
-                    Release(folder);
+                    if (!more)
+                    {
+                        EndReading();
+                    }
                 }
             });
+        }
+
+        // STA-side: the folder whose table ReadFolderRows stopped in, for the call that goes on there.
+        private FolderReading? _reading;
+        private string? _readingAbout;
+        private object? _readFolder;
+        private object? _readTable;
+
+        /// <summary>STA-side: lets go of the table a reading stopped in.</summary>
+        private void EndReading()
+        {
+            _reading = null;
+            Release(_readTable);
+            Release(_readFolder);
+            _readTable = null;
+            _readFolder = null;
         }
 
         /// <summary>
@@ -517,9 +529,8 @@ namespace OutlookAI.Core.Com
         private const int RowBytesBesideTheTexts = 200;
 
         /// <summary>
-        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends once these reach half of what
-        /// one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep): at some 300 to 400 bytes a mail that is
-        /// about a hundred thousand mails, so nearly every folder is one page. Pure.
+        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends at the latest once these reach half of
+        /// what one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep). Pure.
         /// </summary>
         internal static long EncodedRowByteCeiling(ComFolderRow row)
         {

@@ -5,13 +5,15 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>
     /// Looks beside the searches at the folders a search needs mail by mail and that are too large to look at while somebody waits:
-    /// 88,037 mails took 67 seconds (measured 2026-12-28). One folder at a time, on a thread of its own below normal priority.
+    /// 88,037 mails took 67 seconds (measured 2026-12-28). One folder at a time, on a thread of its own below normal priority, and in
+    /// steps: while a caller of this server waits for an answer no step begins, so that it waits for one step at most.
     /// </summary>
     internal sealed class FolderLooker : IDisposable
     {
@@ -30,18 +32,38 @@ namespace OutlookAI.Core.SearchCheck
         private Job? _running;
         private bool _working;
         private bool _disposed;
+        private int _callers;
 
         /// <summary>Runs the work beside the caller, which a test replaces.</summary>
-        internal Action<Action> Start { get; set; } = work =>
-            new Thread(() => work()) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "OutlookAI looks at folders" }.Start();
+        internal Action<Action> Start { get; set; } = StartThread;
+
+        private static void StartThread(Action work)
+        {
+            // Without this the thread would keep the time limit and the cancellation of the request that asked for the look.
+            using (ExecutionContext.SuppressFlow())
+            {
+                new Thread(() => work()) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "OutlookAI looks at folders" }.Start();
+            }
+        }
+
+        /// <summary>For as long as somebody waits for an answer of this server: no step of a look begins until this is disposed.</summary>
+        internal IDisposable StandAside()
+        {
+            lock (_lock)
+            {
+                _callers++;
+            }
+
+            return new Caller(this);
+        }
 
         /// <summary>
         /// Looks at a folder, and says in how many seconds that is done as far as is known. The look is started once however often
-        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another.
+        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook was closed did not fail: the next call starts it anew.
         /// </summary>
         /// <param name="folder">The folder's key.</param>
         /// <param name="mails">How many mails it holds.</param>
-        /// <param name="look">The look itself. It calls what it is given between two steps, and ends when that throws.</param>
+        /// <param name="look">The look itself. It calls what it is given before each step, and ends when that throws.</param>
         internal int Ask(string folder, long mails, Action<Action> look)
         {
             lock (_lock)
@@ -72,6 +94,7 @@ namespace OutlookAI.Core.SearchCheck
             {
                 _disposed = true;
                 _waiting.Clear();
+                Monitor.PulseAll(_lock);
             }
         }
 
@@ -95,7 +118,7 @@ namespace OutlookAI.Core.SearchCheck
                 Exception? failure = null;
                 try
                 {
-                    job.Look(EndWhenClosing);
+                    job.Look(BeforeAStep);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -105,7 +128,7 @@ namespace OutlookAI.Core.SearchCheck
                 lock (_lock)
                 {
                     _running = null;
-                    if (failure != null)
+                    if (failure != null && !(failure is OutlookUnavailableException))
                     {
                         _failed[job.Folder] = failure;
                     }
@@ -130,13 +153,40 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
-        private void EndWhenClosing()
+        private void BeforeAStep()
         {
             lock (_lock)
             {
+                while (_callers > 0 && !_disposed)
+                {
+                    Monitor.Wait(_lock);
+                }
+
                 if (_disposed)
                 {
                     throw new OperationCanceledException("The mail server is closing.");
+                }
+            }
+        }
+
+        private sealed class Caller : IDisposable
+        {
+            private FolderLooker? _looker;
+
+            internal Caller(FolderLooker looker)
+            {
+                _looker = looker;
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _looker, null) is FolderLooker looker)
+                {
+                    lock (looker._lock)
+                    {
+                        looker._callers--;
+                        Monitor.PulseAll(looker._lock);
+                    }
                 }
             }
         }

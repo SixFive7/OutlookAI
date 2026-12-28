@@ -64,6 +64,23 @@ public sealed class ComHostTurnTests
     }
 
     [Fact]
+    public async Task AStepOfALookAtAFolder_WithNoOutlookRunning_StartsNone()
+    {
+        // It goes on beside the tools for a minute or more, and the user can close Outlook in that time.
+        using ComHostSupervisor supervisor = new(
+            allowStartingOutlook: true,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
+            OutlookLivenessState.NotRunning);
+        OutlookUnavailableException closed = await Assert.ThrowsAsync<OutlookUnavailableException>(
+            () => Ask(supervisor, nameof(IOutlookSession.ReadFolderRows), Ample));
+        Assert.Contains("closed", closed.Message, StringComparison.Ordinal);
+        Assert.Null(supervisor.ChildProcessId);
+
+        // Any other request is told that Outlook is being started, because it is.
+        await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+    }
+
+    [Fact]
     public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
     {
         // "Not connected" was the answer here, over an Outlook that was at work for this very server.

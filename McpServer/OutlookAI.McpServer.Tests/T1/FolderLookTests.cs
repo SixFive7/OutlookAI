@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -176,17 +177,75 @@ public sealed class FolderLookTests
     }
 
     [Fact]
+    public void WhileSomebodyWaitsForAnAnswer_NoStepBegins()
+    {
+        using FolderLooker looker = new();
+        List<string> done = new();
+        using ManualResetEventSlim begun = new();
+        using ManualResetEventSlim over = new();
+        IDisposable one = looker.StandAside();
+        IDisposable another = looker.StandAside();
+        looker.Ask("folder", 100, beforeStep =>
+        {
+            begun.Set();
+            beforeStep();
+            done.Add("first step");
+            beforeStep();
+            done.Add("second step");
+            over.Set();
+        });
+        Assert.True(begun.Wait(TimeSpan.FromSeconds(30)));
+        one.Dispose();
+        one.Dispose();
+        Assert.False(over.Wait(TimeSpan.FromMilliseconds(200)));
+        Assert.Empty(done);
+        another.Dispose();
+        Assert.True(over.Wait(TimeSpan.FromSeconds(30)));
+        Assert.Equal(new[] { "first step", "second step" }, done);
+    }
+
+    [Fact]
+    public void ALook_CarriesNothingOfTheRequestThatAskedForIt()
+    {
+        using FolderLooker looker = new();
+        AsyncLocal<string?> ofTheRequest = new() { Value = "its time limit" };
+        string? seen = "nothing yet";
+        using ManualResetEventSlim over = new();
+        looker.Ask("folder", 100, _ =>
+        {
+            seen = ofTheRequest.Value;
+            over.Set();
+        });
+        Assert.True(over.Wait(TimeSpan.FromSeconds(30)));
+        Assert.Null(seen);
+        Assert.Equal("its time limit", ofTheRequest.Value);
+    }
+
+    [Fact]
+    public void ALookThatEndedWithOutlook_DidNotFail_AndIsTakenAnew()
+    {
+        using FolderLooker looker = new();
+        Queue<Action> beside = new();
+        looker.Start = beside.Enqueue;
+        looker.Ask("folder", 100, _ => throw new OutlookUnavailableException("Outlook was closed."));
+        beside.Dequeue()();
+        looker.Ask("folder", 100, _ => throw new InvalidOperationException("No table."));
+        beside.Dequeue()();
+        Assert.Equal("No table.", Assert.Throws<InvalidOperationException>(() => looker.Ask("folder", 100, _ => { })).Message);
+    }
+
+    [Fact]
     public void AServerThatCloses_EndsTheLookAtItsNextStep_AndBeginsNoOther()
     {
         FolderLooker looker = new();
         Queue<Action> beside = new();
         looker.Start = beside.Enqueue;
         List<string> done = new();
-        looker.Ask("one", 100, betweenSteps =>
+        looker.Ask("one", 100, beforeStep =>
         {
             done.Add("begun");
             looker.Dispose();
-            betweenSteps();
+            beforeStep();
             done.Add("went on");
         });
         looker.Ask("two", 100, _ => done.Add("two"));
