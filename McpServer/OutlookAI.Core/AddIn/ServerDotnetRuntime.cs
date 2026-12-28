@@ -28,12 +28,11 @@ namespace OutlookAI.Core.AddIn
     public static class ServerDotnetRuntime
     {
         /// <summary>
-        /// The Microsoft.NETCore.App version the server and its COM host ask for - their runtimeconfig
-        /// names 11.0.0 alone, which any 11.x satisfies - and the version of the package setup
-        /// installs. Its major is the server's target framework's: Tools/Checks/check-pinned-constants.ps1
-        /// holds the two together.
+        /// The Microsoft.NETCore.App version setup installs for the server and its COM host. Their
+        /// runtimeconfig asks for 11.0.0, which any 11.x satisfies. Its major is the server's target
+        /// framework's: Tools/Checks/check-pinned-constants.ps1 holds the two together.
         /// </summary>
-        public const string Version = "11.0.0";
+        public const string Version = "11.0.1";
 
         /// <summary>
         /// The private copy's folder, in OutlookAI's per-user folder beside <c>Setup</c>. The server's

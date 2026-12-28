@@ -41,9 +41,10 @@ namespace OutlookAI.RuntimeSetup
         /// <summary>
         /// Microsoft's runtime package for <see cref="ServerDotnetRuntime.Version"/>, as
         /// https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json lists it: release
-        /// 11.0.0 (2026-11-10), <c>runtime.files[]</c>, the entry named <c>dotnet-runtime-win-x64.zip</c>.
-        /// Read 2026-11-18; its length is that address's Content-Length the same day. A new version is a
-        /// deliberate edit of all three from that file, never a hash computed from a download.
+        /// 11.0.1 (2026-12-08, a security release), <c>runtime.files[]</c>, the entry named
+        /// <c>dotnet-runtime-win-x64.zip</c>. Read 2026-12-28; its length is that address's Content-Length
+        /// the same day. A new version is a deliberate edit of all three from that file, never a hash
+        /// computed from a download.
         /// </summary>
         public const string PinnedUrl = "https://builds.dotnet.microsoft.com/dotnet/Runtime/" + ServerDotnetRuntime.Version
             + "/" + PackageFileName;
@@ -52,10 +53,10 @@ namespace OutlookAI.RuntimeSetup
         public const string PackageFileName = "dotnet-runtime-" + ServerDotnetRuntime.Version + "-win-x64.zip";
 
         /// <summary>The package's length in bytes (<see cref="PinnedUrl"/>).</summary>
-        public const long PinnedLength = 39856058;
+        public const long PinnedLength = 39988260;
 
         /// <summary>The package's SHA-512, as the release metadata prints it (<see cref="PinnedUrl"/>).</summary>
-        public const string PinnedSha512 = "48d200527a30d2b21e361d1e91c9b71df736e7da76383d7f7b4e4102a1bc78d1e4690c6540f308598ed036ca30e92de90ac80628f4ca498c55e826d86b1fe313";
+        public const string PinnedSha512 = "4c7d4abf3ed22e536e88bdabe2e928eb1fce7ab42166eff8dae0e35634a13d6247a41493bb62cf85173c8ee0f380c28ee73545e976ab2e8373c70c82d362859d";
 
         /// <summary>The download's limit before the response starts, and the whole run's.</summary>
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMinutes(10);
