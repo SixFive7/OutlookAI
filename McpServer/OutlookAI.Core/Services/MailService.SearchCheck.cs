@@ -1084,7 +1084,7 @@ namespace OutlookAI.Core.Services
                 Obstacles = verdict.Mailbox.Obstacles.Count == 0
                     ? null
                     : verdict.Mailbox.Obstacles.Select(o => MailboxReadiness.Describe(o, verdict.Mailbox.Name, verdict.Mailbox.FoldersNotReadBecause)).ToList(),
-                NotEstablished = verdict.Mailbox.Gaps.Count > 0 ? MailboxReadiness.NotEstablishedBy(verdict.Mailbox.Gaps[0]) : verdict.Mailbox.NotEstablished,
+                NotEstablished = verdict.Mailbox.Gaps.Count > 0 ? MailboxReadiness.Describe(verdict.Mailbox.Gaps[0], verdict.Mailbox.Name) : verdict.Mailbox.NotEstablished,
                 FoldersCompared = verdict.Folders.Count,
                 InOutlook = judged || verdict.Folders.Count > 0 ? verdict.InOutlook : (long?)null,
                 InIndex = judged || verdict.Folders.Count > 0 ? verdict.InIndex : (long?)null,

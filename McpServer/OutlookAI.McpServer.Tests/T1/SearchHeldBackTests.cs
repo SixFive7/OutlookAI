@@ -25,11 +25,13 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class SearchHeldBackTests
 {
     private const int Connected = 700, NotConnected = 400;
-    private const string Bob = "bob@example.com";
+    private const string Bob = "bob@example.com", Dave = "dave@example.com";
 
     /// <summary>What every answer over the mailbox of <see cref="One"/> says first.</summary>
     private const string OfAlice =
         "Outlook is not connected for 'alice@example.com' (newest mail searched: 2026-07-01 12:05 UTC), so mail that came in later is not here and is not searched.";
+
+    private const string OfDave = "Outlook does not say how much of 'dave@example.com' is on this PC, so what is only on the server is not searched.";
 
     /// <summary>An account whose Inbox holds one hit in the index, which is its newest mail.</summary>
     private static SearchWorld One(out Folder inbox, int mode = NotConnected)
@@ -339,6 +341,83 @@ public sealed class SearchHeldBackTests
         Assert.Equal(new[] { "box 1", "box 2", "box 3" }, looked);
     }
 
+    // ==================================================================== IMAP and Outlook.com (287)
+
+    /// <summary>An IMAP account whose Inbox holds one hit in the index.</summary>
+    private static Folder AndDave(SearchWorld world)
+    {
+        Folder inbox = world.Imap(Dave).Holding(world, "Inbox", 3);
+        world.PutIndexed(inbox, "invoice of Dave", Noon.AddMinutes(-30), conversation: Talk);
+        return inbox;
+    }
+
+    [Fact]
+    public void AnImapMailbox_IsHeldBackOnce_AndIsNotOfferedToBeLeftOut()
+    {
+        SearchWorld world = new();
+        Folder inbox = AndDave(world);
+        using MailService service = world.Service();
+
+        SearchRefusedException held = Refused(service);
+        Assert.Equal(
+            "Held back once, and the call is valid: " + OfDave + " Of an IMAP or Outlook.com mailbox Outlook keeps as much here as the account's setting \"Mail to keep "
+            + "offline\" says, and OutlookAI cannot read that setting. The answer will be without that mail. If you meant it, send exactly the same call again and it "
+            + "will go through.",
+            held.Message);
+        Assert.Equal(("syncedWithItsServer", Dave, inbox.Mailbox.Id), (held.Refusal.Reason, held.Refusal.Store, held.Refusal.StoreId));
+        Assert.Equal((null, null, null), (held.Refusal.AskAgainInSeconds, held.Refusal.LeaveOut, held.Refusal.Repair));
+
+        // Nothing closes that gap, so nothing in between makes the repeat a new search.
+        service.CheckSearch();
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice of Dave" }, Subjects(answer));
+        Assert.Equal((OfDave, null), (answer.NotOnThisPc, answer.Advice));
+        HeldBack(service);
+
+        // The mail that is here has to be in the index as ever.
+        LacksAMail(world, inbox.Mailbox);
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+    }
+
+    /// <summary>A connection that is lost says nothing of the mailbox beside it, and the other way round.</summary>
+    [Fact]
+    public void AnImapMailboxBesideOneThatIsNotConnected_IsOneRefusal_AndTwoSentences()
+    {
+        SearchWorld world = One(out _);
+        AndDave(world);
+        using MailService service = world.Service();
+
+        SearchRefusedException held = Refused(service);
+        Assert.StartsWith("Held back once, and the call is valid: " + OfAlice + " " + OfDave + " That does not change by waiting: ", held.Message, StringComparison.Ordinal);
+        Assert.Contains(" Of an IMAP or Outlook.com mailbox Outlook keeps as much here ", held.Message, StringComparison.Ordinal);
+        Assert.Equal(("notConnected", Alice), (held.Refusal.Reason, held.Refusal.Store));
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { "invoice one", "invoice of Dave" }, Subjects(answer));
+        Assert.Equal(OfAlice + " " + OfDave, answer.NotOnThisPc);
+
+        Assert.Throws<SearchRefusedException>(() => service.Thread(Talk, null, null));
+        Assert.Equal(OfAlice + " " + OfDave, service.Thread(Talk, null, null).NotOnThisPc);
+
+        world.Connect(Connected);
+        Assert.Equal(OfDave, Again(service).NotOnThisPc);
+    }
+
+    /// <summary>The user said yes to leaving it out while a search refused for it.</summary>
+    [Fact]
+    public void AnImapMailboxThatWasLeftOut_ComesBackByItself()
+    {
+        SearchWorld world = new();
+        Folder inbox = AndDave(world);
+        LeftOutInMemory leftOut = new();
+        leftOut.LeaveOut(new LeftOutMailbox { StoreEntryId = inbox.Mailbox.StoreEntryId, Name = Dave, Reason = "syncedWithItsServer", SinceUtc = Noon.AddDays(-3) });
+        using MailService service = world.Service(leftOut);
+
+        SearchOutcome answer = Again(service);
+        Assert.Equal(new[] { "invoice of Dave" }, Subjects(answer));
+        Assert.Equal((OfDave, SearchRefusalTexts.BackInSearches(Dave), null), (answer.NotOnThisPc, answer.Advice!.Single(), answer.NotSearched));
+        Assert.Empty(leftOut.Marks);
+    }
+
     // ==================================================================== whatever else is wrong still refuses
 
     [Fact]
@@ -477,7 +556,7 @@ public sealed class SearchHeldBackTests
         SearchCheckView check = service.CheckSearch();
         Assert.Equal(("complete", "complete"), (check.Verdict, check.Mailboxes![0].Verdict));
         Assert.Null(check.Mailboxes[0].Obstacles);
-        Assert.Equal((MailboxReadiness.NotEstablishedBy(MailboxObstacle.NotConnected), null), (check.Mailboxes[0].NotEstablished, check.Mailboxes[1].NotEstablished));
+        Assert.Equal((MailboxReadiness.Describe(MailboxObstacle.NotConnected, Alice), null), (check.Mailboxes[0].NotEstablished, check.Mailboxes[1].NotEstablished));
         const string Said = " Outlook is not connected for 'alice@example.com', so mail that came in later is not here and is not counted.";
         Assert.EndsWith(Said, check.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("from the server", check.Message, StringComparison.Ordinal);

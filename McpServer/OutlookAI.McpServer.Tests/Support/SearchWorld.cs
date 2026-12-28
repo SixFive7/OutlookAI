@@ -39,6 +39,8 @@ internal sealed class SearchWorld
 
     private readonly List<Mailbox> _mailboxes = new();
     private readonly List<Mailbox> _onlyInTheIndex = new();
+    private readonly List<Mailbox> _imap = new();
+    private int _mode;
     private int _ids;
 
     /// <summary>
@@ -297,11 +299,24 @@ internal sealed class SearchWorld
         return account;
     }
 
+    /// <summary>The mailbox of an IMAP account. Outlook says of its store what it says of a data file, and only the account's type tells them apart.</summary>
+    internal Mailbox Imap(string address)
+    {
+        Mailbox mailbox = DataFile(address);
+        _imap.Add(mailbox);
+        Connect(_mode);
+        return mailbox;
+    }
+
     /// <summary>Outlook says this of its connection (OlExchangeConnectionMode) for every Exchange account there is now.</summary>
     internal void Connect(int mode)
     {
+        _mode = mode;
         Connection = new ComConnectionModes(
-            mode, _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, mode)).ToList());
+            mode,
+            _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, mode))
+                .Concat(_imap.Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 0, accountType: 1)))
+                .ToList());
     }
 
     /// <summary>A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account.</summary>

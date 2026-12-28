@@ -144,21 +144,10 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// The ONE place that says for which obstacles a search answers all the same. Then only what is on the server alone is not known, and the mail
         /// on this PC is held against the index as ever. The first such search is held back with that, and the same one again answers and says it
-        /// first (<c>MailService.Gaps.cs</c>). Decided by the maintainer 2026-12-28: a mailbox Outlook is not connected for (275, 284).
+        /// first (<c>MailService.Gaps.cs</c>). Decided by the maintainer 2026-12-28: a mailbox Outlook is not connected for (275, 284), and one of an IMAP
+        /// or Outlook.com account, of which Outlook does not say how much is here (287).
         /// </summary>
-        internal static bool IsGap(MailboxObstacle obstacle) => obstacle == MailboxObstacle.NotConnected;
-
-        /// <summary>What outlook_health says beside the verdict of a mailbox with a gap, in place of <see cref="DownloadNotEstablished"/>.</summary>
-        internal static string NotEstablishedBy(MailboxObstacle gap)
-        {
-            switch (gap)
-            {
-                case MailboxObstacle.NotConnected:
-                    return "Outlook is not connected to the server of this mailbox now, so mail that came in later is not on this PC";
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(gap));
-            }
-        }
+        internal static bool IsGap(MailboxObstacle obstacle) => obstacle == MailboxObstacle.NotConnected || obstacle == MailboxObstacle.SyncedWithItsServer;
 
         /// <summary>Whether Outlook says that it is connected, whatever it downloads.</summary>
         internal static bool IsConnected(int? mode) => ReadConnection(mode) == MailboxConnection.Connected || ReadConnection(mode) == MailboxConnection.HeadersOnly;

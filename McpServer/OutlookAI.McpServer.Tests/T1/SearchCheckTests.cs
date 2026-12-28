@@ -373,12 +373,19 @@ public sealed class SearchCheckTests
             return service.CheckSearch();
         }
 
-        // Three months of twenty thousand mails are here, and both sides count those three months.
+        // Three months of twenty thousand mails are here, and both sides count those three months: said beside the verdict, which is
+        // about the mail that is here, as a search is.
         SearchCheckView imap = Check(Accounts(1));
-        Assert.Equal(new[] { "cannotJudge", "complete" }, imap.Mailboxes!.Select(m => m.Verdict));
-        Assert.Contains("is an IMAP or Outlook.com mailbox", Assert.Single(imap.Mailboxes![0].Obstacles!), StringComparison.Ordinal);
+        Assert.Equal(new[] { "complete", "complete" }, imap.Mailboxes!.Select(m => m.Verdict));
+        Assert.Null(imap.Mailboxes![0].Obstacles);
+        Assert.Contains("is an IMAP or Outlook.com mailbox", imap.Mailboxes[0].NotEstablished, StringComparison.Ordinal);
+        Assert.Null(imap.Mailboxes[1].NotEstablished);
+        Assert.EndsWith(
+            " Outlook does not say how much of '" + Mail + "' is on this PC, so what is only on the server is not counted.", imap.Message, StringComparison.Ordinal);
 
-        Assert.Equal("complete", Check(Accounts(2)).Verdict);
+        SearchCheckView pop3 = Check(Accounts(2));
+        Assert.Equal("complete", pop3.Verdict);
+        Assert.DoesNotContain("on the server", pop3.Message, StringComparison.Ordinal);
         SearchCheckView unread = Check(Accounts(2, allRead: false));
         Assert.Equal(new[] { "complete", "cannotJudge" }, unread.Mailboxes!.Select(m => m.Verdict));
         Assert.Contains("could not be read", Assert.Single(unread.Mailboxes![1].Obstacles!), StringComparison.Ordinal);

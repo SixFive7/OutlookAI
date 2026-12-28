@@ -10,7 +10,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 {
     /// <summary>
     /// Leaves a mailbox that cannot be searched out of searches after the user's yes, and takes it back (question 270). Only
-    /// one that nothing else helps is left out: a mailbox that needs time, a connection or a repair the user has not refused
+    /// one that nothing else helps is left out: a mailbox that needs time or a repair the user has not refused
     /// is not given up. It changes OutlookAI's own list (<see cref="ILeftOutMailboxes"/>) and nothing in the mailbox.
     /// </summary>
     internal sealed class LeaveMailboxOut : ISearchFix
@@ -156,7 +156,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             throw new SearchFixRefusedException(
                 wrong.Reason,
                 SearchRefusalTexts.Join(
-                    name + " was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps.",
+                    name + " was not left out of searches: that is only for a mailbox that neither time nor a repair helps.",
                     Capitalised(wrong.What),
                     SearchRefusalTexts.WhenToSearchAgain(wrong),
                     repair,

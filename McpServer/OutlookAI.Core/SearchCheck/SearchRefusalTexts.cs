@@ -322,12 +322,21 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal static string? NotOnThisPc(IEnumerable<MailboxToJudge> mailboxes, string done, Func<MailboxToJudge, DateTime?>? newest = null)
         {
-            List<MailboxToJudge> away = mailboxes.Where(m => m.Gaps.Contains(MailboxObstacle.NotConnected)).ToList();
-            string Named(MailboxToJudge mailbox) =>
-                Quote(mailbox.Name) + (newest?.Invoke(mailbox) is DateTime moment ? " (newest mail " + done + ": " + Minute(moment) + ")" : string.Empty);
-            return away.Count == 0
-                ? null
-                : "Outlook is not connected for " + Listed(away, Named, "and") + ", so mail that came in later is not here and is not " + done + ".";
+            string? Of(MailboxObstacle gap, string before, Func<MailboxToJudge, string> named, string after)
+            {
+                List<MailboxToJudge> all = mailboxes.Where(m => m.Gaps.Contains(gap)).ToList();
+                return all.Count == 0 ? null : before + Listed(all, named, "and") + after + done + ".";
+            }
+
+            string said = Join(
+                Of(
+                    MailboxObstacle.NotConnected, "Outlook is not connected for ",
+                    m => Quote(m.Name) + (newest?.Invoke(m) is DateTime moment ? " (newest mail " + done + ": " + Minute(moment) + ")" : string.Empty),
+                    ", so mail that came in later is not here and is not "),
+                Of(
+                    MailboxObstacle.SyncedWithItsServer, "Outlook does not say how much of ", m => Quote(m.Name),
+                    " is on this PC, so what is only on the server is not "));
+            return said.Length == 0 ? null : said;
         }
 
         /// <summary>How many mails searches leave out in a mailbox's <see cref="NotSearchableFolder"/>.</summary>
@@ -540,8 +549,8 @@ namespace OutlookAI.Core.SearchCheck
                         + "the user can set " + Quote(CachedModeSettings.Setting(CachedModeSettings.DisableSyncSliderForSharedMailbox).Caption)
                         + " to On, and then restart Outlook, which downloads the rest. That can take hours.";
                 case MailboxObstacle.SyncedWithItsServer:
-                    return "Of such an account Outlook keeps a copy here, by its setting \"Mail to keep offline\". OutlookAI cannot read that setting, so it cannot tell a "
-                        + "whole copy from a part.";
+                    return "Of an IMAP or Outlook.com mailbox Outlook keeps as much here as the account's setting \"Mail to keep offline\" says, and OutlookAI cannot "
+                        + "read that setting.";
                 case MailboxObstacle.NoMailHereYet:
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";

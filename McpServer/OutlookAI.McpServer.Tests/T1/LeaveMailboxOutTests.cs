@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The repair <c>leave_mailbox_out</c> (question 270): it looks at the mailbox itself, at that moment, leaves out only one that
-/// neither time, a connection nor a repair helps, and takes it back. Every row of what can be wrong, over a
+/// neither time nor a repair helps, and takes it back. Every row of what can be wrong, over a
 /// <see cref="SearchWorld"/>; and what list_accounts and outlook_health say of a mailbox that is left out.
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -93,8 +93,7 @@ public sealed class LeaveMailboxOutTests
                 world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false);
                 break;
             case "an IMAP account":
-                mailbox = Holding(world, world.DataFile(Name));
-                world.Connection = new ComConnectionModes(0, new[] { new ComAccountConnection(Address, mailbox.StoreEntryId, 0, accountType: 1) });
+                mailbox = Holding(world, world.Imap(Address));
                 break;
             case "an account that was just added":
                 mailbox = world.Account(Address, "AA40", "1a2b");
@@ -210,7 +209,6 @@ public sealed class LeaveMailboxOutTests
     [InlineData("a shared mailbox the index holds nothing of", "sharedNotInTheIndex", false)]
     [InlineData("only its headers are here", "headersOnly", false)]
     [InlineData("two places in the index", "sharesItsIndexStore", false)]
-    [InlineData("an IMAP account", "syncedWithItsServer", false)]
     [InlineData("an account that was just added", "noMailHereYet", false)]
     [InlineData("kept only partly, by a policy", "keptOnlyPartly", false)]
     [InlineData("kept only partly", "keptOnlyPartly", true)]
@@ -269,6 +267,7 @@ public sealed class LeaveMailboxOutTests
     [InlineData("a mail of this minute", "behind", null)]
     [InlineData("a mail Windows Search is still to take in", "behind", null)]
     [InlineData("no connection", "canBeSearched", null)]
+    [InlineData("an IMAP account", "canBeSearched", null)]
     [InlineData("folders that would not read", "foldersNotAllRead", null)]
     [InlineData("nothing says how much is kept", "notChecked", null)]
     [InlineData("nothing says whether Windows Search is to take it in", "notChecked", null)]
@@ -300,7 +299,7 @@ public sealed class LeaveMailboxOutTests
     {
         using MailService service = Scene("not in the index, Windows Search works", out _, out Mailbox mailbox);
         Assert.Equal(
-            "'Archive' was not left out of searches: that is only for a mailbox that neither time, a connection nor a repair helps. 'Archive' holds mail on "
+            "'Archive' was not left out of searches: that is only for a mailbox that neither time nor a repair helps. 'Archive' holds mail on "
             + "this PC, and Windows Search has not taken it into the index yet. Search again in 5 minutes.",
             Refused(service, Asked(mailbox)).Message);
     }
