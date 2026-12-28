@@ -297,7 +297,7 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
   whichever is free; callers queue only while all are busy - first come first served, in a queue of
   files, asking Hyper-V nothing while they wait (2026-11-18). `-VMName` pins one. Run it in the
   background or with a timeout of 20 minutes or more - and in the background while the host is busy:
-  a run also waits while the testbed is paused or the host's processors are 70 % busy or more, up
+  a run also waits while the testbed is paused or the host is too busy with work at normal priority, up
   to its `-QueueTimeoutMinutes` (the section on test VMs below). Never use a VM by hand while runs
   may happen; to hold runs off one, take a lease on it with
   `Testbed/host/Set-TestbedLease.ps1 -VMName <vm>` and release it after.
@@ -403,8 +403,10 @@ I will forget and lose performance the coming months."*
 Decided by the maintainer 2026-11-18 (Q195 (e)), after every VM running at once held the host's 32
 processors at 82 to 100 % busy and slowed his own work. Both runners and `New-TestbedClone.ps1 -Execute`
 wait - holding no VM's lock or lease, and saying what they wait for and since when - while the host's
-processors were 70 % busy or more over the last 30 seconds, the VMs other runs took in the last two
-minutes counted at their size, while the test VMs in use would hold more than 3/8 of the host's logical
+processors were 70 % busy or more with work at normal priority or above over the last 30 seconds, the VMs
+other runs took in the last two minutes counted at their size - work at low priority does not count, because
+Windows takes a processor away from it as soon as anything else wants one (question 268, decided 2026-12-28) -
+while the test VMs in use would hold more than 3/8 of the host's logical
 processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - while its available memory
 would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
 kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs

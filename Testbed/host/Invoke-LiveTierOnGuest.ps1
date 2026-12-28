@@ -10,8 +10,8 @@
     runs were driven by hand from scratch scripts, hundreds of calls a run. One run is:
 
       0. GATE    - waits, holding nothing, while the testbed's pause switch is on or the host's
-                   processors were 70 % busy or more over the last 30 seconds (Q195 (e),
-                   Testbed/host/TestbedLoad.ps1): the build below is the run's first load on this
+                   processors were 70 % busy or more over the last 30 seconds, work at low priority
+                   not counted (Q195 (e), question 268, Testbed/host/TestbedLoad.ps1): the build below is the run's first load on this
                    host. It says what it waits for, and since when, once a minute.
       1. BUILD   - the commit, never the working tree: a detached `git worktree` of it, from which
                    Publish-GuestPayload.ps1 builds the server and the tools and
