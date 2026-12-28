@@ -321,7 +321,6 @@ public sealed class McpClientRegistrarTests
 
             Assert.Null(reading.Document);
             Assert.Contains(why, reading.Problem, StringComparison.Ordinal);
-            Assert.Equal(Docs.Tool, reading.RegisterAi);
         }
     }
 

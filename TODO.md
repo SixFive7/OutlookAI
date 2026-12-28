@@ -437,17 +437,6 @@
   the text gives nothing to do. (5) The line under a switch is not tied to it for a screen reader, a problem is shown by colour
   alone, and an `&` in a path disappears, because the label reads it as a shortcut key.
 
-- [ ] **The registration pass: what the review found to be right on a normal day only.** (1) It writes its record after it has let go of
-  its claim, so a slow earlier pass can write over a later one's; and a reading of the apps that began before a pass can be kept
-  after it for ten minutes. (2) The claim is per Windows session, so two sessions of one user can run a pass at once. (3) An Outlook
-  run as administrator holds it in a way a normal process is probably refused rather than kept waiting. (4) It waits 180 s, counted for
-  three apps; a fourth makes the longest pass 192 s. (5) A RegisterAI that says its time was too short is not given more. (6) A
-  run that ends just before its limit gets no time to hand over its last output. (7) A word for a state that this OutlookAI does
-  not know counts as "nothing of ours" when an app is switched off. (8) An entry that names OutlookAI's server under another name, in
-  a project's `.mcp.json`, or in a Claude Code file elsewhere than RegisterAI looks, is seen by nobody. (9) The rule that approves
-  every tool of `outlookai` stays when the person puts a server of their own under that name in an app that is switched off.
-  (10) "The next Outlook start tries again" also stands in an uninstall that did not get its turn.
-
 - [ ] **Texts and code around the AI apps that the review found needless or out of date.** `outlook_health`'s
   `registration.status` is about Claude Code alone and reads `absent` for a server that Codex started. Setup does not
   say at an install that the apps run every tool without asking; README and Settings do. Outdated comments:

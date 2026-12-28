@@ -159,6 +159,9 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         /// <summary>Why an approval or a limit that is written, or an approval that is taken out with its entry, does not take, or null.</summary>
         public string? SettingsFail { get; set; }
 
+        /// <summary>The word for its entry's state that a later RegisterAI adds, or null.</summary>
+        public string? StateWord { get; set; }
+
         /// <summary>An advice every answer about the app carries, or null.</summary>
         public string? Standing { get; set; }
     }
@@ -452,7 +455,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         bool there = state is "ours" or "ours-stale" or "foreign";
         return new Dictionary<string, object?>
         {
-            ["state"] = state,
+            ["state"] = there && app.StateWord != null ? app.StateWord : state,
             ["command"] = there ? app.Command : null,
             ["args"] = there ? app.Added : Array.Empty<string>(),
             ["env"] = Array.Empty<string>(),

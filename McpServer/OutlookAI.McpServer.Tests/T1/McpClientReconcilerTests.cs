@@ -68,11 +68,31 @@ public sealed class McpClientReconcilerTests
         }
     }
 
-    private sealed class MemoryStore : IMcpClientStatusStore
+    /// <summary>What OutlookAI keeps between passes, in memory, with the order in which a pass writes it.</summary>
+    private sealed class MemoryStore : IMcpClientStore
     {
+        public Func<McpClientSettings> Settings { get; set; } = () => Defaults;
+
+        public Action<string, bool> Owed { get; set; } = (_, _) => { };
+
         public McpClientStatusReading? Saved { get; private set; }
 
         public int Forgotten { get; private set; }
+
+        public List<McpClientReconcileResult> Recorded { get; } = new();
+
+        /// <summary>What was written, and "released" where the claim went back.</summary>
+        public List<string> Order { get; } = new();
+
+        public McpClientSettings ReadToActOn() => Settings();
+
+        public void WriteRemovalOwed(string client, bool owed) => Owed(client, owed);
+
+        public void Record(McpClientReconcileResult result)
+        {
+            Recorded.Add(result);
+            Order.Add("record");
+        }
 
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
         {
@@ -81,34 +101,47 @@ public sealed class McpClientReconcilerTests
             return Saved != null;
         }
 
-        public void Write(McpClientStatusReading reading, DateTime readUtc) => Saved = reading;
+        public void Write(McpClientStatusReading reading, DateTime readUtc)
+        {
+            Saved = reading;
+            Order.Add("reading");
+        }
 
         public void Forget()
         {
             Saved = null;
             Forgotten++;
+            Order.Add("forgotten");
+        }
+
+        public IDisposable Claim() => new Held(this);
+
+        private sealed class Held : IDisposable
+        {
+            private readonly MemoryStore _store;
+
+            public Held(MemoryStore store)
+            {
+                _store = store;
+            }
+
+            public void Dispose() => _store.Order.Add("released");
         }
     }
 
-    private sealed class Claim : IDisposable
-    {
-        public int Released { get; private set; }
-
-        public void Dispose() => Released++;
-    }
-
     private static McpClientReconcileResult Reconcile(
-        McpClientPass pass, string? installDir, IRegisterAi? tool, McpClientSettings settings,
-        bool runtime = true, MemoryStore? store = null, List<McpClientReconcileResult>? recorded = null, Claim? claim = null, bool claimTaken = true, Switches? switches = null)
+        McpClientPass pass, string? installDir, IRegisterAi tool, McpClientSettings settings,
+        bool runtime = true, MemoryStore? store = null, bool claimTaken = true, Switches? switches = null)
     {
-        return McpClientReconciler.Reconcile(pass, installDir, tool, () => runtime, switches == null ? () => settings : switches.Read,
-            switches == null ? (_, _) => { } : switches.Remember, () => Now,
-            result => recorded?.Add(result), store ?? new MemoryStore(),
+        store ??= new MemoryStore();
+        store.Settings = switches == null ? () => settings : switches.Read;
+        store.Owed = switches == null ? (_, _) => { } : switches.Remember;
+        return McpClientReconciler.Reconcile(pass, () => installDir, _ => tool, () => runtime ? null : ServerDotnetRuntime.MissingText(), store,
             wait =>
             {
                 Assert.Equal(McpClientReconciler.ClaimWait, wait);
-                return claimTaken ? claim ?? new Claim() : null;
-            });
+                return claimTaken ? store.Claim() : null;
+            }, () => Now);
     }
 
     private static McpClientReconcileResult Reconcile(McpClientPass pass, Install install, IRegisterAi tool, Switches switches, MemoryStore? store = null)
@@ -133,21 +166,20 @@ public sealed class McpClientReconcilerTests
         using var install = new Install();
         var tool = new SimulatedRegisterAi();
         var store = new MemoryStore();
-        var recorded = new List<McpClientReconcileResult>();
-        var claim = new Claim();
 
-        McpClientReconcileResult result = Reconcile(pass, install.Dir, tool, Defaults, store: store, recorded: recorded, claim: claim);
+        McpClientReconcileResult result = Reconcile(pass, install.Dir, tool, Defaults, store: store);
 
         Assert.Equal(new[] { "register", "--name", "outlookai", "--owned-root", install.Dir, "--", install.Server }, Assert.Single(tool.Calls));
         Assert.Equal(new[] { "Claude Code", "Codex", "DeepSeek Harness" }, result.Reports.Select(r => r.Name));
         Assert.All(result.Reports, r => Assert.Equal((pass, McpClientOutcome.Registered, "added", install.Server), (r.Pass, r.Outcome, r.Action, r.Command)));
         Assert.All(tool.Apps, app => Assert.Equal((install.Server, app.CanAsk ? "approve" : null), (app.Command, app.Line)));
         Assert.Null(result.Problem);
-        Assert.Same(result, Assert.Single(recorded));
+        Assert.Same(result, Assert.Single(store.Recorded));
         // The answer says what every app holds now, so it is the reading outlook_health and the window show.
         Assert.Same(result.Reading, store.Saved);
         Assert.Equal("ours", store.Saved!.Document!.For("codex")!.After.State);
-        Assert.Equal(1, claim.Released);
+        // A slower pass that let go first and wrote after would put its older answer over a later pass's.
+        Assert.Equal(new[] { "record", "reading", "released" }, store.Order);
     }
 
     [Theory]
@@ -268,7 +300,7 @@ public sealed class McpClientReconcilerTests
 
     /// <summary>
     /// The whole life of a switch, in an app nobody here has heard of as much as in Codex: off, the register leaves the
-    /// app out and one unregister for it follows; a later start finds nothing to take out and writes nothing; on, the
+    /// app out, one unregister for it follows, and a status says what every app holds after it; a later start finds nothing to take out and writes nothing; on, the
     /// call names nothing again.
     /// </summary>
     [Theory]
@@ -289,7 +321,7 @@ public sealed class McpClientReconcilerTests
 
         McpClientReconcileResult switched = Reconcile(McpClientPass.Settings, install, tool, switches.Switch(client, false), store);
 
-        Assert.Equal(new[] { "describe", "register", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Equal(new[] { "--except-harness", client }, Options(tool.Calls[1]));
         Assert.Equal(new[] { "unregister", "--name", "outlookai", "--owned-root", install.Dir, "--harness", client }, tool.Calls[2]);
         Assert.Null(app.Command);
@@ -298,8 +330,8 @@ public sealed class McpClientReconcilerTests
         Assert.All(switched.Reports.Where(r => r.Client != client), r => Assert.Equal(McpClientOutcome.AlreadyRegistered, r.Outcome));
         Assert.Empty(switches.Owed);
         // The register said what every app held before the entry went, so RegisterAI is asked again.
-        Assert.Null(switched.Reading);
-        Assert.Null(store.Saved);
+        Assert.Same(switched.Reading, store.Saved);
+        Assert.Equal("absent", store.Saved!.Document!.For(client)!.After.State);
 
         tool.Calls.Clear();
         int written = tool.Written;
@@ -333,7 +365,7 @@ public sealed class McpClientReconcilerTests
 
         McpClientReconcileResult result = Reconcile(McpClientPass.Settings, install, tool, switches);
 
-        Assert.Equal(new[] { "describe", "register", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Equal(outcome, For(result, "codex").Outcome);
         Assert.True(For(result, "codex").IsWhatWasAskedFor);
         Assert.Null(result.Problem);
@@ -365,14 +397,14 @@ public sealed class McpClientReconcilerTests
 
         McpClientReconcileResult switched = Reconcile(McpClientPass.Settings, install, tool, switches.Switch("codex", false));
 
-        Assert.Equal(exitCode, tool.ExitCodes[^1]);
+        Assert.Equal(exitCode, tool.ExitCodes[^2]);
         Assert.Equal(exitCode == 1 ? install.Server : null, tool.Codex.Command);
         Assert.Equal(exitCode == 1 ? McpClientOutcome.Failed : McpClientOutcome.SettingsNotSet, For(switched, "codex").Outcome);
         Assert.Equal("codex", Assert.Single(switches.Owed));
 
         tool.Calls.Clear();
         Reconcile(McpClientPass.Launch, install, tool, switches);
-        Assert.Equal(new[] { "describe", "register", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Equal("codex", Assert.Single(switches.Owed));
 
         tool.Codex.WriteFails = tool.Codex.SettingsFail = null;
@@ -385,7 +417,10 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(new[] { "describe", "register" }, tool.Calls.Select(c => c[0]));
     }
 
-    /// <summary>An entry that names an earlier install, and one that cannot be read, are tried too: RegisterAI says of neither that it is gone.</summary>
+    /// <summary>
+    /// An entry that names an earlier install, and one that cannot be read, are tried too: RegisterAI says of neither
+    /// that it is gone. All of them go in one call, so a pass takes no longer with more apps that are off.
+    /// </summary>
     [Fact]
     public void AStaleEntryAndAnUnreadableOneOfAnAppThatIsOffAreTriedWithoutAClick()
     {
@@ -398,12 +433,35 @@ public sealed class McpClientReconcilerTests
 
         McpClientReconcileResult result = Reconcile(McpClientPass.Update, install, tool, switches);
 
-        Assert.Equal(new[] { "describe", "register", "unregister", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Equal(new[] { "--except-harness", "claude-code", "--except-harness", "codex" }, Options(tool.Calls[1]));
+        Assert.Equal(new[] { "--harness", "claude-code", "--harness", "codex" }, Options(tool.Calls[2]));
         Assert.Null(tool.Claude.Command);
         Assert.Equal(new[] { McpClientOutcome.Unregistered, McpClientOutcome.Refused, McpClientOutcome.Registered }, result.Reports.Select(r => r.Outcome));
-        // Exit code 4 is not one that is remembered: while it cannot be read, the next start sees that.
+        // Each is judged by its own result: one that is not done yet stays owed, also when it reads otherwise later.
+        Assert.Equal("codex", Assert.Single(switches.Owed));
+
+        tool.Codex.Unreadable = null;
+        Reconcile(McpClientPass.Launch, install, tool, switches);
         Assert.Empty(switches.Owed);
+    }
+
+    /// <summary>A word for a state that this OutlookAI does not know says of an app that is off neither that it holds nothing of ours nor that somebody else's is there.</summary>
+    [Fact]
+    public void AnEntryInAStateALaterRegisterAiAddsIsTakenOutOfAnAppThatIsOff()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = install.Server;
+        tool.Codex.StateWord = "ours-disabled";
+        var switches = new Switches();
+        switches.Off.Add("codex");
+
+        Reconcile(McpClientPass.Launch, install, tool, switches);
+
+        Assert.Null(tool.Codex.Command);
+        foreach (string nothingOfOurs in new[] { "absent", "foreign", "unknown" })
+            Assert.False(new RegisterAiEntry(nothingOfOurs, null, null).MayBeOurs);
     }
 
     [Fact]
@@ -415,7 +473,7 @@ public sealed class McpClientReconcilerTests
 
         McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, tool, Off(tool.Apps.Select(a => a.Id).ToArray()));
 
-        Assert.Equal(new[] { "describe", "register", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.All(tool.Apps, app => Assert.Null(app.Command));
         Assert.Equal(3, result.Reports.Count);
         Assert.Null(result.Problem);
@@ -461,23 +519,55 @@ public sealed class McpClientReconcilerTests
         Assert.Empty(result.Reports);
     }
 
-    /// <summary>A pass that waited for another reads the switches when its turn comes, so it does not undo a click made meanwhile.</summary>
-    [Fact]
-    public void TheSwitchesAreReadOnceTheClaimIsHeld()
+    /// <summary>
+    /// A pass that waited for another reads the switches and the install folder when its turn comes: it does not undo
+    /// a click made meanwhile, and does not register what was uninstalled meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSwitchesAndTheInstallFolderAreReadOnceTheClaimIsHeld(bool uninstalled)
     {
         using var install = new Install();
         var tool = new SimulatedRegisterAi();
         var switches = new Switches();
+        string? dir = install.Dir;
+        var store = new MemoryStore { Settings = switches.Read, Owed = switches.Remember };
 
-        McpClientReconciler.Reconcile(McpClientPass.Launch, install.Dir, tool, () => true, switches.Read, switches.Remember, () => Now, _ => { }, new MemoryStore(),
+        McpClientReconcileResult result = McpClientReconciler.Reconcile(McpClientPass.Launch, () => dir, _ => tool, () => null, store,
             _ =>
             {
                 switches.Switch("codex", false);
-                return new Claim();
-            });
+                dir = uninstalled ? null : dir;
+                return store.Claim();
+            }, () => Now);
 
         Assert.Null(tool.Codex.Command);
-        Assert.Equal(install.Server, tool.Claude.Command);
+        Assert.Equal(uninstalled ? null : install.Server, tool.Claude.Command);
+        Assert.Equal(uninstalled, result.Problem != null);
+    }
+
+    /// <summary>The claim is the user's, in whatever Windows session they are: the apps' files are the same in each.</summary>
+    [Fact]
+    public void ThereIsOneClaimForTheWholeUser_AndAPassWaitsForTheLongestOther()
+    {
+        Assert.Equal(@"Global\OutlookAI.RegisterAi." + System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value, McpClientReconciler.ClaimName);
+        using (IDisposable? held = ProcessClaim.Take(McpClientReconciler.ClaimName, TimeSpan.FromSeconds(30)))
+            Assert.NotNull(held);
+
+        // The longest pass: a switch each way, the old limits, and every run as long as one is waited for.
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        foreach (SimulatedRegisterAi.App app in tool.Apps)
+            app.Command = install.Server;
+        tool.Codex.StartupTimeout = 60;
+        for (int i = 0; i < 6; i++)
+            tool.Apps.Add(new SimulatedRegisterAi.App("app-" + i, "App " + i) { Command = install.Server });
+        Reconcile(McpClientPass.Settings, install.Dir, tool, Off(tool.Apps.Select(a => a.Id).Where(id => id != "codex").ToArray()));
+
+        Assert.Equal(new[] { "describe", "register", "unregister", "register", "status" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(McpClientReconciler.MostRuns, tool.Calls.Count);
+        Assert.True(McpClientReconciler.ClaimWait >= TimeSpan.FromTicks((McpClientRegistrar.RunWait + RegisterAiTool.OutputDrain).Ticks * tool.Calls.Count));
     }
 
     /// <summary>An app that is not on this PC is no problem, also where another one is switched off.</summary>
@@ -523,7 +613,7 @@ public sealed class McpClientReconcilerTests
 
         Assert.Equal((startupAfter, toolAfter), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
         Assert.Equal((60, 700), (tool.DeepSeek.StartupTimeout, tool.DeepSeek.ToolTimeout));
-        Assert.Equal(asked == null ? 1 : 2, tool.Calls.Count);
+        Assert.Equal(asked == null ? new[] { "register" } : new[] { "register", "register", "status" }, tool.Calls.Select(c => c[0]));
         if (asked != null)
         {
             Assert.Equal(new[] { "--harness", "codex" }.Concat(asked), tool.Calls[1].Skip(5).TakeWhile(a => a != "--"));
@@ -553,7 +643,7 @@ public sealed class McpClientReconcilerTests
         McpClientReconcileResult result = Reconcile(McpClientPass.Update, install.Dir, tool, Off("claude-code"));
 
         Assert.All(tool.ExitCodes, code => Assert.Equal(0, code));
-        Assert.Equal(new[] { "describe", "register", "unregister", "register" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "register", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Equal(new[] { "--harness", "codex", "--startup-timeout", "unset", "--tool-timeout", "unset" }, Options(tool.Calls[3]));
         Assert.Equal((null, null), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
         Assert.Equal((60, 700), (tool.DeepSeek.StartupTimeout, tool.DeepSeek.ToolTimeout));
@@ -563,7 +653,7 @@ public sealed class McpClientReconcilerTests
         tool.Codex.ToolTimeout = 700;
         tool.Calls.Clear();
         Reconcile(McpClientPass.Settings, install.Dir, tool, Off("codex"));
-        Assert.Equal(new[] { "describe", "register", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "register", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Null(tool.Codex.Command);
     }
 
@@ -582,7 +672,7 @@ public sealed class McpClientReconcilerTests
 
         Assert.Null(tool.Codex.Line);
         Assert.Equal((null, null), (tool.Codex.StartupTimeout, tool.Codex.ToolTimeout));
-        Assert.All(tool.Calls, call => Assert.Contains("unset", call));
+        Assert.All(tool.Calls.Where(call => call[0] == "register"), call => Assert.Contains("unset", call));
         // It was pointed here too, and that is what the pass came to.
         Assert.Equal((McpClientOutcome.Registered, "replaced"), (For(result, "codex").Outcome, For(result, "codex").Action));
     }
@@ -726,14 +816,17 @@ public sealed class McpClientReconcilerTests
         McpClientReconcileResult noServer = Reconcile(McpClientPass.Install, nowhere, tool, Defaults);
         McpClientReconcileResult noRuntime = Reconcile(McpClientPass.Update, install.Dir, tool, Defaults, runtime: false);
 
-        Assert.Empty(tool.Calls);
+        // Only a look at what every app holds.
+        Assert.Equal(new[] { "status", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Contains("is not installed at", noServer.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Contains("Running the OutlookAI installer again puts it there.", noServer.Problem.Detail, StringComparison.Ordinal);
         Assert.Contains(".NET 11 runtime", noRuntime.Problem!.Detail, StringComparison.Ordinal);
         Assert.All(new[] { noServer, noRuntime }, r => Assert.Equal(McpClientOutcome.NotAttempted, r.Problem!.Outcome));
 
+        tool.Calls.Clear();
         tool.Codex.Command = install.Server;
         McpClientReconcileResult off = Reconcile(McpClientPass.Settings, install.Dir, tool, Off("codex"), runtime: false);
-        Assert.Equal(new[] { "describe", "status", "unregister" }, tool.Calls.Select(c => c[0]));
+        Assert.Equal(new[] { "describe", "status", "unregister", "status" }, tool.Calls.Select(c => c[0]));
         Assert.Null(tool.Codex.Command);
         Assert.Null(tool.Claude.Command);
         Assert.Equal("codex", Assert.Single(off.Reports).Client);
@@ -769,15 +862,15 @@ public sealed class McpClientReconcilerTests
     public void WhileTheRuntimeIsMissing_ThePassAndTheHealthToolSayWhatIsMissingAndWhatOutlookAIDoes()
     {
         using var install = new Install();
-        var recorded = new List<McpClientReconcileResult>();
+        var store = new MemoryStore();
 
-        McpClientReconcileResult failed = McpClientReconciler.Reconcile(McpClientPass.Launch, install.Dir, new SimulatedRegisterAi(), () => false, () => Defaults, (_, _) => { },
-            () => Now, recorded.Add, new MemoryStore(), _ => new Claim(), "The last try could not download it.");
+        McpClientReconcileResult failed = McpClientReconciler.Reconcile(McpClientPass.Launch, () => install.Dir, _ => new SimulatedRegisterAi(),
+            () => ServerDotnetRuntime.MissingText("The last try could not download it."), store, _ => store.Claim(), () => Now);
 
         Assert.Equal(".NET 11 runtime", failed.Problem!.Detail.Substring(4, 15));
         Assert.Contains("no AI app can start the server. The last try could not download it. OutlookAI fetches it, about 40 MB, at every Outlook start", failed.Problem.Detail, StringComparison.Ordinal);
         Assert.Contains(@"%LOCALAPPDATA%\OutlookAI\dotnet-setup.log", failed.Problem.Detail, StringComparison.Ordinal);
-        Assert.Same(failed, Assert.Single(recorded));
+        Assert.Same(failed, Assert.Single(store.Recorded));
 
         Assert.Equal(ServerDotnetRuntime.MissingText(), HealthReporting.MissingRuntime(install.Dir, () => false));
         Assert.Null(HealthReporting.MissingRuntime(install.Dir, () => true));
@@ -798,17 +891,17 @@ public sealed class McpClientReconcilerTests
     {
         using var install = new Install();
         var tool = new SimulatedRegisterAi();
-        McpClientReconcileResult Pass(McpClientPass which) => McpClientReconciler.Reconcile(which, install.Dir, tool, () => true,
-            () => throw new UnauthorizedAccessException("Access to the registry key is denied."), (_, _) => { }, () => Now, _ => { }, new MemoryStore(), _ => new Claim());
+        var store = new MemoryStore { Settings = () => throw new UnauthorizedAccessException("Access to the registry key is denied.") };
+        McpClientReconcileResult Pass(McpClientPass which) => McpClientReconciler.Reconcile(which, () => install.Dir, _ => tool, () => null, store, _ => store.Claim(), () => Now);
 
         McpClientReconcileResult result = Pass(pass);
 
-        Assert.Empty(tool.Calls);
+        Assert.Equal("status", Assert.Single(tool.Calls)[0]);
         Assert.Empty(result.Reports);
-        Assert.Null(result.Reading);
         Assert.Equal(McpClientOutcome.Failed, result.Problem!.Outcome);
         Assert.Equal("OutlookAI could not read which AI apps you switched off, so it changed nothing in any: Access to the registry key is denied. The next Outlook start tries again.", result.Problem.Detail);
 
+        tool.Calls.Clear();
         Pass(McpClientPass.Uninstall);
         Assert.Equal("unregister", Assert.Single(tool.Calls)[0]);
     }
@@ -818,20 +911,24 @@ public sealed class McpClientReconcilerTests
     {
         var unused = new FakeRegisterAi(_ => throw new InvalidOperationException("nothing may run"));
         var missing = new FakeRegisterAi(_ => throw new InvalidOperationException("nothing may run")) { Exists = false };
-        var recorded = new List<McpClientReconcileResult>();
         var store = new MemoryStore();
 
         McpClientReconcileResult noTool = Reconcile(McpClientPass.Launch, Docs.InstallDir, missing, Defaults);
         McpClientReconcileResult noInstall = Reconcile(McpClientPass.Launch, null, unused, Defaults);
-        McpClientReconcileResult busy = Reconcile(McpClientPass.Launch, Docs.InstallDir, unused, Defaults, store: store, recorded: recorded, claimTaken: false);
+        McpClientReconcileResult busy = Reconcile(McpClientPass.Launch, Docs.InstallDir, unused, Defaults, store: store, claimTaken: false);
 
         Assert.Contains("RegisterAI is not installed at", noTool.Problem!.Detail, StringComparison.Ordinal);
         Assert.Contains("No installed OutlookAI was found", noInstall.Problem!.Detail, StringComparison.Ordinal);
         Assert.Contains("Another OutlookAI process", busy.Problem!.Detail, StringComparison.Ordinal);
         Assert.All(new[] { noTool, noInstall, busy }, r => Assert.Equal((McpClientOutcome.NotAttempted, 0), (r.Problem!.Outcome, r.Reports.Count)));
-        Assert.Same(busy, Assert.Single(recorded));
-        // The process that holds the claim keeps the reading.
-        Assert.Equal(0, store.Forgotten);
+        // It says so, and leaves the reading to the process that holds the claim.
+        Assert.Same(busy, Assert.Single(store.Recorded));
+        Assert.Equal(new[] { "record" }, store.Order);
+        Assert.EndsWith(" s, so this pass changed nothing. The next Outlook start tries again.", busy.Problem!.Detail, StringComparison.Ordinal);
+
+        // After an uninstall there is no next start.
+        McpClientReconcileResult uninstall = Reconcile(McpClientPass.Uninstall, Docs.InstallDir, unused, Defaults, claimTaken: false);
+        Assert.EndsWith(" s, so this pass changed nothing. An AI app may still point at OutlookAI's mail server.", uninstall.Problem!.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -900,16 +997,35 @@ public sealed class McpClientReconcilerTests
     {
         using var install = new Install();
         var store = new MemoryStore();
-        var claim = new Claim();
+        var locked = new MemoryStore();
 
-        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, new FakeRegisterAi(_ => throw new IOException("the disk is full")), Defaults, store: store, claim: claim);
-        McpClientReconcileResult unrecorded = McpClientReconciler.Reconcile(McpClientPass.Launch, null, null, () => true, () => Defaults, (_, _) => { }, () => Now,
-            _ => throw new IOException("the key is locked"), store, _ => throw new IOException("no mutex"));
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install.Dir, new FakeRegisterAi(_ => throw new IOException("the disk is full")), Defaults, store: store);
+        McpClientReconcileResult unrecorded = McpClientReconciler.Reconcile(McpClientPass.Launch, () => null, _ => throw new InvalidOperationException("nothing may run"), () => null,
+            new LockedStore(), _ => locked.Claim(), () => Now);
+        McpClientReconcileResult unclaimed = McpClientReconciler.Reconcile(McpClientPass.Launch, () => null, _ => throw new InvalidOperationException("nothing may run"), () => null,
+            store, _ => throw new IOException("no mutex"), () => Now);
 
         Assert.Equal(McpClientOutcome.Failed, result.Problem!.Outcome);
         Assert.Contains("the disk is full", result.Problem.Detail, StringComparison.Ordinal);
-        Assert.Equal(1, claim.Released);
-        Assert.Contains("no mutex", unrecorded.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Equal(new[] { "record", "forgotten", "released", "record" }, store.Order);
+        Assert.Contains("No installed OutlookAI was found", unrecorded.Problem!.Detail, StringComparison.Ordinal);
+        Assert.Equal(new[] { "released" }, locked.Order);
+        Assert.Contains("no mutex", unclaimed.Problem!.Detail, StringComparison.Ordinal);
+    }
+
+    private sealed class LockedStore : IMcpClientStore
+    {
+        public McpClientSettings ReadToActOn() => throw new IOException("the key is locked");
+
+        public void WriteRemovalOwed(string client, bool owed) => throw new IOException("the key is locked");
+
+        public void Record(McpClientReconcileResult result) => throw new IOException("the key is locked");
+
+        public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc) => throw new IOException("the key is locked");
+
+        public void Write(McpClientStatusReading reading, DateTime readUtc) => throw new IOException("the key is locked");
+
+        public void Forget() => throw new IOException("the key is locked");
     }
 
     // ===== Every start, every switch =====

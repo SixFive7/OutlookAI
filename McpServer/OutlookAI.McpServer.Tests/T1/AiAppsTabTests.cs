@@ -43,4 +43,19 @@ public sealed class AiAppsTabTests
         Assert.DoesNotContain("ReconcileClientsNow", notStored, StringComparison.Ordinal);
         Assert.Matches(@"(?s)_updating = true;.*LoadClientSettings\(\);.*_updating = updating;.*ShowApps\(\);.*SetAppsState\(""[^""]*nothing was changed\."", true\);", notStored);
     }
+
+    /// <summary>
+    /// What is kept was read before the pass. A window that is opened while the pass of the one before it still runs
+    /// finds nothing kept, and waits for that pass's answer in place of showing the older one for ten minutes.
+    /// </summary>
+    [Fact]
+    public void APassForgetsTheReadingFromBeforeIt_AndTheWindowTakesNoneBesideTheClaim()
+    {
+        Assert.Matches(@"(?s)RegistryMcpClientStatusStore\.Invalidate\(\);.*Task\.Run\(", Member("private void ReconcileClientsNow("));
+
+        string refresh = Member("private void RefreshApps(");
+        Assert.Contains("McpClientStatusCache.ForInstall(installDir).Read()", refresh, StringComparison.Ordinal);
+        Assert.DoesNotContain("ReadStatus", refresh, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Write(", refresh, StringComparison.Ordinal);
+    }
 }

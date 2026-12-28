@@ -196,16 +196,12 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What RegisterAI last said every app holds under OutlookAI's name, or why it said nothing.</summary>
     public sealed class McpClientStatusReading
     {
-        public McpClientStatusReading(string registerAi, RegisterAiDocument? document, RegisterAiProblem? problem)
+        public McpClientStatusReading(RegisterAiDocument? document, RegisterAiProblem? problem)
         {
-            RegisterAi = registerAi;
             Document = document;
             Problem = problem?.Text;
             Log = problem?.Log;
         }
-
-        /// <summary>The RegisterAI that was asked.</summary>
-        public string RegisterAi { get; }
 
         /// <summary>Its answer, or null. Null means nothing is known about any app - which is not "nothing registered".</summary>
         public RegisterAiDocument? Document { get; }
@@ -351,14 +347,14 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 if (!tool.Exists)
-                    return new McpClientStatusReading(tool.Executable, null, new RegisterAiProblem("RegisterAI is not installed at '" + tool.Executable + "'"));
+                    return new McpClientStatusReading(null, new RegisterAiProblem("RegisterAI is not installed at '" + tool.Executable + "'"));
                 return RegisterAiDocument.TryRead(tool.Run(StatusArguments(installDir), RunWait), out RegisterAiDocument? document, out RegisterAiProblem? problem)
-                    ? new McpClientStatusReading(tool.Executable, document, null)
-                    : new McpClientStatusReading(tool.Executable, null, NoAnswer(tool, problem!));
+                    ? new McpClientStatusReading(document, null)
+                    : new McpClientStatusReading(null, NoAnswer(tool, problem!));
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                return new McpClientStatusReading(tool.Executable, null, new RegisterAiProblem("asking RegisterAI failed: " + ex.Message));
+                return new McpClientStatusReading(null, new RegisterAiProblem("asking RegisterAI failed: " + ex.Message));
             }
         }
 
@@ -426,7 +422,7 @@ namespace OutlookAI.Core.AddIn
             if (now.Error != null)
                 return false;
             if (!settings.Wants(now.Harness))
-                return !now.After.IsOurs && now.After.State != "unreadable" && !settings.RemovalOwed.Contains(now.Harness, StringComparer.Ordinal);
+                return !now.After.MayBeOurs && !settings.RemovalOwed.Contains(now.Harness, StringComparer.Ordinal);
             if (now.After.State != "ours")
                 return false;
             return last.Outcome != McpClientOutcome.SettingsNotSet || now.After.ToolApproval == null
@@ -774,7 +770,8 @@ namespace OutlookAI.Core.AddIn
             return client.Length == 0 ? AddInServerContract.McpClientsKeyPath : AddInServerContract.McpClientsKeyPath + "\\" + client;
         }
 
-        private static string? Blank(string? value)
+        /// <summary>A value the registry keeps as empty where there is none.</summary>
+        internal static string? Blank(string? value)
         {
             return string.IsNullOrEmpty(value) ? null : value;
         }

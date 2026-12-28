@@ -46,6 +46,16 @@ namespace OutlookAI.Core.AddIn
         {
             get { return State == "ours" || State == "ours-stale"; }
         }
+
+        /// <summary>
+        /// Whether it can be an entry of OutlookAI's: not where RegisterAI says there is none, that it is somebody
+        /// else's, or that the app is not there. A word a later RegisterAI adds says none of that. An
+        /// <c>unregister</c> takes out nothing but our own, so it can be asked of every such app.
+        /// </summary>
+        public bool MayBeOurs
+        {
+            get { return State != "absent" && State != "foreign" && State != "unknown"; }
+        }
     }
 
     /// <summary>

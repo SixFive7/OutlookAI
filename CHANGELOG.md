@@ -192,8 +192,9 @@ published under the MIT License and stay under it.
   seconds on Codex's entry from 2026-12-21 to 2026-12-26; a Codex entry that still holds exactly one
   of those gets it taken off, and any other limit, there or in another app, stays as a person set
   it.
-  The add-in and setup's helper never end RegisterAI, two reconciles never run at once, and only a
-  file named `RegisterAI.exe` is ever started; an update ends one still running from the install
+  The add-in and setup's helper never end RegisterAI, RegisterAI runs once at a time for a Windows
+  user, in however many sessions they are signed in, and only a file named `RegisterAI.exe` is ever
+  started; an update ends one still running from the install
   folder, through Windows' Restart Manager, before it replaces the file (measured on 2026-12-21).
 
 - ✨ **The add-in's AI picks the signature for a mail it writes, by the language of the mail it answers.**
@@ -646,8 +647,9 @@ published under the MIT License and stay under it.
   that unknown app to being registered, reported by RegisterAI's name for it and unregistered like
   the others. It holds the switches to the one method that turns them into arguments: one
   `register` leaves out every app that is off, also when all of them are; a switch turned off brings
-  one `unregister` for that app whatever is there, and later starts bring another one only while our
-  entry is there or the last try did not get done; a saved id this RegisterAI does not list stands
+  one `unregister`, for every such app at once, whatever is there, and later starts bring another one
+  only while our entry is there or the last try did not get done; the longest pass makes the five
+  runs another pass waits for, and what it came to is written down before the next has its turn; a saved id this RegisterAI does not list stands
   in no call; a `describe` without an answer registers nothing; and the settings are read once the
   pass has its turn. No call names a time limit but `unset`, and `unset` only for a Codex entry that
   holds exactly 60 or 700; the approval's word goes with every register while a person chose;

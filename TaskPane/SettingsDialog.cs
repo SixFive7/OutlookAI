@@ -1859,7 +1859,7 @@ namespace OutlookAI.TaskPane
 
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
             // either repaints the AI apps tab: a switch and a line for every app.
-            RefreshApps(false);
+            RefreshApps();
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 
