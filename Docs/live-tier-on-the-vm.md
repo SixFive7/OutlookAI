@@ -5650,6 +5650,14 @@ waited, the first since 04:01. So the start step now counts what the runs queued
 free VM and the memory for it needs the processors. An earlier run whose VMs are all busy, or that the memory does
 not hold, is passed over.
 
+**A run passes one that waits only where that costs it nothing (2026-12-28, decided on the maintainer's behalf).**
+That order alone let processors stand idle. At 17:25 the two indexed guests were at work, 12 of the 16, an unindexed
+run was first in line for 6, and the ten build runs behind it, 4 each, could not start for as long as both guests went
+on, up to an hour and a half. The root chat ended two waiting guest runs by hand to get the line going. Now a run that
+finds one before it that cannot start yet goes when, with it at work too, that one still fits as soon as the first of
+the VMs now at work is free (`Get-TestbedPassVerdict`): 12 - 6 + 4 + 6 = 16. The memory is asked the same way, where an
+earlier run that the memory did not hold was passed over without a question until then.
+
 **Half of the host for the test VMs, no longer three eighths (237 (a), 2026-12-28, decided on the maintainer's
 behalf).** A release has three runs - the whole run on a build VM (4), a live run (6) and the rehearsal on a clean
 machine (6) - which make exactly 16, so with 12 one of them always waited. The 12 had been chosen because a VM's virtual

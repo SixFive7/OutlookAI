@@ -139,12 +139,6 @@ $DiskMarginBytes = 60GB
 # PURE. -SelfTest pins every one.
 # =============================================================================================
 
-# The names asked for, one each: split on commas, trimmed, empties dropped.
-function Split-NameList {
-    param([string[]] $Values)
-    return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-}
-
 # Why these clones may not be made - or '' when they may. $ExistingNames: the VMs on the host.
 function Get-CloneRefusal {
     param([string] $Source, [string[]] $Names, [string[]] $ExistingNames)
@@ -230,7 +224,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and a name given twice' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build2') @()).Contains('named twice'))
     Assert-SelfTestEqual 'and no name at all' $true ((Get-CloneRefusal 'OutlookAI-Build' @() @()).Contains('no clone'))
     Assert-SelfTestEqual 'a VM that exists is never replaced' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2') @('outlookai-build2')).Contains('never replaces'))
-    Assert-SelfTestEqual 'names arriving as one comma-joined string are split' 'OutlookAI-Build2|OutlookAI-Build3' ((Split-NameList @('OutlookAI-Build2, OutlookAI-Build3')) -join '|')
+    Assert-SelfTestEqual 'names arriving as one comma-joined string are split' 'OutlookAI-Build2|OutlookAI-Build3' ((Split-CommaList @('OutlookAI-Build2, OutlookAI-Build3')) -join '|')
 
     Write-Host '== where it goes =='
     $p = Get-ClonePaths -Name 'OutlookAI-Build2' -ProjectPath 'X:\VMs\OutlookAI'
@@ -293,7 +287,7 @@ function Get-TimeSyncEnabled($Services) {
     return [bool]$ts[0].Enabled
 }
 
-$names = @(Split-NameList $Name)
+$names = @(Split-CommaList $Name)
 $existing = @(Get-VM -ErrorAction Stop | ForEach-Object { $_.Name })
 $refusal = Get-CloneRefusal -Source $Source -Names $names -ExistingNames $existing
 if ($refusal) { Stop-Refused $refusal }
