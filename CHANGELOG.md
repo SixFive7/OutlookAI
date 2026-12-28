@@ -3715,6 +3715,24 @@ published under the MIT License and stay under it.
   Items - beside the mail, and none of them could be opened. On the test machine they were 21 of the
   first 100 results.
 
+- ✅ **A live test that waits for a mail it sent says where the mail is when it stays away.**
+  On 2026-12-28 one test of 161 on the Exchange test machine ended because the mail it had sent itself was
+  not in the Inbox after 180 seconds; the next run of that test alone passed. Whether Outlook had not sent
+  it or the mail server was late could not be told: the test's own clean-up had taken the mail away. The
+  wait now prints how long a mail took. After 180 seconds on a machine whose mail goes over the internet it
+  prints which folder holds the mail, asks Outlook to deliver again and waits on, ten minutes in all; and
+  when that time runs out too, the test's message names the folder.
+
+- ✅ **The Exchange test machine gets its network back by itself before a sign-in or a test run.**
+  On 2026-12-28 both its mail accounts stood disconnected, which looked like a lapsed sign-in. There was
+  no network: Hyper-V had taken another range of addresses when the PC restarted two days before, and the
+  machine, saved to disk all that time, woke with its old address. Asking for a new one got no answer in
+  two minutes; restarting its network adapter gave one in 6 seconds, and both accounts connected with
+  nothing typed. The sign-in script and the check before every live run now look at the network first,
+  restart the adapter once when Microsoft 365 is out of reach, and say so when that does not help. A live
+  run that waited for this machine behind another one also reads again which earlier runs left mail to
+  clear up, so it knows of the run it waited for.
+
 - ✅ **A test run no longer waits for ever because Hyper-V once failed to answer.**
   Before it takes a test machine, a live run asks Hyper-V whether the machine exists and has the checkpoint
   the run starts from, and keeps the answer. In the night of 2026-12-28, with the PC's processors all busy,
