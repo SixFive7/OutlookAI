@@ -434,17 +434,22 @@ published under the MIT License and stay under it.
   picture in its place, no `winmail.dat`, and no word of OutlookAI's own outside what the test
   wrote: the maintainer asked with question 248 that nothing OutlookAI notes on a draft reaches a
   recipient. The tests before it read the received mail in Outlook, which unpacks a `winmail.dat`
-  and shows a whole mail, and so missed that OutlookAI's drafts left with one from 2026-11-18 on, in
-  no release. A second test, run only when it is selected alone, does the same many times, in an
-  Outlook with a window and in fresh ones without, with a file attached, after a person typed in the
-  draft, and after `update_draft`. On Office LTSC 2024 and on Office LTSC 2021 all 101 drafts of the
-  product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts without
-  one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`, so the
-  test does see one. A third test does this for replies and forwards of plain-text and rich-text
-  mail. One fault they met is not about how a draft leaves: `update_draft` writes over the signature
-  of a reply to a plain-text mail. They name it in their output and hold such a reply to the rest,
-  until question 223 repairs it. `T1/WireMailTests` pins the reader and the rule, and
-  `T1/DraftEditTests` that no program of OutlookAI's touches Outlook's form pages.
+  and shows a whole mail, and so missed that OutlookAI's drafts left with one from 2026-11-18 on,
+  in no release. A second test, run only when it is selected alone, does the same many times, in an
+  Outlook with a window and in fresh ones without, with a file attached, after a person typed in
+  the draft, and after `update_draft`. On Office LTSC 2024 and on Office LTSC 2021 all 101 drafts
+  of the product left as normal mail: 76 from an Outlook with a window and 25 in five fresh starts
+  without one. The two on each that the test gave Outlook's Message page left with a `winmail.dat`,
+  so the test does see one. Two more read replies and forwards of a plain-text mail and of a mail
+  its sender signed in Outlook: 23 of 23 and 35 of 35 kept all of the mail they quote, on Office
+  LTSC 2024. A reply to a mail somebody sent as Outlook rich text, or a forward of one, can leave
+  with a `winmail.dat`, as it does when it is made by hand in Outlook. A test sends the same ones
+  by hand first and holds OutlookAI's to them: 14 of 16 by hand, 14 of 16 by the steps of
+  v3.1.0.325 and 14 of 16 as OutlookAI makes them now left with one, all but the two forwards with
+  no picture in them. One fault they met is not about how a draft leaves: `update_draft` writes
+  over the signature of a reply to a plain-text mail. They name it in their output and hold such a
+  reply to the rest, until question 223 repairs it. `T1/WireMailTests` pins the reader and the
+  rule, and `T1/DraftEditTests` that no program of OutlookAI's touches Outlook's form pages.
 
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
@@ -3026,6 +3031,14 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
+  OutlookAI took everything above the signature for your draft. When you moved the signature below the
+  quoted mail, that was the quoted mail too, and a new text from the AI pane or from `update_draft`
+  took its place. v3.1.0.325 has the same fault. A signature that starts below the start of the quoted
+  mail now counts as a part of that mail: a new text ends where the quoted mail begins, and a signature
+  OutlookAI puts in goes above it and leaves the one below where it is. Read in the code and shown in
+  a test on a stand-in for Word's document; not seen in Outlook.
+
 - 🐛 **The AI pane shows an error whole, with what to do about it.**
   The line under the buttons was two lines high and cut the rest off. Somebody who was not signed in to
   Claude Code read "Claude Code is not authenticated." and three dots, and not the command to run, with
@@ -3054,11 +3067,12 @@ published under the MIT License and stay under it.
   repair has not been run in Outlook yet. The mail server finds the quoted mail in the same way when
   `update_draft` gives a draft a new text, where v3.1.0.325 took it away too, by its code. A reply
   or forward that was just made holds nothing but the quoted mail, so there the mail server marks
-  all of it, in whatever language and form: plain text and rich text alike. That is a repair of
-  builds since v3.1.0.325, which lost it in new drafts as well: 23 of 23 replies to a plain-text
-  mail, read at the test machine's mail server on 2026-12-28. What a new text still takes along is
-  your signature in such a draft, because Outlook marks none in plain text (3 of 3); that comes with
-  question 223.
+  all of it, in whatever language. That is a repair of builds since v3.1.0.325, which lost it in new
+  drafts as well: 23 of 23 replies to a plain-text mail, read at the test machine's mail server on
+  2026-12-28. After the repair all 23 plain-text replies, replies to all and forwards of the next run
+  had it. In a reply to a rich-text mail Outlook marks the quoted mail itself, so none was lost there.
+  What a new text still takes along is your signature in a plain-text draft, because Outlook marks
+  none there (6 of 6); that comes with question 223.
 
 - 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
   An edit in the pane was a row of small steps to Outlook, one for the text, one for each paragraph's
