@@ -408,11 +408,11 @@ published under the MIT License and stay under it.
   the installed version is unchanged. Every step has its checks and a picture. On 2026-12-28 v3.1.0.325
   updated itself to three candidates: Outlook ended about a second after its window was closed, setup
   started by itself 6 to 7 seconds later, asked nothing and took about 30 seconds, and all 43 settings
-  values were as before. It also found four faults of the candidates, all listed under Fixed: an
-  uninstall after such an update deleted every setting, the new sidebar was cut off at its right edge,
-  a .NET runtime that could not be fetched was never tried again, and setup waited more than twenty
-  minutes for a download that had stopped. Runbook section 4.19 has what it does, what it cannot show
-  and what was seen.
+  values were as before. It also found four faults of the candidates, and the entries of those parts
+  tell their repair: an uninstall after such an update deleted every setting, the new sidebar was cut
+  off at its right edge, a .NET runtime that could not be fetched was never tried again, and setup
+  waited more than twenty minutes for a download that had stopped. Runbook section 4.19 has what it
+  does, what it cannot show and what was seen.
 
 - ✅ **The live tier measures what each Outlook call and each tool leaves behind in Outlook.**
   The hunt of 2026-12-16 saw OUTLOOK.EXE gain 12 to 17 handles with every drafting call and never
