@@ -56,7 +56,7 @@ namespace OutlookAI.Core.AddIn
         {
             int formatted = 0;
             // Read before anything is touched: a document that cannot be read is not written into either.
-            string before = StateOf(document);
+            string before = ComposeDocument.ReadWholeText(document);
             bool recording = StartRecord(document, name);
             try
             {
@@ -92,7 +92,7 @@ namespace OutlookAI.Core.AddIn
             int unseen = 0;
             try
             {
-                string now = StateOf(document);
+                string now = ComposeDocument.ReadWholeText(document);
                 while (now != before || (recorded ? undone == 0 && formatted > 0 : unseen < formatted))
                 {
                     if (undone >= MostSteps || !(bool)doc.Undo(1))
@@ -109,7 +109,7 @@ namespace OutlookAI.Core.AddIn
 
                     undone++;
                     string last = now;
-                    now = StateOf(document);
+                    now = ComposeDocument.ReadWholeText(document);
                     if (last == before && now != before)
                     {
                         // The text was back already: what went now was the person's.
@@ -141,22 +141,6 @@ namespace OutlookAI.Core.AddIn
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 // The change is reported as one that may stand in part, which is all that is left to say.
-            }
-        }
-
-        /// <summary>The whole document's text, in which every picture, object and table end is a character of its own.</summary>
-        private static string StateOf(object document)
-        {
-            dynamic doc = document;
-            object? content = null;
-            try
-            {
-                content = doc.Content;
-                return (string?)((dynamic)content!).Text ?? string.Empty;
-            }
-            finally
-            {
-                ComObjects.Release(content);
             }
         }
 

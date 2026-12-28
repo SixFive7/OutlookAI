@@ -119,7 +119,9 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.True(independentGateway.QuitSinkActive == true,
             "Application Quit sink failed to advise on the pumped STA");
 
+        _ = _fixture.IndexTimes.TakeReport();
         HealthOutcome before = clock.Step("health with a live session", service.Health);
+        _output.WriteLine("health with a live session: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(before);
         Assert.True(before.Outlook.Running);
         Assert.True(before.Outlook.ComConnected, "probed comConnected must be true with a live session");
@@ -204,7 +206,7 @@ public sealed class LiveDisconnectRecoveryTests
             // one that had finished would START Outlook again (D17), the opposite of this step. So
             // the pin is released only on a session that is still alive. With none there is no pin
             // left to release, and the wait below is what proves Outlook exited.
-            if (independentGateway.ProbeConnected())
+            if (independentGateway.ProbeConnected() == true)
             {
                 try
                 {
@@ -400,6 +402,7 @@ public sealed class LiveDisconnectRecoveryTests
         // (3) SF-1 shape on the service surface: probed comConnected never reports a
         // dead held session; headless is omitted when not running.
         HealthOutcome after = clock.Step("health with Outlook stopped", service.Health);
+        _output.WriteLine("health with Outlook stopped: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(after);
         Assert.False(after.Outlook.Running);
         Assert.False(after.Outlook.ComConnected, "comConnected reported a dead session as connected (SF-1 regression)");
@@ -407,8 +410,8 @@ public sealed class LiveDisconnectRecoveryTests
 
         // (3b) D34 graceful-degradation proof: with Outlook stopped AND the
         // OutlookAISetup installer mutex held (acquired by this test - the D17
-        // autostart guard), a search must still SUCCEED with index results, carry the
-        // mutex reason in the sweep error + freshness advice, and must NOT start
+        // autostart guard), a search must still SUCCEED with index results, carry in the
+        // sweep error + freshness advice that OutlookAI is being updated, and must NOT start
         // Outlook. The staleness block must report the post-sweep reality
         // (outlookRunning=false - the D34 snapshot fix).
         //
@@ -452,10 +455,12 @@ public sealed class LiveDisconnectRecoveryTests
                                 SnippetChars = 0,
                             }));
 
+                        _output.WriteLine("degraded search: " + _fixture.IndexTimes.TakeReport());
+
                         Assert.NotNull(degraded.Sweep);
                         Assert.False(degraded.Sweep!.Performed, "the sweep must degrade while the installer mutex is held");
                         Assert.NotNull(degraded.Sweep.Error);
-                        Assert.Contains("mutex", degraded.Sweep.Error!, StringComparison.OrdinalIgnoreCase);
+                        Assert.Contains(OutlookComSession.BeingUpdatedMessage, degraded.Sweep.Error!, StringComparison.Ordinal);
                         Assert.NotNull(degraded.Advice);
                         // Pins the CONTRACT of the not-run case - the advice must shout, and must name
                         // the sweep as the thing that could not run - rather than a phrase. It used to

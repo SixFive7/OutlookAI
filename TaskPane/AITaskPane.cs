@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Services;
@@ -32,9 +33,36 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private const int AnswerExcerptChars = 60;
 
-        private readonly bool _isInlineResponse;
+        /// <summary>
+        /// The window the pane stands in: a mail's own, or the main window whose reading pane holds the reply. The mail is
+        /// always read from it, never from the active window, which can be another one with a mail of its own. The pane
+        /// lets go of an Inspector; an Explorer is the add-in's to release.
+        /// </summary>
         private Outlook.Inspector _owningInspector;
-        private readonly Timer _versionTimer;
+        private Outlook.Explorer _owningExplorer;
+        private readonly System.Windows.Forms.Timer _versionTimer;
+
+        /// <summary>Ends the request that runs, or null while none does. Only the UI thread sets it.</summary>
+        private CancellationTokenSource _stop;
+
+        /// <summary>Whether the last request ended because the person pressed Stop.</summary>
+        private bool _stoppedByPerson;
+
+        /// <summary>
+        /// How long the running request has been going, what Claude Code last said it was doing, and whether it is
+        /// asked again because the person went on working in the draft.
+        /// </summary>
+        private readonly Stopwatch _requestClock = new Stopwatch();
+        private volatile string _requestDetail;
+        private bool _incorporating;
+        private readonly System.Windows.Forms.Timer _requestTimer;
+
+        /// <summary>"Draft new email" on a draft that holds something asks first; the timer takes the question back.</summary>
+        private readonly DraftReplacement _draftReplacement =
+            new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
+        private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+        private readonly System.Windows.Forms.Timer _draftQuestionTimer;
+        private readonly string _draftButtonText;
         private ToolTip _toolTip;
         private bool _disposed;
 
@@ -46,16 +74,14 @@ namespace OutlookAI.TaskPane
         private Font _quickButtonFont;
 
         /// <summary>
-        /// Guards <see cref="LayoutPane"/> against itself. It resizes the very group whose
-        /// SizeChanged brings it back, so without this the first pass would recurse.
+        /// Where <see cref="LayoutPane"/> last put everything, for which width and at which scale; null until it has.
         /// </summary>
-        private bool _layingOut;
+        private PaneLayout _placed;
+        private int _placedWidth;
+        private float _placedScale;
 
-        /// <summary>Set when a pass was re-entered, meaning its own result changed its input.</summary>
-        private bool _layoutDirty;
-
-        /// <summary>Quick-action group width the last layout pass worked from.</summary>
-        private int _layoutWidth = -1;
+        /// <summary>Whether <see cref="LayoutPane"/> is at work: what it moves lays the pane out again.</summary>
+        private bool _placing;
 
         // Iterative editing state
         private readonly List<EditTurn> _editHistory = new List<EditTurn>();
@@ -103,10 +129,10 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool _checkInFlight;
 
-        public AITaskPane(bool isInlineResponse = false, Outlook.Inspector inspector = null)
+        public AITaskPane(Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
-            _isInlineResponse = isInlineResponse;
             _owningInspector = inspector;
+            _owningExplorer = explorer;
             InitializeComponent();
             // Order matters twice over: the quick buttons ask _toolTip for their tip as they are
             // built, so SetupTooltips comes first, and ApplyTheme has to see the buttons that
@@ -116,9 +142,6 @@ namespace OutlookAI.TaskPane
             ApplyTheme();
             ThemeService.ThemeChanged += OnThemeChanged;
             PromptStore.Changed += OnPromptsChanged;
-            // A width change reaches the buttons only through here: the group is anchored, so
-            // widening the pane widens it, and how many buttons fit on a row follows from that.
-            grpQuickActions.SizeChanged += grpQuickActions_SizeChanged;
             this.FontChanged += AITaskPane_FontChanged;
             RefreshSignatureAvailability();
             lblVersion.Click += lblVersion_Click;
@@ -127,7 +150,12 @@ namespace OutlookAI.TaskPane
             // Every state change arrives on the event; the timer is only here for the one thing
             // no event can announce, the "checked 4m ago" rollover. See VersionLineTickMs.
             UpdateService.StateChanged += OnUpdateStateChanged;
-            _versionTimer = new Timer();
+            _requestTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _requestTimer.Tick += (s, ev) => ShowProgress();
+            _draftButtonText = btnDraft.Text;
+            _draftQuestionTimer = new System.Windows.Forms.Timer { Interval = (int)DraftReplacement.Window.TotalMilliseconds };
+            _draftQuestionTimer.Tick += (s, ev) => ResetDraftQuestion();
+            _versionTimer = new System.Windows.Forms.Timer();
             _versionTimer.Interval = UpdateService.VersionLineTickMs;
             _versionTimer.Tick += (s, ev) => UpdateVersionLabel();
             _versionTimer.Start();
@@ -173,6 +201,7 @@ namespace OutlookAI.TaskPane
         // line above, not in a crash dialog.
         private async void lnkCheckUpdates_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
+            UiThread.ComeBackHere();
             if (_checkInFlight)
                 return;
             _checkInFlight = true;
@@ -283,6 +312,9 @@ namespace OutlookAI.TaskPane
 
         public void ResetForNewEmail()
         {
+            // The request belongs to the mail before this one.
+            StopRequest();
+            ResetDraftQuestion();
             txtPrompt.Text = "";
             lblStatus.Visible = false;
             _editHistory.Clear();
@@ -305,34 +337,15 @@ namespace OutlookAI.TaskPane
 
         // === Quick actions: built from the store, laid out by measurement ===
 
-        // The design-time units the layout is written in, at the 96 DPI / default-font baseline
-        // the Designer's own literals assume. LayoutPane scales them by UiScale, because nothing
-        // computed at runtime goes through the AutoScaleMode.Font pass the Designer's do.
-        private const int PaneMargin = 10;             // pane and group inner left margin
-        private const int GroupTopInset = 22;          // first row, clear of the group caption
-        private const int QuickActionsDesignTop = 40;  // the group's own Y, set in the Designer
-        private const int GroupBottomInset = 8;        // below a group's last control
-        private const int ControlGap = 5;              // between neighbours, and between groups
-        private const int MinQuickButtonWidth = 70;    // narrowest quick button; sets the columns
-        private const int MinQuickButtonHeight = 28;
-        private const int QuickButtonPadding = 10;     // button chrome around its caption
-        private const int StatusDesignHeight = 32;     // two lines of status; a longer text gets more
-
-        /// <summary>
-        /// This control's design width, the same number <c>AITaskPane.Designer.cs</c> assigns
-        /// to <c>this.Size</c>. Named on both sides so the pane's own width and the width the
-        /// host is asked for cannot drift apart.
-        /// </summary>
-        internal const int DesignWidth = 260;
-
         /// <summary>
         /// What the CustomTaskPane adds around this control: its border and the docked pane's
         /// own chrome. Measured once against the shipped 280-wide pane at 96 DPI.
         /// </summary>
         private const int TaskPaneChromeWidth = 20;
 
-        /// <summary>Measuring a caption the way a Button paints it: wrapped, not clipped.</summary>
-        private const TextFormatFlags QuickButtonMeasureFlags = TextFormatFlags.WordBreak;
+        /// <summary>The caption of the group of quick buttons, and what a pane too narrow for it shows.</summary>
+        private const string QuickActionsCaption = "Quick Actions (Edit Current Email)";
+        private const string ShortQuickActionsCaption = "Quick Actions";
 
         /// <summary>
         /// Replaces the quick buttons with one per entry in the user's saved button set, then lays
@@ -356,13 +369,13 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void RebuildQuickActions(IList<PromptButton> buttons)
         {
-            flowQuickActions.SuspendLayout();
+            pnlQuickButtons.SuspendLayout();
             try
             {
                 var stale = new List<Control>();
-                foreach (Control ctrl in flowQuickActions.Controls)
+                foreach (Control ctrl in pnlQuickButtons.Controls)
                     stale.Add(ctrl);
-                flowQuickActions.Controls.Clear();
+                pnlQuickButtons.Controls.Clear();
                 foreach (Control ctrl in stale)
                 {
                     var btn = ctrl as Button;
@@ -395,7 +408,7 @@ namespace OutlookAI.TaskPane
                     btn.TabIndex = tabIndex++;
                     btn.UseVisualStyleBackColor = true;
                     btn.Click += QuickAction_Click;
-                    flowQuickActions.Controls.Add(btn);
+                    pnlQuickButtons.Controls.Add(btn);
                     // The tip IS the prompt. It used to be a second hand-written copy of the same
                     // wording, which could only ever drift once the prompt became editable.
                     if (_toolTip != null)
@@ -404,7 +417,7 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                flowQuickActions.ResumeLayout(false);
+                pnlQuickButtons.ResumeLayout(false);
             }
 
             // New buttons start with the Designer's light-mode look, so they need the current
@@ -416,168 +429,121 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Sizes the quick-action group to the buttons it holds and slides everything below it
-        /// down to match. Nothing here is a literal position: the group's height falls out of how
-        /// many rows the buttons wrapped onto, and grpInstruction and lblStatus are placed from
-        /// that measured bottom. The old fixed geometry clipped a seventh button and overlapped
-        /// anything taller than the two rows it was drawn for.
-        ///
-        /// For the six shipped buttons this reproduces the previous layout exactly (group 122 tall,
-        /// instruction at y=167, status at y=342), which is the check that the constants above are
-        /// the same ones the literals encoded.
+        /// Puts everything in its place for the width the pane has now: <see cref="PaneLayout"/> works it out, and this only
+        /// follows it. The height of the quick buttons comes out of how many rows they need, and the rest stands below them.
         /// </summary>
         private void LayoutPane()
         {
-            if (_layingOut)
-            {
-                // Re-entered from inside a pass. Do not lay out on top of a half-finished pass;
-                // note that the width moved and let the driver below run another one.
-                _layoutDirty = true;
+            if (_placing)
                 return;
-            }
 
-            _layingOut = true;
+            _placing = true;
+            SuspendLayout();
             try
             {
-                // A pass can invalidate its own input: making the group taller can push the pane
-                // past its height, and the scrollbar that then appears takes its own width off the client
-                // width, which narrows this anchored group and changes how many buttons fit a row.
-                // That arrives re-entrantly, so it is recorded rather than acted on, and answered
-                // by running again. Capped, because a scrollbar that is needed at one width and
-                // not at the other would otherwise alternate forever.
-                for (int pass = 0; pass < 4; pass++)
-                {
-                    _layoutDirty = false;
-                    LayoutQuickActions();
-                    if (!_layoutDirty)
-                        break;
-                }
+                PaneLayout.Settle(
+                    () => ClientSize.Width,
+                    width =>
+                    {
+                        Place(width);
+                        // The scroll bar now, not at the next layout: it takes its width off the pane. Left to Windows Forms,
+                        // which does nothing about it while the pane is being laid out, it also stayed on a pane that no
+                        // longer needed it.
+                        AdjustFormScrollbars(AutoScroll);
+                    });
             }
             finally
             {
-                _layingOut = false;
-                _layoutDirty = false;
+                ResumeLayout(true);
+                _placing = false;
             }
-        }
-
-        private void LayoutQuickActions()
-        {
-            float scale = UiScale;
-            int pad = Scaled(PaneMargin, scale);
-            int gap = Scaled(ControlGap, scale);
-            int minWidth = Scaled(MinQuickButtonWidth, scale);
-
-            // Recorded so grpQuickActions_SizeChanged can tell this group being resized BY this
-            // method - its height, which changes nothing here - from it being resized by anything
-            // else, which means its width, which changes everything.
-            _layoutWidth = grpQuickActions.ClientSize.Width;
-
-            int inner = _layoutWidth - 2 * pad;
-            if (inner < minWidth)
-                inner = minWidth;
-
-            // The panel is one gap wider than the content it holds. Every button carries a right
-            // margin to space it from its neighbour, and FlowLayoutPanel counts that margin when
-            // deciding where to wrap - so a panel exactly `inner` wide would fit one button fewer
-            // per row than there is room for. The extra width is margin, so nothing draws in it.
-            int panelWidth = inner + gap;
-            flowQuickActions.SuspendLayout();
-            try
-            {
-                SizeQuickButtons(inner, gap, minWidth, scale);
-                flowQuickActions.Location = new Point(pad, Scaled(GroupTopInset, scale));
-                // Asking the layout engine for the height at a known width rather than letting
-                // AutoSize find it: this answers now, with no dependency on when the next layout
-                // pass happens to run.
-                flowQuickActions.Size = new Size(
-                    panelWidth,
-                    flowQuickActions.GetPreferredSize(new Size(panelWidth, 0)).Height);
-            }
-            finally
-            {
-                flowQuickActions.ResumeLayout(true);
-            }
-
-            // No gap added here: the bottom margin of the last button row is already in the panel's
-            // height, and with no buttons at all there is nothing to space away from.
-            btnSelectSignature.Location = new Point(pad, flowQuickActions.Bottom);
-            btnSelectSignature.Width = inner;
-            grpQuickActions.Height = btnSelectSignature.Bottom + Scaled(GroupBottomInset, scale);
-
-            grpInstruction.Location = new Point(pad, grpQuickActions.Bottom + gap);
-            lblStatus.Location = new Point(pad, grpInstruction.Bottom + gap);
-            lblStatus.Height = StatusHeight();
         }
 
         /// <summary>
-        /// Widths and one shared height for the current buttons. Widths snap to a column grid so
-        /// rows pack evenly: a short caption gets one column (the same 70px the six shipped
-        /// buttons always had), and a caption too long for that spans two or three rather than
-        /// being cut off. The height is the tallest caption's wrapped height, applied to all of
-        /// them, so no row comes out ragged.
+        /// Every change of the pane's width ends here, whoever made it: the person dragging its edge, Outlook giving it its
+        /// first width, a scroll bar that comes or goes, Windows Forms scaling it for the display.
         /// </summary>
-        private void SizeQuickButtons(int inner, int gap, int minWidth, float scale)
+        protected override void OnLayout(LayoutEventArgs e)
         {
-            int columns = (inner + gap) / (minWidth + gap);
-            if (columns < 1)
-                columns = 1;
-            int columnWidth = (inner - (columns - 1) * gap) / columns;
-            if (columnWidth < 1)
-                columnWidth = 1;
+            base.OnLayout(e);
+            if (_placed == null || _placing || StandsAsPlaced())
+                return;
 
-            int chrome = Scaled(QuickButtonPadding, scale);
-            var margin = new Padding(0, 0, gap, gap);
-            int height = Scaled(MinQuickButtonHeight, scale);
-
-            foreach (Control ctrl in flowQuickActions.Controls)
-            {
-                var btn = ctrl as Button;
-                if (btn == null)
-                    continue;
-
-                Size needed = MeasureCaption(btn, Math.Max(1, inner - chrome));
-                int columnsUsed = 1;
-                while (columnsUsed < columns &&
-                       needed.Width > SpanWidth(columnsUsed, columnWidth, gap) - chrome)
-                    columnsUsed++;
-
-                btn.Margin = margin;
-                // The span is the ceiling, not the width. A caption that overflows one column by a
-                // few pixels - which is what a display-scaled font does to a caption sized for 96
-                // DPI - gets those pixels rather than a whole extra column it would not fill.
-                btn.Width = Math.Min(
-                    SpanWidth(columnsUsed, columnWidth, gap),
-                    Math.Max(columnWidth, needed.Width + chrome));
-
-                // Re-measure at the width it actually got: a caption that wrapped onto a second
-                // line there needs a taller button, and a name at the store's MaxButtonNameLength cap
-                // does exactly that.
-                int wrapped = MeasureCaption(btn, Math.Max(1, btn.Width - chrome)).Height + chrome;
-                if (wrapped > height)
-                    height = wrapped;
-            }
-
-            foreach (Control ctrl in flowQuickActions.Controls)
-                ctrl.Height = height;
+            LayoutPane();
+            // The lines at the bottom follow the scroll bar, which may have come or gone.
+            base.OnLayout(e);
         }
 
-        private Size MeasureCaption(Button btn, int availableWidth)
+        private bool StandsAsPlaced()
         {
-            return TextRenderer.MeasureText(
-                btn.Text ?? string.Empty,
-                btn.Font ?? Font,
-                new Size(availableWidth, int.MaxValue),
-                QuickButtonMeasureFlags);
+            return _placedWidth == ClientSize.Width
+                && _placedScale.Equals(UiScale)
+                && lblTitle.Width == _placed.Width
+                && grpQuickActions.Width == _placed.Width
+                && grpInstruction.Width == _placed.Width
+                && lblStatus.Width == _placed.Width
+                && btnStop.Width == _placed.Width;
         }
 
-        private static int SpanWidth(int columns, int columnWidth, int gap)
+        private void Place(int width)
         {
-            return columns * columnWidth + (columns - 1) * gap;
+            var buttons = new List<Control>();
+            foreach (Control ctrl in pnlQuickButtons.Controls)
+                buttons.Add(ctrl);
+
+            PaneLayout layout = PaneLayout.For(
+                width, UiScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available), StatusTextHeight,
+                new PaneHeights(btnSelectSignature.Height, grpInstruction.Height, btnStop.Height));
+            _placed = layout;
+            _placedWidth = width;
+            _placedScale = UiScale;
+
+            lblTitle.SetBounds(layout.Left, 0, layout.Width, lblTitle.PreferredHeight, BoundsSpecified.X | BoundsSpecified.Size);
+
+            // The group's top is never set: UiScale reads the scale off it. A pane that is scrolled shows everything higher by
+            // as much as that top is.
+            int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
+            // Windows Forms wraps a caption that does not fit, and its second line would lie under the first row of buttons.
+            // TextRenderer is right here: a group's caption is painted with it, unlike a label's text or a button's.
+            grpQuickActions.Text = TextRenderer.MeasureText(QuickActionsCaption, grpQuickActions.Font).Width > layout.InnerWidth
+                ? ShortQuickActionsCaption
+                : QuickActionsCaption;
+            grpQuickActions.SetBounds(
+                layout.Left, 0, layout.Width, layout.QuickActions.Height, BoundsSpecified.X | BoundsSpecified.Size);
+            pnlQuickButtons.Bounds = layout.QuickButtons;
+            for (int i = 0; i < buttons.Count; i++)
+                buttons[i].Bounds = layout.QuickButton(i);
+            btnSelectSignature.Bounds = layout.SelectSignature;
+
+            PlaceBelow(grpInstruction, layout.Instruction, scrolled);
+            foreach (Control ctrl in grpInstruction.Controls)
+                ctrl.SetBounds(layout.Left, 0, layout.InnerWidth, 0, BoundsSpecified.X | BoundsSpecified.Width);
+            PlaceBelow(lblStatus, layout.Status, scrolled);
+            PlaceBelow(btnStop, layout.Stop, scrolled);
         }
 
-        private static int Scaled(int value, float scale)
+        private static void PlaceBelow(Control ctrl, Rectangle place, int scrolled)
         {
-            return (int)Math.Round(value * scale);
+            place.Offset(0, scrolled);
+            ctrl.Bounds = place;
+        }
+
+        /// <summary>How high the status line has to be for its text.</summary>
+        private int StatusTextHeight(int availableWidth)
+        {
+            return MeasureCaption(lblStatus, availableWidth).Height;
+        }
+
+        /// <summary>
+        /// The size of a label's or a button's text, wrapped at a width, as Windows Forms paints it there. A label measures it,
+        /// because both paint with GDI+ in an add-in: that is the .NET Framework's default, and nothing changes it here.
+        /// TextRenderer measures for the other way, GDI, whose lines are less high and break at other words. Until
+        /// 2026-12-28 it did the measuring here, and a text that is too high for its place loses its last line.
+        /// </summary>
+        private static Size MeasureCaption(Control control, int availableWidth)
+        {
+            using (var ruler = new Label { AutoEllipsis = true, Font = control.Font, Text = control.Text })
+                return ruler.GetPreferredSize(new Size(availableWidth, 0));
         }
 
         /// <summary>
@@ -603,7 +569,7 @@ namespace OutlookAI.TaskPane
         /// ContainerControl sets AutoScaleDimensions to the dimensions it just scaled TO, so the
         /// ratio it reports once the scaling has happened is always 1. The probe is
         /// grpQuickActions.Top because that is a Designer literal nothing else ever assigns -
-        /// LayoutPane moves everything BELOW that group and never the group itself.
+        /// LayoutPane moves everything BELOW that group and never this group up or down.
         ///
         /// AutoScrollPosition has to come back out of it. This pane scrolls, and a scrolled
         /// ScrollableControl reports its children's positions relative to the scrolled viewport, so
@@ -617,7 +583,7 @@ namespace OutlookAI.TaskPane
             get
             {
                 float top = grpQuickActions.Top - AutoScrollPosition.Y;
-                float scale = top / QuickActionsDesignTop;
+                float scale = top / PaneLayout.QuickActionsTop;
                 return scale < 1f ? 1f : scale;
             }
         }
@@ -636,16 +602,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         internal int PreferredHostWidth
         {
-            get { return Scaled(DesignWidth + TaskPaneChromeWidth, UiScale); }
-        }
-
-        private void grpQuickActions_SizeChanged(object sender, EventArgs e)
-        {
-            // Only a width change is news. LayoutPane sets this group's height itself, and
-            // answering that with another layout would mean every pass triggering the next.
-            if (grpQuickActions.ClientSize.Width == _layoutWidth)
-                return;
-            LayoutPane();
+            get { return PaneLayout.Scaled(PaneLayout.DesignWidth + TaskPaneChromeWidth, UiScale); }
         }
 
         private void AITaskPane_FontChanged(object sender, EventArgs e)
@@ -682,6 +639,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private async void QuickAction_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 var btn = sender as Button;
@@ -692,6 +650,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnDraft_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -699,6 +658,8 @@ namespace OutlookAI.TaskPane
                     ShowStatus("Please enter instructions for the email you want to draft.", true);
                     return;
                 }
+                if (!MayReplaceDraft())
+                    return;
                 _editHistory.Clear();
                 _freshDraft = true;
                 await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text));
@@ -708,6 +669,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnEditDraft_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -722,6 +684,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnEditSelection_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try
             {
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
@@ -736,6 +699,7 @@ namespace OutlookAI.TaskPane
 
         private async void btnSelectSignature_Click(object sender, EventArgs e)
         {
+            UiThread.ComeBackHere();
             try { await ProcessSelectSignature(); }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -772,42 +736,50 @@ namespace OutlookAI.TaskPane
                     threadText = ComposeDocument.ReadThreadText(doc);
                     return true;
                 },
-                ask: async () =>
+                run: async doc =>
                 {
                     string recipientsText = GetRecipientSummary();
-
-                    SignatureInfo chosen;
-                    if (signatures.Count == 1)
+                    return await RunRequestAsync(async (stop, progress) =>
                     {
                         // One signature installed: the choice is trivial - no AI call.
-                        chosen = signatures[0];
-                    }
-                    else
-                    {
-                        ShowStatus("Selecting the best signature...", false);
-                        string answer = await ClaudeService.SelectSignatureAsync(
-                            signatures, draftText, threadText, recipientsText);
-                        chosen = SignatureAutoChoice.FindNamed(signatures, answer);
-                        if (chosen == null)
+                        SignatureInfo chosen = signatures[0];
+                        if (signatures.Count > 1)
                         {
-                            string shown = answer ?? "";
-                            shown = Excerpt(shown, AnswerExcerptChars);
-                            InvokeOnUI(() => ShowStatus("AI answered \"" + shown + "\", which matches no installed signature.", true));
-                            return null;
+                            ShowStatus("Selecting the best signature...", false);
+                            string answer = await ClaudeService.SelectSignatureAsync(
+                                signatures, draftText, threadText, recipientsText, stop, progress);
+                            chosen = SignatureAutoChoice.FindNamed(signatures, answer);
+                            if (chosen == null)
+                            {
+                                string shown = Excerpt(answer ?? "", AnswerExcerptChars);
+                                InvokeOnUI(() =>
+                                {
+                                    _requestTimer.Stop();
+                                    ShowStatus("AI answered \"" + shown + "\", which matches no installed signature.", true);
+                                });
+                                return false;
+                            }
                         }
-                    }
 
-                    return doc =>
-                    {
-                        if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
-                            return false;
+                        bool applied = false;
+                        await WhenOutlookIsFree.RunAsync(
+                            InvokeOnUI, MailIsFree, SayTheAnswerWaits,
+                            () =>
+                            {
+                                // From here the status line says how it ended.
+                                _requestTimer.Stop();
+                                if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                                    return;
 
-                        // Asked for by the user, but chosen by the AI: a later automatic choice
-                        // may still change it, as it may change the one Outlook put in.
-                        RememberSignature(doc, chosen.Name);
-                        ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
-                        return true;
-                    };
+                                // Asked for by the user, but chosen by the AI: a later automatic choice
+                                // may still change it, as it may change the one Outlook put in.
+                                RememberSignature(doc, chosen.Name);
+                                ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
+                                applied = true;
+                            },
+                            stop);
+                        return applied;
+                    });
                 });
         }
 
@@ -872,19 +844,7 @@ namespace OutlookAI.TaskPane
             try
             {
                 if (_disposed) return null;
-                if (!_isInlineResponse)
-                    return _owningInspector?.CurrentItem;
-
-                var explorer = Globals.ThisAddIn.Application.ActiveExplorer();
-                if (explorer == null) return null;
-                try
-                {
-                    return ((dynamic)explorer).ActiveInlineResponse;
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(explorer);
-                }
+                return _owningExplorer == null ? _owningInspector?.CurrentItem : ((dynamic)_owningExplorer).ActiveInlineResponse;
             }
             catch (COMException)
             {
@@ -936,7 +896,7 @@ namespace OutlookAI.TaskPane
                     if (available == null)
                         return;
                     SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(
-                        true, available, region.Length > 0, SignatureAutoChoice.ChangedByPerson(region, before));
+                        true, available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable));
                     DebugLog("Automatic signature: " + plan.Outcome);
                     if (plan.Outcome != SignatureAutoChoiceOutcome.Choose)
                         return;
@@ -949,43 +909,29 @@ namespace OutlookAI.TaskPane
                     ThisAddIn.ReleaseCom(doc);
                 }
 
-                SignatureInfo chosen;
-                if (candidates.Count == 1)
+                // One signature to add to a draft that has none needs no choice, but it is put in like a chosen one, under
+                // Stop: a reply that goes away takes what is on its way to it along.
+                string recipientsText = GetRecipientSummary();
+                await RunRequestAsync(async (stop, progress) =>
                 {
-                    // One signature to add to a draft that has none: the choice needs no request.
-                    chosen = candidates[0];
-                }
-                else
-                {
-                    string recipientsText = GetRecipientSummary();
-                    string answer = await ClaudeService.SelectSignatureAsync(candidates, draftText, threadText, recipientsText);
-                    chosen = SignatureAutoChoice.FindNamed(candidates, answer);
-                    DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
-                }
-
-                if (chosen == null || _disposed || IsDisposed)
-                    return;
-
-                doc = GetWordDocument();
-                if (doc == null)
-                    return;
-                try
-                {
-                    // A person may have changed the signature while the AI chose: theirs stays. And a signature
-                    // that is the AI's choice already is not put in over itself.
-                    string region = ComposeDocument.ReadSignatureText(doc);
-                    if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
-                        return;
-                    if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                    SignatureInfo chosen = candidates[0];
+                    if (candidates.Count > 1)
                     {
-                        RememberSignature(doc, chosen.Name);
-                        ShowStatus(DraftAnswer.WithSignature(said, chosen.Name), false);
+                        string answer = await ClaudeService.SelectSignatureAsync(
+                            candidates, draftText, threadText, recipientsText, stop, progress);
+                        chosen = SignatureAutoChoice.FindNamed(candidates, answer);
+                        DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                     }
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(doc);
-                }
+
+                    // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
+                    return chosen != null && await WhenOutlookIsFree.RunAsync(
+                        InvokeOnUI, MailIsFree, () => { }, () => PutAutomaticSignature(chosen, before, candidates, said), stop);
+                }, showsProgress: false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (_stoppedByPerson)
+                    InvokeOnUI(() => ShowStatus("Stopped. The text is in your draft; its signature is unchanged.", false));
             }
             catch (Exception ex)
             {
@@ -994,6 +940,33 @@ namespace OutlookAI.TaskPane
             finally
             {
                 _autoSignatureBusy = false;
+            }
+        }
+
+        /// <summary>
+        /// Puts the automatic choice in. A person may have changed the signature while the AI chose: theirs stays. And a
+        /// signature that is the AI's choice already is not put in over itself.
+        /// </summary>
+        private void PutAutomaticSignature(
+            SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
+        {
+            object doc = GetWordDocument();
+            if (doc == null)
+                return;
+            try
+            {
+                string region = ComposeDocument.ReadSignatureText(doc);
+                if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
+                    return;
+                if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                {
+                    RememberSignature(doc, chosen.Name);
+                    ShowStatus(DraftAnswer.WithSignature(said, chosen.Name), false);
+                }
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(doc);
             }
         }
 
@@ -1104,9 +1077,8 @@ namespace OutlookAI.TaskPane
         {
             DraftSelection selection = null;
             bool freshDraft = false;
-            string draftText = null;
+            DraftRound first = null;
             string signatureText = null;
-            string threadText = null;
             string said = null;
             bool bodyWritten = await RunDocumentActionAsync(
                 "ProcessAction(" + actionLabel + ")",
@@ -1132,56 +1104,117 @@ namespace OutlookAI.TaskPane
                         }
                     }
 
-                    // Read signature/thread fresh on every action. Caching them across
-                    // the pane lifetime sent stale context to the AI when Outlook reused
-                    // an inspector window for a different mail item.
-                    signatureText = ComposeDocument.ReadSignatureText(doc);
-                    threadText = ComposeDocument.ReadThreadText(doc);
-                    draftText = ComposeDocument.ReadDraftText(doc);
-                    return true;
-                },
-                ask: async () =>
-                {
-                    if (freshDraft)
+                    string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft) : null;
+                    if (whyNot != null)
                     {
-                        draftText = "";
+                        // Said now, and not after the minutes an answer takes.
+                        ShowStatus(DraftWriteReport.Nothing.Explain(whyNot), true);
+                        return false;
                     }
 
-                    DebugLog("Sending to Claude", extra:
-                        $"draftText ({draftText.Length} chars), sigText ({signatureText.Length} chars), threadText ({threadText.Length} chars)");
-
-                    string result = await ClaudeService.ProcessEmailAsync(
-                        actionLabel, _editHistory,
-                        draftText, signatureText, threadText, selection?.Text);
-
-                    DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
-
-                    return doc =>
+                    DraftVersion draft = ReadDraftVersion(doc, selection);
+                    signatureText = draft.Signature;
+                    first = DraftRound.First(draft, startsOver: freshDraft);
+                    return true;
+                },
+                // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in
+                // when nobody touched the draft while it was made; else the AI gets the draft as it stands and what
+                // changed (question 264).
+                run: doc => RunRequestAsync((stop, progress) => DraftRound.RunAsync(
+                    first,
+                    ask: round => AskForDraftAsync(actionLabel, round, stop, progress),
+                    onOutlooksThread: InvokeOnUI,
+                    isFree: MailIsFree,
+                    waits: SayTheAnswerWaits,
+                    read: () =>
                     {
-                        if (!WriteAnswerToDocument(result, doc, actionLabel, draftText, selection, out string done))
-                            return false;
-
-                        _editHistory.Add(new EditTurn
-                        {
-                            Label = actionLabel,
-                            SelectedText = selection?.Text,
-                            Result = result
-                        });
-
-                        // A model warning the CLI printed on an otherwise successful run: the
-                        // request DID work, so this is not an error - but it is the one thing a
-                        // successful reply can be hiding, and ClaudeService only hands it over
-                        // once per session per distinct warning.
-                        string modelNotice = ClaudeService.TakeModelNotice();
-                        said = modelNotice == null ? done : done.TrimEnd('!', '.') + " - " + modelNotice;
-                        ShowStatus(said, false);
-                        return true;
-                    };
-                });
+                        selection?.ReadAgain(doc);
+                        return ReadDraftVersion(doc, selection);
+                    },
+                    put: (round, answer) => PutAnswerIntoDraft(doc, actionLabel, round, answer, selection, out said),
+                    stop)));
 
             selection?.Dispose();
             if (bodyWritten && !selectionOnly)
                 await ChooseSignatureAutomaticallyAsync(signatureText, said);
+        }
+
+        /// <summary>
+        /// What a request is given from the draft, read fresh for every call. Caching the signature and the thread
+        /// across the pane's lifetime sent stale context to the AI when Outlook reused an inspector window for a
+        /// different mail item. A selection is read again too: what is typed in it meanwhile is a change like another.
+        /// </summary>
+        private static DraftVersion ReadDraftVersion(object doc, DraftSelection selection)
+        {
+            return new DraftVersion(
+                ComposeDocument.ReadDraftText(doc),
+                ComposeDocument.ReadSignatureText(doc),
+                ComposeDocument.ReadThreadText(doc),
+                selection?.Text);
+        }
+
+        /// <summary>One call of an edit's request, with what the pane says while it runs.</summary>
+        private async Task<string> AskForDraftAsync(
+            string actionLabel, DraftRound round, CancellationToken stop, Action<string> progress)
+        {
+            _incorporating = round.PreviousAnswer != null;
+            _requestDetail = null;
+            ShowProgress();
+            _requestTimer.Start();
+            DebugLog("Sending to Claude", extra:
+                $"draftText ({round.Draft.Text.Length} chars), sigText ({round.Draft.Signature.Length} chars), "
+                + $"threadText ({round.Draft.Thread.Length} chars), {round.Changes.Count} change(s) since the last call");
+
+            string result = await ClaudeService.ProcessEmailAsync(actionLabel, _editHistory, round, stop, progress);
+
+            DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
+            return result;
+        }
+
+        /// <summary>
+        /// Whether Outlook has no window open over this mail: a question before it sends it, a file to choose, the
+        /// spelling. Such a window switches the mail's own off, and nothing is put in the mail until it is on again.
+        /// </summary>
+        private bool MailIsFree()
+        {
+            IntPtr window = NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+            return window == IntPtr.Zero || NativeWindows.IsWindowEnabled(window);
+        }
+
+        private void SayTheAnswerWaits()
+        {
+            _requestTimer.Stop();
+            ShowStatus(ClaudeProgressText.WaitsForOutlook, false);
+        }
+
+        /// <summary>
+        /// The one place an edit's answer goes into the draft: the text, the turn the next request is told about, and
+        /// the pane's word that it is done. On the UI thread, in one go with the look that the draft is still the one
+        /// the answer was made for; false, having said why, when the text did not go in.
+        /// </summary>
+        private bool PutAnswerIntoDraft(
+            object doc, string actionLabel, DraftRound round, string answer, DraftSelection selection, out string said)
+        {
+            // From here the status line says how it ended, and the clock has nothing more to add.
+            _requestTimer.Stop();
+            if (!WriteAnswerToDocument(answer, doc, actionLabel, round, selection, out said))
+                return false;
+
+            _editHistory.Add(new EditTurn
+            {
+                Label = actionLabel,
+                SelectedText = round.Draft.Selected,
+                Result = answer
+            });
+
+            // A model warning the CLI printed on an otherwise successful run: the request DID work,
+            // so this is not an error - but it is the one thing a successful reply can be hiding, and
+            // ClaudeService only hands it over once per session per distinct warning.
+            string modelNotice = ClaudeService.TakeModelNotice();
+            if (modelNotice != null)
+                said = said.TrimEnd('!', '.') + " - " + modelNotice;
+            ShowStatus(said, false);
+            return true;
         }
 
         /// <summary>
@@ -1190,16 +1223,17 @@ namespace OutlookAI.TaskPane
         /// at a time, a click while one runs doing nothing, and the pane's controls off while it runs;
         /// <paramref name="ready"/> first, before the compose document is asked for; the document read
         /// by <paramref name="read"/> on the UI thread before the request goes out, and held across it,
-        /// so the answer goes into the document that was read; <paramref name="ask"/>'s answer applied
-        /// to that document on the UI thread unless the pane has gone; a failure shown in the status
+        /// so the answer goes into the document that was read; <paramref name="run"/> asks, and puts the
+        /// answer in that document on the UI thread; a failure shown in the status
         /// line; and, whatever happened, the document released and the controls back on. Any step
-        /// stops the action by returning false or null, having said why. True when the answer was
+        /// stops the action by returning false, having said why. True when the answer was
         /// applied.
         /// </summary>
         private async Task<bool> RunDocumentActionAsync(
-            string name, Func<bool> ready, Func<object, bool> read, Func<Task<Func<object, bool>>> ask)
+            string name, Func<bool> ready, Func<object, bool> read, Func<object, Task<bool>> run)
         {
             if (_isProcessing) return false;
+            ResetDraftQuestion();
             _isProcessing = true;
             object preAsyncDoc = null;
             bool applied = false;
@@ -1230,16 +1264,13 @@ namespace OutlookAI.TaskPane
                     ThisAddIn.ReleaseCom(doc);
                 }
 
-                Func<object, bool> apply = await ask();
-                if (apply == null)
-                    return false;
-
-                var capturedDoc = preAsyncDoc;
-                InvokeOnUI(() =>
-                {
-                    if (_disposed) return;
-                    applied = apply(capturedDoc);
-                });
+                applied = await run(preAsyncDoc);
+            }
+            catch (OperationCanceledException ex)
+            {
+                // Stopped because the draft closed or another mail came: this pane has nobody to tell.
+                if (_stoppedByPerson)
+                    InvokeOnUI(() => ShowStatus(ex.Message, false));
             }
             catch (Exception ex)
             {
@@ -1263,26 +1294,188 @@ namespace OutlookAI.TaskPane
             return applied;
         }
 
+        // === The running request: its clock, its Stop, its end ===
+
+        /// <summary>
+        /// Runs one request with the Stop button and the running time on, whatever number of calls it makes. The signature
+        /// choice that follows a body the pane wrote has no line of its own to show the time on, and stays under Stop all
+        /// the same.
+        /// </summary>
+        private async Task<T> RunRequestAsync<T>(
+            Func<CancellationToken, Action<string>, Task<T>> request, bool showsProgress = true)
+        {
+            StopRequest();
+            var stop = new CancellationTokenSource();
+            _stop = stop;
+            _stoppedByPerson = false;
+            _incorporating = false;
+            _requestDetail = null;
+            _requestClock.Restart();
+            btnStop.Visible = true;
+            btnStop.Enabled = true;
+            if (showsProgress)
+            {
+                ShowProgress();
+                _requestTimer.Start();
+            }
+
+            try
+            {
+                return await request(stop.Token, detail => _requestDetail = detail);
+            }
+            finally
+            {
+                InvokeOnUI(() =>
+                {
+                    if (_stop != stop)
+                        return;
+                    _stop = null;
+                    _requestTimer.Stop();
+                    btnStop.Visible = false;
+                });
+                stop.Dispose();
+            }
+        }
+
+        private void ShowProgress()
+        {
+            // A request that is being ended has nothing more to say: the mail in the pane may be another one by now.
+            if (_stop != null && !_stop.IsCancellationRequested && !_disposed && !IsDisposed)
+                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail, _incorporating), false);
+        }
+
+        /// <summary>
+        /// Ends the request that runs, if one does. It only says so: the process is ended on the request's own thread,
+        /// so Outlook's never waits.
+        /// </summary>
+        internal void StopRequest()
+        {
+            CancellationTokenSource stop = _stop;
+            if (stop == null)
+                return;
+            try { stop.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
+        /// <summary>
+        /// Ends what runs because its reply left the reading pane. True when that was a request whose answer now goes
+        /// nowhere; the choice of a signature for an answer that is in the reply already is none.
+        /// </summary>
+        internal bool EndRequestWithItsReply()
+        {
+            bool ran = _isProcessing && _stop != null && !_stop.IsCancellationRequested;
+            StopRequest();
+            return ran;
+        }
+
+        /// <summary>Tells the person what became of it (<see cref="RequestLeftBehind"/>).</summary>
+        internal void SayTheRequestLeft()
+        {
+            if (!_disposed && !IsDisposed)
+                ShowStatus(ClaudeProgressText.LeftWithItsReply, true);
+        }
+
+        private void btnStop_Click(object sender, EventArgs e)
+        {
+            btnStop.Enabled = false;
+            _stoppedByPerson = true;
+            _requestTimer.Stop();
+            ShowStatus("Stopping...", false);
+            StopRequest();
+        }
+
+        // === "Draft new email" on a draft that holds something ===
+
+        /// <summary>Whether the draft may be started over: at once when it is empty, else on a second press.</summary>
+        private bool MayReplaceDraft()
+        {
+            object doc = null;
+            try
+            {
+                doc = GetWordDocument();
+                // No document: the action itself says so.
+                if (doc == null || _draftReplacement.Press(_draftClock.Elapsed, ComposeDocument.ReadDraftContent(doc)))
+                {
+                    ResetDraftQuestion();
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                // Not readable is not empty: the text alone decides nothing, so it is asked about.
+                Debug.WriteLine("Draft content: " + ex.Message);
+                if (_draftReplacement.Press(_draftClock.Elapsed, new DraftContent("?", 0, 0)))
+                {
+                    ResetDraftQuestion();
+                    return true;
+                }
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(doc);
+            }
+
+            btnDraft.Text = DraftReplacement.Question;
+            _draftQuestionTimer.Stop();
+            _draftQuestionTimer.Start();
+            return false;
+        }
+
+        private void ResetDraftQuestion()
+        {
+            _draftQuestionTimer.Stop();
+            _draftReplacement.Reset();
+            btnDraft.Text = _draftButtonText;
+        }
+
         // === Word Object Model helpers ===
 
+        /// <summary>
+        /// The draft's Word document. In a reply to a plain-text mail Outlook marks no quoted mail, so it is marked
+        /// here (<see cref="UnmarkedQuote"/>): what the pane writes then goes above it, as in any other reply. In an HTML
+        /// draft Outlook marks it itself, and a mark of ours would be stored with the mail.
+        /// </summary>
         private object GetWordDocument()
+        {
+            object doc = FindWordDocument();
+            try
+            {
+                if (doc != null && !IsHtmlDraft())
+                    UnmarkedQuote.MarkFromItsHeader(doc);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                Debug.WriteLine("GetWordDocument, marking the quoted mail: " + ex.Message);
+            }
+
+            return doc;
+        }
+
+        /// <summary>Whether the draft is an HTML one; true too when Outlook will not say.</summary>
+        private bool IsHtmlDraft()
+        {
+            object item = null;
+            try
+            {
+                item = GetCurrentMailItem();
+                return item == null || (int)((dynamic)item).BodyFormat == (int)Outlook.OlBodyFormat.olFormatHTML;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return true;
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(item);
+            }
+        }
+
+        private object FindWordDocument()
         {
             try
             {
                 if (_disposed) return null;
-                if (!_isInlineResponse)
-                    return _owningInspector?.WordEditor;
-
-                var explorer = Globals.ThisAddIn.Application.ActiveExplorer();
-                if (explorer == null) return null;
-                try
-                {
-                    return ((dynamic)explorer).ActiveInlineResponseWordEditor;
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(explorer);
-                }
+                return _owningExplorer == null ? _owningInspector?.WordEditor : ((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;
             }
             catch (COMException)
             {
@@ -1300,17 +1493,20 @@ namespace OutlookAI.TaskPane
         /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
         /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
         /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
-        /// says. Only what differs from the draft is written, and the answer's bold, italics, links and lists become
-        /// Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph a line, as the pane
-        /// has always written; the MCP server writes soft line breaks instead.
+        /// says, and only what differs from the draft is written. A new draft starts over: it takes the
+        /// place of all that was there when its button was pressed. The answer's bold, italics, links and
+        /// lists become Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph
+        /// a line, as the pane has always written; the MCP server writes soft line breaks instead.
         /// </summary>
         private bool WriteAnswerToDocument(
-            string answer, object doc, string request, string draftText, DraftSelection selection, out string done)
+            string answer, object doc, string request, DraftRound round, DraftSelection selection, out string done)
         {
             done = null;
             try
             {
-                DraftAnswer read = DraftAnswer.Read(answer, sent: selection?.Text ?? draftText, request);
+                DraftAnswer read = round.StartsOver
+                    ? DraftAnswer.ReadNew(answer, sent: round.Draft.Text, request)
+                    : DraftAnswer.Read(answer, sent: round.Draft.Selected ?? round.Draft.Text, request);
                 DebugLog("WriteDraft BEFORE", doc);
                 DraftWriteReport report;
                 var written = selection != null
@@ -1320,7 +1516,7 @@ namespace OutlookAI.TaskPane
                 DebugLog("WriteDraft AFTER", doc);
                 if (written.Item1)
                 {
-                    done = DraftAnswer.Done(report);
+                    done = read.Done(report);
                     return true;
                 }
 
@@ -1347,7 +1543,8 @@ namespace OutlookAI.TaskPane
         private void SetupTooltips()
         {
             _toolTip = new ToolTip();
-            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nClears any previous AI draft.");
+            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nIt replaces the draft. When there is something in it, you are asked to press again.");
+            _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
             _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched.");
@@ -1411,8 +1608,7 @@ namespace OutlookAI.TaskPane
                 txt.ForeColor = ThemeService.Text;
             }
 
-            foreach (Control ctrl in this.Controls)
-                ApplyThemeToButtons(ctrl);
+            ApplyThemeToButtons(this);
         }
 
         private void ApplyThemeToButtons(Control parent)
@@ -1447,18 +1643,10 @@ namespace OutlookAI.TaskPane
             lblStatus.ForeColor = isError ? ThemeService.StatusError : ThemeService.StatusSuccess;
             _lastStatusError = isError;
             lblStatus.Visible = true;
-            if (lblStatus.Height != StatusHeight())
+            // The line is as high as its text, and what stands below it moves along. Looked at first: a running request says
+            // its time here every second, in a line that stays as high as it is.
+            if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, UiScale), StatusTextHeight(_placed.Width)))
                 LayoutPane();
-        }
-
-        /// <summary>
-        /// The two lines the status line was drawn for, or what its text needs: a refusal says what to do about it and an
-        /// edit says what it took out of the draft, and neither may end in an ellipsis.
-        /// </summary>
-        private int StatusHeight()
-        {
-            return Math.Max(
-                Scaled(StatusDesignHeight, UiScale), lblStatus.GetPreferredSize(new Size(lblStatus.Width, 0)).Height);
         }
 
         /// <summary>
@@ -1473,6 +1661,8 @@ namespace OutlookAI.TaskPane
         {
             SetInputEnabled(this, enabled);
             btnSelectSignature.Enabled = enabled && _signaturesAvailable;
+            // The one button that is for while a request runs.
+            btnStop.Enabled = _stop != null && !_stop.IsCancellationRequested;
         }
 
         private void SetInputEnabled(Control parent, bool enabled)
@@ -1489,6 +1679,10 @@ namespace OutlookAI.TaskPane
         partial void DisposeCustomResources()
         {
             _disposed = true;
+            // The draft's window is gone: nobody waits for the answer, and no Claude Code may be left running.
+            StopRequest();
+            _requestTimer?.Dispose();
+            _draftQuestionTimer?.Dispose();
             ThemeService.ThemeChanged -= OnThemeChanged;
             // Static event, so this is not optional: left hooked, it roots this pane - and the
             // compose window behind it - for the life of the Outlook process, once per window
@@ -1497,7 +1691,6 @@ namespace OutlookAI.TaskPane
             // Static for the same reason and with the same consequence: one pane per compose
             // window, and a pane left subscribed is a pane that never goes away.
             UpdateService.StateChanged -= OnUpdateStateChanged;
-            grpQuickActions.SizeChanged -= grpQuickActions_SizeChanged;
             this.FontChanged -= AITaskPane_FontChanged;
             _versionTimer?.Stop();
             _versionTimer?.Dispose();
@@ -1508,6 +1701,7 @@ namespace OutlookAI.TaskPane
             _quickButtonFont = null;
             var inspector = _owningInspector;
             _owningInspector = null;
+            _owningExplorer = null;
             ThisAddIn.ReleaseCom(inspector);
         }
     }

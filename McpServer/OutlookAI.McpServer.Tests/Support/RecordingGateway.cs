@@ -33,7 +33,7 @@ internal sealed class RecordingGateway : IComGateway
 
     public bool? QuitSinkActive => null;
 
-    public bool ProbeConnected() => true;
+    public bool? ProbeConnected() => true;
 
     internal void Forget() => RequestedRecovery = null;
 

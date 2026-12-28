@@ -1,60 +1,90 @@
 # Manual checks before a release
 
-**What this is.** A short list of checks the maintainer runs BY HAND before a release, for the
-behaviour no automated test can reach: writes that need an Exchange profile. Decided 2026-10-03 (Q74,
-"D1 + D2"). The test machines have no Exchange (AGENTS.md, Dependencies), and the maintainer's
-workstation is read-only for live tests (Q72), so send-on-behalf, delegate-mailbox drafts and the
-like are covered by unit checks of their decisions (`T1/ExchangeWritePathTests`, D1) and by this list
-(D2), and by nothing else.
+**For the maintainer, by hand, on his own PC and mailbox: about 45 minutes** (an estimate, not measured),
+the first five checks about 25 of them. These checks show what no test machine can: his Office, which is not
+the Office LTSC 2021 and 2024 of the test machines, and an Exchange mailbox shared with him, which none of
+them has. Decided 2026-10-03 (Q74, "D1 + D2"); the decisions behind checks 6 to 8 are also held by
+`T1/ExchangeWritePathTests`.
 
-**Who runs it: the maintainer, himself.** Every step below writes to his real mailbox. An agent never
-performs any of it, never on his behalf, and never "to save time" - mailbox-safety rules 1 to 3 apply in
-full. An agent may ask whether it has been done; that is all.
+**Only he runs them.** They write in his real mailbox. An agent performs none of them, never on his behalf
+and never "to save time": mailbox-safety rules 1 to 3 apply in full. An agent asks whether it has been done;
+that is all.
 
-**The installer is a separate check, and never on the workstation** (Q97 2(b), 2026-10-03). The release
-candidate's installer is tested on a test VM: `Testbed/host/Publish-AddInPayload.ps1` builds it from the
-commit and `Testbed/guest/Install-OutlookAIAddIn.ps1` installs it on a guest. The workstation keeps the
-copy-and-register route, `Tools/Switch-AddInBuild.ps1`, for running a dev build there when he asks for one.
+**What you need:** Outlook closed, a phone or a web mailbox that reads one of your own addresses outside
+Outlook, and for checks 6 to 8 a mailbox S that is shared with you (Full Access and Send on Behalf, not an
+account of its own) and an address X you may NOT send on behalf of. Keep the installer of the version you
+have now: when a check fails, that is the way back. Begin every subject with `[OutlookAI-D2]` and send only
+to yourself.
 
-## Before you start
+A check that fails holds the release until it is understood. Write down what the pane or the AI said.
 
-- **The server answering must be the build under test.** Call `outlook_health` and read `runningFrom`
-  and the version, and write them down. There is no route yet for putting a release candidate's MCP
-  server in front of a session on the workstation without installing it (`Tools/Switch-AddInBuild.ps1`
-  moves the add-in only, and never the server - `TODO.md`). Until there is, run this list right after
-  installing the release, and keep the previous installer: a failure here is a reason to put it back.
-- **What you need:** a shared mailbox S on the profile (auto-mapped, not an account of its own) on which
-  you have Full Access and Send on Behalf; and an address X on which you do NOT have Send on Behalf.
-- **Tag every subject** `[OutlookAI-D2 <version>]` and send only to yourself.
+## The program
 
-## The checks
+1. **The update** (5 minutes). With Outlook closed, start `OutlookAI-v<version>.exe` from
+   `.work\release\v<version>\`, which the dry run of the release made. If Windows asks about an old
+   certificate under **Root Certificate Store**, answer Yes. Then open Outlook.
+   *See:* **OutlookAI Settings**, the **Settings** button of the **OutlookAI** group on the Home ribbon, shows
+   the new version on its **Updates** tab, and your model, prompts, buttons and tuning are as they were. On a
+   narrow screen the group stands behind the **...** at the end of the ribbon.
+   A PC that updates by itself asks nothing: 6 to 8 seconds after Outlook closes a progress window comes, and
+   after about 30 seconds it is done (seen on a clean test machine that had 3.1.0.325).
+2. **The switch per AI app** (3 minutes). In OutlookAI Settings, tab **AI apps**.
+   *See:* a switch for each of Claude Code, Codex and DeepSeek Harness, with a line under it that says what
+   the app holds, or that it is not on this PC. Turn one off: the line changes with it, and a new conversation
+   in that app has no mail tools. Turn it on again: the tools are back in the next new conversation. A
+   conversation that was open keeps what it had.
+3. **The pane** (7 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
+   - Press **Proofread** and type another sentence while Claude works. *See:* the running time counts; then
+     "Incorporating changes since the last AI call..."; in the end the draft has the correction AND your new
+     sentence, and the signature and the quoted mail are whole. Then press Ctrl+Z, twice when the AI also chose
+     another signature: your own text is back.
+   - Press **Lengthen**, and **Stop** after a few seconds. *See:* "Stopped. Your draft stays as you have it.",
+     and it does.
+   - Type an instruction and press **Draft new email**. *See:* nothing is replaced; the button reads "Replace
+     the draft? Press again" for 5 seconds. Press it again within that time: a new text comes.
 
-Each step: what to do, what you should see, and what counts as a failure. Write down what the tool
-answered whenever a step fails - the answer is the evidence.
+## The mail server
 
-1. **Plain send from your own mailbox.** `new_draft` to yourself, then `send`, then `send` again with the
-   `confirmToken` step 1 gave. *See:* step 1 names you as `account`; step 2 says `sent` with
-   `accountVerified: true`; the mail arrives from you. *Fail:* `no_sending_account` or
-   `identity_verification_failed`, or it arrives from any other account.
-2. **Send on behalf, permitted.** The same, with `sent_on_behalf_of` = S on both calls. *See:* it arrives
-   as you on behalf of S, and the result's `sentOnBehalfOf` is S. *Fail:* no on-behalf line, sent AS S, or
-   the result disagrees with what arrived.
-3. **Send on behalf, not permitted.** The same, with X. *See:* a non-delivery report saying you cannot send
-   on behalf of X, and nothing delivered. *Fail:* the mail is delivered; or nothing comes back at all while
-   the tool said `sent`. Record exactly what the tool said.
-4. **Reply to a mail in S**, with display on. *See:* `store` is S and `accountResolved: false`; the draft is in
-   S's Drafts, threaded, with the quote and the signature intact. *Fail:* the draft is not where the result
-   says, `accountResolved: true`, or it is unthreaded or the body is lost.
-5. **`send` that draft**, without and then with `sent_on_behalf_of` = S. *See:* both refuse with
-   `no_sending_account` and give no `confirmToken`. *Fail:* any `confirmToken` given, or anything leaves.
-6. **`update_draft`, then `discard_draft`, then undo with `move_mail`.** *See:* the revision intact; note which
-   Deleted Items holds the discarded draft, and whether that matches what the result says. *Fail:* it is in
-   neither Deleted Items, or an undo the result offered does not work.
-7. **`archive_mail` the test mail in S, then undo.** *See:* it lands in S's own Archive and `createdFolders`
-   is absent. *Fail:* it lands in your own mailbox, a new folder appears, or the undo fails.
-8. **Clean up.** Delete the tagged items yourself, in Outlook. *See:* the Outbox empty, nothing tagged left in
-   S, and one audit-log line for every write step above. *Fail:* anything stuck in the Outbox, or a write
-   with no audit line.
+Start Claude Code in a PowerShell window with these two commands. The first one makes OutlookAI answer after
+1 second instead of 45, in that window only, so that slow calls are certain to happen. Close the window after
+check 5.
 
-A failure here is a release blocker until it is understood: these are exactly the paths no automated test
-in this repository can take.
+    $env:OUTLOOKAI_ANSWER_WITHIN_MS = '1000'
+    claude
+
+4. **A search with an answer, and a slow call** (3 minutes). Ask for something you know is in your mail: "Which
+   mail did I get about ... last month, and what did they want?"
+   *See:* the right mail, with its sender and date, and an answer from its text. When a tool takes longer than
+   the second, it answers `still_running`, and Claude fetches the result with `wait_for_result` by itself. No
+   call ends in an error.
+5. **A new mail and a reply with your signature, read outside Outlook** (7 minutes). "Make a new mail to <your
+   address> with a bold word and a list in it, and my signature. Then a reply to <a mail you sent yourself>,
+   also with my signature." Read both drafts, then: "Send them both."
+   *See:* one draft each, also when the call was slow, with a signature that is right on screen. Claude shows
+   you the recipients, the subject and the text and asks before it sends. On your phone both mails have the
+   bold word and the list, the picture of your signature stands in its place, and there is **no attachment
+   `winmail.dat`**.
+   *Why by hand:* the test machines have Office LTSC 2024 and 2021, and whether a draft leaves as normal mail
+   depends on the Office that made it.
+
+## A mailbox that is shared with you
+
+Ask for each step in plain words; the names of the tools and their answers are there to check it by.
+
+6. **Send on behalf** (6 minutes). A new draft to yourself, sent with `sent_on_behalf_of` = S; then the same
+   with X.
+   *See:* the first arrives as you on behalf of S, and the answer's `sentOnBehalfOf` is S. For X a
+   non-delivery report comes back and nothing is delivered. *Fail:* it is sent AS S, or the mail for X
+   arrives, or nothing at all comes back for X while the tool said `sent`.
+7. **Reply to a mail in S** (4 minutes), and ask to send that reply.
+   *See:* the draft is in the Drafts of S, in its conversation, with quote and signature. `send` refuses with
+   `no_sending_account`, with `sent_on_behalf_of` = S too, and gives no `confirm_token`.
+8. **Change it, throw it away, archive, and undo** (6 minutes). Have that draft changed (`update_draft`),
+   discarded (`discard_draft`) and brought back (`move_mail`). Then have a test mail in S archived
+   (`archive_mail`) and brought back.
+   *See:* the change is in the draft; the discarded draft is in the Deleted Items the answer names; the
+   archived mail is in the Archive of S itself, not in yours, and no new folder appeared; both come back.
+9. **Clean up** (4 minutes). Delete the `[OutlookAI-D2]` mails yourself, in Outlook, and ask: "What did you do
+   to my mail in the last hour?"
+   *See:* the Outbox is empty, nothing with that subject is left in S, and the answer, from OutlookAI's audit
+   log, has a line for every draft, send, move and archive above.

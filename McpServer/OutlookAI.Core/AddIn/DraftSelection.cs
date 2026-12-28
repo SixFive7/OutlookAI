@@ -31,11 +31,13 @@ namespace OutlookAI.Core.AddIn
             "What you selected holds a drawing that floats beside the text. Set it to In Line with Text, or select less, and try "
             + "again.";
 
+        internal const string Gone = "The text you selected is no longer in the draft.";
+
         private const string UndoName = "AI edit of the selection";
 
-        private readonly object _range;
-        private readonly string _held;
-        private readonly IReadOnlyList<int> _numbers;
+        private object _range;
+        private string _held;
+        private IReadOnlyList<int> _numbers;
 
         private DraftSelection(object range, string held, string text, IReadOnlyList<int> numbers)
         {
@@ -49,7 +51,7 @@ namespace OutlookAI.Core.AddIn
         /// What is selected, without the spaces and paragraph marks around it. A picture, table or other object in it is its
         /// token, under the number it has in <see cref="ComposeDocument.ReadDraftText"/>.
         /// </summary>
-        public string Text { get; }
+        public string Text { get; private set; }
 
         /// <summary>
         /// What is selected in the draft of <paramref name="document"/>, or null and in <paramref name="refusal"/> what the
@@ -59,7 +61,6 @@ namespace OutlookAI.Core.AddIn
         {
             object? selection = null;
             object? selected = null;
-            object? range = null;
             try
             {
                 selection = SelectionIn(document);
@@ -78,12 +79,67 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 selected = ((dynamic)selection).Range;
-                int draftEnd = ComposeDocument.FindDraftEnd(document);
-                int start = (int)((dynamic)selected!).Start;
-                int end = Math.Min((int)((dynamic)selected).End, draftEnd);
-                if ((int)((dynamic)selected).StoryType != 1 || start >= draftEnd)
+                if ((int)((dynamic)selected!).StoryType != 1)
                 {
                     // Not wdMainTextStory: a text box or a header, whose positions count from its own start.
+                    refusal = OutsideTheDraft;
+                    return null;
+                }
+
+                return Read(document, (int)((dynamic)selected).Start, (int)((dynamic)selected).End, out refusal);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                refusal = "Outlook did not say what is selected (" + ComObjects.DescribeFailure(ex) + "). Try again in a moment.";
+                return null;
+            }
+            finally
+            {
+                ComObjects.Release(selected);
+                ComObjects.Release(selection);
+            }
+        }
+
+        /// <summary>
+        /// Reads it again where it stands now: the person can have worked in it, or put a picture above it, which gives those in
+        /// it other numbers. An <see cref="InvalidOperationException"/>, in words for the person at the window, when nothing of
+        /// it is left or it cannot be edited as it is now.
+        /// </summary>
+        public void ReadAgain(object document)
+        {
+            int start = (int)((dynamic)_range).Start;
+            int end = (int)((dynamic)_range).End;
+            DraftSelection? now = null;
+            string? refusal = Gone;
+            if (end > start)
+            {
+                now = Read(document, start, end, out refusal);
+            }
+
+            if (now == null)
+            {
+                throw new InvalidOperationException(
+                    (refusal == NothingSelected || refusal == OutsideTheDraft ? Gone : refusal)
+                    + " Claude's answer was not put in, and the draft is as you have it.");
+            }
+
+            ComObjects.Release(_range);
+            _range = now._range;
+            _held = now._held;
+            _numbers = now._numbers;
+            Text = now.Text;
+        }
+
+        /// <summary>What <c>[start, end)</c> of the document is as a selection, or null and in <paramref name="refusal"/> why not.</summary>
+        private static DraftSelection? Read(object document, int start, int end, out string? refusal)
+        {
+            object? range = null;
+            try
+            {
+                int draftEnd = ComposeDocument.FindDraftEnd(document);
+                end = Math.Min(end, draftEnd);
+                if (start >= draftEnd)
+                {
                     refusal = OutsideTheDraft;
                     return null;
                 }
@@ -124,16 +180,9 @@ namespace OutlookAI.Core.AddIn
                 refusal = null;
                 return taken;
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                refusal = "Outlook did not say what is selected (" + ComObjects.DescribeFailure(ex) + "). Try again in a moment.";
-                return null;
-            }
             finally
             {
                 ComObjects.Release(range);
-                ComObjects.Release(selected);
-                ComObjects.Release(selection);
             }
         }
 
@@ -213,7 +262,7 @@ namespace OutlookAI.Core.AddIn
 
             // Text below a table that ends the selection would run into the paragraph that follows it.
             bool endsInTable = staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left;
-            DraftWritePlan plan = DraftEdit.Write(
+            DraftWritePlan plan = DraftRewrite.Write(
                 document, start, left, draftEnd - (end - left), text, staying, endsInTable, freshLook: null, formatted, out bool unchanged);
 
             int moved = ComposeDocument.GetDocumentEnd(document) - documentEnd;

@@ -186,7 +186,6 @@
 
     <Compile Include="Services\ClaudeServices.cs" />
     <Compile Include="Services\McpRegistrationService.cs" />
-    <Compile Include="Services\ModelCatalog.cs" />
     <Compile Include="Services\OutlookTuningService.cs" />
     <Compile Include="Services\ThemeService.cs" />
     <Compile Include="Services\UpdateService.cs" />
@@ -203,7 +202,7 @@
     <Compile Include="TaskPane\SettingsDialog.Prompts.cs">
       <DependentUpon>SettingsDialog.cs</DependentUpon>
     </Compile>
-    <Compile Include="TaskPane\SettingsDialog.ChatGpt.cs">
+    <Compile Include="TaskPane\SettingsDialog.AiApps.cs">
       <DependentUpon>SettingsDialog.cs</DependentUpon>
     </Compile>
     <Compile Include="TaskPane\ThemedTabControl.cs">

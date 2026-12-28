@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OutlookAI.Core.IndexSearch;
 
 namespace OutlookAI.McpServer.Tests.T2;
@@ -52,24 +53,19 @@ public enum SeededCrawlVerdict
 /// "Treat an expired statement as a lost poll" turns into "swallow everything" in one careless
 /// edit, and a swallowed fault reports as the same sentence the defect produced - the gatherer
 /// blamed for somebody else's failure, only now with a real error hidden behind it. So the catch
-/// is narrow twice over. It catches <see cref="System.Data.OleDb.OleDbException"/> and nothing
+/// is narrow twice over. It catches <see cref="ExternalException"/> and nothing
 /// else, and it only classifies one as a lost poll when the statement RAN FOR THE BOUND before
 /// it failed. A provider error that arrives in a second is a fault and still fails the test.
 /// </para>
 ///
 /// <para>
-/// <b>Why <c>OleDbException</c> is the exception type, established from the source rather than
+/// <b>Why <c>ExternalException</c> is the exception type, established from the source rather than
 /// caught broadly.</b> The probe's client is <c>IndexClientFactory.CreateAuto</c>, and the product
-/// has exactly two <see cref="IIndexClient"/> implementations:
-/// <see cref="OleDbIndexClient"/>, which sets <c>OleDbCommand.CommandTimeout</c> from the
-/// <c>commandTimeoutSeconds</c> argument, and <see cref="AdodbIndexClient"/>, which takes the same
-/// argument and <b>never reads it</b>. So a bound can only exist, and only expire, on the OleDb
-/// path - where <c>System.Data.OleDb</c> surfaces provider failures as <c>OleDbException</c>,
-/// which is what <c>IndexClientFactory.CreateAuto</c>'s own filter names first around the very
-/// same <c>ExecuteRows</c> call. The late-bound <c>COMException</c> the earlier note worried about
-/// cannot be a bound expiring, because on that client there is no bound;
-/// <see cref="BoundIsHonoured"/> says so in code and <see cref="IsExpiredStatement"/> refuses to
-/// classify anything on that provider.
+/// has exactly two <see cref="IIndexClient"/> implementations. <see cref="OleDbIndexClient"/>
+/// surfaces a provider failure as <c>OleDbException</c>, <see cref="AdodbIndexClient"/> as the
+/// late-bound <c>COMException</c>, and <see cref="ExternalException"/> is the nearest class the two
+/// share. Both apply the caller's <c>commandTimeoutSeconds</c>. The fallback ignored it until
+/// 2026-12-28, so before then a lost poll could only come from the primary client.
 /// </para>
 ///
 /// <para>
@@ -183,19 +179,6 @@ public static class SeededCrawlPoll
     public static int WorstCasePolls => WaitSeconds / (StatementTimeoutSeconds + PollSeconds);
 
     /// <summary>
-    /// True when <paramref name="provider"/> actually applies a <c>commandTimeoutSeconds</c>.
-    /// <para>
-    /// Only <see cref="IndexProviderKind.OleDb"/> does: <see cref="AdodbIndexClient"/> accepts the
-    /// argument and discards it. On that provider the bound is not a shorter wait, it is no wait
-    /// at all - so a run has to SAY it fell back rather than print a budget it is not keeping.
-    /// </para>
-    /// </summary>
-    public static bool BoundIsHonoured(IndexProviderKind provider)
-    {
-        return provider == IndexProviderKind.OleDb;
-    }
-
-    /// <summary>
     /// True when a failed statement is the bound firing - one lost poll - rather than a fault.
     /// <para>
     /// Time, not an HRESULT. A statement the caller bounded at <paramref name="boundSeconds"/>
@@ -205,17 +188,12 @@ public static class SeededCrawlPoll
     /// <c>DB_E_ABORTLIMITREACHED</c> and <c>DB_E_CANCELED</c> Search.CollatorDSO returns, and a
     /// guess that is wrong fails OPEN - the swallow-everything shape this exists to avoid.
     /// </para>
-    /// <para>
-    /// A provider that ignores the bound can never produce one: see <see cref="BoundIsHonoured"/>.
-    /// </para>
     /// </summary>
-    /// <param name="provider">The client that ran the statement.</param>
     /// <param name="statementRan">How long it ran before it failed.</param>
     /// <param name="boundSeconds">The bound that was passed to it.</param>
-    public static bool IsExpiredStatement(
-        IndexProviderKind provider, TimeSpan statementRan, int boundSeconds = StatementTimeoutSeconds)
+    public static bool IsExpiredStatement(TimeSpan statementRan, int boundSeconds = StatementTimeoutSeconds)
     {
-        if (!BoundIsHonoured(provider) || boundSeconds <= 0)
+        if (boundSeconds <= 0)
         {
             return false;
         }
@@ -253,12 +231,8 @@ public static class SeededCrawlPoll
     /// <param name="pollsLost">Polls whose statement ran out of its bound.</param>
     public static string Accounting(IndexProviderKind provider, int pollsCompleted, int pollsLost)
     {
-        string line = pollsCompleted + " completed poll(s), " + pollsLost + " lost to the "
-            + StatementTimeoutSeconds + "s statement bound";
-        return BoundIsHonoured(provider)
-            ? line
-            : line + " (provider=" + provider + ", which IGNORES the bound - a slow statement here "
-                + "is unbounded and can still spend the whole wait)";
+        return pollsCompleted + " completed poll(s), " + pollsLost + " lost to the "
+            + StatementTimeoutSeconds + "s statement bound (provider=" + provider + ")";
     }
 
     /// <summary>

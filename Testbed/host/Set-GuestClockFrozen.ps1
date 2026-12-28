@@ -425,8 +425,8 @@ function Wait-VmState([string] $Want, [int] $Seconds) {
     return ((Get-VmState) -eq $Want)
 }
 
-$vm = Get-VM -Name $VMName -ErrorAction SilentlyContinue
-if (-not $vm) { Say "REFUSING: no VM named '$VMName' on this host."; exit 4 }
+$vm = @(Get-TestbedVms -Name @($VMName))
+if ($vm.Count -ne 1) { Say "REFUSING: $($vm.Count) VMs named '$VMName' on this host, not one."; exit 4 }
 try {
     . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
     if (-not (Get-TestbedLease -VMName $VMName)) { Say "WARNING: no live lease on $VMName. The idle-saver may save it under you (Testbed/README.md section 5b)." }
@@ -469,10 +469,11 @@ if (-not $making) {
 # -FromCheckpoint -NewCheckpoint: make a frozen checkpoint
 # ---------------------------------------------------------------------------------------------
 Say "== Set-GuestClockFrozen: $VMName, '$FromCheckpoint' -> '$NewCheckpoint' ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
-$from = Get-VMSnapshot -VMName $VMName -Name $FromCheckpoint -ErrorAction SilentlyContinue
-if (-not $from) { Say "REFUSING: '$VMName' has no checkpoint named '$FromCheckpoint'."; exit 4 }
+$checkpoints = @(Get-TestbedCheckpointNames $vm[0].Id)
+if ($checkpoints -notcontains $FromCheckpoint) { Say "REFUSING: '$VMName' has no checkpoint named '$FromCheckpoint'."; exit 4 }
+$from = Get-VMSnapshot -VMName $VMName -Name $FromCheckpoint -ErrorAction Stop
 if (@($from).Count -ne 1) { Say "REFUSING: '$VMName' has $(@($from).Count) checkpoints named '$FromCheckpoint'."; exit 4 }
-if (Get-VMSnapshot -VMName $VMName -Name $NewCheckpoint -ErrorAction SilentlyContinue) { Say "REFUSING: '$VMName' already has a checkpoint named '$NewCheckpoint'. This script never overwrites or deletes one."; exit 4 }
+if ($checkpoints -contains $NewCheckpoint) { Say "REFUSING: '$VMName' already has a checkpoint named '$NewCheckpoint'. This script never overwrites or deletes one."; exit 4 }
 # A checkpoint of a running VM carries its memory - and with it the clock. Hyper-V says so on the
 # checkpoint itself: its State is Saved (read on this host 2026-10-03: CP-18C-ALL-KINDS, Standard,
 # Saved); a checkpoint of a VM that was off reads Off.

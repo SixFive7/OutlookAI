@@ -99,6 +99,28 @@ for the check of recent mail and `thread`'s walk, and **5 s for the health probe
 short, because health must answer while Outlook is wedged and that is exactly when it is
 asked. Exceeding the probe budget degrades the report rather than failing it.
 
+**A request's deadline starts when it is sent, and one request is with the child at a time**
+(2026-12-28). The others wait in the server for their turn, for as long as their own deadline.
+Until then every request was sent at once and its clock ran while it waited in the pipe, and at
+a deadline the child is ended whatever it is doing: `outlook_health`'s 5 s probe, asked during a
+longer call, could end a move or a draft in the middle. A request whose time is up before its
+turn now gives up on its own wait (`OutlookBusyException`, `OutlookBusy` to the agent) and was
+never sent; the request in front goes on. A request that only reads counts its wait as part of
+its budget, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
+or at its deadline. A request that changes something is waited for to the end once it is sent, and
+always gets the whole deadline of its class then (`ComHostPolicy.DeadlineAfterQueue`): what its caller
+had left after earlier steps or a long wait bounds its wait for the turn, and is no reason to end a
+draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
+in it, and the next request gets a new child.
+
+**None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
+within 45 s: with its result, or with a value that `wait_for_result` gives the result for, while the
+work goes on here to its own deadline (`Tools/RunningCalls.cs`, `McpServer/README.md`). A Timeout is then
+the result under that value. When the server ends with work under way, it lets the requests that are still
+open have their answer, tells everything else to stop and waits up to 10 s for a change that Outlook has
+(`RunningCalls.EndAsync`), so that a draft or a move made just then has its line in the audit log. Only
+then does it close the pipe. An app that ends the server's process outright gets none of this.
+
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
 not give every other tool ten minutes: its budget expiry is a documented partial answer
 rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real
@@ -144,7 +166,7 @@ No store is left half-written by it.
 What the kill does cost is caller certainty, and that is handled where the caller can act
 on it rather than by a grace period:
 
-- an interrupted sibling request is told whether ITS operation is safe to repeat, from the
+- a request the child took down with it is told whether ITS operation is safe to repeat, from the
   same `ComSessionOperations` classification the disconnect-rebuild uses. Reads are told
   retrying is safe; anything that changes mail is told the outcome is UNKNOWN and to check
   first. It used to say "retry it" to all of them alike, which over a killed `TrySendDraft`
@@ -334,6 +356,13 @@ always said the watchdog runs whoever is awaiting the result, and its cancel pat
 cancelled request now stays registered with its deadline armed; an answer, the deadline or a lost
 host each clear it. `ComHostPolicy.DecideInFlight` says so and the watchdog acts on it, so it is no
 longer a decision nothing calls.
+
+**A write is waited for, whoever has left (2026-12-28).** The cancel stops the waiting of a request
+that only reads, and of any request that was not sent yet, which then never is. Once a request that
+changes something is with Outlook, the server waits for its answer or its deadline: the draft it makes
+is registered for `discard_draft` and written to the audit log, and a move keeps its audit line. The
+app hears nothing of it, as the protocol wants. Until then a draft whose app had given up stood in
+Drafts, `discard_draft` refused it, and a repeat made a second one.
 
 **The rebuild only attaches (Q179 (c)).** The child's one-shot rebuild of a read after a
 disconnect used to reconnect with starting allowed. On 2026-11-15 it started Outlook 67 ms after

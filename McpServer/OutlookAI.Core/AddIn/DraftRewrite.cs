@@ -11,7 +11,7 @@ namespace OutlookAI.Core.AddIn
     /// fonts, underlining, a paragraph's spacing. What the answer says of bold, italics, links and lists
     /// (<see cref="DraftMarkdown"/>) becomes Word's own. Late-bound, like <see cref="ComposeDocument"/>.
     /// </summary>
-    internal static class DraftEdit
+    internal static class DraftRewrite
     {
         /// <summary>
         /// Writes <paramref name="answer"/> in the place of <c>[start, end)</c>, in which <paramref name="objects"/> stand under

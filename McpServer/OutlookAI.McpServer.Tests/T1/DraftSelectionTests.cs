@@ -122,6 +122,46 @@ public sealed class DraftSelectionTests
         Assert.Equal(before, document.Everything);
     }
 
+    /// <summary>
+    /// "Then repeat until the answer the ai gives is based on a version not touched since the last call" (question 264): what
+    /// was typed in the selection meanwhile, and a picture put in above it, are read with it, and the answer takes its place.
+    /// </summary>
+    [Fact]
+    public void ReadAgain_ItIsWhatThePersonMadeOfIt_AndTheAnswerTakesItsPlace()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(10, 23);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        document.Range(16, 21).Text = "Anna";
+        document.Put(0, "{P 9x9}|");
+
+        selection.ReadAgain(document);
+
+        Assert.Equal("Hello Anna\n[[picture:2]]", selection.Text);
+        DraftAnswer read = DraftAnswer.Read("Hi Anna\n[[remove picture:2]]", selection.Text, request: null);
+        Assert.True(selection.Replace(document, read.Text, read.Options, out DraftWriteReport report).Written);
+        Assert.Equal(new[] { "[[picture:2]]" }, report.Removed);
+        Assert.StartsWith("/|Dear all,|Hi Anna|", Shown(document), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(16, 21, 10, 22, "", DraftSelection.Gone)]
+    [InlineData(16, 21, 16, 21, " ", DraftSelection.Gone)]
+    [InlineData(10, 23, 10, 22, "", DraftSelection.NoText)]
+    public void ReadAgain_WhenNothingOfItIsLeft_ItSaysSo_AndTouchesNothing(int start, int end, int from, int to, string typed, string why)
+    {
+        FakeWordDocument document = Draft();
+        document.Select(start, end);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        document.Range(from, to).Text = typed;
+        string before = document.Everything;
+
+        InvalidOperationException said = Assert.Throws<InvalidOperationException>(() => selection.ReadAgain(document));
+
+        Assert.Equal(why + " Claude's answer was not put in, and the draft is as you have it.", said.Message);
+        Assert.Equal(before, document.Everything);
+    }
+
     [Fact]
     public void ADrawingThatCameToFloatOverTheSelectionMeanwhile_HoldsTheEditBack()
     {

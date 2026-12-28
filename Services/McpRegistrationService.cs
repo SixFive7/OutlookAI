@@ -8,17 +8,17 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// OutlookAI's mail server in Claude Code and the ChatGPT app, from the add-in's side.
+    /// OutlookAI's mail server in the AI apps on this PC, from the add-in's side.
     ///
-    ///  - EVERY APP, USER SCOPE: kept as OutlookAI Settings say, at every Outlook start - the
+    ///  - EVERY APP, FOR THE USER: kept as OutlookAI Settings say, at every Outlook start - the
     ///    maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want registration (if
     ///    enabled in the browserai settings and by default it is) to make sure the registration is
     ///    re-done if need be on every install, update and launch so that it follows the settings as set
     ///    in browserai. Communicate to outlookai that I want it to function there the same way." The
     ///    work is OutlookAI.Core's <see cref="McpClientReconciler"/>, the reconcile setup's helper runs
-    ///    at install and update: one RegisterAI read of both apps, then a write per app only where its
+    ///    at install and update: one RegisterAI run about every app it knows, which writes only where an
     ///    entry differs. Until that day the add-in wrote Claude Code's <c>~/.claude.json</c> itself and
-    ///    asked the user first; both are gone, and RegisterAI runs each app's own command line instead.
+    ///    asked the user first; both are gone.
     ///    It touches no COM and no Outlook object model, so it runs on a worker thread.
     ///
     ///  - PROJECT SCOPE (<c>&lt;project&gt;/.mcp.json</c>) is a one-shot, explicit action from the
@@ -47,8 +47,9 @@ namespace OutlookAI.Services
         /// Brings every app to what OutlookAI Settings say (<see cref="McpClientReconciler"/>), and records
         /// each app's pass. The install folder is the one setup recorded and nothing else: with nobody asked
         /// first, a developer build must never register its own server. Never throws; null when the
-        /// reconcile could not run at all. Call it off the UI thread: it runs RegisterAI, up to about a
-        /// second when nothing needs writing.
+        /// reconcile could not run at all. Call it off the UI thread: it runs RegisterAI, about a second
+        /// when nothing needs writing and up to half a minute at worst, and at an Outlook start where the mail
+        /// server's .NET runtime is missing it first waits for the download of that.
         /// </summary>
         internal static McpClientReconcileResult ReconcileClients(McpClientPass pass)
         {

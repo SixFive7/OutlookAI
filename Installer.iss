@@ -64,6 +64,11 @@ SetupMutex=OutlookAISetup
 CloseApplications=yes
 RestartApplications=no
 CreateAppDir=yes
+; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
+; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
+; Windows Settings passes, so a silent update that went wrong left nothing to read.
+SetupLogging=yes
+UninstallLogging=yes
 
 [Files]
 ; One recursive rule covers the whole payload: the VSTO publish output at the top level
@@ -116,6 +121,9 @@ Source: "Redist\vstor_redist.exe"; Flags: dontcopy
 ; Desired\ and Applied\ children) and Mcp subkeys the add-in writes at runtime. Deleting a
 ; user's own prompts on uninstall would be data loss with no export path, so all settings
 ; survive an uninstall and are still there after a reinstall.
+; This flag alone does not keep them on a PC that ever had v3.1.0.325, whose flag here was
+; uninsdeletekey: an update adds its uninstall list to the one already there, so that mark is
+; still carried out. SetSettingsAside, in [Code], keeps the settings out of its reach.
 ; It deliberately does NOT reach the values the add-in writes into Outlook's own hives
 ; (Office\16.0\Outlook\{Search, Cached Mode, PST} and the Policies mirror of Cached Mode):
 ; that is the user's Outlook configuration, and uninstalling never reverts it - see
@@ -200,10 +208,16 @@ end;
 // running the previous build. CloseApplications=yes alone does not reliably
 // deal with them (Restart Manager has no window to ask), so stop them explicitly, BEFORE
 // any file is replaced. Matching is by executable path under {app} - never by image name
-// alone, so a developer build running from a source tree is left alone. Sessions whose
-// server is stopped this way simply spawn a fresh one on their next mail call; nothing is
-// persisted in the server process, so no state is lost. Best effort throughout: a machine
-// where this fails still gets the normal in-use handling from CloseApplications.
+// alone, so a developer build running from a source tree is left alone. A Claude Code chat
+// that was open does not get its mail tools back by itself, by Claude Code's documentation:
+// the person chooses Reconnect for outlookai in /mcp or starts a new chat, and only claude -p
+// and the Agent SDK start a server again at the next call. Nothing is persisted in the server
+// process, so no state is lost. Best effort throughout: a machine where this fails still gets
+// the normal in-use handling from CloseApplications.
+//
+// The third name is the helper that sets up the server's .NET runtime, which the add-in starts
+// itself when setup could not: it can still be downloading after Outlook has closed. Stopped
+// half-way it leaves a work folder, which setup's own run of it removes before it starts over.
 procedure StopRunningMcpServers;
 var
   ResultCode: Integer;
@@ -214,7 +228,7 @@ begin
   if AppDir = '' then
     exit;
 
-  // Both image names, still matched by path under {app} so a developer build running
+  // Every image name, still matched by path under {app} so a developer build running
   // from a source tree is left alone. The COM host is stopped FIRST: stopping the parent
   // first would orphan it briefly, and an orphan still holds the file we are about to
   // replace.
@@ -227,7 +241,7 @@ begin
   // in-use handling from CloseApplications takes over, which is the same best-effort
   // outcome every other failure here already has.
   CmdLine := 'try { Get-CimInstance Win32_Process -OperationTimeoutSec 30 '
-    + '| Where-Object { ($_.Name -eq ''OutlookAI.ComHost.exe'' -or $_.Name -eq ''OutlookAI.McpServer.exe'') '
+    + '| Where-Object { ($_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''OutlookAI.RuntimeSetup.exe'') '
     + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + AppDir + ''', '
     + '[StringComparison]::OrdinalIgnoreCase) } '
     + '| Sort-Object { if ($_.Name -eq ''OutlookAI.ComHost.exe'') { 0 } else { 1 } } '
@@ -509,7 +523,8 @@ end;
 // (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went; its log,
 // {localappdata}\OutlookAI\dotnet-setup.log, says why. A failure is reported on an interactive
 // install and logged on a silent one - the add-in works without the mail server, OutlookAI
-// Settings says what is missing, and the next install or update tries again.
+// Settings says what is missing, and the add-in runs this same helper at every Outlook start until
+// the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
 // The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the
 // command line would read it as an escaped quote.
 procedure SetUpServerRuntime;
@@ -558,27 +573,28 @@ begin
     MsgBox('The .NET runtime the mail server needs could not be set up. ' + Reason + #13#10 + #13#10 +
       'The Outlook add-in will still work. The mail server that lets AI agents' + #13#10 +
       'search and read your mail needs it, and will not start without it.' + #13#10 + #13#10 +
-      'Run the installer again to retry, or install the .NET 11 runtime from:' + #13#10 +
+      'OutlookAI tries again at every Outlook start. You can also run the' + #13#10 +
+      'installer again, or install the .NET 11 runtime from:' + #13#10 +
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 
-// THE MAIL SERVER IN CLAUDE CODE AND THE CHATGPT APP (Q246, decided by the maintainer 2026-12-15: "do
-// it the same as browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if
-// enabled in the browserai settings and by default it is) to make sure the registration is re-done if
-// need be on every install, update and launch so that it follows the settings as set in browserai").
-// The helper that set up the server's runtime brings OutlookAI's entry in Claude Code and in Codex, the
-// ChatGPT app's agent, to what OutlookAI Settings say - both on, unless a person turned one off -
-// through RegisterAI ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar), which runs each
-// app's own `mcp add` or `mcp remove` and reads the entry back. It reads first and writes only where an
-// entry differs, and never touches an entry OutlookAI did not write. The add-in does the same at every
-// Outlook start. The uninstaller removes only entries of OutlookAI's. Every outcome is logged here by its
-// exit code - the worst of the two apps' - and recorded with its sentence under
-// HKCU\Software\OutlookAI\Mcp\Clients\<app>, which OutlookAI Settings and outlook_health show.
-// McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs has the exit codes.
+// THE MAIL SERVER IN THE AI APPS (Q246, decided by the maintainer 2026-12-15: "do it the same as
+// browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if enabled in the
+// browserai settings and by default it is) to make sure the registration is re-done if need be on every
+// install, update and launch so that it follows the settings as set in browserai").
+// The helper that set up the server's runtime registers it through RegisterAI
+// ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar), in every app RegisterAI knows and
+// finds, but one a person switched off in OutlookAI Settings; nothing here names an app (decided by the
+// maintainer 2026-12-26). RegisterAI writes only where an entry differs, and never touches an entry
+// OutlookAI did not write. The add-in does the same at every Outlook start. The uninstaller removes only
+// entries of OutlookAI's. The helper writes a line per app, with RegisterAI's own error and advice, which
+// goes into this log, and into the uninstaller's; its exit code is the worst of them, and the same
+// sentences are recorded under HKCU\Software\OutlookAI\Mcp\Clients, which OutlookAI Settings and
+// outlook_health show. McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs has the exit codes.
 //
 // Setup runs again for every update - the add-in's updater starts it silently - and nothing limits
 // how long setup waits, so install and update are this one step: WasInstalled only names which it was.
-// No message box on either path: both apps are optional, and Settings says what happened.
+// No message box on either path: every app is optional, and Settings says what happened.
 var
   WasInstalled: Boolean;
 
@@ -590,72 +606,166 @@ begin
   Result := True;
 end;
 
-procedure LogClientsPass(const Verb: String; ResultCode: Integer);
+// Runs the helper hidden, with its lines in the log, and says there what its exit code means.
+procedure RunClientsPass(const Verb: String; const What: String);
+var
+  Helper: string;
+  ResultCode: Integer;
 begin
-  case ResultCode of
-    0: Log('Claude Code and Codex ' + Verb + ': done - each is as OutlookAI Settings say, or is not installed for this user.');
-    20: Log('Claude Code and Codex ' + Verb + ': refused - an outlookai entry OutlookAI did not write, or a configuration that could not be read. Nothing was changed there.');
-    21: Log('Claude Code and Codex ' + Verb + ': failed - RegisterAI or an app did not make the change, or RegisterAI gave no answer.');
-    22: Log('Claude Code and Codex ' + Verb + ': not attempted - RegisterAI, the mail server or its runtime is not installed.');
-  else
-    Log('Claude Code and Codex ' + Verb + ': the helper ended with code ' + IntToStr(ResultCode) + '.');
+  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
+  if not FileExists(Helper) then
+  begin
+    Log('No ' + Helper + ': this OutlookAI has no mail server, so there is nothing to ' + What + ' in the AI apps.');
+    exit;
   end;
-  Log('What happened, in a sentence per app: HKCU\Software\OutlookAI\Mcp\Clients\claude-code and ...\codex.');
+
+  try
+    if not ExecAndLogOutput(Helper, Verb, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
+      ResultCode := -1;
+  except
+    Log(GetExceptionMessage);
+    ResultCode := -1;
+  end;
+
+  case ResultCode of
+    0: Log('AI apps, ' + What + ': done - each is as OutlookAI Settings say, or is not installed for this user.');
+    20: Log('AI apps, ' + What + ': refused - an outlookai entry OutlookAI did not write, or a configuration that could not be read. Nothing was changed there.');
+    21: Log('AI apps, ' + What + ': failed - a change was not made, or RegisterAI gave no answer.');
+    22: Log('AI apps, ' + What + ': not attempted - RegisterAI, the mail server or its runtime is not installed.');
+    23: Log('AI apps, ' + What + ': the entries are done, and an approval or a time limit on one is not as OutlookAI asked.');
+  else
+    Log('AI apps, ' + What + ': the helper ended with code ' + IntToStr(ResultCode) + '.');
+  end;
 end;
 
 procedure ReconcileClients;
-var
-  Helper: string;
-  Pass: string;
-  ResultCode: Integer;
 begin
-  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
-  if not FileExists(Helper) then
-  begin
-    Log('No ' + Helper + ': this installer carries no mail server, so it registers none in Claude Code or Codex.');
-    exit;
-  end;
-
-  if WasInstalled then
-    Pass := 'update'
-  else
-    Pass := 'install';
-
   if not WizardSilent then
   begin
-    WizardForm.StatusLabel.Caption := 'Registering the mail server in Claude Code and the ChatGPT app...';
+    WizardForm.StatusLabel.Caption := 'Registering the mail server in the AI apps on this PC...';
     WizardForm.ProgressGauge.Style := npbstMarquee;
   end;
 
-  if not Exec(Helper, '--reconcile-clients ' + Pass, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := -1;
+  if WasInstalled then
+    RunClientsPass('--reconcile-clients update', 'register at an update')
+  else
+    RunClientsPass('--reconcile-clients install', 'register at an install');
 
   if not WizardSilent then
     WizardForm.ProgressGauge.Style := npbstNormal;
-
-  LogClientsPass('reconcile (' + Pass + ')', ResultCode);
 end;
 
 procedure UnregisterFromClients;
+begin
+  RunClientsPass('--unregister-clients', 'unregister');
+end;
+
+// THE PERSON'S SETTINGS THROUGH AN UNINSTALL. An update adds its uninstall list to the one that is
+// already there (UninstallLogMode=append, Inno Setup's default), and the uninstaller carries out the
+// whole of it. The list v3.1.0.325 wrote says "delete the key Software\OutlookAI", so on every PC that
+// ever had that release an uninstall took all settings with it, the person's own prompts among them.
+// Nothing Inno Setup offers takes a line out of a list. UninstallLogMode=overwrite starts a new one,
+// which its documentation advises against: the files and folders only an earlier version installed
+// would stay behind for good.
+//
+// So the uninstaller renames the key before the list is carried out, and gives it its name back after.
+// A rename is one step for Windows, so there is one copy of the settings at any moment, under one name
+// or the other. An uninstall that is broken off in between, by a power cut say, leaves them under
+// KeptSettingsKey, and the next setup or uninstall puts them back. Every uninstall does this, not only
+// one whose list has that line: the script cannot read the list.
+const
+  SettingsKey = 'Software\OutlookAI';
+  SettingsName = 'OutlookAI';
+  KeptSettingsKey = 'Software\OutlookAI.KeptByUninstall';
+  KeptSettingsName = 'OutlookAI.KeptByUninstall';
+
+// Inno Setup writes an import as function, at sign, file: with the file's name in place that reads as
+// an e-mail address to Tools/Checks/check-personal-data.ps1, so the name comes from a define.
+#define RegistryFunctionsDll "advapi32.dll"
+function RegRenameKey(RootKey: Integer; SubKeyName, NewKeyName: String): Integer;
+external 'RegRenameKey@{#RegistryFunctionsDll} stdcall delayload';
+
+function RenameSettingsKey(const FromKey, ToName: String): Boolean;
 var
-  Helper: string;
+  Error: Integer;
+begin
+  try
+    Error := RegRenameKey(HKCU, FromKey, ToName);
+  except
+    Log(GetExceptionMessage);
+    Error := -1;
+  end;
+  Result := Error = 0;
+  if Result then
+    Log('Settings: HKCU\' + FromKey + ' is now called ' + ToName + '.')
+  else
+    Log('Settings: HKCU\' + FromKey + ' could not be renamed to ' + ToName + ' (error ' + IntToStr(Error) + ').');
+end;
+
+// Nothing to do on nearly every run. When the key is there again, something wrote settings after the
+// uninstall had set the others aside - an Outlook that was still open - and those are the newer: they
+// go over the ones set aside, value by value. Not the tuning: an OutlookAI Settings that opens while the
+// key is gone writes all its defaults there, and they are nobody's choice. When a step here fails, both
+// keys stay.
+procedure PutSettingsBack;
+var
   ResultCode: Integer;
 begin
-  Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
-  if not FileExists(Helper) then
+  if not RegKeyExists(HKCU, KeptSettingsKey) then
+    exit;
+
+  if RegKeyExists(HKCU, SettingsKey) then
   begin
-    Log('No ' + Helper + ': nothing of OutlookAI''s to remove from Claude Code or Codex with.');
+    if RegKeyExists(HKCU, KeptSettingsKey + '\Tuning') then
+      RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey + '\Tuning');
+
+    if not Exec(ExpandConstant('{sys}\reg.exe'), 'copy "HKCU\' + SettingsKey + '" "HKCU\' + KeptSettingsKey + '" /s /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      ResultCode := -1;
+    if ResultCode <> 0 then
+    begin
+      Log('Settings: the newer ones could not be added to the ones set aside (reg.exe: ' + IntToStr(ResultCode) + '), so both keys stay.');
+      exit;
+    end;
+    if not RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey) then
+    begin
+      Log('Settings: the newer ones are added to the ones set aside, and their own key could not be deleted, so both keys stay.');
+      exit;
+    end;
+  end;
+
+  RenameSettingsKey(KeptSettingsKey, SettingsName);
+end;
+
+// InstallDir is setup's own value and goes, as [Registry] says: its line in the list finds no key now.
+// Without the rename the list would delete the settings, so the uninstall stops there unless the person
+// says otherwise; Abort at usUninstall ends it before anything is removed. The AI apps have lost their
+// entry by then, which the next Outlook start puts back.
+procedure SetSettingsAside;
+begin
+  if not RegKeyExists(HKCU, SettingsKey) then
+    exit;
+
+  if not RenameSettingsKey(SettingsKey, KeptSettingsName) then
+  begin
+    if UninstallSilent or (MsgBox('OutlookAI could not put your settings in safety: your own prompts and buttons, and your choices.' + #13#10 + #13#10 +
+        'Uninstalling now can delete them. Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES) then
+    begin
+      Log('Settings: they could not be set aside, so the uninstall stops here.');
+      Abort;
+    end;
     exit;
   end;
 
-  if not Exec(Helper, '--unregister-clients', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := -1;
-
-  LogClientsPass('unregister', ResultCode);
+  if RegValueExists(HKCU, KeptSettingsKey, 'InstallDir') then
+    RegDeleteValue(HKCU, KeptSettingsKey, 'InstallDir');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // First of all: what an uninstall that was broken off had set aside.
+  if CurStep = ssInstall then
+    PutSettingsBack;
+
   // Before any file is written, not after: by ssPostInstall the copy has already been
   // attempted and would have failed on the in-use server executable.
   if CurStep = ssInstall then
@@ -704,10 +814,15 @@ begin
 end;
 
 // Uninstalling removes the compromised key's VSTO trust entries and its certificate too: an
-// uninstall is no reason to go on trusting it. And it takes OutlookAI's entries out of Claude Code
-// and Codex while the helper and RegisterAI are still on disk (Q246).
+// uninstall is no reason to go on trusting it. And it takes OutlookAI's entries out of the AI apps
+// while the helper and RegisterAI are still on disk (Q246).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // First of all, what an uninstall broken off before this one had set aside: which AI apps are
+  // switched off is in it.
+  if CurUninstallStep = usUninstall then
+    PutSettingsBack;
+
   if CurUninstallStep = usUninstall then
   begin
     RemoveCompromisedTrustEntries;
@@ -717,4 +832,17 @@ begin
   // Still at usUninstall, so before the uninstaller removes the helper and RegisterAI (Q246).
   if CurUninstallStep = usUninstall then
     UnregisterFromClients;
+
+  // The last thing before the uninstall list is carried out, because all of the above reads or writes
+  // the settings, and the first thing after it.
+  if CurUninstallStep = usUninstall then
+    SetSettingsAside;
+  if CurUninstallStep = usPostUninstall then
+    PutSettingsBack;
+end;
+
+// Also when the uninstall ended in an error, which skips usPostUninstall.
+procedure DeinitializeUninstall;
+begin
+  PutSettingsBack;
 end;

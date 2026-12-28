@@ -54,10 +54,14 @@ namespace OutlookAI.Core.Com
             string? internetMessageId,
             string? headers,
             string? htmlBody = null,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            bool recipientsComplete = true,
+            bool attachmentsComplete = true)
         {
             HtmlBody = htmlBody;
             FolderEntryId = folderEntryId;
+            RecipientsComplete = recipientsComplete;
+            AttachmentsComplete = attachmentsComplete;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             FolderPath = folderPath;
@@ -148,6 +152,12 @@ namespace OutlookAI.Core.Com
         /// folder's ID (<see cref="OutlookAI.Core.Mapi.OutlookIds"/>). Null when it would not read.
         /// </summary>
         public string? FolderEntryId { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>The same for <see cref="Attachments"/>.</summary>
+        public bool AttachmentsComplete { get; }
     }
 
     /// <summary>One profile account (COM-free data).</summary>
@@ -974,8 +984,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComRecipientInfo> recipients,
             string? conversationTopic = null,
             int? importance = null,
-            bool readReceiptRequested = false)
+            bool readReceiptRequested = false,
+            bool recipientsComplete = true)
         {
+            RecipientsComplete = recipientsComplete;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             StoreId = storeId;
@@ -1033,6 +1045,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>MailItem.ReadReceiptRequested.</summary>
         public bool ReadReceiptRequested { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
     }
 
     /// <summary>
@@ -1462,8 +1477,16 @@ namespace OutlookAI.Core.Com
             string? resolvedAccountSmtp,
             IReadOnlyList<ComRecipientInfo> recipients,
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
-            string? bodyHtmlDigest = null)
+            string? bodyHtmlDigest = null,
+            bool recipientsComplete = true,
+            bool attachmentsComplete = true,
+            bool subjectRead = true,
+            bool textRead = true)
         {
+            RecipientsComplete = recipientsComplete;
+            AttachmentsComplete = attachmentsComplete;
+            SubjectRead = subjectRead;
+            TextRead = textRead;
             EntryId = entryId;
             StoreId = storeId;
             StoreDisplayName = storeDisplayName;
@@ -1516,6 +1539,49 @@ namespace OutlookAI.Core.Com
 
         /// <summary>To/Cc/Bcc recipients currently on the item.</summary>
         public IReadOnlyList<ComRecipientInfo> Recipients { get; }
+
+        /// <summary>Whether <see cref="Recipients"/> is every recipient Outlook counted (<see cref="MailRecipients.Read(object, out bool)"/>).</summary>
+        public bool RecipientsComplete { get; }
+
+        /// <summary>The same for <see cref="Attachments"/>.</summary>
+        public bool AttachmentsComplete { get; }
+
+        /// <summary>Whether Outlook gave the subject; false is a refusal, not a mail without one.</summary>
+        public bool SubjectRead { get; }
+
+        /// <summary>The same for the text, as plain text and as HTML.</summary>
+        public bool TextRead { get; }
+
+        /// <summary>
+        /// What Outlook did not give of the draft, in words, or null when it gave it all. A draft with such a part
+        /// is neither shown for a yes nor sent: the mail would say something, carry a file or go to somebody that
+        /// nobody was shown.
+        /// </summary>
+        public string? UnreadPart()
+        {
+            List<string> parts = new List<string>();
+            if (!SubjectRead)
+            {
+                parts.Add("the subject");
+            }
+
+            if (!TextRead)
+            {
+                parts.Add("the text");
+            }
+
+            if (!RecipientsComplete)
+            {
+                parts.Add("all the recipients");
+            }
+
+            if (!AttachmentsComplete)
+            {
+                parts.Add("all the attachments");
+            }
+
+            return parts.Count == 0 ? null : string.Join(" and ", parts);
+        }
     }
 
     /// <summary>

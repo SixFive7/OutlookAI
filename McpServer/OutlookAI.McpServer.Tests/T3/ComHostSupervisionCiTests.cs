@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 
@@ -298,6 +299,47 @@ public sealed class ComHostSupervisionCiTests
         // And the server goes on answering.
         JsonElement signatures = await CallRawAsync(client, "list_signatures", new { });
         Assert.True(PayloadOf(signatures).TryGetProperty("signatures", out _));
+    }
+
+    /// <summary>
+    /// A write that Outlook does not answer does not keep a server whose client has left. While the client is there,
+    /// the server waits for a write to its deadline whoever gives up, so the draft it makes is registered and logged; here
+    /// that deadline is two minutes, and the client closes the connection while the call is still open, or after the
+    /// answer that it is still being worked on. The server then stays ten seconds more for it, and no longer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWriteInFlight_DoesNotHoldUpTheShutdown(bool answeredStillRunning)
+    {
+        Dictionary<string, string> environment = Fault("hang:TryCreateNewDraft");
+        environment["OUTLOOKAI_COMHOST_DEADLINE_MS"] = "120000";
+        environment[RunningCalls.AnswerWithinVariable] = "10000";
+        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
+            TimeSpan.FromSeconds(180), environment, McpStdioClient.OutlookReachingToolsAllowed);
+        client.WaitsForSlowCalls = false;
+
+        // The server refuses the first drafting call of every process, to hand over the writing rules.
+        await client.PrimeWritingRulesGateAsync();
+        object draft = new { name = "new_draft", arguments = new { account = "me@example.com", to = "you@example.com", subject = "A subject", body = "A body" } };
+        if (answeredStillRunning)
+        {
+            Assert.NotNull(McpStdioClient.StillRunningCall(await client.RoundTripAsync("tools/call", draft)));
+        }
+        else
+        {
+            _ = await client.SendRequestAsync("tools/call", draft);
+            _ = await ComHostOfAsync(client.ServerProcess.Id, TimeSpan.FromSeconds(60));
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+
+        Stopwatch shutdown = Stopwatch.StartNew();
+        Assert.True(
+            await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(60)),
+            "the server is still there 60 s after its client left: a write in flight holds it");
+
+        // Up to 7 s until the open call has its answer, 10 for the write, 2 for the COM host, and 11 for a busy machine.
+        Assert.InRange(shutdown.Elapsed.TotalSeconds, 9.5, 30);
     }
 
     /// <summary>The server's COM host child, found by its parent process id; waits for it to appear.</summary>

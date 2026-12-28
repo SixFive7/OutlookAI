@@ -1,18 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// RegisterAI as the T1 suite plays it (Q246): a fake <see cref="IRegisterAi"/> that records every
-/// command line and answers with a document of RegisterAI's schema 1, built here the way RegisterAI
-/// writes it - its golden documents' shape, with this product's names and a placeholder profile. No
-/// test starts RegisterAI or an app: the build VM has neither, and no test may touch a real app's
-/// configuration. Every path is under the placeholder profile, <c>C:\Users\</c> and then the word user
-/// in angle brackets, the one the personal-data guard asks for.
+/// RegisterAI answering whatever a test hands it, with every command line recorded. What a RegisterAI that
+/// keeps its rules answers is <see cref="SimulatedRegisterAi"/>'s.
 /// </summary>
 internal sealed class FakeRegisterAi : IRegisterAi
 {
@@ -44,36 +39,12 @@ internal sealed class FakeRegisterAi : IRegisterAi
     }
 }
 
-/// <summary>Which members beside an entry's command a RegisterAI writes on every entry it reports.</summary>
-internal enum RegisterAiMembers
-{
-    /// <summary>RegisterAI 0.3.0, which OutlookAI carried before 0.4.0: neither.</summary>
-    None,
-
-    /// <summary>RegisterAI's build fae2a21, which names itself 0.3.1-alpha.0.2: <c>codex</c> alone.</summary>
-    CodexOnly,
-
-    /// <summary>RegisterAI 0.4.0, released 2026-12-21, and its candidates from 42367f5 on: <c>toolApproval</c> and <c>codex</c>.</summary>
-    Both,
-}
-
-/// <summary>Codex's settings on an entry of ours, as RegisterAI's <c>codex</c> object gives them.</summary>
-internal sealed record CodexKeysValue(double? StartupTimeout, double? ToolTimeout, string? Error)
-{
-    /// <summary>
-    /// The object, with the entry's approval word beside the timeouts as RegisterAI 0.4.0 keeps it there too:
-    /// Codex's own word, or null where the entry has no line or its settings could not be read.
-    /// </summary>
-    public Dictionary<string, object?> ToJson(string? toolApproval) => new()
-    {
-        ["toolApproval"] = Error != null || toolApproval == RegisterAiOptions.NoLine ? null : toolApproval,
-        ["startupTimeout"] = StartupTimeout,
-        ["toolTimeout"] = ToolTimeout,
-        ["error"] = Error,
-    };
-}
-
-/// <summary>RegisterAI's documents, built for a test.</summary>
+/// <summary>
+/// RegisterAI's documents, built for a test in the form its contract for 1.0.1 gives them
+/// (docs/reference/output.md in its repository). No test starts RegisterAI or an app: the build VM has neither,
+/// and no test may touch a real app's configuration. Every path is under the placeholder profile,
+/// <c>C:\Users\</c> and then the word user in angle brackets, the one the personal-data guard asks for.
+/// </summary>
 internal static class RegisterAiDocuments
 {
     public const string InstallDir = @"C:\Users\<user>\AppData\Local\OutlookAI\Setup";
@@ -82,225 +53,138 @@ internal static class RegisterAiDocuments
 
     public const string Tool = InstallDir + @"\RegisterAI\RegisterAI.exe";
 
-    public const string CodexPath = @"C:\Users\<user>\.codex\plugins\.plugin-appserver\codex.exe";
-
-    public const string CodexConfig = @"C:\Users\<user>\.codex\config.toml";
-
-    public const string ClaudePath = @"C:\Users\<user>\.local\bin\claude.exe";
-
-    public const string ClaudeConfig = @"C:\Users\<user>\.claude.json";
-
-    /// <summary>The release that has the options, as its documents name it.</summary>
-    public const string WithOptions = "0.4.0";
-
-    public static RegisterAiRun Ran(string document, int? exitCode = null)
+    public static RegisterAiRun Ran(string document)
     {
-        int code = exitCode ?? JsonDocument.Parse(document).RootElement.GetProperty("exitCode").GetInt32();
-        return new RegisterAiRun(code, document, "", false, null);
+        return new RegisterAiRun(JsonDocument.Parse(document).RootElement.GetProperty("exitCode").GetInt32(), document, "", false, null);
     }
 
-    /// <summary>
-    /// An entry. <paramref name="toolApproval"/> is the member RegisterAI 0.4.0 gives every entry - approve,
-    /// another word, none, or null - under the name <see cref="RegisterAiOptions.ToolApprovalMember"/>, its one
-    /// place; <paramref name="codex"/> is Codex's settings on an entry of ours (<see cref="CodexKeys"/>).
-    /// </summary>
-    public static Dictionary<string, object?> Entry(string state, string? command = null, string? toolApproval = null, CodexKeysValue? codex = null) => new()
+    /// <summary>A whole document. The two keys at the end are of no contract: what is not known is read past.</summary>
+    public static string Document(string verb, int exitCode, IEnumerable<object> results, string? error = null, string version = "1.0.1")
     {
-        ["state"] = state,
-        ["command"] = command,
-        ["args"] = Array.Empty<string>(),
-        ["env"] = Array.Empty<string>(),
-        ["resolvesTo"] = command,
-        [RegisterAiOptions.ToolApprovalMember] = toolApproval,
-        ["codex"] = codex?.ToJson(toolApproval),
-    };
-
-    /// <summary>Codex's settings on an entry: its two timeouts, each null where the entry has none, or why they could not be read.</summary>
-    public static CodexKeysValue CodexKeys(double? startupTimeout = null, double? toolTimeout = null, string? error = null) => new(startupTimeout, toolTimeout, error);
-
-    /// <summary>A register or unregister document for one app.</summary>
-    public static string Change(string verb, string action, object before, object after, int exitCode = 0, string? error = null, string? said = null, bool clientFound = true, string[]? advice = null, string client = "codex", string version = "0.3.0", RegisterAiMembers? members = null)
-    {
-        bool claude = client == "claude-code";
-        var result = new
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            client,
-            scope = "user",
-            project = (string?)null,
-            clientPath = clientFound ? (claude ? ClaudePath : CodexPath) : null,
-            config = claude ? ClaudeConfig : CodexConfig,
-            before,
-            action,
-            after,
-            ran = Array.Empty<object>(),
-            said,
-            advice = (advice ?? Array.Empty<string>()).Select(code => new { code, text = "Text for " + code + ".", command = (string?)null }).ToArray(),
-            manual = verb == "register"
-                ? (claude ? "claude mcp add outlookai --scope user -- '" + Server + "'" : "codex mcp add outlookai -- '" + Server + "'")
-                : (claude ? "claude mcp remove outlookai --scope user" : "codex mcp remove outlookai"),
-            error,
-        };
-        return Document(verb, exitCode, new object[] { result }, version: version, members: members);
-    }
-
-    /// <summary>
-    /// A status document for both apps. An app RegisterAI did not find has no client path; Claude Code's
-    /// entry is still read from its file then, Codex's reads unknown.
-    /// </summary>
-    public static string Status(object claude, object codex, int exitCode = 0, bool claudeFound = true, bool codexFound = true, string version = "0.3.0", RegisterAiMembers? members = null)
-    {
-        return Document("status", exitCode, new object[]
-        {
-            StatusResult("claude-code", claudeFound ? ClaudePath : null, ClaudeConfig, claude),
-            StatusResult("codex", codexFound ? CodexPath : null, CodexConfig, codex),
-        }, version: version, members: members);
-    }
-
-    /// <summary>A status result: the entry's members at the result's own level, between its config and its advice.</summary>
-    private static Dictionary<string, object?> StatusResult(string client, string? path, string config, object entry)
-    {
-        JsonElement e = JsonSerializer.SerializeToElement(entry);
-        var result = new Dictionary<string, object?>
-        {
-            ["client"] = client,
-            ["scope"] = "user",
-            ["project"] = null,
-            ["clientPath"] = e.GetProperty("state").GetString() == "unknown" ? null : path,
-            ["config"] = config,
-        };
-        foreach (JsonProperty member in e.EnumerateObject())
-            result[member.Name] = member.Value;
-        result["advice"] = Array.Empty<object>();
-        result["error"] = null;
-        return result;
-    }
-
-    /// <summary>
-    /// A whole document. RegisterAI 0.3.0 writes neither <c>toolApproval</c> nor <c>codex</c>; its build fae2a21
-    /// writes <c>codex</c> alone; 0.4.0 writes both on every status result and on every <c>before</c> and
-    /// <c>after</c>, null or not. Unless <paramref name="members"/> says otherwise, a "0.3.0" document has
-    /// neither and any other both.
-    /// </summary>
-    public static string Document(string verb, int exitCode, object[] results, string? error = null, string version = "0.3.0", RegisterAiMembers? members = null)
-    {
-        string json = Serialize(verb, exitCode, results, error, version);
-        RegisterAiMembers written = members ?? (version == "0.3.0" ? RegisterAiMembers.None : RegisterAiMembers.Both);
-        if (written == RegisterAiMembers.Both)
-            return json;
-
-        JsonNode root = JsonNode.Parse(json)!;
-        foreach (JsonNode? result in root["results"]!.AsArray())
-        {
-            if (result is not JsonObject r)
-                continue;
-            foreach (JsonObject? entry in new[] { r, r["before"] as JsonObject, r["after"] as JsonObject })
-            {
-                entry?.Remove(RegisterAiOptions.ToolApprovalMember);
-                if (written == RegisterAiMembers.None)
-                    entry?.Remove("codex");
-            }
-        }
-
-        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-    }
-
-    private static string Serialize(string verb, int exitCode, object[] results, string? error, string version)
-    {
-        return JsonSerializer.Serialize(new
-        {
-            tool = "registerai",
-            version,
-            schema = 1,
-            verb,
-            dryRun = false,
-            exitCode,
-            error,
-            server = new { name = "outlookai", command = verb == "status" ? null : Server, args = Array.Empty<string>(), env = Array.Empty<string>() },
-            results,
-            path = (object?)null,
+            ["tool"] = "registerai",
+            ["version"] = version,
+            ["schema"] = 1,
+            ["verb"] = verb,
+            ["dryRun"] = false,
+            ["exitCode"] = exitCode,
+            ["error"] = error,
+            ["server"] = error != null ? null : new { name = "outlookai", command = (string?)null, args = Array.Empty<string>(), env = Array.Empty<string>() },
+            ["results"] = results,
+            ["aKeyALaterVersionAdds"] = new { of = "any kind" },
         }, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>What <c>describe</c> prints, as far as anything here reads it. It has no exit code of its own.</summary>
+    public static RegisterAiRun Described(IEnumerable<(string Id, string Name)> harnesses)
+    {
+        return new RegisterAiRun(0, JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["tool"] = "registerai",
+            ["version"] = "1.0.1",
+            ["schema"] = 1,
+            ["verb"] = "describe",
+            ["harnesses"] = harnesses.Select(h => new { id = h.Id, name = h.Name, executable = h.Id + ".exe" }),
+            ["exitCodes"] = new object[] { new { code = 0 }, new { code = 2 } },
+        }), "", false, null);
+    }
+
+    /// <summary>The document of <paramref name="text"/>, read as the product reads it.</summary>
+    public static RegisterAiDocument Read(string text)
+    {
+        return RegisterAiDocument.TryRead(Ran(text), out RegisterAiDocument? document, out RegisterAiProblem? problem) ? document! : throw new InvalidOperationException(problem!.Log);
     }
 }
 
 /// <summary>
-/// RegisterAI played with state: each app's entry, and what a <c>register</c> or <c>unregister</c> does to it.
-/// With <see cref="RegisterAiDocuments.WithOptions"/> the rules are RegisterAI 0.4.0's, the release OutlookAI
-/// carries, as its candidate 42367f5 - whose sources the release's are - answered on the build VM on 2026-12-21;
-/// with "0.3.0" they are the release before it, which has no option, refuses one as a command line it does not
-/// understand, and writes neither member. The reconcile runs against it as against the real one, so a test sees what an app's entry
-/// ends at, and what the next run makes of that.
-/// <para>
-/// 0.4.0, for Codex at user scope: <c>--tool-approval approve</c> writes <c>approve</c> over any word;
-/// <c>unset</c> takes an <c>approve</c> away, leaves any other word, and writes no default in its run; left out,
-/// <c>approve</c> is written where the entry has no line, on a new entry, a kept one and one written again. A
-/// word the entry has stays across a rewrite, and so do its timeouts; a timeout passed is written as given, and
-/// one left out stays. A kept entry whose settings cannot be read gets no default and no <c>unset</c>, and
-/// says so with <c>codex-settings-not-set</c>; an explicit <c>approve</c> or timeout is still written there. A
-/// setting that does not read back is that advice too, the entry's own action unchanged and the exit code 0.
-/// Claude Code takes the option and changes nothing for it, its member null - unless
-/// <see cref="SetsClaudeCode"/> plays the release after 0.4.0, which sets it there too.
-/// </para>
+/// RegisterAI played with state, by the rules of its contract for 1.0.1 (docs/reference/commands.md, output.md
+/// and rules.md, and a page per app) and with the sentences of its code: each app's entry, and what a call does
+/// to it. A pass runs against it as against the real one, so a test sees what an app's entry ends at and what the
+/// next pass makes of that. A command line it does not know is refused with exit code 2 and nothing is run, as the
+/// real one does, so an option RegisterAI dropped fails every test it is passed in.
 /// </summary>
 internal sealed class SimulatedRegisterAi : IRegisterAi
 {
-    /// <summary>One app's entry, as the app's configuration holds it.</summary>
+    /// <summary>One app, and OutlookAI's entry in it.</summary>
     internal sealed class App
     {
-        /// <summary>Whether RegisterAI finds the app's executable.</summary>
+        public App(string id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+
+        public string Id { get; }
+
+        public string Name { get; }
+
+        /// <summary>Whether its program is on this PC.</summary>
         public bool Found { get; set; } = true;
 
-        /// <summary><c>absent</c>, <c>ours</c>, <c>ours-stale</c>, <c>foreign</c> or <c>unreadable</c>.</summary>
-        public string State { get; set; } = "absent";
+        /// <summary>Whether the entry is read from a file, so that an app that is not there reads absent and not unknown.</summary>
+        public bool ReadsAFile { get; init; } = true;
 
+        /// <summary>Whether it has time limits.</summary>
+        public bool HasLimits { get; init; }
+
+        /// <summary>Whether it can ask before a tool. One that cannot reads approve, whatever is asked.</summary>
+        public bool CanAsk { get; init; } = true;
+
+        /// <summary>Whether there is a command that writes the entry by hand.</summary>
+        public bool HasCommand { get; init; } = true;
+
+        /// <summary>The command the entry names, or null while there is none.</summary>
         public string? Command { get; set; }
 
-        /// <summary>The approval line's word, or null where the entry has none.</summary>
+        /// <summary>The approval the entry has, or null. It can outlive the entry: <see cref="SettingsFail"/>.</summary>
         public string? Line { get; set; }
+
+        /// <summary>Arguments a person added to the entry, which RegisterAI keeps and names.</summary>
+        public string[] Added { get; set; } = Array.Empty<string>();
+
+        /// <summary>RegisterAI's sentence after a change in this app.</summary>
+        public string AfterChange { get; init; } = "";
 
         public double? StartupTimeout { get; set; }
 
         public double? ToolTimeout { get; set; }
 
-        /// <summary>Why the entry's settings cannot be read, or null.</summary>
-        public string? SettingsError { get; set; }
+        /// <summary>Why the configuration cannot be read, or null.</summary>
+        public string? Unreadable { get; set; }
 
-        /// <summary>False where a setting that is written does not read back - a file the app cannot write, say.</summary>
-        public bool SettingsTake { get; set; } = true;
+        /// <summary>Why a write of the entry fails, or null.</summary>
+        public string? WriteFails { get; set; }
+
+        /// <summary>Why an approval or a limit that is written, or an approval that is taken out with its entry, does not take, or null.</summary>
+        public string? SettingsFail { get; set; }
+
+        /// <summary>An advice every answer about the app carries, or null.</summary>
+        public string? Standing { get; set; }
     }
 
-    private static readonly HashSet<string> Valued = new(StringComparer.Ordinal)
+    private static readonly string[] Everywhere = { "--name", "--owned-root", "--timeout", "--harness", "--harness-exe" };
+
+    private static readonly string[] OfRegister = { "--env", "--tool-approval", "--startup-timeout", "--tool-timeout", "--except-harness" };
+
+    private static readonly string[] Flags = { "--replace", "--take-over", "--dry-run" };
+
+    /// <summary>The apps RegisterAI 1.0.1 knows, in its order. A test adds one to play a later version.</summary>
+    public List<App> Apps { get; } = new()
     {
-        "--name", "--client", "--scope", "--project", "--owned-root", "--timeout",
+        new App(McpClients.ClaudeCode, "Claude Code") { AfterChange = "Start a new Claude Code session to use the change." },
+        new App(McpClients.Codex, "Codex") { HasLimits = true, ReadsAFile = false, AfterChange = "Start a new Codex thread to use the change." },
+        new App("deepseek-harness", "DeepSeek Harness") { HasLimits = true, CanAsk = false, HasCommand = false, AfterChange = "Start a new DeepSeek Harness session to use the change." },
     };
 
-    /// <summary>RegisterAI 0.4.0's option for Codex's approval alone, which OutlookAI does not use.</summary>
-    internal const string CodexToolApprovalOption = "--codex-tool-approval";
+    public App Claude => Apps.Single(app => app.Id == "claude-code");
 
-    private static readonly HashSet<string> ValuedWithOptions = new(StringComparer.Ordinal)
-    {
-        RegisterAiOptions.ToolApprovalOption, RegisterAiOptions.StartupTimeoutOption, RegisterAiOptions.ToolTimeoutOption, CodexToolApprovalOption,
-    };
+    public App Codex => Apps.Single(app => app.Id == "codex");
 
-    public SimulatedRegisterAi(string version = RegisterAiDocuments.WithOptions)
-    {
-        Version = version;
-    }
+    public App DeepSeek => Apps.Single(app => app.Id == "deepseek-harness");
 
-    /// <summary>The version it names itself by; any but "0.3.0" has the options.</summary>
-    public string Version { get; set; }
-
-    /// <summary>Whether it sets the approval in Claude Code too, as the release after 0.4.0 is meant to.</summary>
-    public bool SetsClaudeCode { get; set; }
-
-    public Dictionary<string, App> Apps { get; } = new(StringComparer.Ordinal)
-    {
-        [McpClients.ClaudeCode] = new App(),
-        [McpClients.Codex] = new App(),
-    };
-
-    public App Codex => Apps[McpClients.Codex];
-
-    public App Claude => Apps[McpClients.ClaudeCode];
+    /// <summary>Files an entry names that are not there.</summary>
+    public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public string Executable => RegisterAiDocuments.Tool;
 
@@ -308,184 +192,276 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
 
     public List<IReadOnlyList<string>> Calls { get; } = new();
 
-    /// <summary>The command lines that were not <c>status</c>.</summary>
-    public List<IReadOnlyList<string>> Writes => Calls.Where(c => c[0] != "status").ToList();
+    /// <summary>The exit code of every call.</summary>
+    public List<int> ExitCodes { get; } = new();
 
-    private bool HasOptions => Version != "0.3.0";
-
-    /// <summary>An entry of ours naming the installed server, with these settings.</summary>
-    public App Ours(string client, string? line = null, double? startupTimeout = null, double? toolTimeout = null)
-    {
-        App app = Apps[client];
-        app.State = "ours";
-        app.Command = RegisterAiDocuments.Server;
-        app.Line = line;
-        app.StartupTimeout = startupTimeout;
-        app.ToolTimeout = toolTimeout;
-        return app;
-    }
+    /// <summary>How many entries, approvals and limits were written.</summary>
+    public int Written { get; private set; }
 
     public RegisterAiRun Run(IReadOnlyList<string> arguments, TimeSpan wait)
     {
         Calls.Add(arguments.ToList());
+        if (arguments.Count == 1 && arguments[0] == "describe")
+        {
+            ExitCodes.Add(0);
+            return RegisterAiDocuments.Described(Apps.Select(a => (a.Id, a.Name)));
+        }
+
+        string document = Answer(arguments);
+        RegisterAiRun run = RegisterAiDocuments.Ran(document);
+        ExitCodes.Add(run.ExitCode!.Value);
+        return run;
+    }
+
+    private string Answer(IReadOnlyList<string> arguments)
+    {
         string verb = arguments[0];
-        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (verb != "status" && verb != "register" && verb != "unregister")
+            return Usage(null, "'" + verb + "' is not a command. Run 'registerai help'.");
+
+        var options = new List<(string Name, string Value)>();
         string? command = null;
         for (int i = 1; i < arguments.Count; i++)
         {
             if (arguments[i] == "--")
             {
-                command = i + 1 < arguments.Count ? arguments[i + 1] : null;
+                command = arguments[i + 1];
                 break;
             }
 
-            if (!(Valued.Contains(arguments[i]) || (HasOptions && verb == "register" && ValuedWithOptions.Contains(arguments[i]))) || i + 1 >= arguments.Count)
-                return Usage("unknown option '" + arguments[i] + "'");
-            options[arguments[i]] = arguments[++i];
+            if (Flags.Contains(arguments[i]))
+                continue;
+            if (!Everywhere.Contains(arguments[i]) && !(verb == "register" && OfRegister.Contains(arguments[i])))
+                return Usage(verb, arguments[i] + " is not an option of " + verb + ". Run 'registerai help " + verb + "'.");
+            if (i + 1 == arguments.Count)
+                return Usage(verb, arguments[i] + " needs a value.");
+            options.Add((arguments[i], arguments[++i]));
         }
 
-        if (options.TryGetValue(RegisterAiOptions.ToolApprovalOption, out string? word) && word != RegisterAiOptions.Approve && word != RegisterAiOptions.Unset)
-            return Usage("--tool-approval takes approve or unset, not '" + word + "'");
+        string? One(string name) => options.Where(o => o.Name == name).Select(o => o.Value).SingleOrDefault();
 
-        if (verb == "status")
-            return RegisterAiDocuments.Ran(RegisterAiDocuments.Status(Snapshot(McpClients.ClaudeCode), Snapshot(McpClients.Codex), claudeFound: Claude.Found, codexFound: Codex.Found, version: Version));
+        if (One("--name") != "outlookai" || (verb == "register" && command == null))
+            return Usage(verb, "--name or the command is missing.");
+        string? approval = One("--tool-approval");
+        if (approval != null && approval != "approve" && approval != "unset")
+            return Usage(verb, "--tool-approval: '" + approval + "' is not a word every harness has.");
 
-        string client = options["--client"];
-        App app = Apps[client];
-        if (!app.Found)
-            return Answer(verb, client, "client-not-found", Snapshot(client), 5, new List<string>());
-        if (app.State == "foreign")
-            return Answer(verb, client, "refused-foreign", Snapshot(client), 3, new List<string>());
-        if (app.State == "unreadable")
-            return Answer(verb, client, "refused-unreadable", Snapshot(client), 4, new List<string>());
+        List<string> named = options.Where(o => o.Name == "--harness" && o.Value != "all").Select(o => o.Value).ToList();
+        string words = string.Join(", ", Apps.Select(a => a.Id));
+        if (named.FirstOrDefault(id => Apps.All(a => a.Id != id)) is { } unknown)
+            return Usage(verb, "'" + unknown + "' is not a harness. Use " + words + " or all.");
+        List<string> excepted = options.Where(o => o.Name == "--except-harness").Select(o => o.Value).ToList();
+        if (excepted.FirstOrDefault(id => Apps.All(a => a.Id != id)) is { } left)
+            return Usage(verb, "'" + left + "' is not a harness that can be left out. Use " + words + ".");
+        if (excepted.Count > 0 && options.Any(o => o.Name == "--harness"))
+            return Usage(verb, "--except-harness and --harness do not go together. Pass one of the two.");
+        List<App> apps = Apps.Where(a => named.Count == 0 || named.Contains(a.Id)).ToList();
+        if (named.Count > 0 && (One("--startup-timeout") ?? One("--tool-timeout")) != null && apps.Any(a => !a.HasLimits))
+            return Usage(verb, "A time limit is not for a harness without one.");
 
-        object before = Snapshot(client);
-        var advice = new List<string>();
-        string action;
+        string root = One("--owned-root") ?? "\0";
+        var results = new List<object>();
+        var codes = new List<int>();
+        foreach (App app in apps)
+        {
+            Dictionary<string, object?> result = new() { ["harness"] = app.Id, ["harnessName"] = app.Name, ["harnessPath"] = app.Found ? @"C:\Users\<user>\apps\" + app.Id + ".exe" : null, ["config"] = @"C:\Users\<user>\." + app.Id };
+            codes.Add(verb == "status" ? Status(app, root, command, result)
+                : excepted.Contains(app.Id) ? LeaveOut(app, root, command, result)
+                : Change(verb, app, root, command, approval, One, result));
+            results.Add(result);
+        }
+
+        // 5 where an app that was named is missing; in a call for all of them, only where every one is.
+        bool five = named.Count > 0 ? codes.Contains(5) : codes.All(c => c == 5);
+        int code = new[] { 1, 4, 3 }.FirstOrDefault(codes.Contains);
+        return RegisterAiDocuments.Document(verb, code != 0 ? code : five ? 5 : codes.Contains(6) ? 6 : 0, results);
+    }
+
+    private int Status(App app, string root, string? command, Dictionary<string, object?> result)
+    {
+        foreach (KeyValuePair<string, object?> member in Entry(app, root, command))
+            result[member.Key] = member.Value;
+        string state = (string)result["state"]!;
+        result["advice"] = Advice(app.Standing == null ? null : ("entry-disabled", app.Standing));
+        result["error"] = state == "unreadable" ? app.Unreadable : state == "unknown" ? NotFound(app, "what " + app.Name + " has registered is not known") : null;
+        return state == "unreadable" ? 4 : state == "unknown" ? 5 : 0;
+    }
+
+    /// <summary>An app <c>--except-harness</c> left out: its entry is read, and whatever is there is no error.</summary>
+    private int LeaveOut(App app, string root, string? command, Dictionary<string, object?> result)
+    {
+        result["before"] = Entry(app, root, command);
+        result["action"] = "excepted";
+        result["after"] = result["before"];
+        result["ran"] = Array.Empty<object>();
+        result["said"] = null;
+        result["advice"] = Advice();
+        result["manual"] = null;
+        result["error"] = null;
+        return app.Found ? 0 : 5;
+    }
+
+    private int Change(string verb, App app, string root, string? command, string? approval, Func<string, string?> one, Dictionary<string, object?> result)
+    {
+        Dictionary<string, object?> before = Entry(app, root, command);
+        string state = (string)before["state"]!;
+        result["before"] = before;
+        result["after"] = before;
+        result["ran"] = Array.Empty<object>();
+        result["said"] = null;
+        result["advice"] = Advice();
+        result["manual"] = app.HasCommand ? app.Id + " mcp " + (verb == "register" ? "add" : "remove") + " outlookai" : null;
+        result["error"] = null;
+
+        (string action, int code, string? error) = Decide(verb, app, state, command);
+        result["action"] = action;
+        result["error"] = error;
+        if (code != 0)
+            return code;
+
+        var advice = new List<(string, string)>();
+        if (action == "none" && verb == "register" && app.Added.Length > 0)
+            advice.Add(("entry-differs", "The entry in " + app.Name + " was kept as it is, and differs from what was asked: other arguments."));
+        if (action != "none")
+        {
+            if (app.WriteFails != null)
+            {
+                result["action"] = "failed";
+                result["error"] = app.WriteFails;
+                return 1;
+            }
+
+            Written++;
+            advice.Add(("restart-session", app.AfterChange));
+        }
+
         if (verb == "unregister")
         {
-            action = app.State == "absent" ? "none" : "removed";
-            Apps[client] = new App { Found = app.Found, SettingsTake = app.SettingsTake };
-        }
-        else
-        {
-            action = Register(client, app, command, options, advice);
-        }
-
-        if (action != "none")
-            advice.Insert(0, client == McpClients.Codex ? "codex-new-thread" : "claude-restart-session");
-        return Answer(verb, client, action, before, 0, advice);
-    }
-
-    private string Register(string client, App app, string? command, Dictionary<string, string> options, List<string> advice)
-    {
-        string action;
-        if (app.State == "absent")
-        {
-            action = "added";
-            app.Line = null;
+            app.Command = null;
+            app.Added = Array.Empty<string>();
             app.StartupTimeout = null;
             app.ToolTimeout = null;
-            app.SettingsError = null;
-        }
-        else if (app.State == "ours-stale")
-        {
-            action = "replaced";
-            // 0.3.0's rewrite drops the settings; 0.4.0 writes back what it could read.
-            if (!HasOptions || app.SettingsError != null)
+            // The approval goes with the entry, also one that an earlier call left behind.
+            if (app.Line != null && app.SettingsFail != null)
+            {
+                result["error"] = app.SettingsFail;
+                code = 6;
+            }
+            else if (app.Line != null)
             {
                 app.Line = null;
-                app.StartupTimeout = null;
-                app.ToolTimeout = null;
-                app.SettingsError = null;
+                Written++;
             }
         }
-        else
+        else if (action is "added" or "replaced")
         {
-            action = "none";
+            app.Command = command;
         }
 
-        app.State = "ours";
-        app.Command = command;
-        bool sets = HasOptions && (client == McpClients.Codex || SetsClaudeCode);
-        if (!sets)
-            return action;
-
-        options.TryGetValue(RegisterAiOptions.ToolApprovalOption, out string? approval);
-        // Codex's own option is exact and decides for Codex over the general one, as trial 3 of 42367f5 showed:
-        // unset takes any word away, and a word is written as given. OutlookAI never passes it.
-        string? exact = null;
-        bool exactly = client == McpClients.Codex && options.TryGetValue(CodexToolApprovalOption, out exact);
-        double? startup = Seconds(options, RegisterAiOptions.StartupTimeoutOption, client);
-        double? tool = Seconds(options, RegisterAiOptions.ToolTimeoutOption, client);
-
-        if (app.SettingsError != null)
-        {
-            // A kept entry whose settings cannot be read: no default and no unset, only what was asked for outright.
-            if ((exactly ? exact : approval) != RegisterAiOptions.Approve)
-                advice.Add(RegisterAiOptions.SettingsNotSetAdvice);
-            return action;
-        }
-
-        string? line = exactly ? (exact == RegisterAiOptions.Unset ? null : exact)
-            : approval == RegisterAiOptions.Approve ? RegisterAiOptions.Approve
-            : approval == RegisterAiOptions.Unset ? (app.Line == RegisterAiOptions.Approve ? null : app.Line)
-            : app.Line ?? RegisterAiOptions.Approve;
-        double? startupNow = startup ?? app.StartupTimeout;
-        double? toolNow = tool ?? app.ToolTimeout;
-        if (line == app.Line && startupNow == app.StartupTimeout && toolNow == app.ToolTimeout)
-            return action;
-
-        if (!app.SettingsTake)
-        {
-            advice.Add(RegisterAiOptions.SettingsNotSetAdvice);
-            return action;
-        }
-
-        app.Line = line;
-        app.StartupTimeout = startupNow;
-        app.ToolTimeout = toolNow;
-        return action == "none" ? RegisterAiOptions.UpdatedAction : action;
+        if (app.Standing != null && app.Command != null)
+            advice.Add(("entry-disabled", app.Standing));
+        if (verb == "register")
+            code = Settle(app, approval, one, advice, result);
+        result["after"] = Entry(app, root, command);
+        result["advice"] = Advice(advice.Select(a => ((string, string)?)a).ToArray());
+        return code;
     }
 
-    private static double? Seconds(Dictionary<string, string> options, string option, string client)
+    private (string Action, int Code, string? Error) Decide(string verb, App app, string state, string? command)
     {
-        if (client != McpClients.Codex || !options.TryGetValue(option, out string? text))
-            return null;
-        return double.Parse(text, CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>The entry as RegisterAI reports it.</summary>
-    private object Snapshot(string client)
-    {
-        App app = Apps[client];
-        if (client == McpClients.Codex && !app.Found)
-            return RegisterAiDocuments.Entry("unknown");
-        switch (app.State)
+        switch (state)
         {
-            case "ours":
-            case "ours-stale":
-                bool sets = client == McpClients.Codex || SetsClaudeCode;
-                string? word = !sets || app.SettingsError != null ? null : app.Line ?? RegisterAiOptions.NoLine;
-                CodexKeysValue? codex = client != McpClients.Codex ? null
-                    : app.SettingsError != null ? RegisterAiDocuments.CodexKeys(error: app.SettingsError)
-                    : RegisterAiDocuments.CodexKeys(app.StartupTimeout, app.ToolTimeout);
-                return RegisterAiDocuments.Entry(app.State, app.Command, word, codex);
             case "foreign":
-                return RegisterAiDocuments.Entry("foreign", @"C:\Tools\outlookai-wrapper.exe");
-            default:
-                return RegisterAiDocuments.Entry(app.State);
+                return ("refused-foreign", 3, app.Name + " has an entry named 'outlookai' that starts '" + app.Command + "'. It is not known to belong to this server. Nothing was changed.");
+            case "unreadable":
+                return ("refused-unreadable", 4, app.Unreadable + " Nothing was changed.");
+            case "unknown":
+                return ("harness-not-found", 5, NotFound(app, "nothing was run for " + app.Name));
+            case "absent" when verb == "unregister":
+                return ("none", 0, null);
         }
+
+        string action = verb == "unregister" ? "removed" : state == "absent" ? "added" : state == "ours-stale" && app.Command != command ? "replaced" : "none";
+        return action != "none" && !app.Found ? ("harness-not-found", 5, NotFound(app, "nothing was run for " + app.Name)) : (action, 0, null);
     }
 
-    private RegisterAiRun Answer(string verb, string client, string action, object before, int exitCode, List<string> advice)
+    /// <summary>The approval and the limits of an entry that is there, written where they differ from what is asked.</summary>
+    private int Settle(App app, string? approval, Func<string, string?> one, List<(string, string)> advice, Dictionary<string, object?> result)
     {
-        return RegisterAiDocuments.Ran(RegisterAiDocuments.Change(verb, action, before, Snapshot(client), exitCode: exitCode, clientFound: Apps[client].Found,
-            advice: advice.ToArray(), client: client, version: Version));
+        if (!app.CanAsk && approval == "unset")
+            advice.Add(("settings-not-set", app.Name + " runs a server's tools without asking, and has no setting per server for that."));
+
+        string? line = !app.CanAsk ? app.Line : approval switch
+        {
+            "approve" => "approve",
+            "unset" => app.Line == "approve" ? null : app.Line,
+            _ => app.Line ?? "approve",
+        };
+        double? startup = Limit(one("--startup-timeout"), app.StartupTimeout), tool = Limit(one("--tool-timeout"), app.ToolTimeout);
+        if (!app.HasLimits)
+        {
+            if (startup != app.StartupTimeout || tool != app.ToolTimeout)
+                advice.Add(("settings-not-set", "RegisterAI sets no time limit in " + app.Name + "."));
+            startup = tool = null;
+        }
+
+        if (line == app.Line && startup == app.StartupTimeout && tool == app.ToolTimeout)
+            return 0;
+        if (app.SettingsFail != null)
+        {
+            advice.Add(("settings-not-set", app.SettingsFail));
+            result["error"] = app.SettingsFail;
+            return 6;
+        }
+
+        Written++;
+        app.Line = line;
+        app.StartupTimeout = startup;
+        app.ToolTimeout = tool;
+        if ((string?)result["action"] == "none")
+        {
+            result["action"] = "updated";
+            advice.Insert(0, ("restart-session", app.AfterChange));
+        }
+
+        return 0;
     }
 
-    private RegisterAiRun Usage(string why)
+    private static double? Limit(string? asked, double? now)
     {
-        return RegisterAiDocuments.Ran(RegisterAiDocuments.Document(Calls[^1][0], 2, Array.Empty<object>(), error: why, version: Version));
+        return asked == null ? now : asked == "unset" ? null : double.Parse(asked, CultureInfo.InvariantCulture);
     }
+
+    private static string NotFound(App app, string so) => app.Id + ".exe was not found on PATH, in 'C:\\Users\\<user>\\apps' or as an app of Windows, so " + so + ".";
+
+    private static object[] Advice(params (string Code, string Text)?[] items)
+    {
+        return items.Where(i => i != null).Select(i => (object)new { code = i!.Value.Code, text = i.Value.Text }).ToArray();
+    }
+
+    /// <summary>The entry as RegisterAI reports it, judged by the owned root and the command given.</summary>
+    private Dictionary<string, object?> Entry(App app, string root, string? command)
+    {
+        bool own = app.Command != null && (app.Command.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) || app.Command == command);
+        string state = app.Unreadable != null ? "unreadable"
+            : !app.Found && !app.ReadsAFile ? "unknown"
+            : app.Command == null ? "absent"
+            : !own ? "foreign"
+            : Gone.Contains(app.Command) || (command != null && app.Command != command) ? "ours-stale"
+            : "ours";
+        bool there = state is "ours" or "ours-stale" or "foreign";
+        return new Dictionary<string, object?>
+        {
+            ["state"] = state,
+            ["command"] = there ? app.Command : null,
+            ["args"] = there ? app.Added : Array.Empty<string>(),
+            ["env"] = Array.Empty<string>(),
+            ["resolvesTo"] = there ? app.Command : null,
+            ["enabled"] = null,
+            ["toolApproval"] = !own || !there ? null : app.CanAsk ? app.Line ?? "none" : "approve",
+            ["settings"] = own && there && app.HasLimits ? new { startupTimeout = app.StartupTimeout, toolTimeout = app.ToolTimeout, error = (string?)null } : null,
+        };
+    }
+
+    private static string Usage(string? verb, string why) => RegisterAiDocuments.Document(verb ?? "", 2, Array.Empty<object>(), why);
 }

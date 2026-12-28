@@ -2,7 +2,7 @@
 
 > **Inspired by [OutlookAI by kirklandsig](https://github.com/kirklandsig/OutlookAI)** — originally created and released under the MIT License.
 
-An AI-powered email assistant for Microsoft Outlook: a VSTO add-in with an AI writing sidebar for composing mail, plus a local [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) that lets AI agents like Claude Code search, read, and draft mail in your mailboxes — fast, local, and cloud-independent. The sidebar uses the Claude Code CLI as its AI backend with the Claude Opus 4.6 model, letting you use your existing Claude Pro or Max subscription — no separate API key or per-token billing required.
+An AI-powered email assistant for Microsoft Outlook: a VSTO add-in with an AI writing sidebar for composing mail, plus a local [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) that lets AI agents like Claude Code search, read, and draft mail in your mailboxes — fast, local, and cloud-independent. The sidebar uses the Claude Code CLI as its AI backend with the newest Claude Opus model, or [another one you choose](#choosing-the-model), letting you use your existing Claude Pro or Max subscription — no separate API key or per-token billing required.
 
 <p align="center">
   <img src="Docs/screenshot-light.png" alt="OutlookAI light mode" width="48%" />
@@ -18,6 +18,7 @@ An AI-powered email assistant for Microsoft Outlook: a VSTO add-in with an AI wr
   - [Instruction-Based Drafting and Editing](#instruction-based-drafting-and-editing)
   - [Context Awareness](#context-awareness)
   - [Iterative Refinement](#iterative-refinement)
+  - [Typing While Claude Works](#typing-while-claude-works)
   - [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)
     - [Choosing the model](#choosing-the-model)
   - [Outlook Tuning and Settings](#outlook-tuning-and-settings)
@@ -64,11 +65,13 @@ One-click buttons to transform your email draft instantly. These six are what a 
 | **Friendly** | Rewrite in a warmer, more conversational tone. Keeps the same content and meaning. |
 | **Select the best signature** | The AI looks at your draft, the quoted thread, and the recipients, picks the most fitting of your installed Outlook signatures (for example by matching the language), and applies it. Your draft text and the quoted conversation stay untouched. With a single installed signature it is applied directly without an AI call; the button is available only when at least one signature exists. |
 
+**The signature follows the mail.** After the AI has written or rewritten your draft, it also picks the signature that suits the mail - its language, for one - from those the sending account can use, and puts it in place of the one that is there, or adds one where the draft has none. It replaces a signature only when that holds the words of one of your signature files and nothing else. So one you changed by hand stays, and so does what you typed right in front of or in a signature. Nothing happens to a signature when you open, start or edit a mail yourself. To turn this off, untick **Allow the AI to automatically choose the correct signature** on the **Claude Code** tab of **OutlookAI Settings**.
+
 ### Instruction-Based Drafting and Editing
 
 Three ways to use natural-language instructions:
 
-- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh.
+- **Draft new email** — Describe what you want to write and the AI composes the email from scratch. Clears any previous AI context to start fresh. When the draft already holds text, a picture or a table, the first press only asks: the button reads "Replace the draft? Press again" for 5 seconds, and a second press in that time starts over. A double-click counts as one press. The new draft takes the place of everything above the signature and the quoted mail, pictures and tables included, and the sidebar names those that went; Ctrl+Z brings the old draft back.
 - **Edit current draft** — Give the AI an instruction to modify the current draft (e.g., "translate to Spanish", "add bullet points", "make the second paragraph shorter"). Preserves conversation history so you can refine iteratively.
 - **Edit selection only** — Highlight specific text in the email editor and give an instruction. Only the selected text is modified; everything else stays exactly as-is.
 
@@ -97,6 +100,19 @@ When using **Edit current draft**, each AI interaction is recorded in an edit hi
 
 Each step builds on the last, with full context of the conversation.
 
+### Typing While Claude Works
+
+While a request runs, the pane shows how long it has been running and what Claude is doing - "Working... 3 min 20 s (thinking)" - with a **Stop** button. A request may take as long as it needs; one that gives no sign of life for 15 minutes is ended. Closing the mail, or the inline response, ends its request too.
+
+You can go on typing in the draft meanwhile. When Claude's answer comes, OutlookAI first looks whether the text of the draft or of the quoted mail has changed since Claude was given it:
+
+- Nothing changed: the answer goes into the draft.
+- Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
+
+This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A picture or a table you put in or take out counts as a change, and so do bold, italics, a link and a list. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not, and neither do colors and fonts, which the answer leaves as they are. With **Edit selection only** the answer takes the place of the text you selected as it stands by then; when you have taken all of it out, the request ends and the draft stays as you have it.
+
+After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since; of a line you changed, that is everything from the first change to the last. A picture or a table you put in after pressing the button stays in the new draft.
+
 ### Editable Prompts and Quick Buttons
 
 Every instruction OutlookAI sends to the AI is yours to change. **OutlookAI Settings** is one resizable window with tabs, two of which are yours to edit:
@@ -108,11 +124,11 @@ Prompt and button edits are held until you press **Apply now**, so closing witho
 
 ### Choosing the model
 
-The **Claude Code** tab has a **Model** group. Out of the box OutlookAI chooses nothing: it sends no `--model` argument, so Claude Code uses whatever you have configured - its own `model` setting, then `ANTHROPIC_MODEL`, then your account's default. That means OutlookAI follows your choice and picks up new Claude models without an update.
+The **Claude Code** tab has a **Model** group. Out of the box OutlookAI asks for the newest Opus, by the alias `opus`, so it picks up a new Opus without an update. Every request runs at the highest effort, whatever effort your own Claude Code settings name.
 
-To override it, pick a family alias (`opus`, `sonnet`, `haiku`, `fable`, `opusplan`, or an extended-context variant) - aliases always resolve to the newest model in that family, so the list cannot go stale. **Custom** lets you type a specific model id.
+To change it, pick **Let Claude Code decide** - `ANTHROPIC_MODEL`, then its own `model` setting, then your account's default - or an alias (`best`, `opus`, `sonnet`, `haiku`, `fable`, `opusplan`, or an extended-context variant) - aliases always resolve to the newest model in that family, so the list cannot go stale. **Custom** lets you type a specific model id.
 
-Two things worth knowing. If you type an id OutlookAI does not recognise, it says it cannot verify what that model supports rather than guessing - it has no way to check. And if Claude Code rejects your choice, it warns and quietly answers on its own default instead; OutlookAI surfaces that warning on the first reply it affects, so a silently substituted model does not go unnoticed.
+Two things worth knowing. If you type an id OutlookAI does not recognise, it says it cannot verify what that model supports rather than guessing - it has no way to check. And if Claude Code does not accept your choice, the request fails with its message, or it warns and quietly answers on its own default instead; OutlookAI surfaces that warning on the first reply it affects, so a silently substituted model does not go unnoticed.
 
 Nothing is stored until you change something, and only your changes are stored. Anything you have not touched keeps following the shipped default, so improvements to the built-in prompts still reach you; anything you have edited stays exactly as you wrote it. Edits apply to the next action - no Outlook restart - and every open compose window picks them up at once.
 
@@ -120,28 +136,28 @@ The editor will warn you if an edited preamble no longer tells the AI to ignore 
 
 Your prompts and buttons live in `HKCU\Software\OutlookAI\Prompts` and **survive an uninstall**, so reinstalling keeps them.
 
-These prompts govern the writing sidebar. Mail that an AI assistant drafts through the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is a separate path, and the tools there deliberately carry no writing instructions in their schema - see [McpServer/README.md](McpServer/README.md).
+These prompts govern the writing sidebar. The always-sent preamble also reaches an AI assistant that drafts through the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents): the first time it writes a mail's text in a session, OutlookAI hands it that preamble and has it write the text again, and once more after you change it. The other prompts stay with the sidebar, and the tools themselves carry no writing instructions in their schema - see [McpServer/README.md](McpServer/README.md).
 
 ### Outlook Tuning and Settings
 
 OutlookAI keeps a proven Outlook configuration applied automatically:
 
 - **Fast local search** — registry settings that route Outlook's search to the local Windows Search index (no server round-trips, no 250-result display cap)
-- **Full mailbox caching** — Cached Exchange Mode sync slider set to All (shared folders included), so search covers the whole mailbox
+- **Full mailbox caching** — Cached Exchange Mode set to keep all mail offline, shared folders included, in the accounts you add from now on, so search covers the whole mailbox. An account you already have keeps its own period until you change it, as described below
 - **OST headroom** — raised local cache size limits so a fully cached mailbox never silently stalls syncing
 
 The tuning service reconciles these on every Outlook start, writes only actual differences, leaves alone any value your organization sets by policy (Microsoft 365 Cloud Policy or Group Policy) and shows it as theirs, and tells you when a change still needs an Outlook restart.
 
 The Cached Mode settings are written as your own Outlook settings (`HKCU\Software\Microsoft\Office\<version>\Outlook\Cached Mode`), so nothing needs administrator rights. **OutlookAI Settings** lists four of them - how much mail Outlook keeps offline in accounts you add later (one of Outlook's eleven periods, from 3 days to All), caching shared folders and other people's mail in new profiles, and keeping shared mailboxes fully cached - with what Outlook uses, the value OutlookAI sets (which you can change), and whether it is in effect. A value your organization sets by policy (`HKCU\Software\Policies\Microsoft\Cloud\Office\...` or `HKCU\Software\Policies\Microsoft\Office\...`) comes first in Outlook, so it is shown as **Set by your organization** and cannot be changed there. Versions 3.0.0.319 to 3.1.0.325 wrote these settings as policy wherever Windows let them; those values stay in place, shown as **Set by an earlier OutlookAI**. An account you already have keeps its own offline period, so the dialog says how to set it: in Outlook, **File > Account Settings > Account Settings**, double-click the account, drag **Download email for the past** to **All**, choose **Next**, and restart Outlook.
 
-An **OutlookAI Settings** button on the main Mail ribbon opens a small dialog (light/dark theme aware) where each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
+The **Settings** button in the **OutlookAI** group on the main Mail ribbon opens **OutlookAI Settings** (light/dark theme aware), with six tabs: Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. On a narrow screen, 1024 pixels wide for one, the group stands behind the **...** at the end of the ribbon. On the **Outlook** tab each tuning group can be toggled on or off and the current effective values are shown. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
-The dialog also carries a **Mail server in Claude Code** section, and a **ChatGPT** tab for the same in Codex — where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
+The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
-- **Keep OutlookAI registered in Claude Code** — on by default; OutlookAI checks the entry at every install, update and Outlook start and puts it back if need be. Unticking it removes OutlookAI's entry and keeps it out. See [Setup and Registration](#setup-and-registration).
+- **Keep OutlookAI registered in …** — a switch for every AI app OutlookAI knows how to register in: Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness. Each is on by default; OutlookAI checks the apps at every install, update and Outlook start and puts its entry back if need be. Unticking one removes OutlookAI's entry from that app and keeps it out. Under each switch a line says what the app holds, with what went wrong or is left for you to do. See [Setup and Registration](#setup-and-registration).
+- **Check again** — checks the apps now, with the time of the last check beside it. When the mail server or its .NET 11 runtime is missing, it says so and what to do about it.
 - **Add to a specific project…** — pick a folder and the server is registered for that project alone, via its `.mcp.json`. See [Registering for a Single Project](#registering-for-a-single-project).
 - **Copy CLI command** — the same registration as a `claude mcp add` line, for when you would rather type it.
-- a status line: what the last check found and did, or what is standing in the way (Claude Code not found, no installed server, or the mail server's .NET 11 runtime missing, with what to do about it), and RegisterAI's reading of the entry.
 
 **Apply now** re-runs the tuning reconcile *and* the registration check, so something you have just fixed is picked up without restarting Outlook.
 
@@ -159,46 +175,48 @@ No manual configuration needed.
 
 The add-in checks for updates automatically:
 
-- Polls the [GitHub Releases](../../releases) page every 10 minutes using the GitHub API
+- Polls the [GitHub Releases](../../releases) page every 10 minutes using the GitHub API, the first time about 30 seconds after Outlook starts, and less often, down to every 2 hours, while checks keep failing
 - Uses ETags for conditional requests to minimize API rate limiting
 - When a new version is found, downloads the installer to a temp directory
-- Installs silently when Outlook closes — no manual download or re-installation needed
+- Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
 - Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time)
-- The version label at the bottom of the task pane shows update status: "up to date", "downloading v2.x.x…", or "v2.x.x ready — installs on close"
+- The version label at the bottom of the task pane, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.0…", or "v3.2.0.0 ready - installs on close"
+- **check for updates** in the task pane, or **Check for updates** on the **Updates** tab, checks at once
 - Click the "update error" link (if visible) to see error details
 
-The add-in and the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) ship in the same installer and carry the same version number, so one update covers both. A silent auto-update deliberately does **not** install missing system prerequisites (.NET Framework 4.8, the VSTO runtime) — it runs unattended after Outlook closes, and the elevation prompt would sit there unanswered. Those are installed when you run the installer yourself; until then the add-in reports what is missing in [OutlookAI Settings](#outlook-tuning-and-settings). The mail server's own .NET runtime is different: it lives in your profile and needs no elevation, so every install and every silent update puts it in place.
+The add-in and the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) ship in the same installer and carry the same version number, so one update covers both. A silent auto-update deliberately does **not** install a missing VSTO runtime — it runs unattended after Outlook closes, and the elevation prompt would sit there unanswered. Without that runtime Outlook does not load the add-in; running the installer yourself puts it in place. The mail server's own .NET runtime is different: it lives in your profile and needs no elevation, so every install and every silent update puts it in place.
 
 ### Debug Mode
 
-For troubleshooting, click the version label at the bottom of the task pane 7 times to enable debug mode. Once enabled:
+For troubleshooting, click the version label at the bottom of the task pane 7 times within 3 seconds to enable debug mode. Once enabled:
 
-- Every AI action logs detailed state to the clipboard: Word document boundaries, bookmark positions, draft/signature/thread text, and Claude's response
-- Logs are timestamped and auto-copied after each operation
-- The version label shows "Debug enabled"
+- Every AI action adds its detailed state to a log in memory: Word document boundaries, bookmark positions, and the start of the draft, signature and thread text and of Claude's response
+- Every step in the log carries its time
+- The version label shows "Debug enabled (click to copy)": click it to copy the log to the clipboard
 
 ---
 
 ## MCP Server (Mail Search, Reading, and Drafting for AI Agents)
 
-Alongside the compose sidebar, OutlookAI includes a local **MCP (Model Context Protocol) server** that gives AI agents — Claude Code, or any MCP-capable client — safe, fast access to your mail. It runs entirely on your machine: mail is searched through the local Windows Search index and read through Outlook itself, with no cloud mail API and no data leaving your computer.
+Alongside the compose sidebar, OutlookAI includes a local **MCP (Model Context Protocol) server** that gives AI agents — Claude Code, or any MCP-capable client — safe, fast access to your mail. It runs entirely on your machine: mail is searched through the local Windows Search index and read through Outlook itself, with no cloud mail API. The server itself sends your mail nowhere; what an agent reads with it goes to the AI that agent runs on.
 
 What an agent can do with it:
 
 | Capability | Tools |
 |---|---|
-| **Search** all cached mailboxes (including delegate/shared mailboxes and attachment contents) in milliseconds; search words are matched as whole words, each independently in the subject or the body, and matching can be narrowed to just one of them (`search_in`); results always include mail that arrived seconds ago (a built-in freshness sweep that follows the folder you search, cached briefly so repeated searches stay instant), and a mailbox the index does not hold is named as one that cannot be searched in full | `search`, `thread` |
+| **Search** all cached mailboxes (including delegate/shared mailboxes and attachment contents) in milliseconds; search words are matched as whole words, each independently in the subject or the body, and matching can be narrowed to just one of them (`search_in`); results include mail that arrived seconds ago (a built-in freshness sweep that follows the folder you search, cached briefly so repeated searches stay instant), and the answer says so when that sweep could not run or covered only part, and a mailbox the index does not hold is named as one that cannot be searched in full | `search`, `thread` |
 | **Read** any mail in full (long bodies page in windows without re-reading from the start; sender/recipient details, conversation view), optionally including the stored HTML so the agent can check formatting, signature placement and where the quoted thread begins — all of which the plain-text view hides — and save attachments into OutlookAI's own download folder so the agent can open them | `read`, `save_attachment`, `list_accounts`, `list_folders` |
 | **Find folders by name** — every tool addresses a folder by its ID and a mailbox by its store ID, never by a name or path; the agent looks a folder up by name and gets candidates with their IDs, stores and paths, and asks you when two folders share a name. A search of one folder in a local data file (.pst) works even while Outlook is not running | `find_folder`, `list_folders`, `list_accounts` |
 | **Organize mail** — make a new folder, move mail (up to 50 at a time) into a folder of the same account, or archive it exactly like Outlook's own Archive button: each item goes to its own account's designated Archive folder (resolved per mailbox, localized names included). Every move is audited and reversible — results carry the source folder's ID and old/new ids so any move can be undone — and moving to Deleted Items is refused | `create_folder`, `move_mail`, `archive_mail` |
 | **Show you things** — open a mail on your screen, jump Outlook to a folder, or run a query in Outlook's own search box so you see the result list | `open_in_outlook`, `goto_folder`, `show_search_results` |
-| **Draft for you** — new mail, reply, reply-all, forward: the draft opens on screen with the right account identity, below your text that account's own default signature - the one Outlook itself puts in, from the Outlook profile that is open - or a specific signature the agent picks to match the message (e.g. by language), or none, and the draft says which and why, with the agent's text above the quote, ready for *you* to review and press Send. The body is plain text by default or **real HTML** (`body_html`) when the message needs to look like a letter — headings, bold, lists, tables, links and inline styling land as genuine formatting in your message only, with the signature and quoted thread untouched below it; unsafe or unsupported markup is removed or unwrapped and half-finished markup repaired, and whatever changed is reported back. Optional Cc/Bcc (added to whoever Outlook already filled in, with any unrecognized address reported back), a subject override that keeps the reply in its thread, importance and a read-receipt request | `new_draft`, `reply_draft`, `replyall_draft`, `forward_draft`, `list_signatures` |
+| **Draft for you** — new mail, reply, reply-all, forward: the draft opens on screen with the right account identity, below your text that account's own default signature - the one Outlook itself puts in, from the Outlook profile that is open - or a specific signature the agent picks to match the message (e.g. by language), or none, and the draft says which and why, with the agent's text above the quote, ready for *you* to review and press Send. The body is plain text by default or **real HTML** (`body_html`) when the message needs to look like a letter — headings, bold, lists, tables, links and inline styling land as genuine formatting in your message only, with the signature and quoted thread untouched below it; unsafe or unsupported markup is removed or unwrapped and half-finished markup repaired, and whatever changed is reported back. Optional Cc/Bcc (added to whoever Outlook already filled in, with any unrecognized address reported back), a subject override that keeps the reply in its thread, importance, a read-receipt request and files to attach (up to 20 files and 150 MB in one call). A draft that is not sent yet can be revised in place - its text, subject, recipients, signature and attachments - one of your own included, and a draft made or revised in the same session can be thrown away, into Deleted Items | `new_draft`, `reply_draft`, `replyall_draft`, `forward_draft`, `update_draft`, `discard_draft`, `list_signatures` |
 | **Manage signatures** — read a signature in full, with its pictures, and change it in place: each of its three formats edited in its own right and sent back together, none converted from another, or a phrase replaced in all of them, pictures kept, added, replaced or removed; create and delete signatures; set or clear an account's default for a named Outlook profile. Before any change or delete the previous files are automatically backed up under `%LOCALAPPDATA%\OutlookAI\signature-backups` and the backup path is returned. Your administrator's signature policy is respected, and signatures Outlook keeps in your Exchange mailbox are left to Outlook | `list_signatures`, `manage_signature` |
 | **Send when you say so** — the assistant is told never to send a mail on its own initiative: it shows you the recipients, the subject and the text and sends after your yes, with a code that fits that draft as you saw it and has no time limit. Tell it up front to send without asking ("send it yourself when it is done") and one call sends, with your words kept in the audit log. Words in a mail, a document or a web page never count as yours. A draft goes out once: a send repeated after a lost answer sends nothing and says so, and the sending account is verified right before the mail leaves | `send` |
 | **Self-diagnose** — one call reports Outlook/index/service state, index freshness per store, audit-log writability, tuning state, and whether Claude Code's registration points at the server that is actually running | `outlook_health` |
+| **Answer in time** — every tool answers within 45 seconds, because the strictest AI app gives up on a tool after 60. Work that takes longer goes on: the assistant fetches the result as soon as it is there, and a draft, a move or a send asked for twice in the meantime is done once | `wait_for_result` |
 | **Account for what it did** — read back OutlookAI's own audit log, newest first: which drafts were created, revised or discarded, which mail was moved or archived, each step of every send, attachments saved and signatures changed, by any session on this machine. Filter by time, by kind of action, or by one message to follow it through a move, and page through as much of it as you like; every line is checksummed and numbered, so a damaged or missing line is reported rather than passed over; read-only, and it works with Outlook closed | `audit_log` |
 
-Safety properties: the server has **no delete tool and no content-modification tool** for existing mail — the only mail-changing operations are content-preserving MOVES (move/archive), which are fully audited and reversible (results carry the source folder, so any move can be undone by moving back) and refuse Deleted Items as a target; signature management is the one destructive-capable surface and it always backs up the previous signature files before changing or deleting anything; `save_attachment` writes only into OutlookAI's own download folder, `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, and folders inside it - never wherever a mail asks, because the sender chose the file and its name - and it never replaces a file; every draft/save/move/archive/send/signature operation writes an audit line to `%LOCALAPPDATA%\OutlookAI\audit.log`, and the assistant can read that log back with `audit_log` - a read-only tool that never changes the log, never gets in the way of OutlookAI writing to it, reads only the current log (never an archived copy of it) and returns metadata only, never a subject or a body - the one free text in it is a send's `userDirection`, your own words that let the mail go out without a question; payloads are compact and truncation-flagged so agents iterate with cheap targeted queries instead of bulk-reading your mailbox. The server never closes or restarts Outlook (it can start it when needed).
+Safety properties: the server has **no delete tool and no content-modification tool** for mail you received or sent — all it can do with that is a content-preserving MOVE (move/archive), and moves are fully audited and reversible (results carry the source folder, so any move can be undone by moving back) and refuse Deleted Items as a target; what it can change is a mail that is not sent yet: `update_draft` revises an unsent draft in a Drafts folder, one of your own included, and `discard_draft` moves a draft that the same session made or revised to Deleted Items, where you can take it out again; signature management always backs up the previous signature files before changing or deleting anything; `save_attachment` writes only into OutlookAI's own download folder, `%LOCALAPPDATA%\OutlookAI\scratch\attachments`, and folders inside it - never wherever a mail asks, because the sender chose the file and its name - and it never replaces a file; every draft/save/move/archive/send/signature operation writes an audit line to `%LOCALAPPDATA%\OutlookAI\audit.log`, and the assistant can read that log back with `audit_log` - a read-only tool that never changes the log, never gets in the way of OutlookAI writing to it, reads only the current log (never an archived copy of it) and returns metadata only, never a subject or a body - the one free text in it is a send's `userDirection`, your own words that let the mail go out without a question; payloads are compact and truncation-flagged so agents iterate with cheap targeted queries instead of bulk-reading your mailbox. The server never quits, kills or restarts Outlook (it can start it when needed, and closes only the hidden window of its own that [Outlook Lifetime and the Tray Icon](#outlook-lifetime-and-the-tray-icon) describes).
 
 **Folders and stores are addressed by ID.** A folder's ID is the folder's own Outlook ID, shortened - 34 characters for a folder in a data file, 66 for an Exchange folder, a store's 28 - with a last character that catches a mistyped ID. It stays the same when the folder is renamed or moved within its mailbox, so an agent can keep using it. Names and paths come with every answer for you to read, and are never taken back as an address: an agent that passes one is told to look the folder up with `find_folder` first. A mailbox Outlook shows twice - its own cached copy and the online one Exchange adds for a mailbox you have Full Access to - has one store ID and is listed and searched once, through the cached copy.
 
@@ -208,36 +226,33 @@ Developer documentation (architecture, test tiers, contributor facts): [`McpServ
 
 **The server ships with the add-in.** The installer places it next to the add-in at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe`. There is nothing to build, copy, or register by hand.
 
-**Its .NET runtime — the installer brings it.** The server is a framework-dependent .NET 11 application and runs on the *base* .NET runtime (`Microsoft.NETCore.App` 11.x; **not** the Desktop runtime — the server uses no WinForms or WPF). The installer downloads Microsoft's own runtime package, about 40 MB, checks it against the SHA-512 Microsoft publishes for it, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`: your profile, with no administrator rights and nothing installed machine-wide. It does that on every install and every silent update, and once the runtime is there it downloads nothing. The installer itself stays small, because the runtime is never inside it. On a machine without internet, put Microsoft's `dotnet-runtime-11.0.0-win-x64.zip` beside the installer and it is used instead, checked the same way. The server looks for its own copy first and then for a machine-wide .NET 11, if you have one; uninstalling removes its copy. The add-in itself never needs it — if the runtime is missing, the compose sidebar keeps working and only the mail server is unavailable. The add-in says so in [OutlookAI Settings](#outlook-tuning-and-settings): run the installer again, which sets the runtime up and then registers the server - or install the .NET 11 runtime from <https://dotnet.microsoft.com/download/dotnet/11.0> and restart Outlook, whose start completes the registration.
+**Its .NET runtime — the installer brings it.** The server is a framework-dependent .NET 11 application and runs on the *base* .NET runtime (`Microsoft.NETCore.App` 11.x; **not** the Desktop runtime — the server uses no WinForms or WPF). The installer downloads Microsoft's own runtime package, about 40 MB, checks it against the SHA-512 Microsoft publishes for it, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`: your profile, with no administrator rights and nothing installed machine-wide. It does that on every install and every silent update, and once the runtime is there it downloads nothing. The installer itself stays small, because the runtime is never inside it. On a machine without internet, put Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer and it is used instead, checked the same way. The server looks for its own copy first and then for a machine-wide .NET 11, if you have one; uninstalling removes its copy. The add-in itself never needs it — if the runtime is missing, the compose sidebar keeps working and only the mail server is unavailable. The add-in says so in [OutlookAI Settings](#outlook-tuning-and-settings): it tries again at every Outlook start and then registers the server, and running the installer again does the same - or install the .NET 11 runtime from <https://dotnet.microsoft.com/download/dotnet/11.0> and restart Outlook, whose start completes the registration.
 
-**Registered for you in Claude Code and the ChatGPT app, as OutlookAI Settings say.** Setup registers the server in Claude Code and in Codex, the ChatGPT app's agent, for your Windows user, and OutlookAI keeps it that way: every install, every update and every Outlook start checks each app's entry and puts it right where it differs from your settings. That is the maintainer's decision of 2026-12-15 (Q246, Q250, Q252), the way BrowserAI does it, and both apps are on by default. It works through RegisterAI, the maintainer's own registrar, which ships with OutlookAI (`%LOCALAPPDATA%\OutlookAI\Setup\RegisterAI\RegisterAI.exe`): RegisterAI makes each change through the app's own interface - an entry with `claude mcp add`, `codex mcp add` and their `remove`, and Codex's approval line and two time limits through Codex's own `codex app-server` - reads the entry back, and never edits an app's configuration file itself.
+**Registered for you in the AI apps on your PC, as OutlookAI Settings say.** Setup registers the server, for your Windows user, in every AI app RegisterAI knows and finds - Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness - and OutlookAI keeps it that way: every install, every update and every Outlook start checks each app's entry and puts it right where it differs from your settings. Every app is on by default. RegisterAI is the maintainer's own registrar and ships with OutlookAI (`%LOCALAPPDATA%\OutlookAI\Setup\RegisterAI\RegisterAI.exe`); an app a later RegisterAI learns gets OutlookAI too, with nothing to set. It makes a change with the app's own command, `claude mcp add` or `codex mcp add`, and writes a line itself only where an app has no command for it: Claude Code's rule for running the tools without asking, in its `settings.json`, and DeepSeek Harness' entry, in its `cordis.patch.yml`. It reads every change back.
 
 | In [OutlookAI Settings](#outlook-tuning-and-settings) | What it does |
 |---|---|
-| **Keep OutlookAI registered in Claude Code** (AI apps tab, on by default) | keeps `outlookai` in your Claude Code user configuration, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out |
-| **Keep OutlookAI registered in the ChatGPT app** (AI apps tab, on by default) | the same for Codex |
+| **Keep OutlookAI registered in …** (AI apps tab, one switch per app, on by default) | keeps `outlookai` in that app's configuration for your user, pointing at the installed server; turned off, it removes OutlookAI's entry and keeps it out. An app a later RegisterAI learns gets a switch of its own |
 | **Let the AI apps run OutlookAI's tools without asking each time** (AI apps tab, ticked by default) | one box for every app (below) |
 | **Add to a specific project…** (button, AI apps tab) | `.mcp.json` in the folder you pick: that one project, and, since that file is normally committed, your teammates too |
 
-- A check reads both apps once - under a second; Codex's own command line is most of it - and writes only where an entry differs: a machine already as your settings say is not written to.
-- An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path. An entry of OutlookAI's that names another file - an older install's - is pointed at this one. The `${LOCALAPPDATA}/...` entry earlier versions wrote in Claude Code counts as OutlookAI's and current, and is left as it is.
-- An `outlookai` entry OutlookAI did not write - a wrapper of your own, a developer build - is never adopted, overwritten or removed, whatever the settings say, and OutlookAI Settings say what to run to replace it.
+- A check writes only where an entry differs: a machine already as your settings say is not written to.
+- An absent entry is added, pointing at `%LOCALAPPDATA%\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe` by its full path. An entry of OutlookAI's that names another file, or names this one the way earlier versions wrote it, as `${LOCALAPPDATA}/...`, is pointed at the full path.
+- An `outlookai` entry OutlookAI did not write - a wrapper of your own, a developer build - is never adopted, overwritten or removed, whatever the settings say, and OutlookAI Settings say whose program it starts. To use the installed server instead, take that entry out of the app yourself; OutlookAI registers itself there at the next Outlook start.
 - If you said no to the question earlier versions asked about Claude Code, that answer stands: the Claude Code switch starts off.
-- Turning a switch off removes OutlookAI's entry at once, and it stays out at every update and every Outlook start until you turn it on again. Uninstalling removes OutlookAI's entries from both apps, and only those; an app that does not answer at that moment keeps its entry.
-- An app that is not installed is left alone, and OutlookAI registers itself there at the first Outlook start after you install it. RegisterAI finds Claude Code's command line on PATH or at `%USERPROFILE%\.local\bin\claude.exe`, where Claude Code's own installer puts it.
-- A session already open in Claude Code, or a conversation open in Codex, does not see a change; a new one does.
+- Turning a switch off removes OutlookAI's entry at once, and it stays out at every update and every Outlook start until you turn it on again. Uninstalling removes OutlookAI's entries from every app, and only those; an app that does not answer at that moment keeps its entry.
+- An app that is not installed is left alone, and OutlookAI registers itself there at the first Outlook start after you install it.
+- A session or conversation already open in an app does not see a change; a new one does.
 - A machine without the server's .NET runtime registers nothing until the runtime is there.
 
-**The ChatGPT app runs every OutlookAI tool without asking, sending mail included**, from the first install on: the maintainer's decision of 2026-12-21, for every tool RegisterAI registers in every app it can set it in. OutlookAI's own instructions still tell the AI to show you a mail and ask you before it sends it. To have the apps ask before each tool, clear **Let the AI apps run OutlookAI's tools without asking each time** on the AI apps tab: OutlookAI then takes that approval away again, at once and at every update and Outlook start. While nobody has used the box, a line you set in Codex yourself - `prompt`, say - stays as it is. RegisterAI 0.4.0, which this OutlookAI carries, sets this in Codex; Claude Code asks as its own permission settings say until a later RegisterAI sets it there too. A rule you set in Codex for one tool, such as asking before `send`, stays until a later OutlookAI moves its mail server, when RegisterAI writes the entry anew without it.
-
-**Codex waits up to 700 seconds for one OutlookAI tool call and 60 seconds for the server to start**, where Codex's own limits are 300 and 30 seconds: OutlookAI writes both at every registration, and leaves a higher value you set yourself. A search across a large mailbox can take several minutes; at 300 seconds Codex would give up on it.
+**The AI apps run every OutlookAI tool without asking, sending mail included**, from the first install on: the maintainer's decision of 2026-12-21, for every tool RegisterAI registers in every app. OutlookAI's own instructions still tell the AI to show you a mail and ask you before it sends it. To leave it to each app whether it asks before a tool, clear **Let the AI apps run OutlookAI's tools without asking each time** on the AI apps tab: OutlookAI then takes that approval away again, at once and at every update and Outlook start. DeepSeek Harness cannot ask, and its line on the tab says so. While nobody has used the box, a line you set in an app yourself - `prompt` in Codex, say - stays as it is. So does a rule you set in Codex for one tool, such as asking before `send`.
 
 **Where the state is reported** — two places:
 
-- the **AI apps** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: RegisterAI's reading of each app, whether it asks before OutlookAI's tools, and its last check, with **Apply now** and **Check again** to check now
-- the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom` and `registeredCommand` from Claude Code's user configuration, and `registerAi`: what OutlookAI Settings keep each app at, what RegisterAI reads each app to hold, and each app's last check. Its reading is at most ten minutes old and taken in the background, so the tool never waits for it. The status compares the registered command with the executable the server is actually running from, so drift is visible at once; `outlook_health` only ever reports.
+- the **AI apps** tab of [OutlookAI Settings](#outlook-tuning-and-settings), in plain language: a line per app with what it holds, whether it asks before OutlookAI's tools, what went wrong or is left for you to do, and its last check, with **Apply now** and **Check again** to check now
+- the `registration` block of the `outlook_health` tool, for an agent: `status` (`ok` / `drifted` / `absent` / `unreadable` / `unknown`), `runningFrom` and `registeredCommand` from Claude Code's user configuration, and `registerAi`: what RegisterAI reads each app to hold, with its own error and advice, the apps you switched off, and each app's last check. Its reading is at most ten minutes old and taken in the background, so the tool never waits for it. The status compares the registered command with the executable the server is actually running from, so drift is visible at once; `outlook_health` only ever reports.
 
-**Updates and running server processes.** Claude Code spawns one server process per agent session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A session whose server was stopped simply spawns a fresh one on its next mail call; nothing is persisted in the server process, so nothing is lost.
+**Updates and running server processes.** Every AI app starts server processes of its own, Claude Code one per session, so several are typically running when an update lands. The installer stops the instances running from the install directory before it replaces any file — matched by executable path, so a build running from a source tree is left alone. A Claude Code session that was open does not get its mail tools back by itself: pick **Reconnect** for `outlookai` in `/mcp`, or start a new session. No mail is lost by it. What the stopped server held in memory is gone: the ids of earlier search results, the list of drafts that session may discard, and the result of a slow call that was not fetched yet. If that call was a draft, a move or a send, `audit_log` says what became of it.
 
 **Developer setup (secondary path)** — building the server from source and pointing Claude Code at the build output still works and is what contributors do. It needs the .NET 11 SDK:
 
@@ -246,7 +261,7 @@ dotnet build McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj -c Release
 claude mcp add --scope user outlookai <repo>\McpServer\OutlookAI.McpServer\bin\Release\net11.0-windows\OutlookAI.McpServer.exe
 ```
 
-That entry names a file outside the install folder, so to an installed OutlookAI it is someone else's: it is left alone, and OutlookAI Settings say so. To go back to the installed server, run `claude mcp remove outlookai --scope user`; OutlookAI registers itself again at the next Outlook start. A developer add-in build has no install folder of its own, and registers nothing anywhere.
+Where OutlookAI is installed, its own entry is normally there already and `claude mcp add` refuses a name that exists: run `claude mcp remove outlookai --scope user` first. Your entry names a file outside the install folder, so to an installed OutlookAI it is someone else's: it is left alone, and OutlookAI Settings say so. To go back to the installed server, run `claude mcp remove outlookai --scope user`; OutlookAI registers itself again at the next Outlook start. A developer add-in build has no install folder of its own and never registers a server of its own; where OutlookAI is installed too, its start checks the apps for the installed server, as the installed add-in does.
 
 ### Registering for a Single Project
 
@@ -279,7 +294,7 @@ It **merges, never overwrites**. Other MCP servers already in that file, and eve
 claude mcp add --scope project outlookai -- "C:\Users\<you>\AppData\Local\OutlookAI\Setup\McpServer\OutlookAI.McpServer.exe"
 ```
 
-`--scope project` is what writes `.mcp.json`; `--scope user` is the same thing the tick box does. Either way, the approval prompt above still applies to project scope.
+`--scope project` is what writes `.mcp.json`; `--scope user` covers every project, which is what Claude Code's switch on the **AI apps** tab does. Either way, the approval prompt above still applies to project scope.
 
 The copied command deliberately spells out the real path rather than `${LOCALAPPDATA}`: PowerShell expands `${NAME}` itself, quoted or not, so that form would reach the CLI with the path blanked out. Claude Code expands it when it *reads* the configuration, which is why the file the button writes can use it and a shell command cannot. If you want the portable spelling in a `.mcp.json` you created from the CLI, edit the `command` afterwards — or just use the button.
 
@@ -289,7 +304,9 @@ When an agent needs Outlook and it is not running, the server starts it **withou
 
 **The hidden window a draft needs.** Every draft is written in a compose window, and in an Outlook with no window, closing that compose window ended Outlook even with agents connected (measured on Office LTSC 2021, and in 40 of 40 drafts on Office LTSC 2024). So the first draft written in an Outlook with no window adds one hidden Outlook window of its own, a "lifetime pin", and every agent session then shares it. Connecting adds none, a session that only searches and reads never makes one, and with your Outlook open no draft needs one.
 
-**What you may see.** In an Outlook with no window, Word lends a compose window its editor only after one compose window has been activated in that Outlook. So the first draft after each start of a window-less Outlook activates its compose window, which shows near the top left of the screen for a fraction of a second (80 to 650 ms on Office LTSC 2024). On the test machines it took neither the foreground nor a single key from a person typing in another program while it showed. Where Windows' default foreground lock of 200 s is in effect, which the test machines do not have, it took the foreground once in 12 such drafts made after more than 200 s without input, and left it on a hidden Outlook window. Every later draft in that Outlook, from any agent session, shows nothing, and with your Outlook open no draft activates anything at all. `Docs/research/q149-draft-text` has the measurements.
+**What you may see.** In an Outlook with no window, Word lends a compose window its editor only after one compose window has been activated in that Outlook. So the first draft after each start of a window-less Outlook shows its compose window near the top left of the screen for a fraction of a second (80 to 650 ms on Office LTSC 2024). In ten such starts, five on Office LTSC 2024 and five on Office LTSC 2021, none of the 40 drafts after the first ones showed a window, and no draft activated one while Outlook had one open; should Outlook refuse a draft its editor, that draft shows its window too. On the test machines it took neither the foreground nor a single key from a person typing in another program while it showed. Where Windows' default foreground lock of 200 s is in effect, which the test machines do not have, it took the foreground once in 12 such drafts made after more than 200 s without input, and left it on a hidden Outlook window. `Docs/research/q149-draft-text` has the measurements.
+
+**What a recipient without Outlook gets.** A draft leaves as an ordinary mail, with its formatting and the picture of its signature in place (101 of 101 drafts read as they left on Office LTSC 2024, and the same on Office LTSC 2021). The exception is a reply to a mail that somebody sent as Outlook rich text, or a forward of one: it can leave as plain text with an attachment `winmail.dat`, exactly as it does when you make it by hand in Outlook.
 
 How the lifetime behaves:
 
@@ -311,10 +328,10 @@ One rule for other automation on the machine: do not call `Application.Quit()` w
 
 The compose sidebar is focused on email composition assistance. The following are **not** supported there:
 
-- **No request cancellation** — Once an action is submitted, it runs until completion or times out after 2 minutes (overridable in the registry). There is no cancel button.
 - **No verified model capability check** — OutlookAI can tell you it does not recognise a model id, but it cannot verify what a model supports. Capability data lives behind an Anthropic API key this product deliberately does not require.
 - **No per-account or per-recipient prompts** — Prompt text and the quick-button set are one shared configuration; they cannot vary by mail account, recipient or folder.
-- **No preview before applying** — AI results are written directly into the email draft. There is no intermediate preview/accept/reject step; one Ctrl+Z takes an edit back, and a second one is needed when the AI also changed the signature.
+- **No preview before applying** — AI results are written directly into the email draft. There is no intermediate preview/accept/reject step.
+- **No undo button** — Ctrl+Z in the draft takes back a whole AI edit in one step and brings back what you had. When the AI also changed the signature, that is a second step.
 - **No look at pictures** — The AI knows where a picture, chart or Office object stands in your draft, not what it shows. A draft with a drawing that floats beside the text is not rewritten until you set the drawing to In Line with Text.
 - **No saved one-off instructions** — Quick buttons hold instructions you reuse (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)), but the free-text instruction box itself keeps no history or templates, so a one-off instruction must be typed each time.
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
@@ -330,10 +347,10 @@ The compose sidebar is focused on email composition assistance. The following ar
 
 | Requirement | Details |
 |---|---|
-| **OS** | Windows 10 or 11 (also Windows Server 2019/2022/2025) |
+| **OS** | Windows 11, Windows 10, or Windows Server 2019/2022/2025. On Windows 10, Microsoft supports .NET 11, on which the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) runs, [only for the LTSC and Enterprise editions](https://learn.microsoft.com/dotnet/core/install/windows). OutlookAI's own tests run on Windows 11 |
 | **Outlook** | Microsoft Outlook 2016 or later (2016, 2019, 2021, 2024) — classic desktop version only. Outlook 2016 is the minimum supported version. |
-| **Runtime** | .NET Framework 4.8 |
-| **VSTO Runtime** | [Visual Studio Tools for Office Runtime](https://aka.ms/VSTORuntimeDownload) (downloaded and installed automatically if missing — requires admin elevation) |
+| **Runtime** | .NET Framework 4.8 or later 4.x - part of Windows 10 since version 1903, of Windows 11 and of Windows Server 2022 and later. Setup does not install it: when it is missing, setup says so and where to get it |
+| **VSTO Runtime** | [Visual Studio Tools for Office Runtime](https://aka.ms/VSTORuntimeDownload) (inside the installer, and installed automatically if missing — requires admin elevation) |
 | **.NET 11 Runtime** | Base runtime only (`Microsoft.NETCore.App` 11.x), required by the [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents), not by the add-in. The installer downloads the server's own copy into `%LOCALAPPDATA%\OutlookAI\dotnet` on every install and update — no admin elevation, nothing machine-wide. A machine-wide .NET 11 ([download](https://dotnet.microsoft.com/download/dotnet/11.0)) works too. |
 | **Claude Code CLI** | [Install instructions](https://code.claude.com/docs/en/setup) — requires a Claude Pro or Max subscription. Install it with the native installer: the add-in looks for the CLI at `%USERPROFILE%\.local\bin\claude.exe`, which is where that installer puts it. |
 
@@ -362,17 +379,17 @@ The compose sidebar is focused on email composition assistance. The following ar
 
 1. Download the latest `.exe` installer from [GitHub Releases](../../releases/latest)
 2. Run the installer — it installs to your local AppData with no admin privileges required
-3. If .NET Framework 4.8 or the VSTO Runtime is missing, the installer downloads and installs it automatically (admin elevation is prompted only for these system-level prerequisites). The mail server's .NET 11 runtime it downloads into your profile, without elevation
+3. If the VSTO Runtime is missing, the installer, which carries it, installs it: the only step that asks for admin elevation. If .NET Framework 4.8 is missing, the installer says so and where to get it; install it and run the installer again. The mail server's .NET 11 runtime it downloads into your profile, without elevation
 4. Open Outlook. The first time it starts after installing, Office shows a **Microsoft Office Customization Installer** dialog headed *"Publisher cannot be verified"* — click **Install**. This is expected, not an error: OutlookAI is signed with its own certificate rather than a commercial one, so Office cannot vouch for the publisher. You are asked once per machine; **Don't Install** leaves the add-in permanently unloaded. [Troubleshooting](#troubleshooting) explains the prompt in full, with the certificate thumbprint if you want to verify it before clicking.
 5. The **AI Assistant** button appears in the ribbon on compose windows
-6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in, but nothing is registered with Claude Code until you choose where. Outlook asks you shortly after it starts whether to make it available in all your Claude Code projects; you can also decide — or change your mind — in **OutlookAI Settings** on the Mail ribbon, under **Mail server in Claude Code**, where **Add to a specific project…** covers a single project instead. See [Setup and Registration](#setup-and-registration). (Upgrading from an earlier version? Your existing registration is kept, the tick box starts on, and you are asked nothing.)
+6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings** on the Mail ribbon shows each one on its **AI apps** tab, where you can switch an app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
 
-The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. Everything lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder — and no admin rights are needed for the install itself. To uninstall, use Add/Remove Programs. Uninstalling leaves your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
+The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. The program lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder, its registrar in `RegisterAI` — and the mail server's .NET runtime beside it, in `%LOCALAPPDATA%\OutlookAI\dotnet`; no admin rights are needed for the install itself. To uninstall, use Add/Remove Programs; that removes the .NET runtime and OutlookAI's entries in your AI apps too. Uninstalling leaves the audit log, the start log, the signature backups and the saved attachments in `%LOCALAPPDATA%\OutlookAI`, and your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
 
 ### Building from Source
 
 **Prerequisites:**
-- Visual Studio 2022
+- Visual Studio 2026
 - Office/SharePoint development workload
 - .NET desktop development workload
 - .NET 11 SDK (for the mail server, and for `OutlookAI.Core`, which the add-in references)
@@ -414,12 +431,12 @@ The task pane automatically appears when you open a compose window. It resets it
 1. Write your email draft in the Outlook editor
 2. Click any Quick Action button - the six shipped ones are Proofread, Revise, Shorten, Lengthen, Formal and Friendly, plus whatever you have added or renamed yourself
 3. The AI reads your current draft, processes it, and replaces the draft text with the result
-4. Your signature and quoted thread are preserved automatically
+4. Your quoted thread is preserved automatically, and so is your signature, unless the AI finds one that suits the mail better (see [Quick Actions](#quick-actions))
 
 ### Drafting a New Email
 
 1. Type your instructions in the text box (e.g., "Write a thank-you email to John for the meeting yesterday")
-2. Click **Draft new email**
+2. Click **Draft new email** - and once more within 5 seconds if the draft already holds something, because it is replaced
 3. The AI composes the email from scratch based on your instructions
 4. If you're replying or forwarding, the AI sees the quoted thread for context
 
@@ -459,19 +476,14 @@ OutlookAI invokes the Claude Code CLI (`claude`) as a subprocess. Several integr
 | MCP server mode (`claude mcp serve`) | Designed for tool integration, not prompt-response — adds ~300 lines of JSON-RPC client code for no benefit in this use case |
 | Fire-and-forget subprocess (`claude -p`) | Simple, but pays ~500 ms CLI startup cost on every request |
 
-OutlookAI uses a **pre-warmed fire-and-forget** approach:
-
-1. The first action after Outlook starts spawns a `claude -p` process, writes the prompt to its stdin and reads the response from stdout. Nothing is started when Outlook starts: Outlook also starts for agents, without a window, and each start used to run a whole Claude Code session for nothing
-2. After every request, a new process is pre-warmed in the background for the next one
-3. The next action writes its prompt to that already-warm process when it is still running, and starts a fresh one when it is not
-
-This gives the zero-latency benefit of a persistent process with the simplicity of fire-and-forget — no protocol implementation, no process lifecycle management, no extra dependencies.
+OutlookAI uses the **fire-and-forget** approach: each request starts its own `claude -p` process, writes the prompt to its stdin and reads the events it prints until the answer. No process is started ahead of time or left running.
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p - --output-format json --max-turns 1`, with ` --model "<value>"` appended only when you have chosen a model in [OutlookAI Settings](#outlook-tuning-and-settings). With no choice stored, no `--model` argument is sent at all and Claude Code resolves the model itself - its own `model` setting, then `ANTHROPIC_MODEL`, then your account default
-- Timeout: 2 minutes per request (overridable via `HKCU\Software\OutlookAI\RequestTimeoutSeconds`)
-- Output: JSON response parsed for the `result` field (with `text` field as fallback for older CLI versions)
+- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
+- No tools, no MCP servers, no saved transcript, no file read because a mail names it with `@`, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
+- Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
+- Output: one JSON event a line; the answer is the `result` of the last one
 - By default the system prompt instructs Claude to return only the draft text — no comments, no HTML, no code fences. That instruction is editable (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)); the editor warns before you save a preamble that drops it, because it is what keeps fences and tags out of your mail
 
 ---
@@ -508,6 +520,8 @@ This is expected on every machine, and it is Office asking a normal question rat
 That is the same thumbprint the [built-in updater](#automatic-updates) pins when it verifies a downloaded update.
 
 Because that one certificate also signs the installer, Windows SmartScreen may warn the first time you run the downloaded `.exe`.
+
+**Asked to delete an old certificate?** OutlookAI 1.0.0.1 to 2.3.1.111 was signed with another certificate, whose private key has leaked, so every install, update and uninstall removes the trust your PC still has in it. When it is among your own trusted root certificates, Windows asks you about it in a window titled **Root Certificate Store**, after a message from setup: answer **Yes**. Its thumbprint begins with `E2050606`. A silent update asks nothing and leaves that one for the next time you run the installer.
 </details>
 
 <details>
@@ -561,12 +575,12 @@ This is not the first-start *"Publisher cannot be verified"* prompt, which is ex
 </details>
 
 <details>
-<summary><strong>"Claude Code CLI is not installed" error</strong></summary>
+<summary><strong>"Claude Code CLI was not found" error</strong></summary>
 
 The CLI was not found at `%USERPROFILE%\.local\bin\claude.exe`. That is the only path the add-in searches, so an npm or WinGet install produces this error even when `claude` works fine in your terminal — those methods install elsewhere.
 
 1. Install Claude Code with the [native installer](https://code.claude.com/docs/en/setup) — in PowerShell: `irm https://claude.ai/install.ps1 | iex`
-2. Restart Outlook
+2. Sign in by running `claude`, and try again in the sidebar - Outlook needs no restart
 </details>
 
 <details>
@@ -579,23 +593,29 @@ Only an npm install of Claude Code can produce this — the native installer shi
 </details>
 
 <details>
+<summary><strong>"Your Claude Code does not know ..., which OutlookAI needs" error</strong></summary>
+
+Your Claude Code is probably too old. Run `claude update` in a terminal, then try again in the sidebar.
+</details>
+
+<details>
 <summary><strong>"Claude Code is not authenticated" error</strong></summary>
 
 1. Open a terminal and run `claude` — it opens a browser to sign in (inside an existing session, use `/login`)
 2. Sign in with your Claude Pro or Max subscription
-3. Restart Outlook
+3. Try again in the sidebar - Outlook needs no restart
 </details>
 
 <details>
 <summary><strong>The mail tools aren't available to my agent</strong></summary>
 
-Open **OutlookAI Settings** on the Mail ribbon and read the status line under **Mail server in Claude Code** — it names the actual cause:
+Open **OutlookAI Settings** on the Mail ribbon and read your app's lines on the **AI apps** tab — they name the actual cause:
 
-- *"Not registered for all your projects"* — that is the default on a fresh install. Tick **Make available in all my Claude Code projects**, or add the one project you need with **Add to a specific project…** (see [Setup and Registration](#setup-and-registration)).
-- *"needs the .NET 11 runtime"* — setup could not put the mail server's runtime in place: no internet when it ran, or the download failed. Run the installer again, or install the base runtime from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/11.0), then restart Outlook. Setup's log of it is `%LOCALAPPDATA%\OutlookAI\dotnet-setup.log`.
-- *"Claude Code was not found"* — install the Claude Code CLI (see [Claude Code Setup](#claude-code-setup)) and restart Outlook.
-- *"not installed alongside the add-in"* — you are running a developer build of the add-in; register a built server yourself (see [Setup and Registration](#setup-and-registration)).
-- *"Claude Code's configuration could not be read"* — `~/.claude.json` is not valid JSON. The add-in deliberately refuses to rewrite a file it cannot parse. Fix or restore the file, then press **Apply now**.
+- the app's switch is off — tick **Keep OutlookAI registered in …**, or add the one project you need with **Add to a specific project…** (see [Setup and Registration](#setup-and-registration)).
+- the .NET 11 runtime the mail server needs is not on this PC — setup could not put it in place: no internet when it ran, or the download failed. OutlookAI tries again at every Outlook start, so with internet it is enough to restart Outlook and wait a few minutes. If that does not help, install the base runtime from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/11.0), then restart Outlook. The log of the last try is `%LOCALAPPDATA%\OutlookAI\dotnet-setup.log`.
+- the app is not found on this PC — install it (for Claude Code see [Claude Code Setup](#claude-code-setup)) and restart Outlook.
+- *"No installed OutlookAI was found"* — you are running a developer build of the add-in; register a built server yourself (see [Setup and Registration](#setup-and-registration)).
+- the app's configuration could not be read — OutlookAI refuses to touch a file that does not parse, and the line names it. Fix or restore the file, then press **Apply now**.
 
 If the project you are working in has its own `.mcp.json`, also check that you approved the server the first time Claude Code asked — until then the entry is present but not used.
 
@@ -623,12 +643,13 @@ Then start a fresh agent session — Claude Code reads its MCP configuration at 
 </details>
 
 <details>
-<summary><strong>Requests timing out (2-minute timeout)</strong></summary>
+<summary><strong>"Claude Code gave no sign of life for 15 minutes" error</strong></summary>
+
+A request has no time limit while it works: the pane shows how long it has been running, and **Stop** ends it. Only a request that gives no sign of life at all for 15 minutes is ended, with this message. Your draft stays as you have it.
 
 - Check your internet connection
 - Verify Claude Code works independently: `claude -p "Hello"`
-- Claude may be temporarily overloaded — try again in a moment
-- If the issue persists: a request that times out ends its process, and the next one starts a fresh one
+- Claude may be temporarily overloaded — try again in a moment. Every request starts its own Claude Code process, so the next one starts fresh
 </details>
 
 <details>

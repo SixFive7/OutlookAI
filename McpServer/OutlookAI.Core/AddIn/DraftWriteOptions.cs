@@ -4,7 +4,10 @@ using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>What a write into a draft may take out of it. Nothing that is not named here ever goes.</summary>
+    /// <summary>
+    /// What a write into a draft may take out of it. Nothing that is not named here ever goes; only a new draft in the place of
+    /// the old one (<see cref="StartOver"/>) names what stays instead.
+    /// </summary>
     public sealed class DraftWriteOptions
     {
         /// <summary>
@@ -15,6 +18,7 @@ namespace OutlookAI.Core.AddIn
             new DraftWriteOptions(Array.Empty<string>(), Array.Empty<string>());
 
         private readonly IReadOnlyList<string>? _asRead;
+        private readonly HashSet<string>? _keep;
 
         /// <summary>
         /// Creates the options. A name in <paramref name="remove"/> that fits nothing in the draft refuses the write. With
@@ -27,6 +31,21 @@ namespace OutlookAI.Core.AddIn
             OwnTables = ownTables;
             _asRead = asRead;
         }
+
+        private DraftWriteOptions(IReadOnlyList<string> keep)
+            : this(Array.Empty<string>(), Array.Empty<string>())
+        {
+            _keep = new HashSet<string>(keep, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// The options for a new draft in the place of the old one, which the person confirmed: every object goes but those
+        /// whose whole tokens are in <paramref name="keep"/>, and the new text takes nothing over from the old one's look.
+        /// </summary>
+        public static DraftWriteOptions StartOver(IReadOnlyList<string> keep) => new DraftWriteOptions(keep);
+
+        /// <summary>Whether they are for a new draft (<see cref="StartOver"/>).</summary>
+        internal bool StartsOver => _keep != null;
 
         /// <summary>The objects to take out, each by its token (<see cref="ObjectTokens"/>), with or without its brackets.</summary>
         public IReadOnlyList<string> Remove { get; }
@@ -52,6 +71,12 @@ namespace OutlookAI.Core.AddIn
         {
             refusal = null;
             HashSet<int> going = new HashSet<int>();
+            if (_keep != null)
+            {
+                going.UnionWith(objects.Where(o => !_keep.Contains(TokenOf(o, textOf, ObjectTokens.WholeNote))).Select(o => o.Number));
+                return going;
+            }
+
             bool stillAsRead = Remove.Count > 0
                 && (_asRead == null || objects.Select(o => TokenOf(o, textOf, ObjectTokens.WholeNote)).SequenceEqual(_asRead));
             foreach (string name in stillAsRead ? Remove : Array.Empty<string>())

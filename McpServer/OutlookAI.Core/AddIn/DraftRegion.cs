@@ -8,7 +8,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// A draft, or a part of one, as the pane's AI reads it: its lines in <see cref="DraftMarkdown"/>, with where each
-    /// character of them stands in the document, so that an answer can be compared with it (<see cref="DraftEdit"/>).
+    /// character of them stands in the document, so that an answer can be compared with it (<see cref="DraftRewrite"/>).
     /// </summary>
     internal sealed class DraftRegion
     {

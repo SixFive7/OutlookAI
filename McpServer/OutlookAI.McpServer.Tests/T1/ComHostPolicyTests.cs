@@ -310,4 +310,28 @@ public sealed class ComHostPolicyTests
         Assert.True(ComHostPolicy.StartBackoffMilliseconds > 0);
         Assert.True(ComHostPolicy.StartFailureBackoffThreshold > 0);
     }
+
+    // ---------------------------------------------------------------- once a request has its turn
+
+    [Theory]
+    [InlineData(false, 1_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]     // a second left is no reason to end a move half way
+    [InlineData(false, 290_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]
+    [InlineData(false, 900_000, 900_000)]                                             // more than that, asked for, stands
+    [InlineData(true, 1_000, 1_000)]                                                  // a read has what it was given
+    public void AChange_AlwaysGetsItsWholeDeadline_OnceItHasItsTurn(bool readsOnly, long left, long expected)
+    {
+        Assert.Equal(expected, ComHostPolicy.DeadlineAfterQueue(readsOnly, ComHostOperationClass.Operation, left));
+    }
+
+    [Theory]
+    [InlineData(true, 5_000, 0, 5_000)]        // no wait for the turn: the whole budget
+    [InlineData(true, 500, 0, 500)]            // also a budget under the dispatch floor
+    [InlineData(true, 5_000, 2_000, 3_000)]    // the wait counts
+    [InlineData(true, 5_000, 2_400, 3_000)]    // in whole seconds, rounded up, as every budget here
+    [InlineData(true, 5_000, 4_500, 0)]        // under a second left: not sent at all
+    [InlineData(false, 5_000, 4_500, 5_000)]   // one that changes something is waited for once it is sent
+    public void Patience_CountsTheWaitForTheTurn_OnlyForARead(bool readsOnly, long deadline, long queued, long expected)
+    {
+        Assert.Equal(expected, ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queued));
+    }
 }

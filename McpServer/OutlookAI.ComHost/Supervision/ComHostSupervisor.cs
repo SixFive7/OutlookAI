@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using OutlookAI.Core.AddIn;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
 
@@ -13,11 +14,19 @@ namespace OutlookAI.ComHost.Supervision
     /// and kills it when a request exceeds its budget.
     /// <para>
     /// The deadline watchdog is armed per request and runs INDEPENDENTLY of whoever is
-    /// awaiting the result. That matters: if the MCP client cancels, the caller stops
+    /// awaiting the result. That matters: if the MCP client cancels a read, the caller stops
     /// waiting, but the operation may still be wedged inside Outlook. Because the child
     /// serves requests serially, an abandoned-but-wedged operation would block every
     /// later one. Keeping the watchdog armed means the wedge is still reclaimed, even
     /// though nobody is listening any more.
+    /// </para>
+    /// <para>
+    /// One request is with the child at a time, and the others wait here for their turn (<see cref="_turn"/>).
+    /// They used to be sent at once and wait in the pipe with their deadlines running, so outlook_health's 5 s
+    /// probe, asked during a longer call, ended the child under that call - a move or a draft in the middle
+    /// included. A request's deadline now starts when it is sent, so only the request that is running can end
+    /// the child; one that still waits when its time is up gives up on its own wait
+    /// (<see cref="OutlookBusyException"/>), and nothing was sent.
     /// </para>
     /// </summary>
     [SupportedOSPlatform("windows")]
@@ -26,7 +35,16 @@ namespace OutlookAI.ComHost.Supervision
         private const string ChildExeName = "OutlookAI.ComHost.exe";
 
         private readonly bool _allowStartingOutlook;
-        private readonly SemaphoreSlim _startLock = new SemaphoreSlim(1, 1);
+        private readonly Func<bool> _setupIsRunning;
+        private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
+        private readonly OutlookLivenessState? _forcedLiveness;
+
+        /// <summary>
+        /// Held by the one request that is with the child, from before the child is started for it until it is
+        /// answered or reclaimed - also after its caller stopped waiting. Never disposed: a request still waiting
+        /// for its turn at shutdown must get it and find the supervisor gone, not wait for good.
+        /// </summary>
+        private readonly SemaphoreSlim _turn = new SemaphoreSlim(1, 1);
         private readonly ConcurrentDictionary<long, PendingRequest> _pending = new ConcurrentDictionary<long, PendingRequest>();
         private readonly object _stateLock = new object();
 
@@ -53,13 +71,25 @@ namespace OutlookAI.ComHost.Supervision
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
         private int _warmUpInFlight;
+        private volatile string? _runningOperation;
         private string _lastLivenessDetail = string.Empty;
         private string? _lastGateLogged;
         private bool _disposed;
 
-        internal ComHostSupervisor(bool allowStartingOutlook)
+        /// <param name="allowStartingOutlook">Whether a request may start Outlook when it is not running.</param>
+        /// <param name="childEnvironment">Test seam: extra variables for the child, e.g. an injected fault. Production passes none.</param>
+        /// <param name="forcedLiveness">Test seam: <see cref="LivenessOverrideVariable"/> for this supervisor alone.</param>
+        /// <param name="setupIsRunning">Test seam: whether OutlookAI's setup is running. Production asks Windows.</param>
+        internal ComHostSupervisor(
+            bool allowStartingOutlook,
+            IReadOnlyDictionary<string, string>? childEnvironment = null,
+            OutlookLivenessState? forcedLiveness = null,
+            Func<bool>? setupIsRunning = null)
         {
+            _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
             _allowStartingOutlook = allowStartingOutlook;
+            _childEnvironment = childEnvironment;
+            _forcedLiveness = forcedLiveness ?? LivenessOverride;
         }
 
         /// <summary>Raised when the child reports its Outlook went away.</summary>
@@ -165,7 +195,7 @@ namespace OutlookAI.ComHost.Supervision
             OutlookStartVerdict? start = null;
             OutlookStartObservation? observation = null;
 
-            if (LivenessOverride is OutlookLivenessState forced)
+            if (_forcedLiveness is OutlookLivenessState forced)
             {
                 // The test override decides from Windows' plain verdict, as it always has: the supervision
                 // tests run where no Outlook exists, and the start checks below would see none.
@@ -194,6 +224,14 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
+            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            {
+                // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
+                // but its answer never came out: this gate had already said "Outlook is being started", for as long
+                // as setup ran.
+                throw new OutlookUnavailableException(OutlookComSession.BeingUpdatedMessage);
+            }
+
             switch (verdict)
             {
                 case LivenessVerdict.Proceed:
@@ -218,9 +256,7 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException(
-                            "Outlook is not running and may not be started right now (the OutlookAI installer is running, "
-                            + "or autostart is disabled). Retry shortly.");
+                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
                     }
 
                     throw new ComHostStartingException(retryAfter, "a start was attempted moments ago");
@@ -343,6 +379,7 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         /// <exception cref="ComHostTimeoutException">The deadline expired; the child was killed.</exception>
         /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
+        /// <exception cref="OutlookBusyException">An earlier request kept the child busy until this one's time was up.</exception>
         internal async Task<ComHostInvocationResult> InvokeAsync(
             string operation,
             object? arguments,
@@ -379,120 +416,212 @@ namespace OutlookAI.ComHost.Supervision
 
             long deadline = ComHostPolicy.DeadlineFor(operationClass, deadlineOverrideMilliseconds);
 
-            // The first operation on a fresh child also pays for establishing the COM
-            // session, which may cold-start OUTLOOK.EXE, so it gets a wider floor than the
-            // ordinary budget - otherwise a legitimate cold start looks like a wedge.
-            //
-            // But ONLY when the caller expressed no opinion, or explicitly opted in. An
-            // explicit budget is a deliberate statement of intent and outranks the floor.
-            // This was wrong when first written and outlook_health paid for it: its
-            // explicit 5 s probe was silently widened to the 90 s floor, and because health
-            // makes two gateway calls it could block for ~180 s - against a wedged Outlook,
-            // measured at 200 s+ on 2026-08-16. The one tool that must always answer was
-            // the one made to wait longest.
-            //
-            // The opt-in exists because the OTHER explicit-budget caller wanted the
-            // opposite: the freshness sweep's 30 s is a budget for the SWEEP, and
-            // suppressing the floor meant that on a fresh host the first search had to fit
-            // the COM attach and the whole sweep into it. Where attaching to a large OST
-            // takes longer than 30 s that sweep could never succeed - every attempt timed
-            // out, killed the host, bumped the restart count and blamed the sweep.
-            if ((deadlineOverrideMilliseconds is not > 0 || allowConnectFloor)
-                && !Volatile.Read(ref _childHasServed)
-                && deadline < ComHostPolicy.ConnectFloorMilliseconds)
+            string? busyWith = null;
+            long queuedMilliseconds = 0;
+            if (!await _turn.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             {
-                deadline = ComHostPolicy.ConnectFloorMilliseconds;
+                busyWith = _runningOperation;
+                long queuedSince = Stopwatch.GetTimestamp();
+                if (!await _turn.WaitAsync(TimeSpan.FromMilliseconds(deadline), cancellationToken).ConfigureAwait(false))
+                {
+                    throw new OutlookBusyException(operation, busyWith, deadline);
+                }
+
+                queuedMilliseconds = Math.Max(1, MillisecondsSince(queuedSince));
             }
 
-            // The child-start handshake used to sit entirely outside the deadline system.
-            // It is now bounded by this operation's own deadline (floored, so a test that
-            // shortens the budget does not start failing on child startup instead) - and
-            // the floor gives way to a budget the CALLER declared, on the same terms as the
-            // connect floor above. Without that, outlook_health's explicit 5 s could spend
-            // 10 s in handshake before its own clock even started.
-            bool callerDeclaredBudget = deadlineOverrideMilliseconds is > 0 && !allowConnectFloor;
-            await EnsureStartedAsync(
-                    ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget), cancellationToken)
-                .ConfigureAwait(false);
-
-            long id = Interlocked.Increment(ref _nextId);
-            PendingRequest pending = new PendingRequest(
-                operation,
-                deadline,
-                countsTowardUnresponsive: ComHostPolicy.TimeoutIndicatesUnresponsiveness(
-                    operationClass, deadlineOverrideMilliseconds));
-            if (!_pending.TryAdd(id, pending))
-            {
-                throw new InvalidOperationException("Duplicate request id.");
-            }
-
-            ArmDeadline(id, pending);
-
-            try
-            {
-                JsonElement? argumentElement = arguments == null
-                    ? null
-                    : JsonSerializer.SerializeToElement(arguments, ComHostProtocol.Json);
-
-                await SendAsync(new ComHostRequest { Id = id, Operation = operation, Arguments = argumentElement })
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _ = _pending.TryRemove(id, out _);
-                pending.Dispose();
-                throw new ComHostUnavailableException("Could not send the request to the COM host.", ex);
-            }
-
-            ComHostResponse response;
             bool leftToWatchdog = false;
             try
             {
-                response = await pending.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !pending.Completion.Task.IsCompleted)
-            {
-                // Q179 (b), decided by the maintainer 2026-11-18: the CALLER stopped waiting, but the call
-                // may still be wedged inside Outlook, and the child serves serially. Until now this path
-                // removed the request and disposed its deadline with it, so a wedged call that nobody
-                // awaited any more held the host - and every later request - for good; on 2026-11-15 one
-                // stayed stuck for twelve minutes. The request is now left registered, its deadline armed:
-                // an answer clears it, the deadline reclaims the host, a lost host fails it - each cleans up.
-                pending.MarkCallerCancelled();
-                leftToWatchdog = true;
-                _ = pending.Completion.Task.ContinueWith(
-                    completed =>
+                if (queuedMilliseconds > 0)
+                {
+                    RecheckAfterTheQueue(throughGates);
+                }
+
+                _runningOperation = operation;
+                bool readsOnly = ComSessionOperations.IsRetryable(operation);
+                deadline = ComHostPolicy.DeadlineAfterQueue(readsOnly, operationClass, deadline);
+
+                // The first operation on a fresh child also pays for establishing the COM
+                // session, which may cold-start OUTLOOK.EXE, so it gets a wider floor than the
+                // ordinary budget - otherwise a legitimate cold start looks like a wedge.
+                //
+                // But ONLY when the caller expressed no opinion, or explicitly opted in. An
+                // explicit budget is a deliberate statement of intent and outranks the floor.
+                // This was wrong when first written and outlook_health paid for it: its
+                // explicit 5 s probe was silently widened to the 90 s floor, and because health
+                // makes two gateway calls it could block for ~180 s - against a wedged Outlook,
+                // measured at 200 s+ on 2026-08-16. The one tool that must always answer was
+                // the one made to wait longest.
+                //
+                // The opt-in exists because the OTHER explicit-budget caller wanted the
+                // opposite: the freshness sweep's 30 s is a budget for the SWEEP, and
+                // suppressing the floor meant that on a fresh host the first search had to fit
+                // the COM attach and the whole sweep into it. Where attaching to a large OST
+                // takes longer than 30 s that sweep could never succeed - every attempt timed
+                // out, killed the host, bumped the restart count and blamed the sweep.
+                if ((deadlineOverrideMilliseconds is not > 0 || allowConnectFloor)
+                    && !Volatile.Read(ref _childHasServed)
+                    && deadline < ComHostPolicy.ConnectFloorMilliseconds)
+                {
+                    deadline = ComHostPolicy.ConnectFloorMilliseconds;
+                }
+
+                // How long the CALLER still waits, its time in the queue counted: a request that only reads never takes
+                // longer than its budget - outlook_health's 5 s are 5 s of health.
+                long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queuedMilliseconds);
+                if (patience <= 0)
+                {
+                    throw new OutlookBusyException(operation, busyWith, deadline);
+                }
+
+                // The child-start handshake used to sit entirely outside the deadline system.
+                // It is now bounded by this operation's own deadline (floored, so a test that
+                // shortens the budget does not start failing on child startup instead) - and
+                // the floor gives way to a budget the CALLER declared, on the same terms as the
+                // connect floor above. Without that, outlook_health's explicit 5 s could spend
+                // 10 s in handshake before its own clock even started.
+                //
+                // It takes no notice of a cancel, which the next line answers. A caller that left used to end the start
+                // half way, and that counted as a host that would not start: the repeat of its draft was given
+                // "the COM host did not connect", and three of them paused every start. A host that is up
+                // within a second or two serves whoever comes next.
+                bool callerDeclaredBudget = deadlineOverrideMilliseconds is > 0 && !allowConnectFloor;
+                await EnsureStartedAsync(ComHostPolicy.HandshakeBudgetFor(deadline, callerDeclaredBudget))
+                    .ConfigureAwait(false);
+
+                // The last point where a cancel means it never happened. After it, a request that changes something
+                // is waited for to its answer or its deadline, whoever has left: the service still has to register
+                // the draft, write the audit line and keep the new ids. Until 2026-12-28 a draft whose app had given
+                // up was made and then belonged to nobody - discard_draft refused it, and a repeat made a second.
+                cancellationToken.ThrowIfCancellationRequested();
+                CancellationToken stopsTheWait = readsOnly ? cancellationToken : CancellationToken.None;
+
+                long id = Interlocked.Increment(ref _nextId);
+                PendingRequest pending = new PendingRequest(
+                    operation,
+                    deadline,
+                    CurrentGeneration(),
+                    countsTowardUnresponsive: ComHostPolicy.TimeoutIndicatesUnresponsiveness(
+                        operationClass, readsOnly ? deadlineOverrideMilliseconds : deadline));
+                if (!_pending.TryAdd(id, pending))
+                {
+                    throw new InvalidOperationException("Duplicate request id.");
+                }
+
+                ArmDeadline(id, pending);
+
+                try
+                {
+                    JsonElement? argumentElement = arguments == null
+                        ? null
+                        : JsonSerializer.SerializeToElement(arguments, ComHostProtocol.Json);
+
+                    await SendAsync(new ComHostRequest { Id = id, Operation = operation, Arguments = argumentElement })
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _ = _pending.TryRemove(id, out _);
+                    pending.Dispose();
+                    throw new ComHostUnavailableException("Could not send the request to the COM host.", ex);
+                }
+
+                ComHostResponse response;
+                try
+                {
+                    response = await pending.Completion.Task
+                        .WaitAsync(
+                            patience < deadline ? TimeSpan.FromMilliseconds(patience) : Timeout.InfiniteTimeSpan,
+                            stopsTheWait)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!pending.Completion.Task.IsCompleted && (ex is OperationCanceledException || ex is TimeoutException))
+                {
+                    // Q179 (b), decided by the maintainer 2026-11-18: the CALLER stopped waiting, but the call
+                    // may still be wedged inside Outlook, and the child serves serially. Until now this path
+                    // removed the request and disposed its deadline with it, so a wedged call that nobody
+                    // awaited any more held the host - and every later request - for good; on 2026-11-15 one
+                    // stayed stuck for twelve minutes. The request is now left registered, its deadline armed:
+                    // an answer clears it, the deadline reclaims the host, a lost host fails it - each cleans up,
+                    // and only then does the next request get its turn.
+                    pending.MarkCallerCancelled();
+                    leftToWatchdog = true;
+                    _ = pending.Completion.Task.ContinueWith(
+                        completed =>
+                        {
+                            _ = _pending.TryRemove(id, out PendingRequest? _);
+                            pending.Dispose();
+                            ReleaseTurn();
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    if (ex is TimeoutException)
                     {
-                        _ = _pending.TryRemove(id, out PendingRequest? _);
+                        throw new OutlookBusyException(operation, busyWith, deadline);
+                    }
+
+                    throw;
+                }
+                finally
+                {
+                    if (!leftToWatchdog)
+                    {
+                        _ = _pending.TryRemove(id, out _);
                         pending.Dispose();
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                throw;
+                    }
+                }
+
+                if (!response.Ok)
+                {
+                    throw ComHostErrorMapper.ToException(
+                        response.Error
+                            ?? new ComHostError { Type = "Exception", Message = "The COM host reported a failure with no detail." },
+                        operation);
+                }
+
+                Volatile.Write(ref _childHasServed, true);
+
+                // Any answer at all means Outlook is talking again.
+                Volatile.Write(ref _consecutiveTimeouts, 0);
+                return new ComHostInvocationResult(response.Result, response.Outputs);
             }
             finally
             {
                 if (!leftToWatchdog)
                 {
-                    _ = _pending.TryRemove(id, out _);
-                    pending.Dispose();
+                    ReleaseTurn();
                 }
             }
+        }
 
-            if (!response.Ok)
+        /// <summary>
+        /// What a request that had to wait for its turn asks again: the supervisor may be gone, and the request
+        /// before it may have found Outlook hung or deaf.
+        /// </summary>
+        private void RecheckAfterTheQueue(bool throughGates)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!throughGates)
             {
-                throw ComHostErrorMapper.ToException(
-                    response.Error
-                        ?? new ComHostError { Type = "Exception", Message = "The COM host reported a failure with no detail." },
-                    operation);
+                return;
             }
 
-            Volatile.Write(ref _childHasServed, true);
+            GateOutlookLiveness();
+            if (ComHostPolicy.DecideBreaker(new BreakerInput(
+                    Volatile.Read(ref _consecutiveTimeouts),
+                    MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) == BreakerVerdict.Open)
+            {
+                throw new ComHostUnresponsiveException(
+                    Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+            }
+        }
 
-            // Any answer at all means Outlook is talking again.
-            Volatile.Write(ref _consecutiveTimeouts, 0);
-            return new ComHostInvocationResult(response.Result, response.Outputs);
+        private void ReleaseTurn()
+        {
+            _runningOperation = null;
+            _ = _turn.Release();
         }
 
         /// <summary>
@@ -501,12 +630,7 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         private void ArmDeadline(long id, PendingRequest pending)
         {
-            int generation;
-            lock (_stateLock)
-            {
-                generation = _generation;
-            }
-
+            int generation = pending.Generation;
             _ = Task.Delay(TimeSpan.FromMilliseconds(pending.DeadlineMilliseconds), pending.DeadlineCts.Token)
                 .ContinueWith(
                     _ =>
@@ -584,7 +708,7 @@ namespace OutlookAI.ComHost.Supervision
                     TaskScheduler.Default);
         }
 
-        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds)
         {
             DispatchVerdict verdict = ComHostPolicy.DecideDispatch(new DispatchInput(
                 _state,
@@ -611,24 +735,19 @@ namespace OutlookAI.ComHost.Supervision
                     break;
             }
 
-            await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                // Re-check: another caller may have started it while we queued.
-                if (_state == ComHostState.Ready)
-                {
-                    return;
-                }
+            // Only the request that holds the turn comes here, so nobody else is starting a child.
+            await StartChildAsync(handshakeBudgetMilliseconds).ConfigureAwait(false);
+        }
 
-                await StartChildAsync(handshakeBudgetMilliseconds, cancellationToken).ConfigureAwait(false);
-            }
-            finally
+        private int CurrentGeneration()
+        {
+            lock (_stateLock)
             {
-                _ = _startLock.Release();
+                return _generation;
             }
         }
 
-        private async Task StartChildAsync(long handshakeBudgetMilliseconds, CancellationToken cancellationToken)
+        private async Task StartChildAsync(long handshakeBudgetMilliseconds)
         {
             TearDownChild();
             Volatile.Write(ref _childHasServed, false);
@@ -660,6 +779,12 @@ namespace OutlookAI.ComHost.Supervision
             {
                 startInfo.Environment[variable.Key] = variable.Value;
             }
+
+            foreach (KeyValuePair<string, string> variable in _childEnvironment ?? new Dictionary<string, string>())
+            {
+                startInfo.Environment[variable.Key] = variable.Value;
+            }
+
             if (!_allowStartingOutlook)
             {
                 startInfo.ArgumentList.Add("--no-autostart");
@@ -706,7 +831,7 @@ namespace OutlookAI.ComHost.Supervision
             try
             {
                 using CancellationTokenSource connectCts =
-                    CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, childCts.Token);
+                    CancellationTokenSource.CreateLinkedTokenSource(childCts.Token);
                 connectCts.CancelAfter(TimeSpan.FromMilliseconds(handshakeBudgetMilliseconds));
                 await pipe.WaitForConnectionAsync(connectCts.Token).ConfigureAwait(false);
             }
@@ -733,8 +858,7 @@ namespace OutlookAI.ComHost.Supervision
 
             try
             {
-                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget), cancellationToken)
-                    .ConfigureAwait(false);
+                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(readyBudget)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -841,13 +965,12 @@ namespace OutlookAI.ComHost.Supervision
                 }
             }
 
-            // Everything still outstanding dies with the connection. Failing them
-            // explicitly is the whole point: silence is the bug being fixed.
+            // What was with this child dies with the connection. Failing it explicitly is the whole
+            // point: silence is the bug being fixed. Only THIS child's: the request after it may
+            // already be with the next one.
             //
-            // Say WHY, not just what. The COM host serves requests serially, so when one
-            // request wedges and is reclaimed, its innocent siblings die with it - and
-            // "the host stopped" leaves the caller with no idea that something else was
-            // at fault or that retrying is reasonable.
+            // Say WHY, not just what: "the host stopped" leaves the caller with no idea what was at
+            // fault or whether retrying is reasonable.
             string? cause;
             lock (_stateLock)
             {
@@ -856,7 +979,7 @@ namespace OutlookAI.ComHost.Supervision
 
             foreach (KeyValuePair<long, PendingRequest> entry in _pending.ToArray())
             {
-                if (_pending.TryRemove(entry.Key, out PendingRequest? pending))
+                if (entry.Value.Generation == generation && _pending.TryRemove(entry.Key, out PendingRequest? pending))
                 {
                     _ = pending.Completion.TrySetException(
                         new ComHostUnavailableException(
@@ -1293,7 +1416,6 @@ namespace OutlookAI.ComHost.Supervision
 
             _disposed = true;
             TearDownChild(onlyGeneration: null, graceMilliseconds: ShutdownExitGraceMilliseconds);
-            _startLock.Dispose();
         }
 
         private sealed class PendingRequest : IDisposable
@@ -1301,10 +1423,11 @@ namespace OutlookAI.ComHost.Supervision
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private int _callerCancelled;
 
-            internal PendingRequest(string operation, long deadlineMilliseconds, bool countsTowardUnresponsive)
+            internal PendingRequest(string operation, long deadlineMilliseconds, int generation, bool countsTowardUnresponsive)
             {
                 Operation = operation;
                 DeadlineMilliseconds = deadlineMilliseconds;
+                Generation = generation;
                 CountsTowardUnresponsive = countsTowardUnresponsive;
             }
 
@@ -1323,6 +1446,9 @@ namespace OutlookAI.ComHost.Supervision
             internal string Operation { get; }
 
             internal long DeadlineMilliseconds { get; }
+
+            /// <summary>The child it was sent to.</summary>
+            internal int Generation { get; }
 
             /// <summary>
             /// Whether this request's deadline expiring is evidence that Outlook is

@@ -397,7 +397,9 @@ I will forget and lose performance the coming months."*
   The same goes for any background process a script starts on this workstation: hide it AT
   CREATION (`Start-Process -WindowStyle Hidden`, `-NoNewWindow`, `CREATE_NO_WINDOW`, or `SW_HIDE`
   in the startup info, as the build-VM runner's janitor does) - never `powershell.exe
-  -WindowStyle Hidden`, which hides a console window only after it has already taken focus.
+  -WindowStyle Hidden`, which hides a console window only after it has already taken focus. And run it
+  below normal priority (question 268, 2026-12-28): what an agent starts inherits that, what WMI or a
+  service starts does not.
 
 **A new run starts only while the host has room for it, and never while the testbed is paused.**
 Decided by the maintainer 2026-11-18 (Q195 (e)), after every VM running at once held the host's 32
@@ -406,8 +408,9 @@ wait - holding no VM's lock or lease, and saying what they wait for and since wh
 processors were 70 % busy or more with work at normal priority or above over the last 30 seconds, the VMs
 other runs took in the last two minutes counted at their size - work at low priority does not count, because
 Windows takes a processor away from it as soon as anything else wants one (question 268, decided 2026-12-28) -
-while the test VMs in use would hold more than 3/8 of the host's logical
-processors with the new one - 12 of its 32 (237 (a), decided 2026-11-30) - while its available memory
+while the test VMs in use would hold more than half of the host's logical
+processors with the new one, or with what a run queued before it waits for - 16 of its 32 (237 (a), decided on
+his behalf; 12 until 2026-12-28, and first come first served over all kinds of test VM since) - while its available memory
 would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
 kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:
@@ -511,21 +514,32 @@ It does not generalise to "Python is fine", nor to other history tools.
 **A fourth exception, decided by the maintainer 2026-12-15 (Q246, Q250, Q252): RegisterAI, his own registrar.** In
 his words, *"do it the same as browserai"*, and the same evening *"I want registration (if enabled in the browserai
 settings and by default it is) to make sure the registration is re-done if need be on every install, update and
-launch so that it follows the settings as set in browserai"*: OutlookAI keeps its mail server registered in Claude
-Code and in Codex, the ChatGPT app's agent, as OutlookAI Settings say, through `RegisterAI.exe` - his own program,
-from his own repository, under his own RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries
-it. Conditions, all of them:
+launch so that it follows the settings as set in browserai"*. And 2026-12-26: *"I'd rather have outlookai and browserai
+not specify any speccific harness and just call registerai. Registerai then registers everything it supports and
+reports it if there is any issue."* So OutlookAI keeps its mail server registered in every AI app RegisterAI knows and
+finds, as OutlookAI Settings say, through `RegisterAI.exe` - his own program, from his own repository, under his own
+RegisterAI License (FSL 1.1, MIT after five years) - and the installer carries it. Conditions, all of them:
 - **the one release `Testbed/MEDIA.md` names**, staged once under the gitignored `.work\media\` and held by
   `Testbed/host/Publish-AddInPayload.ps1` to the SHA-256 and length its release's own `SHA256SUMS` publishes;
   never downloaded by a build, and moved to a new version only by a deliberate edit of that pin;
 - **installed only at `{app}\RegisterAI\`** and run only by OutlookAI's own code (`McpClientRegistrar` and
   `McpClientReconciler`, through `RegisterAiTool`, which starts no file but `RegisterAI.exe`) - by setup's helper,
   by the add-in at every Outlook start and by OutlookAI Settings;
-- **it changes an app's configuration only through that app's own command line**, with one exception, decided by the
-  maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the person's own
-  Claude Code settings that lets Claude Code use OutlookAI's tools without asking, for which Claude Code has no
-  command. RegisterAI writes it from the release after 0.4.0 on, and takes it out again when OutlookAI is
-  unregistered or a person turns the switch off.
+- **no code of OutlookAI's names an app to decide where it registers** (2026-12-26): *"If at a later date we add more
+  providers and harnesses to registerai I do not want to have to change the code of browserai or outlookai other than
+  including the latest registerai."* The switches in OutlookAI Settings are RegisterAI's own results too. An app is named
+  only by an id that came from RegisterAI: one a person switched off, to leave it out of a `register`
+  (`McpClientReconciler.HarnessArguments` alone) and to take OutlookAI's entry out of it (his choice of 2026-12-27:
+  `register` never removes); and Codex, to take off its entry the two time limits OutlookAI's own builds wrote there from
+  2026-12-21 to 2026-12-26 (`RegisterAiOptions.LimitsToTakeOff`);
+- **it changes an app's configuration only through that app's own command**, with two exceptions, each a line
+  RegisterAI writes itself because the app has no command for it, and takes out again when OutlookAI is unregistered:
+  - decided by the maintainer 2026-12-21 (BrowserAI's question 232 (b); `QUESTIONS.md` decision log): the line in the
+    person's own Claude Code settings that lets Claude Code use OutlookAI's tools without asking. It also goes when a
+    person turns the switch off;
+  - with *"Registerai then registers everything it supports"*, above: OutlookAI's entry in DeepSeek Harness, one line
+    in the person's own `cordis.patch.yml`, written under that app's own lock once the app has approved a copy of the
+    file.
 It does not generalise to his other programs, nor to "the maintainer's own is fine".
 
 ## The add-in on the maintainer's workstation (Q81)

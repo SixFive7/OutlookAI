@@ -252,6 +252,14 @@ public sealed class FakeWordDocument
 
     public WordBookmarks Bookmarks => new(this);
 
+    /// <summary>Puts something in, written as for <see cref="Draft"/>: what a person does while the AI is at work.</summary>
+    public void Put(int at, string what)
+    {
+        List<Mark> marks = new();
+        _ = Append(marks, what);
+        Replace(at, at, marks);
+    }
+
     /// <summary>Anchors a floating drawing at a position, without a character of its own there.</summary>
     public void Float(int at) => Change(now => now with { Marks = now.Marks.Select((m, i) => i == at ? m with { Floating = true } : m).ToList() });
 

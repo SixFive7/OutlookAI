@@ -23,12 +23,14 @@ namespace OutlookAI.Core.AddIn
             DraftMarkdown.LinkEnd, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
         private readonly IReadOnlyList<string> _asRead;
+        private readonly bool _startsOver;
 
-        private DraftAnswer(string text, IReadOnlyList<string> remove, IReadOnlyList<string> asRead)
+        private DraftAnswer(string text, IReadOnlyList<string> remove, IReadOnlyList<string> asRead, bool startsOver)
         {
             Text = text;
             Remove = remove;
             _asRead = asRead;
+            _startsOver = startsOver;
         }
 
         /// <summary>The text for the draft, without the removals.</summary>
@@ -42,14 +44,27 @@ namespace OutlookAI.Core.AddIn
         /// reason to withhold its text. And nothing goes when somebody put a picture or a table in the draft, or took one
         /// out, while the AI was at work, because the numbers may then be other things'.
         /// </summary>
-        public DraftWriteOptions Options => new DraftWriteOptions(Remove, Array.Empty<string>(), _asRead);
+        public DraftWriteOptions Options => _startsOver
+            ? DraftWriteOptions.StartOver(_asRead.Where(t => !Remove.Contains(NameOf(t))).ToList())
+            : new DraftWriteOptions(Remove, Array.Empty<string>(), _asRead);
 
         /// <summary>
         /// Reads an answer to a request that carried <paramref name="sent"/>: the draft, or the part of it that was selected. A
         /// link to an address that is neither there nor in what the person asked for (<paramref name="request"/>) gets its
         /// address in the text: the quoted mail can have talked the AI into it, and behind other words nobody would see it.
         /// </summary>
-        public static DraftAnswer Read(string? answer, string? sent, string? request)
+        public static DraftAnswer Read(string? answer, string? sent, string? request) =>
+            Read(answer, sent, request, startsOver: false);
+
+        /// <summary>
+        /// Reads an answer to a request for a new draft. It takes the place of everything the draft held when the button was
+        /// pressed, pictures and tables included. <paramref name="sent"/> is what was put in the draft after that, which the
+        /// AI was given: that stays, like anything else a person put in, unless the answer takes it out.
+        /// </summary>
+        public static DraftAnswer ReadNew(string? answer, string? sent, string? request) =>
+            Read(answer, sent, request, startsOver: true);
+
+        private static DraftAnswer Read(string? answer, string? sent, string? request, bool startsOver)
         {
             string known = sent + "\n" + request;
             string text = Link.Replace(answer ?? string.Empty, m =>
@@ -57,7 +72,15 @@ namespace OutlookAI.Core.AddIn
             List<string> remove = Removal.Matches(text).Cast<Match>().Select(m => m.Groups["name"].Value.ToLowerInvariant()).Distinct().ToList();
             return new DraftAnswer(
                 remove.Count == 0 ? text : Removal.Replace(AloneOnItsLine.Replace(text, string.Empty), string.Empty), remove,
-                ObjectTokens.Any.Matches(sent ?? string.Empty).Cast<Match>().Select(m => m.Value).ToList());
+                ObjectTokens.Any.Matches(sent ?? string.Empty).Cast<Match>().Select(m => m.Value).ToList(),
+                startsOver);
+        }
+
+        /// <summary>What a removal names the object of <paramref name="token"/> by: <c>picture:1</c>.</summary>
+        private static string NameOf(string token)
+        {
+            Match match = ObjectTokens.Any.Match(token);
+            return match.Groups["kind"].Value + ":" + match.Groups["n"].Value;
         }
 
         /// <summary>
@@ -117,15 +140,17 @@ namespace OutlookAI.Core.AddIn
         /// The pane's word that an answer is in the draft, with what it took out, and where the text does not stand as the AI
         /// had it.
         /// </summary>
-        public static string Done(DraftWriteReport report)
+        public string Done(DraftWriteReport report)
         {
             List<string> said = new List<string>();
             if (report.Removed.Count > 0)
             {
+                string objects = ObjectTokens.Describe(report.Removed);
                 string inTables = string.Join(" and ", ObjectTokens.InTables(report.Removed));
-                said.Add("The AI took " + ObjectTokens.Describe(report.Removed) + " out of your draft"
-                    + (inTables.Length > 0 ? ", with " + inTables + " in it" : string.Empty)
-                    + "; Ctrl+Z brings " + (report.Removed.Count == 1 ? "it" : "them") + " back.");
+                said.Add(_startsOver
+                    ? "The old draft is gone, with " + objects + " in it; Ctrl+Z brings it back."
+                    : "The AI took " + objects + " out of your draft" + (inTables.Length > 0 ? ", with " + inTables + " in it" : string.Empty)
+                        + "; Ctrl+Z brings " + (report.Removed.Count == 1 ? "it" : "them") + " back.");
             }
 
             if (report.OutOfOrder.Count > 0)

@@ -1,12 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Services
@@ -35,53 +32,24 @@ namespace OutlookAI.Services
     public static class ClaudeService
     {
         /// <summary>
-        /// Where both machine settings live: HKCU\Software\OutlookAI, values <c>Model</c>
-        /// (string) and <c>RequestTimeoutSeconds</c> (DWORD).
-        ///
-        /// <c>Model</c> is now also what the settings window writes, and ABSENT IS THE DEFAULT:
-        /// no value means no <c>--model</c> argument, which is the documented way to let Claude
-        /// Code decide (its own <c>model</c> setting, then ANTHROPIC_MODEL, then the account
-        /// default). The timeout stays deliberately registry-only and undocumented in the UI -
-        /// it exists so a genuinely slow link can be worked around on the spot, not as a feature.
+        /// Where the machine's settings live: HKCU\Software\OutlookAI, values <c>Model</c> (string; what it means is
+        /// <see cref="ClaudeCommand.ModelToSend"/>) and <c>RequestTimeoutSeconds</c> (DWORD, registry only). Since
+        /// 2026-12-26 the second is how long a request may be SILENT, not how long it may take: the maintainer's
+        /// "just let claude code run for however long it needs".
         /// </summary>
         private const string AppKeyPath = AddInServerContract.AppKeyPath;
         private const string ModelValueName = "Model";
         private const string RequestTimeoutValueName = "RequestTimeoutSeconds";
 
         /// <summary>
-        /// Hard cap on one CLI request. One number, and every sentence that mentions it is
-        /// built from that number - the literal and the words "2 minutes" used to sit six lines
-        /// apart as two spellings of the same thing.
+        /// How long Claude Code may give no sign of life: 15 minutes, the maintainer's number. A healthy request stays
+        /// well under it - Claude Code itself gives up on a silent API after about five minutes and says so in an event.
         /// </summary>
-        private const int DefaultRequestTimeoutSeconds = 120;
+        private const int DefaultSilenceSeconds = 15 * 60;
 
-        /// <summary>Bounds on the override, so a typo cannot disable the cap or make it useless.</summary>
-        private const int MinRequestTimeoutSeconds = 10;
-        private const int MaxRequestTimeoutSeconds = 3600;
-
-        /// <summary>How long <c>taskkill /T /F</c> gets before we fall back to Process.Kill.</summary>
-        private const int TaskKillWaitMs = 5000;
-
-        /// <summary>
-        /// How much raw CLI output an error message may quote. Bigger than
-        /// <see cref="ErrorTextExcerptChars"/> because this is unparsed JSON, where the useful
-        /// part is rarely at the front.
-        /// </summary>
-        private const int RawOutputExcerptChars = 500;
-
-        /// <summary>How much CLI stderr, or a CLI-reported failure, an error message may quote.</summary>
-        private const int ErrorTextExcerptChars = 300;
-
-        /// <summary>
-        /// How to install the CLI. Written once: two different error messages tell the user
-        /// this, and a second copy of an install command is a second thing to get wrong.
-        /// </summary>
-        private const string InstallInstructions =
-            "Install it by running this in PowerShell:\n" +
-            "  irm https://claude.ai/install.ps1 | iex\n\n" +
-            "Then sign in by running:\n" +
-            "  claude\n\n" +
-            "Then restart Outlook.";
+        /// <summary>Bounds on the override, so a typo cannot end every request or leave a dead one for good.</summary>
+        private const int MinSilenceSeconds = 10;
+        private const int MaxSilenceSeconds = 3600;
 
         /// <summary>
         /// Head of the label for the three free-text buttons. Not a section: it is the one word
@@ -101,64 +69,30 @@ namespace OutlookAI.Services
             ".local", "bin", "claude.exe");
 
         /// <summary>
-        /// Every request, minus the model. The model is APPENDED ONLY WHEN THE USER CHOSE ONE:
-        /// see <see cref="BuildCliArgs"/>. There is no shipped model id anywhere in this file
-        /// any more, and that is the point - a pinned id is a dated asset that outlives its
-        /// model, and leaving the argument out is what makes "absent" mean "whatever Claude Code
-        /// is configured to use" rather than "whatever we last shipped".
-        /// </summary>
-        private const string BaseCliArgs = "-p - --output-format json --max-turns 1";
-
-        private static readonly object _argsLock = new object();
-        private static string _cliArgs;
-
-        /// <summary>
-        /// The exact argument string a request is started with right now. Cached rather than
-        /// rebuilt per request, and invalidated by <see cref="SetConfiguredModel"/>, so a model
-        /// chosen in the settings window takes effect on the next request instead of the next
-        /// Outlook session.
-        ///
-        /// Internal because the settings window shows what will actually be sent, and the
-        /// offline harness proves it: a second place that spells these arguments out would be a
-        /// second place to get them wrong.
-        /// </summary>
-        internal static string CliArguments
-        {
-            get
-            {
-                lock (_argsLock)
-                {
-                    if (_cliArgs == null)
-                        _cliArgs = BuildCliArgs();
-                    return _cliArgs;
-                }
-            }
-        }
-
-        private static string BuildCliArgs()
-        {
-            string model = ConfiguredModel;
-            return model == null ? BaseCliArgs : BaseCliArgs + " --model \"" + model + "\"";
-        }
-
-        /// <summary>
-        /// The model the user chose, or NULL for "let Claude Code decide" - which is the default
-        /// and is stored as nothing at all. A stored value that could not be a model id is
-        /// treated as absent rather than passed on, because it would land inside a quoted
-        /// <c>--model "..."</c> argument (see <see cref="ModelCatalog.IsWellFormedModelId"/>).
+        /// What is stored as the model, or null when nothing usable is: a model id, or
+        /// <see cref="ClaudeCommand.ClaudeCodeDecides"/>. What a request then asks for is <see cref="ModelToSend"/>.
         /// </summary>
         internal static string ConfiguredModel
         {
             get
             {
-                string configured = ReadAppString(ModelValueName);
-                return ModelCatalog.IsWellFormedModelId(configured) ? configured.Trim() : null;
+                string stored = ReadAppString(ModelValueName);
+                if (stored == null)
+                    return null;
+                stored = stored.Trim();
+                return stored == ClaudeCommand.ClaudeCodeDecides || ModelCatalog.IsWellFormedModelId(stored) ? stored : null;
             }
+        }
+
+        /// <summary>The model the next request asks for, or null when Claude Code decides.</summary>
+        internal static string ModelToSend
+        {
+            get { return ClaudeCommand.ModelToSend(ConfiguredModel); }
         }
 
         /// <summary>
         /// Stores the chosen model, or clears it when <paramref name="model"/> is null or blank -
-        /// absent means "Claude Code decides". Returns whether the choice landed; a value that
+        /// absent means the default, the newest Opus. Returns whether the choice landed; a value that
         /// could not be a model id is refused rather than written. The next request runs on it:
         /// every request starts its own Claude Code process, with the arguments of that moment.
         /// </summary>
@@ -166,7 +100,7 @@ namespace OutlookAI.Services
         {
             string trimmed = model == null ? string.Empty : model.Trim();
             bool clearing = trimmed.Length == 0;
-            if (!clearing && !ModelCatalog.IsWellFormedModelId(trimmed))
+            if (!clearing && trimmed != ClaudeCommand.ClaudeCodeDecides && !ModelCatalog.IsWellFormedModelId(trimmed))
                 return false;
 
             try
@@ -187,64 +121,23 @@ namespace OutlookAI.Services
                 return false;
             }
 
-            RefreshCliArgs();
-            return true;
-        }
-
-        /// <summary>
-        /// Rebuilds the argument string after the stored model changed, and - only when it really
-        /// did change - forgets which model warning has already been shown: a different model is a
-        /// different situation, and the user is owed the warning again if the new choice also fails.
-        /// </summary>
-        private static void RefreshCliArgs()
-        {
-            string rebuilt = BuildCliArgs();
-            bool changed;
-            lock (_argsLock)
-            {
-                changed = !string.Equals(_cliArgs, rebuilt, StringComparison.Ordinal);
-                _cliArgs = rebuilt;
-            }
-            if (!changed)
-                return;
-
+            // A different model is a different situation: its warning is owed again.
             lock (_noticeLock)
             {
                 _shownModelWarning = null;
                 _pendingModelNotice = null;
             }
+            return true;
         }
 
-        /// <summary>
-        /// Seconds one request may take before the process tree is killed: the machine's
-        /// override, clamped, or <see cref="DefaultRequestTimeoutSeconds"/>. The timeout and the
-        /// message the user sees are both derived from this, so they cannot disagree.
-        /// </summary>
-        internal static int RequestTimeoutSeconds
+        /// <summary>How long a request may be silent: the machine's override, clamped, or the default.</summary>
+        internal static TimeSpan SilenceLimit
         {
             get
             {
-                int? configured = ReadAppDword(RequestTimeoutValueName);
-                if (!configured.HasValue)
-                    return DefaultRequestTimeoutSeconds;
-                if (configured.Value < MinRequestTimeoutSeconds) return MinRequestTimeoutSeconds;
-                if (configured.Value > MaxRequestTimeoutSeconds) return MaxRequestTimeoutSeconds;
-                return configured.Value;
+                int seconds = ReadAppDword(RequestTimeoutValueName) ?? DefaultSilenceSeconds;
+                return TimeSpan.FromSeconds(Math.Max(MinSilenceSeconds, Math.Min(MaxSilenceSeconds, seconds)));
             }
-        }
-
-        /// <summary>
-        /// The timeout in the words the message uses - "2 minutes", "90 seconds". Whole minutes
-        /// are spelled as minutes because that is how a user reads a wait they are sitting through.
-        /// </summary>
-        private static string DescribeRequestTimeout(int seconds)
-        {
-            if (seconds >= 60 && seconds % 60 == 0)
-            {
-                int minutes = seconds / 60;
-                return minutes == 1 ? "1 minute" : minutes + " minutes";
-            }
-            return seconds == 1 ? "1 second" : seconds + " seconds";
         }
 
         /// <summary>
@@ -319,9 +212,9 @@ namespace OutlookAI.Services
         /// request, and a status line that says the same thing forever is one the user stops
         /// reading. A DIFFERENT warning is a new thing to say and is shown.
         /// </summary>
-        private static void NoteModelWarning(string stderr)
+        private static void NoteModelWarning(ClaudeRun run)
         {
-            string warning = FindModelWarning(stderr);
+            string warning = run.ModelNotice ?? FindModelWarning(run.Error);
             if (warning == null)
                 return;
             lock (_noticeLock)
@@ -366,7 +259,7 @@ namespace OutlookAI.Services
                     continue;
                 if (trimmed.IndexOf("model", StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
-                return Truncate(trimmed, ErrorTextExcerptChars);
+                return ClaudeFailure.Cut(trimmed);
             }
             return null;
         }
@@ -379,39 +272,11 @@ namespace OutlookAI.Services
         /// </summary>
         private static string DescribeModelWarning(string warning)
         {
-            string chosen = ConfiguredModel;
+            string chosen = ModelToSend;
             string opening = chosen == null
                 ? "Claude Code reported a problem with the model it was set to use"
-                : "Claude Code reported a problem with the model you chose (" + chosen + ")";
+                : "Claude Code reported a problem with the model OutlookAI asked for (" + chosen + ")";
             return opening + ", so this reply may have come from a different one. It said: " + warning;
-        }
-
-        private static volatile string _lastPrerequisiteError;
-
-        /// <summary>
-        /// True while <see cref="_lastPrerequisiteError"/> says the CLI was not found - the one
-        /// prerequisite that can come right without Outlook restarting: see
-        /// <see cref="CurrentPrerequisiteError"/>.
-        /// </summary>
-        private static volatile bool _cliWasMissing;
-
-        /// <summary>
-        /// The error that stops a request before it starts, or null. A CLI that was missing and is
-        /// there now - installed while Outlook ran - clears it, and the request goes ahead: until
-        /// the code-sharing refactor's stage S4 the pane kept saying Claude Code was not installed
-        /// until Outlook was restarted.
-        /// </summary>
-        private static string CurrentPrerequisiteError()
-        {
-            string error = _lastPrerequisiteError;
-            if (error != null && _cliWasMissing && File.Exists(ClaudePath))
-            {
-                _cliWasMissing = false;
-                _lastPrerequisiteError = null;
-                return null;
-            }
-
-            return error;
         }
 
         /// <summary>
@@ -425,22 +290,21 @@ namespace OutlookAI.Services
         ///
         /// A blank label is refused rather than sent. It would produce a request naming no action
         /// at all, and the model would then do something arbitrary to a real draft.
+        ///
+        /// One call of the request (<see cref="DraftRound"/>): it is given the draft as that round has it, and
+        /// after the first the answer before it and what the person changed since. Each is a run of its own -
+        /// Claude Code keeps no conversation to go on in, because a request saves no transcript.
         /// </summary>
         public static async Task<string> ProcessEmailAsync(
             string actionLabel, List<EditTurn> editHistory,
-            string draftText, string signatureText, string threadText,
-            string selectedText = null)
+            DraftRound round, CancellationToken stop, Action<string> progress)
         {
-            var prereqError = CurrentPrerequisiteError();
-            if (prereqError != null)
-                throw new Exception(prereqError);
-
             if (string.IsNullOrWhiteSpace(actionLabel))
                 throw new Exception("This action has no instruction text, so there is nothing to ask for. Check the button's prompt in OutlookAI Settings.");
 
-            var prompt = BuildIterativePrompt(actionLabel, editHistory, draftText, signatureText, threadText, selectedText);
+            var prompt = BuildIterativePrompt(actionLabel, editHistory, round);
 
-            return await Task.Run(() => ExecutePrompt(prompt));
+            return await AskAsync(prompt, stop, progress);
         }
 
         /// <summary>
@@ -468,15 +332,20 @@ namespace OutlookAI.Services
         /// </summary>
         internal static async Task<string> SelectSignatureAsync(
             IReadOnlyList<SignatureInfo> signatures,
-            string draftText, string threadText, string recipientsText)
+            string draftText, string threadText, string recipientsText, CancellationToken stop, Action<string> progress)
         {
-            var prereqError = CurrentPrerequisiteError();
-            if (prereqError != null)
-                throw new Exception(prereqError);
-
             var prompt = BuildSignatureSelectionPrompt(signatures, draftText, threadText, recipientsText);
 
-            return await Task.Run(() => ExecutePrompt(prompt));
+            return await AskAsync(prompt, stop, progress);
+        }
+
+        private static async Task<string> AskAsync(string prompt, CancellationToken stop, Action<string> progress)
+        {
+            string answer = await Task.Run(() => ExecutePrompt(prompt, stop, progress));
+            // Stopped as the answer came: the person said no.
+            if (stop.IsCancellationRequested)
+                throw new OperationCanceledException(ClaudeProgressText.Stopped);
+            return answer;
         }
 
         private static string BuildSignatureSelectionPrompt(
@@ -578,18 +447,15 @@ namespace OutlookAI.Services
 
         private static void Fence(StringBuilder sb, string content)
         {
-            var fence = "---CONTENT-" + Guid.NewGuid().ToString("N").Substring(0, 12) + "---";
-            sb.AppendLine(fence);
-            sb.AppendLine(content);
-            sb.AppendLine(fence);
+            PromptFence.Append(sb, content);
         }
 
-        private static string BuildIterativePrompt(
-            string actionLabel,
-            List<EditTurn> editHistory,
-            string draftText, string signatureText, string threadText,
-            string selectedText)
+        private static string BuildIterativePrompt(string actionLabel, List<EditTurn> editHistory, DraftRound round)
         {
+            string draftText = round.Draft.Text;
+            string signatureText = round.Draft.Signature;
+            string threadText = round.Draft.Thread;
+            string selectedText = round.Draft.Selected;
             var sb = new StringBuilder();
 
             // The rules, from the editable sections: the preamble always, then each conditional
@@ -638,6 +504,8 @@ namespace OutlookAI.Services
             }
             else
             {
+                if (round.StartsOver)
+                    sb.AppendLine(DraftRound.TypedIntoANewEmail);
                 Fence(sb, draftText);
             }
 
@@ -665,11 +533,19 @@ namespace OutlookAI.Services
                 sb.AppendLine();
             }
 
+            // The answer before this one and what the person changed since, when they did (question 264).
+            round.AppendWhatChanged(sb);
+
             // Current request
             sb.AppendLine("## Current Request");
             sb.AppendLine();
             sb.AppendLine($"Action: {actionLabel.Trim()}");
             sb.AppendLine();
+            if (round.Request.Length > 0)
+            {
+                sb.AppendLine(round.Request);
+                sb.AppendLine();
+            }
 
             // Selection constraint
             if (!string.IsNullOrWhiteSpace(selectedText))
@@ -686,243 +562,23 @@ namespace OutlookAI.Services
             return sb.ToString();
         }
 
-        private static string ExecutePrompt(string userMessage)
-        {
-            // Every request starts its own process (224 (a), decided 2026-11-30). One started ahead of
-            // time did not stay ready: given no prompt, Claude Code sent the bare "-" to the model a few
-            // seconds later and exited - a model request for nothing, after 221 of 227 requests measured.
-            StringBuilder stdoutBuilder;
-            StringBuilder stderrBuilder;
-            Process process = SpawnProcess(out stdoutBuilder, out stderrBuilder);
-
-            try
-            {
-                // Write the user message to stdin as UTF-8, then close to signal EOF.
-                using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
-                    writer.Write(userMessage);
-
-                int timeoutSeconds = RequestTimeoutSeconds;
-                bool exited = process.WaitForExit(timeoutSeconds * 1000);
-                if (!exited)
-                {
-                    KillProcessTree(process);
-                    throw new Exception(
-                        "Request timed out after " + DescribeRequestTimeout(timeoutSeconds) +
-                        ". Please try again.");
-                }
-
-                // Flush async output buffers
-                process.WaitForExit();
-
-                if (process.ExitCode != 0)
-                {
-                    var stderr = stderrBuilder.ToString();
-                    var error = DiagnoseError(stderr, process.ExitCode);
-                    _lastPrerequisiteError = IsPrerequisiteError(stderr) ? error : null;
-                    _cliWasMissing = false;
-                    throw new Exception(error);
-                }
-
-                var stdout = stdoutBuilder.ToString().Trim();
-                var result = ParseResult(stdout);
-
-                // The run succeeded, so nothing here is an error - but a warning about the model
-                // printed on the way is the one thing a successful run can be hiding. Keep it.
-                NoteModelWarning(stderrBuilder.ToString());
-
-                // A successful run is positive proof prerequisites are OK; clear any stale gate.
-                _lastPrerequisiteError = null;
-                _cliWasMissing = false;
-
-                return result;
-            }
-            finally
-            {
-                process.Dispose();
-            }
-        }
-
-        private static Process SpawnProcess(out StringBuilder stdoutBuilder, out StringBuilder stderrBuilder)
-        {
-            try
-            {
-                stdoutBuilder = new StringBuilder();
-                stderrBuilder = new StringBuilder();
-
-                var process = new Process();
-                process.StartInfo = new ProcessStartInfo
-                {
-                    FileName = ClaudePath,
-                    Arguments = CliArguments,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8,
-                };
-
-                // Thread-safe by design: BeginOutputReadLine/BeginErrorReadLine serialize
-                // their callbacks (single producer per builder), and WaitForExit() provides
-                // the memory barrier before any read.
-                var stdout = stdoutBuilder;
-                var stderr = stderrBuilder;
-                process.OutputDataReceived += (s, e) =>
-                {
-                    if (e.Data != null) stdout.AppendLine(e.Data);
-                };
-                process.ErrorDataReceived += (s, e) =>
-                {
-                    if (e.Data != null) stderr.AppendLine(e.Data);
-                };
-
-                process.Start();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-
-                return process;
-            }
-            catch (Win32Exception)
-            {
-                _lastPrerequisiteError =
-                    "Claude Code CLI was not found at " + ClaudePath + ".\n\n" + InstallInstructions;
-                _cliWasMissing = true;
-                throw new Exception(_lastPrerequisiteError);
-            }
-        }
-
         /// <summary>
-        /// Parses the "result" field from the Claude CLI JSON output.
+        /// One request, on a pool thread: its own Claude Code process (224 (a)), started and ended by
+        /// <see cref="ClaudeProcess"/>, in an empty folder of OutlookAI's own. Throws the words for the person when there
+        /// is no answer, and <see cref="OperationCanceledException"/> when it was stopped.
         /// </summary>
-        private static string ParseResult(string json)
+        private static string ExecutePrompt(string userMessage, CancellationToken stop, Action<string> progress)
         {
-            if (string.IsNullOrWhiteSpace(json))
-                throw new Exception("Claude returned an empty response.");
+            ClaudeRun run = new ClaudeProcess(ClaudePath, ClaudeWorkFolder.Prepare())
+                .Ask(ModelToSend, userMessage, SilenceLimit, stop, progress);
+            if (run.Stopped)
+                throw new OperationCanceledException(run.Answer.Error);
+            if (run.Answer.Text == null)
+                throw new Exception(run.Answer.Error);
 
-            Dictionary<string, object> parsed;
-            try
-            {
-                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                parsed = serializer.Deserialize<Dictionary<string, object>>(json);
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Could not parse Claude response: " + ex.Message + "\nRaw output:\n" + Truncate(json, RawOutputExcerptChars));
-            }
-
-            if (parsed == null)
-                throw new Exception("Could not parse Claude response. Raw output:\n" + Truncate(json, RawOutputExcerptChars));
-
-            // The CLI exits 0 but sets is_error=true for failures it handled itself
-            // (e.g. subtype "error_max_turns"); without this check the error envelope's
-            // text would be written into the user's email as if it were the drafted reply.
-            if (parsed.TryGetValue("is_error", out var isErrorObj) && isErrorObj is bool isError && isError)
-            {
-                string subtype = parsed.TryGetValue("subtype", out var st) ? st as string : null;
-                string detail = parsed.TryGetValue("result", out var er) ? er as string : null;
-                throw new Exception(DescribeCliError(subtype, detail));
-            }
-
-            if (parsed.TryGetValue("result", out var result) && result is string resultStr)
-                return resultStr;
-
-            if (parsed.TryGetValue("text", out var text) && text is string textStr)
-                return textStr;
-
-            throw new Exception("Could not parse Claude response. Raw output:\n" + Truncate(json, RawOutputExcerptChars));
-        }
-
-        private static string DescribeCliError(string subtype, string detail)
-        {
-            if (subtype == "error_max_turns")
-                return "Claude stopped before finishing (turn limit reached). Please simplify or rephrase the request and try again.";
-            if (!string.IsNullOrWhiteSpace(detail))
-                return "Claude could not complete the request: " + Truncate(detail.Trim(), ErrorTextExcerptChars);
-            if (!string.IsNullOrWhiteSpace(subtype))
-                return "Claude could not complete the request (" + subtype + ").";
-            return "Claude could not complete the request.";
-        }
-
-        private static string DiagnoseError(string stderr, int exitCode)
-        {
-            if (string.IsNullOrWhiteSpace(stderr))
-                return $"Claude Code exited with code {exitCode}.";
-
-            var lower = stderr.ToLowerInvariant();
-
-            if (lower.Contains("node") && (lower.Contains("not recognized") || lower.Contains("not found")))
-                return "Node.js is required for Claude Code CLI but was not found.\n\n" +
-                       "Install Node.js from https://nodejs.org\n\n" +
-                       "Then restart Outlook.";
-
-            if (lower.Contains("not recognized") || lower.Contains("not found") || lower.Contains("no such file"))
-                return "Claude Code CLI is not installed or not on PATH.\n\n" + InstallInstructions;
-
-            if (lower.Contains("unauthorized") || lower.Contains("not logged in")
-                || lower.Contains("auth required") || lower.Contains("not authenticated")
-                || lower.Contains("please login") || lower.Contains("authentication failed")
-                || lower.Contains("api key") || lower.Contains("invalid key"))
-                return "Claude Code is not authenticated.\n\n" +
-                       "Run this command in a terminal:\n" +
-                       "  claude\n\n" +
-                       "Then sign in with your Claude subscription in the browser and restart Outlook.";
-
-            if (lower.Contains("rate limit") || lower.Contains("too many"))
-                return "Rate limit reached. Please wait a moment and try again.";
-
-            if (lower.Contains("overloaded") || lower.Contains("capacity"))
-                return "Claude is currently overloaded. Please try again in a moment.";
-
-            return "Claude Code error: " + Truncate(stderr.Trim(), ErrorTextExcerptChars);
-        }
-
-        private static bool IsPrerequisiteError(string stderr)
-        {
-            if (string.IsNullOrWhiteSpace(stderr)) return false;
-            var lower = stderr.ToLowerInvariant();
-            return lower.Contains("not recognized") || lower.Contains("not found")
-                || lower.Contains("unauthorized") || lower.Contains("not logged in")
-                || lower.Contains("not authenticated") || lower.Contains("auth required")
-                || lower.Contains("please login") || lower.Contains("authentication failed")
-                || lower.Contains("api key") || lower.Contains("invalid key")
-                || lower.Contains("no such file");
-        }
-
-        private static void KillProcessTree(Process proc)
-        {
-            try
-            {
-                if (proc.HasExited) return;
-                int pid = proc.Id;
-                try
-                {
-                    bool killed;
-                    using (var tk = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "taskkill",
-                        Arguments = $"/T /F /PID {pid}",
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    }))
-                    {
-                        killed = tk != null && tk.WaitForExit(TaskKillWaitMs) && tk.ExitCode == 0;
-                    }
-                    if (!killed && !proc.HasExited)
-                        proc.Kill();
-                }
-                catch
-                {
-                    try { proc.Kill(); } catch { }
-                }
-            }
-            catch { }
-        }
-
-        private static string Truncate(string text, int maxLength)
-        {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLength) return text;
-            return text.Substring(0, maxLength) + "...";
+            // The run succeeded, so nothing here is an error - but it may have come from another model than asked for.
+            NoteModelWarning(run);
+            return run.Answer.Text;
         }
     }
 }
