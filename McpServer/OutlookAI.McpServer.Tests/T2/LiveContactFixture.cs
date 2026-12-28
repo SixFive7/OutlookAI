@@ -25,8 +25,7 @@ public sealed class LiveContactFixture : IDisposable
         "NOT RUN: the contact measurement runs only in a run that selects the contact tests alone, for example "
         + "Invoke-LiveTierOnGuest.ps1 -FilterSuffix '&FullyQualifiedName~LiveContactMeasurementTests'.";
 
-    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
+    private readonly JsonSerializerOptions _readable;
     private ITestOutputHelper? _output;
     private MailService? _service;
     private bool _used;
@@ -38,6 +37,9 @@ public sealed class LiveContactFixture : IDisposable
         Marker = LiveRunMarker.ForFixture("ct");
         Files = Path.Combine(Path.GetTempPath(), "OutlookAI-contacts-" + Marker);
         Directory.CreateDirectory(Files);
+
+        // Made here, not in a static field: that would run before the settings above have refused a machine that may not write.
+        _readable = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     }
 
     public LiveTestSettings Settings { get; }
@@ -61,7 +63,7 @@ public sealed class LiveContactFixture : IDisposable
     /// <summary>One result, on the console and in the test's own output.</summary>
     internal void Write(IReadOnlyDictionary<string, object?> seen)
     {
-        string line = LinePrefix + JsonSerializer.Serialize(seen, Readable);
+        string line = LinePrefix + JsonSerializer.Serialize(seen, _readable);
         Console.WriteLine(line);
         _output?.WriteLine(line);
     }
