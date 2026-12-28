@@ -48,8 +48,14 @@ switch off both, the registration and the free use, on the AI apps tab of Outloo
 The mail server answers within 45 seconds, and slow work goes on behind that answer. It no longer
 hangs when Outlook stops answering. When it cannot finish something, it says what it did and whether
 your mail changed. It works on POP3, IMAP and local data-file (.pst) mailboxes without creating
-folders in them. The slow full scan of a mailbox (`exhaustive`) is gone: a mailbox Windows Search has
-not indexed is now named as one that cannot be searched in full.
+folders in them.
+
+A search now finds what Outlook's own search box finds: the beginning of a word is enough, and names
+and attachments count too. It answers when it can show that no mail is missing, and names anything
+it left out. Otherwise it gives no results and says which mailbox is not complete, why, and what
+helps. It does not search IMAP and Outlook.com mailboxes, because Outlook does not say how much of
+one is on your PC; you can leave them out, and the others are searched as usual. The slow full scan
+of a mailbox (`exhaustive`) is gone.
 
 If you use 3.1.0.325, this release also repairs its dates. On a PC that writes the day before the
 month, as most of Europe does, that version gets the date wrong on nearly all of the first 12 days
@@ -68,6 +74,66 @@ License that becomes the MIT License five years after each release. Releases up 
 published under the MIT License and stay under it.
 
 ### Added
+
+- ✨ **The assistant can repair the search after your yes, with the new tool `fix_search`.**
+  A search that would miss mail gives no answer and names what helps, and what helps is often one of
+  these four repairs. Mails and other items that Windows Search cannot read go to a folder "Not
+  searchable" of the same mailbox, which searches leave out. `move_mail` puts each mail back; a
+  bounce, a receipt or a meeting request you drag back yourself. Nothing is ever moved out of the
+  Outbox or Drafts, because a mail that waits there to be sent would never be sent. The Windows
+  Search service is started when it is off, as a rule without a question from Windows, and stopped
+  and started again when it is stuck, for which Windows may ask you for administrator rights. An
+  account that keeps only the last months of mail on the PC is set to keep all of it. Searches of it
+  then refuse until you have restarted Outlook, and for three days after that every answer says that
+  Outlook may still be fetching older mail, because Outlook does not tell when it has it all; the
+  same goes when you change that setting yourself. And a mailbox that nothing helps can be left out
+  of searches. The assistant first says what would happen and asks, or does it at once when you told
+  it so in your own words, exactly as with sending. Such words cover only mails you were told of one
+  by one: a refusal names 10 at most, and to move more it always asks first, with the number,
+  because so many can also mean that the index lost a part of the folder. A yes holds for what you
+  were shown and is used up once it is carried out. A repair is not offered where it cannot help,
+  such as for a Windows Search that somebody disabled or a period that a policy sets. Every repair
+  is in the audit log. None of them promises a cure: the next search shows it. Whether Outlook then
+  downloads the older mail was not measured (question 260).
+
+- ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
+  A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
+  would stop every search over all mailboxes. The assistant can ask whether to go on without that
+  mailbox, and after a yes every answer names it as not searched. This is offered only where neither
+  time, a connection nor a repair helps, or where you do not want the repair. As soon as all its
+  mail can be searched it takes part again in that same search, and the answer says so once; while
+  Outlook may still be fetching its older mail it stays out. An IMAP or Outlook.com mailbox does not
+  come back by itself, because Outlook never says that all of it is on this PC. OutlookAI Settings
+  lists the mailboxes left out on the Outlook tab with the reason and the date, and "Search again"
+  takes one back at once. `list_accounts` and `outlook_health` name them too (question 270).
+
+- ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
+  A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
+  said so. Health now compares how many mails Outlook and the index hold in each folder and answers
+  under `searchCheck`: `complete`; `behind`, while Windows is still working or may not have heard of
+  the change yet; `stopped`, when its service does not run, was paused or has stood still for longer
+  than 8 minutes, and then equal numbers count for nothing; `noAnswer`, when it did not say in time
+  what it is doing; `unreadableMails`, when Windows is done and mails are missing, with the folders
+  they are missing from; `moreInIndex`, when the index still lists mail that is gone from a folder
+  that holds other mail, which can go on for weeks and is no sign that any is missing; or
+  `cannotJudge`, with the reason: a mailbox kept on this PC only in part, one read from its server,
+  an Exchange mailbox of which no mail is here yet, an IMAP or Outlook.com mailbox, of which Outlook
+  does not say how much is here, one that is not connected, one that Windows Search leaves out or
+  has not taken in yet, a data file that was moved after it was indexed, or a count that failed or
+  was not done in the 8 seconds health has for it. Only folders for mail are compared, and a data
+  file without a single mail, one that holds only contacts say, is complete whether or not the index
+  knows it. Windows Search calls itself idle until Outlook has told it of a change, so missing mail
+  is final only once the numbers have stood still for 40 seconds; until then the answer says when to
+  ask again, first after 20 seconds, by when every change that was measured had come through. No
+  mail is opened for it: the index counts every folder in one query and Outlook reads each folder's
+  own count. A search makes the same comparison for the folders it covers, with the mail it read
+  from Outlook itself counted in, before it answers. `status` does not change with it. An Online
+  Archive or another mailbox that is read from its server is asked for its first mail once, not at
+  every check. The check compares how many mails there are and reads none of their words, so it does
+  not prove that Windows read the text of every mail and attachment; the answer says so. Outlook
+  does not say whether an Exchange mailbox has finished downloading, so the answer names the
+  mailboxes of which this was not checked. Which mails are missing from a folder is found by pairing
+  Outlook's list of it with the index's; a refused search and `fix_search` name them.
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
   Decided by the maintainer: "make everything either fast or async for slow calls so they become
@@ -227,20 +293,21 @@ published under the MIT License and stay under it.
 
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it risks.**
   When Outlook stops responding, or has been starting for two minutes without finishing, every tool
-  that needs it answers `OutlookUnresponsive`, and `search` goes on from the index. The answer is a
-  report that says what is stuck and why, the process ID, how to end it in Task Manager and what
-  that can cost: unsaved text in a compose window, mail waiting in the Outbox, a data file checked
-  at the next start. For an Outlook with no window, the kind OutlookAI starts for an agent, it says
-  the user cannot see or close it and that starting Outlook does nothing until it is ended. The
-  advice tells the assistant to tell the user and to end Outlook only if the user asks; OutlookAI
-  never ends it (Q177 (a)). An Outlook that hangs before it has created its windows is reported as
-  stuck past 120 seconds, and so is a connection that has waited that long in one start-up step,
-  while an Outlook that had windows and closed them is shutting down, not stuck (Q176 (c)).
-  `outlook_health` gains an `outlook.start` block: the process and its start time, whether OutlookAI
-  started it and for which server, whether it ever showed a window, since when it has not responded,
-  the start-up step of the last connection, whether the add-in has started, and the start log's path
-  (Q178 (e)). Decided by the maintainer on 2026-11-18, after the hang of 2026-11-15: an Outlook
-  OutlookAI had started with no window deadlocked, and the user could neither see it nor close it.
+  that needs it answers `OutlookUnresponsive`, and `search` refuses for the same reason
+  (`outlookDoesNotAnswer`). The answer is a report that says what is stuck and why, the process ID,
+  how to end it in Task Manager and what that can cost: unsaved text in a compose window, mail
+  waiting in the Outbox, a data file checked at the next start. For an Outlook with no window, the
+  kind OutlookAI starts for an agent, it says the user cannot see or close it and that starting
+  Outlook does nothing until it is ended. The advice tells the assistant to tell the user and to end
+  Outlook only if the user asks; OutlookAI never ends it (Q177 (a)). An Outlook that hangs before it
+  has created its windows is reported as stuck past 120 seconds, and so is a connection that has
+  waited that long in one start-up step, while an Outlook that had windows and closed them is
+  shutting down, not stuck (Q176 (c)). `outlook_health` gains an `outlook.start` block: the process
+  and its start time, whether OutlookAI started it and for which server, whether it ever showed a
+  window, since when it has not responded, the start-up step of the last connection, whether the
+  add-in has started, and the start log's path (Q178 (e)). Decided by the maintainer on 2026-11-18,
+  after the hang of 2026-11-15: an Outlook OutlookAI had started with no window deadlocked, and the
+  user could neither see it nor close it.
 
 - ✨ **A start log records every step of starting Outlook and every hang, with no mail content.**
   `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, beside the audit log, gets a line for each step a
@@ -276,14 +343,15 @@ published under the MIT License and stay under it.
   parent in Deleted Items or under it, the Outbox, a folder that is not a mail folder, and a parent
   that already has a folder of that name, comparing names as Outlook does, without regard to case;
   that refusal gives the existing folder's ID. It also refuses when the parent's folders could not
-  all be read, since one of them may have that name. If Outlook fails while making the folder, the
-  parent is looked at again, so the answer says whether a folder was made, or that this is unknown
-  when the parent will not read then either; a folder that was there already is never reported as
-  made. Every folder made is in the audit log. T1 `FolderIdToolTests` drives every case through
-  stand-ins for Outlook's folder list, and the live edge-name test asks for names its parent has and
-  expects each refused with that folder's ID: on the indexed test machine all four were (runbook
-  section 8 item 30). An unreadable folder list cannot be made on a test machine, so that half is
-  tested in T1 only.
+  all be read, since one of them may have that name, and when the way up from the parent to the top
+  of its mailbox does not read, since the parent may then be in Deleted Items. If Outlook fails
+  while making the folder, the parent is looked at again, so the answer says whether a folder was
+  made, or that this is unknown when the parent will not read then either; a folder that was there
+  already is never reported as made. Every folder made is in the audit log. T1 `FolderIdToolTests`
+  drives every case through stand-ins for Outlook's folder list, and the live edge-name test asks
+  for names its parent has and expects each refused with that folder's ID: on the indexed test
+  machine all four were (runbook section 8 item 30). An unreadable folder list cannot be made on a
+  test machine, so that half is tested in T1 only.
 
 - ✨ **A signature can be read in full and changed in place, pictures included.**
   list_signatures with a name returns all three versions Outlook keeps of a signature - the HTML one
@@ -361,13 +429,6 @@ published under the MIT License and stay under it.
   failure without the value, such as a refused argument, states no outcome, which is not the same as
   "unchanged".
 
-- ✨ **A search says in a plain value how far its check for new mail looked.**
-  Unless you name a folder, the check covers Inbox, Sent Items, Deleted Items and Junk Email only,
-  and not their subfolders - so mail a server-side rule files elsewhere is invisible until the index
-  catches up. That was stated only as a sentence in the answer; it is now also a plain value beside
-  it, so an assistant can notice the limit and search the folder directly instead of assuming it
-  looked everywhere.
-
 - ✨ **`outlook_health` reports the largest answer from Outlook so far, beside its size limit.**
   It also counts anything refused for exceeding that limit, so a limit that was set by estimate can
   be judged against what really happens on your mailbox.
@@ -376,13 +437,6 @@ published under the MIT License and stay under it.
   Bounce reports, read receipts, meeting requests, responses, posts and sharing invitations now come
   back labelled, and the answer says how many of its hits are not plain mail - so the assistant does
   not tell you "you have four mails about the invoice" when one of them is a delivery receipt.
-
-- ✨ **A search reports what the index left out of it.**
-  It gives the number of rows it looked at, the number it refused, and - this one matters - whether
-  it could not make sure that the list holds every match: it ran out of candidates while filtering,
-  or the second question, for mail the order of the results may have hidden, failed. The first of
-  the two was previously buried in a sentence rather than being something the assistant could act
-  on.
 
 - ✨ **Every AI instruction can be your own, in new Prompts and Buttons tabs in OutlookAI Settings.**
   Rename the sidebar's quick buttons, rewrite the instruction behind any of them, reorder them,
@@ -1358,33 +1412,33 @@ published under the MIT License and stay under it.
   improvised script.
 
 - ✅ **The two Outlook test machines are built from scripts, each step proven and saved.**
-  One machine holds its mail in Windows Search and the other is kept out of it, so that both of the
-  product's ways of searching are tested. Each step ends in a saved state that a later step can
-  start again from. Outlook's "a program is trying to access email address information" prompt is
-  answered by a documented Outlook security policy, on the test machines only: they have no network,
-  so their antivirus is permanently out of date, and Outlook then stops every outside program that
-  reads an address, a message body or a recipient on an Allow/Deny prompt that nobody is there to
-  click. The check of that step does what the tests do, it reads an account's address, and fails if
-  the prompt appears; with the policy absent it caught the prompt within a second. The three Outlook
-  settings that keep the classic, scriptable Outlook in place, once lost to a script run by hand,
-  are set and stay put across restarts. The rebuild instructions restart a machine by the route that
-  closes Outlook first, because a plain `shutdown /r` force-closes it exactly as killing it would.
-  The local mail server is installed and starts with the machine. Outlook does not log in to it
-  without a stored password: it asks for one before it ever connects, so mail would never have been
-  collected. The account setup therefore stores one, any value, since the server compares it with
-  nothing, and the server's own log shows Outlook logging in with it. The add-in is installed from
-  the same commit as the tests, trusted without a prompt, and confirmed running inside Outlook. A
-  second mail account, the one the tests use to check that a draft is written from the right
-  account, files into its own mailbox and has its own default signature, set by the signature tool
-  on the account itself and read back from there. The machine builds and runs the test suite by
-  itself, from staged media with no network, with a settings file made from the mailbox names read
-  off it. On the machine with a search index Outlook has to run without administrator rights for its
-  mail to be searchable, so every check that talks to it runs without them as well, and the index
-  was checked unchanged after every step that started Outlook. What the first builds got wrong is
-  repaired, each in an entry of its own: test mail filed in a hidden folder, a default signature set
-  on a mail file that only carried the account's address as its name, and a census that made folders
-  in the mailboxes it was meant to count. Both machines have run the whole live suite since
-  2026-10-03.
+  One machine holds its mail in Windows Search and the other is kept out of it, so that a search
+  that answers and one that has to refuse are both tested. Each step ends in a saved state that a
+  later step can start again from. Outlook's "a program is trying to access email address
+  information" prompt is answered by a documented Outlook security policy, on the test machines
+  only: they have no network, so their antivirus is permanently out of date, and Outlook then stops
+  every outside program that reads an address, a message body or a recipient on an Allow/Deny prompt
+  that nobody is there to click. The check of that step does what the tests do, it reads an
+  account's address, and fails if the prompt appears; with the policy absent it caught the prompt
+  within a second. The three Outlook settings that keep the classic, scriptable Outlook in place,
+  once lost to a script run by hand, are set and stay put across restarts. The rebuild instructions
+  restart a machine by the route that closes Outlook first, because a plain `shutdown /r`
+  force-closes it exactly as killing it would. The local mail server is installed and starts with
+  the machine. Outlook does not log in to it without a stored password: it asks for one before it
+  ever connects, so mail would never have been collected. The account setup therefore stores one,
+  any value, since the server compares it with nothing, and the server's own log shows Outlook
+  logging in with it. The add-in is installed from the same commit as the tests, trusted without a
+  prompt, and confirmed running inside Outlook. A second mail account, the one the tests use to
+  check that a draft is written from the right account, files into its own mailbox and has its own
+  default signature, set by the signature tool on the account itself and read back from there. The
+  machine builds and runs the test suite by itself, from staged media with no network, with a
+  settings file made from the mailbox names read off it. On the machine with a search index Outlook
+  has to run without administrator rights for its mail to be searchable, so every check that talks
+  to it runs without them as well, and the index was checked unchanged after every step that started
+  Outlook. What the first builds got wrong is repaired, each in an entry of its own: test mail filed
+  in a hidden folder, a default signature set on a mail file that only carried the account's address
+  as its name, and a census that made folders in the mailboxes it was meant to count. Both machines
+  have run the whole live suite since 2026-10-03.
 
 - ✅ **The test machines get a local mail server, so the thirteen tests that send mail run as written.**
   The product's own send tool is among those tests. The test machines have no network, so the server
@@ -1568,6 +1622,70 @@ published under the MIT License and stay under it.
   that nothing about that path was verified, and that line is the one place the gap is written down.
 
 ### Changed
+
+- 💥 **A search finds every mail that matches, or it refuses and says why.**
+  v3.1.0.325 gave its hits also when the Windows index did not have every mail, with a warning
+  beside them in some cases and without a word in others. A search now compares, for every folder it
+  covers, the number of mails Outlook has with the number in the Windows index, together with the
+  new mail it reads from Outlook itself, and it looks at the index's numbers once more after the
+  search. Only when all of them come out does it answer. Otherwise it gives no hits: it says which
+  mailbox and folder are not complete, how many mails are missing, what is wrong, and what helps,
+  with the repair ready for `fix_search`, which starts nothing without your yes. So it refuses while
+  Windows Search is off, paused, stuck or still taking mail in, while Outlook does not answer, for a
+  mail Windows Search cannot read, for an account of which only the last months are on this PC, and
+  for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local index" and
+  listed the mailboxes it did know. An IMAP or Outlook.com mailbox is always refused, because
+  Outlook does not say how much of one is on the PC; v3.1.0.325 searched what was there. Such a
+  mailbox can be left out of searches, and every answer then names it. A search that matches more
+  entries than it can go through, 5,000, is refused too when too many of them are no hits; a folder,
+  a period or one more word helps. Drafts are read from Outlook itself, so a draft made a second ago
+  is found and a sent one is not. Entries of mail that is gone are no longer hits, nor are those of
+  another Outlook profile, and a mailbox opened or a folder made a minute ago takes part at once.
+  The fields that said an answer was incomplete are gone, because no such answer is given any more:
+  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
+  `depthLimitReached` and `timeBudgetExceeded`. What is compared is how many mails there are, not
+  the words in them: Windows can file an attachment without its text, and no number shows that. Some
+  things come with a sentence beside the answer and not with a refusal. Of mail that waits in the
+  Outbox only the subject, the names and the beginning of the text are read, since opening it could
+  stop it from being sent. The text of attachments is not read in mail that came in seconds ago. A
+  draft that could not be read whole is searched as Windows Search last read it. The folder "Not
+  searchable" is left out, and so is Outlook's own folder "Sync Issues", its logs and copies of
+  conflicts, which only a search of that folder covers. And of an account that is new on this PC, or
+  was just set to keep all its mail, the answer says for three days that Outlook may still be
+  fetching older mail. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
+  had read for ten seconds, and a mail that came in between two searches could be missing. A search
+  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
+  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
+  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
+  Deleted Items, Junk Email, Drafts and the Outbox, so for some 20 seconds after a rule files mail
+  elsewhere a search can refuse, because Windows Search needs that time. A folder of more than
+  10,000 mails whose numbers do not tell whether a mail is missing is compared beside the searches,
+  in steps of a second, and the refusal says when to ask again. This is the maintainer's decision
+  260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an answer".
+
+- 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
+  v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
+  Outlook only when it was none. It said nothing of mail that could be missing, looked in the mail's
+  own account alone when it was given a mail, and looked everywhere, without saying so, when it did
+  not know the `store` it was given. Now every account is covered unless you name one with
+  `store_id`. When a mail could be missing `thread` refuses, and names the mailbox, the folder and
+  the reason, and the call that still answers: with the `store_id` of the mail's own mailbox, or
+  with the `id` of a mail. A mailbox counts when the index holds all of its mail, or when Outlook
+  itself gave its part of the conversation. New mail in every mailbox is read from Outlook, as in a
+  search, so a reply that came in some seconds ago in another mailbox is there too. A mail belongs
+  to the conversation by the conversation's own ID, never by its subject alone. Mail that still
+  waits in the Outbox is shown: which conversation it belongs to is read from the folder's list, and
+  no mail there is opened, because that can stop it from being sent. Where the list does not say,
+  the answer comes all the same and says when that mail was made. Mails in other mailboxes are also
+  found when `thread` starts from a mail's own EntryID. When there are more members than `top`, the
+  newest are kept. An unknown `store_id` is an error. `staleness` is gone from its answer;
+  `notSearched` names the mailboxes left out of searches.
+
+- 🔧 **A search that cannot reach Outlook says what to do about it.**
+  Outlook is closed and cannot be started: start it. OutlookAI is being updated: it passes by
+  itself, ask again in 30 seconds. Outlook runs and does not answer: look for a window that waits
+  for an answer, and whether only one of Outlook and the AI app was started as administrator. The
+  same stands in the refusal's fields `byHand` and `askAgainInSeconds`.
 
 - 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
   Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
@@ -1796,27 +1914,25 @@ published under the MIT License and stay under it.
   found through Outlook their `folderId`; `move_mail`, `archive_mail` and `discard_draft` give
   `fromFolderId`, so an undo is `move_mail` with that ID. Display names still come with every
   answer, so a person can read along. A store whose name another store shares is told apart now,
-  where a name could only be refused; only the check for new mail still goes by the name, so with
-  two such stores a search of one can bring in new mail of the other. A name or path where an ID
-  belongs is refused, with the `find_folder` call that finds it; so is an argument this release
-  removed, rather than being ignored, which for `search` would have searched every mailbox. An
-  Exchange store Outlook does not cache has a 28-character ID too, made from its top folder, which
-  is read once each time the list of stores is refreshed (2 to 3 ms, measured on the Exchange test
-  machine), so its ID stays the same when the store's caching mode changes. While Outlook says it is
-  offline, that top folder is not asked for, since a call that needs the server can then wait, and
-  such a store has a longer ID until Outlook is connected again. A mailbox the profile holds twice,
-  as its own cached store and as the online entry Exchange automaps for an account with Full Access
-  to it, has one store ID and is listed and resolved once, through the cached entry;
-  `outlook_health` calls the online entry a second view of that mailbox, not a store the index holds
-  nothing for, `list_accounts` names the mailbox it shows (`secondViewOf`), and a search covers the
-  mailbox once, through the cached entry, without checking the same mail live through the online one
-  (decision 207). An Exchange folder ID no folder has is refused: Outlook in cached mode opens such
-  an ID as an empty folder, which read as the top of the mailbox, so a search scoped to it answered
-  for the whole mailbox. A search of one folder takes the folder's ID too, and a folder of a local
-  data file is found without Outlook, as it was by name (Q132): the ID carries the folder's node id,
-  and the Windows search index keeps that number on the folder's own row (`System.ProviderItemID`),
-  so the search finds the store by the identity its mail carries, then the folder's row. It searches
-  where the index files the folder's mail at that moment, also in the seconds after a rename or move
+  which a name cannot do. A name or path where an ID belongs is refused, with the `find_folder` call
+  that finds it; so is an argument this release removed, rather than being ignored, which for
+  `search` would have searched every mailbox. An Exchange store Outlook does not cache has a
+  28-character ID too, made from its top folder, which is read once each time the list of stores is
+  refreshed (2 to 3 ms, measured on the Exchange test machine), so its ID stays the same when the
+  store's caching mode changes. While Outlook says it is offline, that top folder is not asked for,
+  since a call that needs the server can then wait, and such a store has a longer ID until Outlook
+  is connected again. A mailbox the profile holds twice, as its own cached store and as the online
+  entry Exchange automaps for an account with Full Access to it, has one store ID and is listed and
+  resolved once, through the cached entry; `outlook_health` calls the online entry a second view of
+  that mailbox, not a store the index holds nothing for, `list_accounts` names the mailbox it shows
+  (`secondViewOf`), and a search covers the mailbox once, through the cached entry (decision 207).
+  An Exchange folder ID no folder has is refused: Outlook in cached mode opens such an ID as an
+  empty folder, which read as the top of the mailbox, so a search scoped to it answered for the
+  whole mailbox. A search of one folder takes the folder's ID too, and a folder of a local data file
+  is found without Outlook, as it was by name (Q132): the ID carries the folder's node id, and the
+  Windows search index keeps that number on the folder's own row (`System.ProviderItemID`), so the
+  search finds the store by the identity its mail carries, then the folder's row. It searches where
+  the index files the folder's mail at that moment, also in the seconds after a rename or move
   before the index catches up, which a search by the folder's new name could not. Measured on the
   indexed test machine in October: correct after renames and moves, about a tenth of a second. A
   folder of an Exchange mailbox now needs Outlook, which is started when needed; v3.1.0.325 looked
@@ -1894,19 +2010,17 @@ published under the MIT License and stay under it.
   searches that file and nothing else: also when the file's own name differs from the name Outlook
   shows for it, as it can for a file named only in the Outlook profile or for an older-format file,
   and never another file that shares its name - one in another Outlook profile, or a copy at another
-  location - nor the entry the index still keeps under a renamed file's old name. A data file the
-  index does not hold is said to be unindexed instead of being searched through a same-named
-  stranger, and search results name the mail file the way Outlook does. Where the index itself
-  cannot tell two of your mail files apart - they share both name and number - OutlookAI picks
-  neither: a search limited to either is refused with the reason, a search across all your mail
-  leaves that index entry out and names the two files (`index.storesUnmatched`), and
-  `outlook_health` marks them `ambiguous`. A search limited to a data file is refused too while the
-  index's list of mail files cannot be read. `outlook_health` says for every mail file how it was
-  found in the index (`matchedBy`), under which index name, and lists the indexed mail files that
-  belong to none of this profile's. IMAP and Outlook.com mail files are held to the same rule,
-  although their number could not be tested here. Exchange mailboxes are found by the number alone
-  where it fits and otherwise by name, until that has been measured on an Exchange test machine, and
-  shared and delegate mailboxes as before.
+  location - nor the entry the index still keeps under a renamed file's old name. A search of a data
+  file the index does not hold is refused, saying so, and never answered from a same-named stranger,
+  and search results name the mail file the way Outlook does. Where the index itself cannot tell two
+  of your mail files apart - they share both name and number - OutlookAI picks neither: every search
+  that covers one of them is refused, with the reason and what helps, and `outlook_health` marks
+  them `ambiguous`. While the index's list of mail files cannot be read, every search is refused.
+  `outlook_health` says for every mail file how it was found in the index (`matchedBy`), under which
+  index name, and lists the indexed mail files that belong to none of this profile's. IMAP and
+  Outlook.com mail files are held to the same rule, although their number could not be tested here.
+  Exchange mailboxes are found by the number alone where it fits and otherwise by name, until that
+  has been measured on an Exchange test machine, and shared and delegate mailboxes as before.
 
 - 🔧 **Every request to Outlook has a time limit: five minutes, and ten for the check for new mail.**
   v3.1.0.325 set no limit, so a call that Outlook never answered waited until the app gave up. An
@@ -1916,41 +2030,40 @@ published under the MIT License and stay under it.
   check, has the same ten. These limits are on the work: the tool itself answers within 45 seconds,
   and what is not done by then goes on behind the answer. They are long on purpose. On a large
   mailbox one ordinary check for new mail across five accounts takes about a minute, and a complete
-  answer you waited for beats a fast one with holes in it. A check that runs out of time stops at
-  the next folder, hands back the folders it did cover, and says plainly that it ran out of time and
-  that naming an account or a folder will let it finish. Outlook gets one request at a time, and a
-  limit starts when Outlook gets the request, so a short one never cuts off a longer one in front of
-  it. One whose time is up before its turn gives up on its own wait and says which request it waited
-  for and that nothing was changed (`OutlookBusy`); `outlook_health` names that request too, in
-  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`,
-  which it could not ask. This matters when agents of one chat work side by side: of 19,188 calls in
-  one PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. A
-  draft, a move or a send always gets its whole five minutes from the moment Outlook has it, however
-  long it waited or its earlier steps took. The tests in `T3/ComHostTurnTests` run the real helper
-  with a stand-in for Outlook that answers after a set time. A move or archive of several mails
-  starts on new mails for four minutes, and those it never came to are reported as not attempted. A
-  move Outlook already has keeps its own five minutes, and one cut off then is reported on its own,
-  saying that whether it moved is unknown.
+  answer you waited for beats a fast one with holes in it. What a check that runs out of time did
+  not come to is missing from the numbers it is compared by, so the search refuses and names the
+  mailbox. Outlook gets one request at a time, and a limit starts when Outlook gets the request, so
+  a short one never cuts off a longer one in front of it. One whose time is up before its turn gives
+  up on its own wait and says which request it waited for and that nothing was changed
+  (`OutlookBusy`); `outlook_health` names that request too, in `outlook.busy`, which is no problem
+  and leaves its status alone, and leaves out `comConnected`, which it could not ask. This matters
+  when agents of one chat work side by side: of 19,188 calls in one PC's logs of v3.1.0.325, 2,652
+  started before an earlier one of the same server had ended. A draft, a move or a send always gets
+  its whole five minutes from the moment Outlook has it, however long it waited or its earlier steps
+  took. The tests in `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that
+  answers after a set time. A move or archive of several mails starts on new mails for four minutes,
+  and those it never came to are reported as not attempted. A move Outlook already has keeps its own
+  five minutes, and one cut off then is reported on its own, saying that whether it moved is
+  unknown.
 
-- 🔧 **The check for new mail reads the first 500,000 characters of a mail, and says when it cut one.**
+- 🔧 **The check for new mail reads 500,000 characters of a mail, and never takes a cut one for whole.**
   Mail too new for the index is matched against its full text, and v3.1.0.325 read all of that text
   however long it was. The text now comes from the separate process that drives Outlook, which can
   send only so much in one piece, so each mail's text is cut at 500,000 characters, and one round of
   checking will not carry more than 32 MB of message text in total. Both limits are far beyond
-  ordinary mail and are unreachable in normal use. A cut is never silent: the answer says how many
-  mails were cut, how many of those did not match your terms - the only ones where a word further
-  down could have been missed - and what to do about it, and the search is marked as possibly
-  incomplete only in that case. A cut copy is never mistaken for the whole mail: reading the mail
-  itself still returns all of it. Any other request whose answer would be too big to send in one
-  piece is refused on its own, with an explanation naming what was asked for and by how much it was
-  too big, and the assistant is told to ask for less instead of trying the same thing again.
+  ordinary mail and are unreachable in normal use. A cut is never silent: the answer counts the
+  mails that were cut (`sweep.itemsBodyCapped`), and when one of them does not match your words as
+  far as it was read, the search refuses and asks for another try in 20 seconds, when the index has
+  the mail. Reading the mail itself still returns all of it. Any other request whose answer would be
+  too big to send in one piece is refused on its own, with an explanation naming what was asked for
+  and by how much it was too big, and the assistant is told to ask for less instead of trying the
+  same thing again.
 
-- 🔧 **How far behind the index is gets measured per account, not across your whole profile.**
-  A busy account no longer hides how stale a quiet account is, so a search checks each account over
-  the right stretch of time for new mail instead of a window sized by your busiest one. The answer
-  also says how far behind the worst account in the search is (`staleness.oldestStoreFrontierUtc`),
-  beside the newest moment anything was indexed: on a profile where one account lags hours behind
-  another, that single figure hid exactly the account whose recent mail was at risk.
+- 🔧 **The check for new mail starts where the index stands in each account, not in the busiest one.**
+  v3.1.0.325 took the newest mail the index had of any account, and read from Outlook what came in
+  after that moment in all of them. Where one account was hours behind another, the mail of those
+  hours was in neither part of the search. Each account is now read from the point the index has
+  reached in that account.
 
 - 🔧 **Every setting is in one resizable OutlookAI Settings window with tabs.**
   The tabs are Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. Before, there was one
@@ -1958,12 +2071,6 @@ published under the MIT License and stay under it.
   lost its last words, and on a display scaled above 100% several other lines were cut off too.
   Every wrapped line is now measured against the font actually in use, and a tab taller than the
   window scrolls, so nothing is cut off at any display scale.
-
-- 🔧 **A mail search that only partly checked for new mail says so in a form software notices.**
-  If the live check ran but could not cover everything it was asked to - a folder it could not read,
-  a folder with more new mail than it reads in one pass, or simply running out of time - the answer
-  now says so in a way your AI assistant can act on, instead of looking complete unless it happened
-  to read the explanation. It already said so in words; now it says so in a form software notices.
 
 - 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
   The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
@@ -1996,29 +2103,21 @@ published under the MIT License and stay under it.
 - ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
   The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
   itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second,
-  and a search returns your indexed mail at once and tells you the live check was skipped. When
-  Windows sees nothing wrong and two requests in a row still got no answer from Outlook in their
-  time, the server answers straight away too, instead of letting every request wait that long again.
-  A search or a check for new mail that uses up the time it was given does not count as such a
-  failure: that says the mailbox is large, not that Outlook is stuck. The first request half a
-  minute later has it ask Outlook once more, so it recovers on its own when Outlook responds again.
+  by a search too, which refuses then. When Windows sees nothing wrong and two requests in a row
+  still got no answer from Outlook in their time, the server answers straight away too, instead of
+  letting every request wait that long again. A search or a check for new mail that uses up the time
+  it was given does not count as such a failure: that says the mailbox is large, not that Outlook is
+  stuck. The first request half a minute later has it ask Outlook once more, so it recovers on its
+  own when Outlook responds again.
 
 - ⚡ **Mail tools answer at once while Outlook starts up, saying roughly how long to wait.**
   If Outlook is closed or still starting, mail tools now answer straight away saying so and roughly
   how many seconds to wait, instead of waiting until it is up. Outlook is started in the background
-  meanwhile, and searches keep working from the index.
-  While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
-  being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
-  internal lock. When setup begins halfway through a batch of moves, the answer still says which
-  mails were moved.
-
-- 🔧 **Each part of a search says which text it read, and whether it matched whole words or fragments.**
-  The Windows search index matches whole words, in the body and in the text inside attachments. The
-  live check of Outlook for new mail matches fragments, in the body as Outlook renders it and
-  without attachments. The result now states both for each (`termMatch` and `bodyTextScope`, under
-  `index` and `sweep`). So the live check returns slightly more, which is the safe direction, and it
-  is also why a just-arrived mail can appear in a search and then drop out of the identical search
-  once it has been indexed - which now has an answer in the result instead of looking like a bug.
+  meanwhile. A search refuses until Outlook is up and says when to ask again. An Outlook that cannot
+  be started is reported with the reason and what to do about it. While OutlookAI's setup runs,
+  Outlook stays closed: a tool that needs it says that OutlookAI is being updated and to try again
+  when setup has finished, which v3.1.0.325 said in the name of an internal lock. When setup begins
+  halfway through a batch of moves, the answer still says which mails were moved.
 
 - 🔧 **The update check waits out Outlook's startup, and an offline machine backs off.**
   The first check used to fire the instant the add-in loaded, which is the busiest moment Outlook
@@ -2054,6 +2153,13 @@ published under the MIT License and stay under it.
   handed down to the programs a build starts. For the virtual machines nothing works and nothing is
   needed: Windows accepts a lower priority for a machine's two processes and goes on as before, and a
   busy machine took nothing measurable from a normal program beside it (runbook section 4.13).
+
+- ✅ **The live tests ask a search again when it says so, and check the refusal itself.**
+  A search can refuse for some seconds after a test made or moved a mail. One shared helper asks
+  again after the seconds the refusal names, six times at most, and then fails with the refusal's
+  own words. On the test machine without an index every search over a mailbox with mail is refused,
+  and the tests there check that reason. The tests that run without Outlook stand on one made-up
+  profile, in which Outlook's mail and the index are filled apart from each other.
 
 - ✅ **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two
@@ -2315,9 +2421,7 @@ published under the MIT License and stay under it.
 
 - ♻️ **The mail server keeps one copy of what it had written two to five times over.**
   The code-sharing refactor's stage S6 (Q154) folds the server's own repetition that the survey of
-  2026-11-17 found, its groups S01 to S14. A search term is checked through one rule,
-  `SearchTermRules`, where there were two copies that differed only in how they refused a bare `*`:
-  it is now "Bare '*' is not a valid term." The index search renders its dates with the sweep's
+  2026-11-17 found, its groups S01 to S14. The index search renders its dates with the sweep's
   `DaslDateLiteral`, the same format and the same rule for a local time. Hexadecimal digits are
   checked in one place, `Hex`, in the add-in's part of OutlookAI.Core; the five copies differed in
   what they made of an empty string, and each caller now says. A failed COM call is described by
@@ -2626,18 +2730,14 @@ published under the MIT License and stay under it.
   refusal, which an in-process and a stdio test each wrote out (`DraftRefusals`). Six suites around
   the sweep spelled out the same one-mailbox profile - its SID, store, index prefix and frontier -
   and three of them its mail, its sweep and a session that answers the store list and the sweep as
-  well: `AliceMailbox` holds it once, and `ThreadWalks` the conversation walks three thread suites
-  each built. Six more suites take that SID, store, prefix and frontier from `AliceMailbox`, where
-  they spelled them out, five of them with the index that holds the store alone and the one that
-  holds none, which four and three of them each built, and `ThreadWalks.Member` the thread member
-  two of them wrote. The two thread suites' three pairs of parallel tests - a named store raises its
-  list's code, the sentence names the stores, a capped list says how many more - keep their names
-  and assert through `ThreadWalks`, each failure naming its list. The suite's eighteen stand-ins for
-  the COM session are two: eleven that answered the same members - the profile's name, its stores, a
-  folder's description and, all but one, the freshness sweep - three of them word for word, are one
-  `StandInSession`, on which a test scripts any other member it needs, such as an item read, a
-  conversation walk or the folder lists; and seven that handed every call to a fake of the test's
-  own, three of them giving each unanswered out argument and result its default, are one
+  well: `AliceMailbox` holds it once. Six more suites take that SID, store, prefix and frontier from
+  `AliceMailbox`, where they spelled them out, five of them with the index that holds the store
+  alone and the one that holds none, which four and three of them each built. The suite's eighteen
+  stand-ins for the COM session are two: eleven that answered the same members - the profile's name,
+  its stores, a folder's description and, all but one, the freshness sweep - three of them word for
+  word, are one `StandInSession`, on which a test scripts any other member it needs, such as an item
+  read, a conversation walk or the folder lists; and seven that handed every call to a fake of the
+  test's own, three of them giving each unanswered out argument and result its default, are one
   `ForwardingSession`. The live tier went the same way. Its test tag is spelled once, in
   `LiveOutlookTestMailer.TagText`, which the bracketed subject tag and the test-folder prefix are
   made of, and the mailer's twelve inline ordinal tag checks, and four more elsewhere, now ask one
@@ -3029,12 +3129,9 @@ published under the MIT License and stay under it.
   `exhaustive: true` is refused, saying so: the MCP library drops an argument no tool has without a
   word, and the caller would have taken an ordinary search for a complete one. `exhaustive: false`
   still passes. A mailbox Windows Search does not hold, such as a data file it has not indexed,
-  could be searched only that way. A search of it now begins its advice with "NOT IN THE SEARCH
-  INDEX - TELL THE USER". The advice says what was read instead: the mail of the last seven days, or
-  nothing at all when the search asked for older mail or Outlook could not be read. It adds that
-  finding nothing does not mean there is no such mail, and how to have the mailbox indexed. The
-  fields `degraded`, `index.storeNotIndexed` and `sweep.coverageGaps` say it too. The result block
-  `exhaustive` went with the scan.
+  could be searched only that way. A search of it is refused now and says what is wrong and what
+  helps, or the mailbox is left out of searches after your yes. The result block `exhaustive` went
+  with the scan.
 
 - 🗑️ **`outlook_health` no longer reports the add-in's own Claude Code reconcile.**
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
@@ -3074,6 +3171,72 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A search finds what Outlook's own search box finds.**
+  A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in
+  the subject or the text, unless you put a `*` behind it, so the beginning of a word found nothing,
+  and a sender's or a recipient's name found nothing unless it was given as `from` or `to`. The
+  maintainer's measure (question 260) is that OutlookAI may not miss a mail Outlook shows, so it now
+  asks the Windows index what Outlook's box asks it, read out of the statements the box sends on a
+  test machine. Every word is required, in any order, and the words may stand in different places:
+  subject, text, sender, recipients, names and text of attachments, categories, a meeting's place.
+  The beginning of a word is enough, and so is another form of it, also in English on a Windows in
+  another language: `invoices` finds a mail with `invoice`. Capitals, accents and the way a letter
+  is written make no difference. A file name, an e-mail address, a date or a hyphenated word is cut
+  at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. An amount such as
+  `1.234,56` stays whole, and an emoji asks for nothing. Words in double quotes, straight or curly,
+  are a phrase of whole words, which a search could not ask for before: it refused the quotes, as it
+  did brackets, slashes and most other marks. `from` and `to` are read the same way and take a
+  domain too; `from` also finds who sent a mail on another's behalf, and `to` looks in the names and
+  in Bcc too. An address given there finds that address, not another one of a person with the same
+  name. Windows cuts the words of a search by a language, and Outlook hands it the one of the
+  keyboard, so the box itself misses some mails with numbers in them. OutlookAI hands it the
+  system's, the only one of seven that found every mail in the measurement, and asks for what
+  depends on the language in more than one. A search with more words than Windows takes in one
+  question, some eighty-five, is refused and says so, where Windows itself answers "Catastrophic
+  failure". The check for mail newer than the index reads the same places and matches by the same
+  rule. It used to match fragments, in the subject and the text only, so a new mail could be found
+  and drop out of the same search once it was indexed, and a search with `to` had no such check at
+  all. What Outlook does not give of a new mail is no longer taken for empty: a search that does not
+  find the mail refuses and asks for another try in 20 seconds, when the index has it. That goes for
+  somebody Outlook knows by name alone too, as it can somebody in Exchange: any word may stand in
+  the address behind the name. Other forms of a word are the index's to know, so such a mail is
+  found by the beginnings of its words until then. The check of one folder stopped after 2 seconds;
+  it has the same ten minutes as any other now. `to` finds new bounces and receipts, which have no
+  list of recipients. One class, `SearchWords`, holds the rule for both. `OR`, `NOT`, a leading
+  minus and prefixes such as `from:` work in Outlook's box and not here, so they are refused, with
+  what to do instead: taken as words they gave a short list and did not say so. `search_in` is
+  `everywhere` by default; its old name `subject_and_body` still works. With `body` it looks in the
+  text of attachments too, and with `subject` it gives mails alone.
+
+- 🐛 **Two equal mails sent within seconds are both found, also when the index has only one yet.**
+  A mail read from Outlook was dropped as a duplicate when the index had one with the same subject
+  from the same 15 seconds, so an alert sent twice showed once. One mail in the index now stands for
+  one mail only, the closest in time.
+
+- 🐛 **A search of one of two mailboxes with the same name reads that one's mail alone.**
+  Outlook can show two data files under one name, and v3.1.0.325 took a mailbox by its name. A
+  search of one looked in the index of the first it found, and read the new mail of both. A mail
+  that was delivered to both and indexed in one of them was taken for the indexed copy and left out
+  of a search over everything, without a word. Both parts of a search go by the mailbox's own ID
+  now. Tests over a made-up profile with two data files of one name cover each of these; no machine
+  with two such files has run it yet.
+
+- 🐛 **A mail is not moved into a folder whose place in the mailbox cannot be read.**
+  Moving mail into Deleted Items, or into a folder under it, is refused, because that is deleting
+  it. To see whether a folder stands there, OutlookAI goes up from it to the top of its mailbox.
+  Where Outlook did not give a folder on that way, the answer was "not in Deleted Items" and the
+  move went ahead. The answer is "not known" now, and the move is refused, says why, and changes
+  nothing. `update_draft` and `discard_draft` refused such a draft already, but said that it was not
+  in Drafts; they now say that its folder could not be read (`item_folder_unreadable`). Found by
+  reading the code; nobody reported it.
+
+- 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
+  A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is
+  and a data file on this PC never is. A file with only contacts in it got the word, and so did a
+  new account whose mailbox Outlook keeps on this PC and Windows Search had not taken in yet.
+  `onlineOnly` now means that Outlook reads the store from its server; `locallySearchable` and
+  `inLocalIndex` still say that the index holds nothing of it.
 
 - 🐛 **A signature moved below the quoted mail no longer makes a new text replace that mail.**
   OutlookAI took everything above the signature for your draft. When you moved the signature below the
@@ -3243,18 +3406,6 @@ published under the MIT License and stay under it.
   no monitor. The live tests `LiveDraftWindowPlaceTests` read every window of Outlook's after each
   call, hidden ones too, and fail on one that stands on no monitor or showed there for a moment.
 
-- 🐛 **A search of one folder says when the search index holds nothing for that folder.**
-  The answer already checked for this, but only when it came back empty, so a single just-arrived
-  mail from the live check hid it: the search then looked like a thin result, while everything older
-  than the last few minutes was never searched. It is reported whenever the index contributes
-  nothing for the folder although it has mail elsewhere in that mailbox, in `index.folderNotIndexed`
-  and in the advice. The advice used to say that this looks like a wrong folder path "rather than an
-  empty folder", and neither was checked. It now names both causes and ranks neither: the folder may
-  hold no mail other than what the answer lists, or the index may not cover it yet, as with a folder
-  created, renamed or moved a moment ago. It says how to tell the two apart: look at the folder's
-  item count in `list_folders`, or retry shortly. On the indexed test machine the sentence came for
-  a new folder whose one mail the live check had found.
-
 - 🐛 **Text an agent drafts above a signature has no extra space around it, like text you type.**
   Outlook's compose window gives typed text Word's Normal style, with no space before or after it
   (Q211 (b), measured 2026-11-18). OutlookAI's drafts matched that without a signature, but with one
@@ -3271,7 +3422,7 @@ published under the MIT License and stay under it.
   signature, a new mail whose signature has its own font, and after a reply's signature is swapped
   or added.
 
-- 🐛 **One mail store Outlook cannot open no longer breaks searches, health or reading a hit.**
+- 🐛 **One mail store Outlook cannot open no longer breaks health, other searches or reading a hit.**
   In 3.1.0.325, a store Outlook could not open - one whose fetch from Outlook's store list answers
   COMException 0x80040111, which from a store means "logon failed", as a shared mailbox does once
   its permission is taken away - failed every search without a store and folder, outlook_health and
@@ -3289,22 +3440,24 @@ published under the MIT License and stay under it.
   exactly one store and one account's own mailbox would not open with the same code, that account,
   under `outlook.storesNotOpened`; it says "did not answer within 5s" only for a wait it gave up on,
   where it said so for every failure, and "could not attach" when OutlookAI could not reach Outlook.
-  list_accounts lists the store with `openFailure`; an unscoped search, an unscoped list_folders and
-  find_folder name it in `storesUnopened`; and a store_id, folder ID or item nothing has says it may
-  be in that store. A store_id lookup in a server that never listed its stores works again, and when
-  no list can be read the refusal says what failed: "Outlook is not answering" only when OutlookAI
-  could not reach Outlook, where it said so for every failure. A store list with a store that would
-  not open is read again after 30 seconds instead of 5 minutes, so a failure that clears stops being
-  reported soon after. The live tests' mailer and the corpus tool walk with the same walker: their
-  walks over every store refuse one that will not open, as their lookups of one store by name that
-  find nothing always refused. After Outlook restarted on 2026-11-30 the reporting machine had no
-  such store, so this is proven on stand-ins, never against a real store that will not open: T1
-  `StoreWalkerTests` walks a store list that throws 0x80040111 at one position, and its controls
-  hold a disconnect leaving the walk; `UnopenedStoreReportingTests` holds each answer above through
-  the stand-in session; `ComHostProtocolTests` carries every new field across the COM host's wire;
-  and `StoreWalkPinTests` holds that no C# walks the store list but the walker. The code that reads
-  the HRESULT out of a failed call's few words, which the draft tools' "Outlook went away" check
-  read too, is one function now, `ComObjects.HResultOf`, beside the one that writes them.
+  list_accounts lists the store with `openFailure`; a search over everything refuses, names it
+  (`notOpened`) and offers to leave it out of searches, while a search of another mailbox answers;
+  an unscoped list_folders and find_folder name it in `storesUnopened`; and a store_id, folder ID or
+  item nothing has says it may be in that store. A store_id lookup in a server that never listed its
+  stores works again, and when no list can be read the refusal says what failed: "Outlook is not
+  answering" only when OutlookAI could not reach Outlook, where it said so for every failure. A
+  store list with a store that would not open is read again after 30 seconds instead of 5 minutes,
+  so a failure that clears stops being reported soon after. The live tests' mailer and the corpus
+  tool walk with the same walker: their walks over every store refuse one that will not open, as
+  their lookups of one store by name that find nothing always refused. After Outlook restarted on
+  2026-11-30 the reporting machine had no such store, so this is proven on stand-ins, never against
+  a real store that will not open: T1 `StoreWalkerTests` walks a store list that throws 0x80040111
+  at one position, and its controls hold a disconnect leaving the walk;
+  `UnopenedStoreReportingTests` holds each answer above through the stand-in session;
+  `ComHostProtocolTests` carries every new field across the COM host's wire; and `StoreWalkPinTests`
+  holds that no C# walks the store list but the walker. The code that reads the HRESULT out of a
+  failed call's few words, which the draft tools' "Outlook went away" check read too, is one
+  function now, `ComObjects.HResultOf`, beside the one that writes them.
 
 - 🐛 **A draft tool tells the agent plainly when Outlook went away while it was making the draft.**
   Outlook now and then crashes while a reply or a forward is made (runbook section 4.15), and the
@@ -3446,27 +3599,25 @@ published under the MIT License and stay under it.
   After an Exchange offline file (.ost) is rebuilt, Windows Search keeps the old copy of the mailbox
   beside the new one, under the same name and with the same folders; measured on the Exchange test
   machine in November. Where nothing ties the mailbox to one of them by its index number, a search
-  scoped to it took the first of the two, which could be the copy that no longer changes. It is
-  refused now, naming both, with what to do: rebuild the
-  Windows Search index. The same holds for a shared mailbox found under its owner's store. A search
-  of every mailbox read both copies and said nothing. Where the index ties the mailbox to one copy
-  by its hash, the other is now left out of it, and the advice says which and why
+  scoped to it took the first of the two, which could be the copy that no longer changes. A search
+  of every mailbox read both copies and said nothing. Every search that covers such a mailbox is
+  refused now, with what to do: rebuild the Windows Search index, or leave the mailbox out of
+  searches. The same holds for a shared mailbox found under its owner's store. Where the index ties
+  the mailbox to one copy by its hash, the other is left out of the search, which names it
   (`index.storeCopiesLeftOut`); a data file's leftover from an earlier path and another Outlook
-  profile's store of the same name are left out the same way. Where nothing ties it, both are still
-  read, and the advice says the results can hold mail moved or deleted since, or the same mail twice
-  (`index.storeCopiesSearched`). `outlook_health` lists such copies with their store
-  (`storeCopies`), and counts the second case as a problem. Decided 2026-11-18.
+  profile's store of the same name are left out the same way. `outlook_health` lists such copies
+  with their store (`storeCopies`), and counts the first case as a problem. Decided 2026-11-18.
 
-- 🐛 **Mail in a folder with a namesake beside it opens, and a search of it says what it can include.**
+- 🐛 **Mail in a folder with a namesake beside it opens, and a search of it finds that folder's mail alone.**
   Two folders of the same name can sit side by side, as Exchange's two top-level "Conversation
   Action Settings" folders do on the Exchange test machine, and the search index keeps one path for
-  both, so a search of one through the index can return the other's mail. Outlook now reports such
-  a folder when its ID is looked up, and the search says so in its advice and with
-  `scope.pathShared`; `find_folder` lists both folders, each with its own ID, and says they share a
-  path. Opening a search result from such a folder (read, thread, save_attachment, open_in_outlook)
-  looked for it in the first folder of that name only, so mail in the second could not be opened.
-  When the first does not hold it, every other folder at the path is tried now, read by its own
-  name, which also finds a folder whose name holds `/`. Decided 2026-11-18.
+  both, so a search of one through the index returned the other's mail too. A search now goes by
+  Outlook's own list of the folder and gives that folder's mail alone; `scope.pathShared` says that
+  there is such a namesake; `find_folder` lists both folders, each with its own ID, and says they
+  share a path. Opening a search result from such a folder (read, thread, save_attachment,
+  open_in_outlook) looked for it in the first folder of that name only, so mail in the second could
+  not be opened. When the first does not hold it, every other folder at the path is tried now, read
+  by its own name, which also finds a folder whose name holds `/`. Decided 2026-11-18.
 
 - 🐛 **A draft written without Word's editor no longer advises that opening a window fixes it for good.**
   The advice said opening any Outlook window makes the full compose path available again. Measured
@@ -3620,16 +3771,17 @@ published under the MIT License and stay under it.
 
 - 🐛 **The check for new mail keeps the newest 200 mails per folder.**
   It kept an ARBITRARY 200 instead, on every account, for every user, since the feature shipped.
-  When a folder holds more just-arrived mail than one pass reads, the check keeps 200 of it, and the
-  whole design rests on those being the newest 200: that is what makes "the oldest of this window is
-  what is missing" true, and it is what makes a tier that exists to find mail too new to be indexed
-  worth having. It asked Outlook to sort the folder by date first, in a form Outlook does not accept
-  for sorting, and the refusal was ignored - so the sort never happened and the 200 kept were
-  whatever order the folder came back in. Measured against a real mailbox across five accounts: the
-  accepted form sorts on all five and puts today's mail first, while the shipped form was refused on
-  all five and started at mail years old. Both forms are still tried, the accepted one first. A Sent
-  Items folder is sorted by when mail was SENT: mail you sent was never received, so its copy may
-  carry no delivery time at all, and sorted by that it would be the first thing the limit dropped.
+  When a folder holds more just-arrived mail than one pass reads, the check keeps 200 of it, and
+  those have to be the newest, because the older ones are the likeliest to be in the index already.
+  A mail that is in neither makes the search refuse. The check asked Outlook to sort the folder by
+  date first, in a form Outlook does not accept for sorting, and the refusal was ignored - so the
+  sort never happened and the 200 kept were whatever order the folder came back in. Measured against
+  a real mailbox across five accounts: the accepted form sorts on all five and puts today's mail
+  first, while the shipped form was refused on all five and started at mail years old. Both forms
+  are still tried, the accepted one first, and a folder Outlook would not sort is counted
+  (`sweep.sortRefusedFolders`). A Sent Items folder is sorted by when mail was SENT: mail you sent
+  was never received, so its copy may carry no delivery time at all, and sorted by that it would be
+  the first thing the limit dropped.
 
 - 🐛 **A failure message no longer says nothing happened when something may have.**
   Every message this product produces about a failure was checked - all thirty-one of them - and
@@ -3696,70 +3848,20 @@ published under the MIT License and stay under it.
   Every one of them stays on the draft and fails on send. The answer now says how many really
   failed, that the list was cut, and how to see the rest.
 
-- 🐛 **A conversation says when it may be missing part of itself because an account is not indexed.**
-  Outlook can only follow a conversation inside a single account, so members in another account come
-  from the search index - and an account Windows Search has never indexed (a local data file or
-  archive, typically) is covered by neither, and nothing said so. Fetching a conversation now names
-  the accounts that are outside both checks, marks the answer incomplete, and says how to check
-  them: it is careful to say that whether the conversation reaches into them is unknown, not that it
-  does not.
-
-- 🐛 **The check for new mail no longer tells you the wrong mail is missing.**
-  When a folder holds more new mail than one pass reads, the answer says which folder was cut short
-  and that the OLDEST mail there is the part not covered - advice you act on by narrowing the date
-  range. That sentence assumed Outlook had sorted the folder newest-first, and when Outlook refused
-  to sort it the failure was ignored: the cut was then arbitrary, so the missing mail could be
-  anything, and the answer still said it was the oldest. Both cases are now told apart and reported
-  separately, and the arbitrary one says plainly that which mail is missing is unknown, so nothing
-  sends you looking in the wrong place. A refused sort is also counted by itself
-  (`sweep.sortRefusedFolders`), apart from a date column Outlook could not give. A mailbox of 20,000
-  items built for it confirmed the report.
-
-- 🐛 **A search says it did not look inside attachments of mail from the last few minutes.**
-  Text inside attachments is only searchable once Windows Search has indexed the mail; the live
-  check reads subject and body only. A search that asked for an attachment-only match already said
-  so, but the ordinary case said nothing and reported results as up to date - so a word inside a PDF
-  that arrived moments ago was simply absent from an answer that looked complete. The answer now
-  says so whenever there is new mail it could apply to.
-
 - 🐛 **An account Outlook cannot name no longer vanishes from the folder list and the new-mail check.**
   If Outlook refuses to report an account's display name - a damaged profile entry, a data file that
   will not open cleanly - that account used to vanish: its whole folder tree was missing from the
   folder listing with nothing saying so, and the check for new mail abandoned it, so recent mail
   sitting in it was invisible to every search. It is now listed and searched under a clearly marked
-  placeholder like `(unnamed store 2)`, the answer says how many accounts are in that state, and
-  `list_accounts` gives its store ID, which narrows a search to it like any other account's.
+  placeholder like `(unnamed store 2)`, `list_folders` says how many accounts are in that state
+  (`storesUnnamed`), and `list_accounts` gives its store ID, which narrows a search to it like any
+  other account's.
 
 - 🐛 **The folder listing says when it is not the whole tree.**
   Walking the folders stops at built-in safety limits (10,000 folders, 64 levels deep) and the
   answer used to report itself as complete anyway, because "is there more" was worked out from the
   already-shortened list. It now reports that the listing is short, which limit stopped it, and that
   paging cannot reach the rest - list one account at a time instead.
-
-- 🐛 **A shared or delegate mailbox search says when an incomplete folder list narrowed it.**
-  Folder scopes in those mailboxes can only be matched by folder NAME, so if the folder walk behind
-  them stopped early, folders were searched by nothing at all while the answer looked complete. Such
-  a search is now marked as covering less than it was asked to, and says how to get the rest.
-
-- 🐛 **A search for older mail names the accounts it could not search, as they are not indexed.**
-  Such an account is typically a local data file or archive, which is where older mail actually
-  lives. When the requested period ended before the live check would even start, the search answered
-  from the index alone and said nothing about the account it had not looked in. It now names the
-  account the index holds nothing for and marks the answer incomplete, whichever way the live check
-  ended: not needed, refused because of the filters you used, or failed outright. The list of such
-  accounts stops at 12 and then says how many there are, so that a profile with many local data
-  files does not fill every search answer with it.
-
-- 🐛 **A search of an account Windows Search has not indexed reads its newest mail, and says so.**
-  That account can be a local Outlook data file (.pst), an archive, a fresh install, or a machine
-  where indexing is switched off, excluded by policy or still catching up. Naming it in a search
-  returned "Store 'X' was not found in the local index. Known stores: " - an empty list, whose
-  suggested fix was to look up the account name, which gave back the same name that had just failed.
-  Searching without naming an account already worked on the very same profile. Now such an account
-  is searched by its ID (`store_id`): the index contributes nothing, the live check reads the last
-  seven days of its Inbox, Sent Items, Deleted Items and Junk Email, or of the folder you named, and
-  the answer says first of all that older mail there was not searched. An ID no account has is
-  refused with the accounts you do have. A search is never quietly widened to your whole profile.
 
 - 🐛 **A failed read, reply, open, save, send or archive is not tried again in every other account.**
   Only a mail that genuinely was not found where the assistant looked is now searched for elsewhere.
@@ -3783,14 +3885,6 @@ published under the MIT License and stay under it.
   share the subject, the nearest in time wins: on the Exchange test machine, holiday appointments of
   one name were created tenths of a second apart.
 
-- 🐛 **A mail search says when it left something out.**
-  Two holes could not be seen from the answer at all: mail the check found but could not open, and
-  mail dropped because a filter you asked for could not be read on it. Both are now counted in the
-  answer, and where a filter is the cause the answer names which of your own search options failed
-  to apply - so the assistant can re-run without it instead of reporting an incomplete answer as a
-  complete one. A folder in which every mail failed to open used to report as fully checked with
-  nothing in it.
-
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
   A typo in the name used to get an empty folder list. `list_folders` takes the account's ID now
   (`store_id`): an ID no account of the profile has is refused with the accounts you do have, and a
@@ -3813,21 +3907,9 @@ published under the MIT License and stay under it.
   August, while 13-15 August was right. Dates are now written year first, which no regional setting
   can misread, and the same limits return exactly the mail inside them.
 
-- 🐛 **A search of one account is no longer flagged incomplete over another account's unreadable folder.**
-  The freshness check now reports its coverage per account instead of pooling every account's
-  problems into one answer.
-
-- 🐛 **A search bounded to older mail is no longer reported as possibly missing recent mail.**
-  When the requested period ends before anything new could exist, the freshness check is now
-  recorded as unnecessary rather than as failed.
-
 - 🐛 **The sidebar reads the Office colour theme from the right Office version.**
   It used to read the wrong one on machines that have had more than one Office installed. It also
   falls back to the Windows light/dark setting when no Office is detected.
-
-- 🐛 **A search no longer calls itself incomplete because an account has no Junk Email or Deleted Items.**
-  A folder an account does not have is no longer counted as a folder the freshness check failed to
-  look in.
 
 - 🐛 **The AI sees everyone a mail is addressed to when it picks a signature.**
   It was previously told only about the first 20 recipients, with nothing to say the list had been
@@ -3867,12 +3949,12 @@ published under the MIT License and stay under it.
   stuck Outlook produces a clear error naming what happened instead of silence, and the very next
   request starts from a clean slate. The health check reports within about five seconds then: it
   says plainly that Outlook did not answer, and still gives you everything that does not depend on
-  Outlook. Searches still return your indexed mail while Outlook is unavailable. A request cut off
-  this way says what it may have done: one that only reads can simply be asked again, and one that
-  changes mail may already have taken effect, so its answer says to check first. A request whose
-  caller has given up is ended at its time limit all the same, so a call stuck inside Outlook cannot
-  keep the helper from the next one (Q179 (b)). When the app cancels a call, a call that only reads
-  ends there, and so does any call Outlook does not have yet, which then never happens; a `send`
+  Outlook. A search refuses while Outlook is unavailable, and says why. A request cut off this way
+  says what it may have done: one that only reads can simply be asked again, and one that changes
+  mail may already have taken effect, so its answer says to check first. A request whose caller has
+  given up is ended at its time limit all the same, so a call stuck inside Outlook cannot keep the
+  helper from the next one (Q179 (b)). When the app cancels a call, a call that only reads ends
+  there, and so does any call Outlook does not have yet, which then never happens; a `send`
   cancelled that early is written down as not sent. A change Outlook already has is waited for to
   its answer or its time limit, so that a draft made that way still has its line in the audit log
   and can be discarded. A cancel while the helper is still starting lets the start finish for the
@@ -3886,11 +3968,6 @@ published under the MIT License and stay under it.
   result that merely contained an error message inside it. Assistants that did not know OutlookAI's
   particular convention could previously mistake a failure for a successful answer.
 
-- 🐛 **Search results say clearly when they are incomplete because the live check could not run.**
-  When the live check against Outlook cannot run, results are marked as incomplete and the assistant
-  is told in plain words to pass that on, so an answer missing the last few minutes of mail can no
-  longer look like a complete one.
-
 - 🐛 **The server no longer restarts Outlook repeatedly in the background.**
   The server could previously start Outlook again moments after a previous copy began shutting down,
   which appears to be what left Outlook stuck and unresponsive in the first place. It now waits
@@ -3901,38 +3978,19 @@ published under the MIT License and stay under it.
   background: 18 had built up on one machine, one of them stuck holding Outlook open. The helper
   process it drives Outlook through ends with it.
 
-- 🐛 **A search that reused a seconds-old check for new mail says so and marks itself incomplete.**
-  Repeat searches share one live check of Outlook for up to ten seconds so that refining a search
-  stays fast; mail arriving inside those seconds is in neither the index nor the reused check. The
-  answer always carried how old the reused check was, and never said what that meant. It now says
-  the result is incomplete, states how wide the gap is in seconds, and says it closes by itself.
-
 - 🐛 **A snippet length you asked for is no longer shortened silently.**
   Asking for more context than the limit allows gave you the limit's worth with no mention of it, so
   a snippet that had been cut read like a whole one - and judging a mail irrelevant from it is a
   decision made on text nobody said was truncated. Both directions are now reported.
 
 - 🐛 **Setting the PC's clock back no longer makes the mail server keep old answers for longer.**
-  It keeps some of what it read for a short time: the check for new mail for ten seconds, the list
-  of mailboxes and their folders for five minutes, the text of a mail for fifteen. Until now it took
-  their age from the computer's own clock, so a time sync that set that clock back made them live
-  longer by as much, and a search could go on answering from an old check. The code a send preview
-  gives, good for two minutes then, had the same fault; it has no time limit at all since Q257
-  (2026-12-21). These ages are measured now with a clock that only moves forward. How long ago
-  Outlook started is still read from Windows' clock.
-
-- 🐛 **Asking for a conversation by mail fetches the whole of it, across every account.**
-  Given just a mail's id - the shape an assistant reaches for straight out of a search - OutlookAI
-  quietly narrowed the lookup to that mail's account, so replies filed in a second account were
-  missing from an answer that presents itself as the full conversation. Nobody asked for that
-  narrowing, and it is gone: a lookup you did not scope covers every account. Where the mail's own
-  account was there to narrow to, the answer says it was passed over (`scopeStoreDerived`), which
-  explains replies coming back from other accounts; nothing is missing because of it. Naming an
-  account yourself with `store_id` still narrows the lookup, because that is a choice you made and
-  can drop. The answer then names that account (`scopeStore`), lists the accounts nobody asked about
-  (`live.storesNotQueried`), is marked incomplete, and says to drop the account. When the index
-  shows the conversation going on in an account the live check did not walk, the answer says that
-  too.
+  It keeps some of what it read for a short time: the list of mailboxes and their folders for five
+  minutes, the text of a mail for fifteen, and in v3.1.0.325 the check for new mail for ten seconds.
+  Until now it took their age from the computer's own clock, so a time sync that set that clock back
+  made them live longer by as much. The code a send preview gives, good for two minutes then, had
+  the same fault; it has no time limit at all since Q257 (2026-12-21). These ages are measured now
+  with a clock that only moves forward. How long ago Outlook started is still read from Windows'
+  clock.
 
 - ✅ **The tests that count Outlook's visible windows leave out tooltips and their shadows.**
   The live tests compare how many windows a person can see before and after a draft is composed
@@ -4012,18 +4070,11 @@ published under the MIT License and stay under it.
 
 - ✅ **The test of a search in one folder passes when the test mailbox's Inbox is empty.**
   `LiveFolderScopeTests.AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult` ends with a
-  search of a real folder, the hub's Inbox, for a word no mail holds, and checks that the answer
-  gives no advice that the folder has no rows in the index. That advice is right for a folder the
-  index lists nothing in, and on the Exchange machine the hub's Inbox was empty: run 20261216-112655
-  failed there, its one failure in 136 tests, and `LiveTableSortProbe` read no row in that Inbox
-  eight minutes later in the same run. The test now asks the index first. Where it lists no mail in
-  the Inbox, the test writes one tagged draft, moves it there, waits up to 180 s for the index to
-  list it, and only then searches; the item goes into the run's ledger and is removed, and the test
-  logs which way it went. In the Exchange machine's full tier, run 20261216-131207, the index listed
-  no row in that Inbox either; the test seeded it, the index listed the item after 2.1 s, and the
-  test passed. On the indexed guest, run 20261216-131803, the index listed the hub's mail there
-  already and nothing was seeded. The product's advice is unchanged. Stream K2, the coordinator's
-  follow-up of 2026-12-16.
+  search of a real folder, the hub's Inbox, for a word no mail holds. It also checked that the
+  answer said nothing of a folder without entries in the index, and on the Exchange machine the
+  hub's Inbox was empty: run 20261216-112655 failed there, its one failure in 136 tests. A search of
+  an empty folder answers now like any other, so the test asks for no more than an answer without
+  hits.
 
 - ✅ **The Exchange test machine's sign-in script finds an Outlook that has only just started.**
   Run 20261216-122146 stopped before its tests, exit 3: for two minutes the preflight's Verify step,
@@ -4268,12 +4319,6 @@ published under the MIT License and stay under it.
   machine, which no runner restores from a checkpoint, it was set from its console on 2026-11-17,
   the password itself unchanged, and checkpoint `CP-07-TEST-ACCOUNT-READY` holds it.
 
-- ✅ **Two index-coverage tests pass on any date, not only before 2026-11-16.**
-  `UnindexedStoreReportingTests` searched for mail older than today minus 90 days while its stub index
-  stays at 2026-08-18, so from 2026-11-16 the search reached past the stub's frontier and the two
-  tests that expect no sweep failed on every machine, master included. The search now ends 90 days
-  before the stub's frontier, as the file's store-scoped test already did.
-
 - ✅ **A test-machine restart refuses Outlook's own Office dialogs instead of waiting behind them.**
   The restart script refused only classic Windows dialogs, so Outlook's start-up "Check out our new
   look" theme dialog went unseen on the Exchange test machine on 2026-10-08: Outlook ignored the
@@ -4303,11 +4348,10 @@ published under the MIT License and stay under it.
   mailbox emptied and the test run lost. It happened twice in a day. Nothing that ships to users is
   affected.
 
-- ✅ **Two mailbox checks the first full test-machine run caught asking the wrong question are fixed.**
-  The check that repeated searches are answered from memory now runs only where the search index
-  holds mail, because without one every search is meant to look afresh. And the health check's test
-  now expects what the tool says when the search index is reachable but holds no mail - a problem,
-  not advice.
+- ✅ **The health check's test expects a problem, not advice, when the search index holds no mail.**
+  The first full run on a test machine caught the test asking the wrong question there. The tool
+  reports an index that can be reached and holds no mail as a problem, and the test now looks for
+  that.
 
 - ✅ **Mailbox checks work on a test machine that runs none of the search-index checks.**
   The check that the local mail server answers, the check that no mail is left queued from an
@@ -4327,8 +4371,8 @@ published under the MIT License and stay under it.
   machines' runner counts those lines and lists them in the run's summary. On a machine declared the
   reference machine the same gap fails the check, but no live test has run there since 2026-10-03
   (Q116 (a)). Three checks also changed in themselves. The check that a search always answers passed
-  on any error at all, the very failure it exists to catch; now it fails on every error except the
-  one where the machine's search index cannot be reached. The check that Outlook recovers after it
+  on any error at all, the very failure it exists to catch; now a search has to answer, or refuse
+  and give its reason, and any other error fails the check. The check that Outlook recovers after it
   exits stood aside, green, when mail was waiting in the Outbox or a person might be using the
   computer. A full Outbox now fails it on every machine: it cannot run without closing Outlook,
   which is never done while mail is queued, and on a test machine nothing but a test queues mail. A

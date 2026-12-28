@@ -1,3 +1,4 @@
+using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
@@ -84,9 +85,12 @@ public sealed class FolderLookTests
         Assert.Equal(("unreadableMails", 8L, 7L), (refusal.Reason, refusal.InOutlook, refusal.InIndex));
         Assert.Equal("Damaged offer", Assert.Single(refusal.Mails!).Subject);
 
-        // It is named by a look from before, so the folder is looked at anew, beside the refusal.
+        // It is named by a look from before, so the folder is looked at anew, beside the refusal - once in so many seconds, however
+        // often a chat asks.
         Assert.Equal((1, 2), (beside.Count, world.Times("mails")));
         beside.Dequeue()();
+        Refused(service);
+        Assert.Empty(beside);
 
         // A second mail it cannot read is one the look did not see.
         world.Put(inbox, "Damaged invoice", Noon.AddDays(-7));
@@ -234,6 +238,10 @@ public sealed class FolderLookTests
 
     // ================================================================ a look from before
 
+    /// <summary>
+    /// The numbers are what they were, and the mail is another: it came in just now, so Windows Search may still take it, and
+    /// nothing is said to be unreadable or offered to be moved before it had the time.
+    /// </summary>
     [Theory]
     [InlineData(100)]
     [InlineData(5)]
@@ -251,12 +259,10 @@ public sealed class FolderLookTests
         }
 
         Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
-        if (beside.Count > 0)
-        {
-            beside.Dequeue()();
-        }
+        Assert.Empty(beside);
+        world.Now += DifferenceWatch.AnnouncementTime;
 
-        // The user deletes it, and another mail comes in that Windows Search cannot read: the numbers are what they were.
+        // The user deletes it, and another mail comes in: the numbers are what they were.
         inbox.InOutlook.Remove(first);
         world.Put(inbox, "Damaged invoice", Noon.AddDays(-7));
         if (most == 5)
@@ -266,22 +272,108 @@ public sealed class FolderLookTests
             beside.Dequeue()();
         }
 
+        SearchRefusal young = Refused(service).Refusal;
+        Assert.Equal(("behind", 6L, 5L, null), (young.Reason, young.InOutlook, young.InIndex, young.Repair));
+        world.Now += DifferenceWatch.AnnouncementTime;
         Assert.Equal("Damaged invoice", Assert.Single(Refused(service).Refusal.Mails!).Subject);
 
         // A repair goes by nothing from before, however large the folder is.
         inbox.InOutlook.RemoveAt(inbox.InOutlook.Count - 1);
         world.Put(inbox, "Damaged report", Noon.AddDays(-6));
-        SearchStanding standing = service.LookAt(new SearchCheckScope { StoreEntryId = inbox.Mailbox.StoreEntryId, Looks = MailByMail.Whole });
-        Assert.Equal("Damaged report", Assert.Single(standing.Mailboxes[0].Missing!.Missing).Subject);
+        SearchVerdict Whole() => service.LookAt(new SearchCheckScope { StoreEntryId = inbox.Mailbox.StoreEntryId, Looks = MailByMail.Whole }).Mailboxes[0].Verdict;
+        Assert.Equal(SearchVerdict.Behind, Whole());
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal(SearchVerdict.UnreadableMails, Whole());
     }
 
     [Fact]
-    public void OfAMailboxThatIsLeftOut_NoLargeFolderIsLookedAt()
+    public void AMailThatCameAfterAnHourInWhichNobodyLooked_IsNotUnreadable_BecauseAnotherWas()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail first = world.Put(inbox, "slow offer", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        Refused(service);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+
+        // Windows Search took it after all, an hour went by, and another mail has just come: six and five, as before.
+        world.Index(inbox, first);
+        world.Now += TimeSpan.FromHours(1);
+        Mail second = world.Put(inbox, "invoice of today", Noon.AddDays(-7));
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("behind", null), (refusal.Reason, refusal.Repair));
+        world.Index(inbox, second);
+        Assert.Equal(new[] { "invoice of today" }, Subjects(service.Search(Request())));
+    }
+
+    /// <summary>The user answers when he is back, and the mails are the ones that were missing all along.</summary>
+    [Fact]
+    public void MailsThatAreStillMissingAnHourLater_AreUnreadableAtOnce()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        Refused(service);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Refused(service);
+        world.Now += TimeSpan.FromHours(1);
+        Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
+
+        // An indexer that was started anew is told again what the one before had been told.
+        world.Windows = new WindowsSearchReading { Status = 0, ItemsInIndex = 100, ProcessId = 4711 };
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+    }
+
+    /// <summary>One mail was deleted, an hour went by, and another one was: nobody saw that it is another.</summary>
+    [Fact]
+    public void ALargeFolderNobodyAskedForForAnHour_IsNotReadForADifferenceThatIsNew()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail gone = world.Leftover(inbox, "a mail that is gone");
+        using MailService service = Server(world, out Queue<Action> beside, most: 5);
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        inbox.InIndex.Remove(gone);
+        world.Now += TimeSpan.FromHours(1);
+        world.Leftover(inbox, "another that is gone");
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("behind", 20, 0), (refusal.Reason, refusal.AskAgainInSeconds, beside.Count));
+    }
+
+    /// <summary>What a look found while a mail came or went is about numbers that are past, and settles nothing for the next search.</summary>
+    [Fact]
+    public void ALookDuringWhichAMailWent_IsNotTheLastWordOnTheNumbersBeforeIt()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail passing = world.Put(inbox, "a mail a rule files elsewhere", Noon.AddDays(-3));
+        using MailService service = world.Service();
+        Refused(service);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        world.Before = (step, nth) =>
+        {
+            if (step == "entries" && nth == 2)
+            {
+                inbox.InOutlook.Remove(passing);
+            }
+        };
+        Assert.Empty(service.Search(Request()).Hits);
+
+        // Six and five once more, for a mail that is there.
+        world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("Damaged offer", Assert.Single(Refused(service).Refusal.Mails!).Subject);
+    }
+
+    [Fact]
+    public void AMailboxThatIsLeftOut_ComesBackAfterALookAtItsLargeFolder_WhichIsTakenOnceForTheSameNumbers()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
         world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         Folder old = world.DataFile("Archive").Holding(world, "Inbox", 20);
         world.Leftover(old, "a mail that is gone");
+        Mail[] damaged = { world.Put(old, "Damaged offer", Noon.AddDays(-9)), world.Put(old, "Damaged report", Noon.AddDays(-8)) };
         LeftOutInMemory leftOut = new(old.Mailbox);
         using MailService service = world.Service(leftOut);
         Queue<Action> beside = new();
@@ -290,13 +382,23 @@ public sealed class FolderLookTests
         for (int search = 0; search < 2; search++)
         {
             Assert.Equal("Archive", Assert.Single(service.Search(Request()).NotSearched!).Store);
+            Assert.Equal((0, 0), (beside.Count, world.Times("mails")));
+            world.Now += DifferenceWatch.AnnouncementTime - TimeSpan.FromSeconds(1);
+        }
+
+        // Once for these numbers, and the search answers meanwhile.
+        for (int search = 0; search < 3; search++)
+        {
+            Assert.Equal("Archive", Assert.Single(service.Search(Request()).NotSearched!).Store);
+            Assert.Equal(search == 0 ? 1 : 0, beside.Count);
+            beside.TryDequeue(out Action? look);
+            look?.Invoke();
             world.Now += DifferenceWatch.AnnouncementTime;
         }
 
-        Assert.Equal((0, 0), (beside.Count, world.Times("mails")));
-
-        // A small one is, and brings it back.
-        service.MostMailsLookedAt = 100;
+        // Both are indexed after all, and the entry of the mail that is gone is known from that look.
+        world.Index(old, damaged[0]);
+        world.Index(old, damaged[1]);
         Assert.Null(service.Search(Request()).NotSearched);
         Assert.Empty(leftOut.Marks);
     }
@@ -385,13 +487,22 @@ public sealed class FolderLookTests
         Assert.Equal("its time limit", ofTheRequest.Value);
     }
 
-    [Fact]
-    public void ALookThatEndedWithOutlook_DidNotFail_AndIsTakenAnew()
+    public static TheoryData<Exception> OfAnOutlookThatIsAway => new()
+    {
+        new OutlookUnavailableException("Outlook was closed."),
+        new ComHostStartingException(5, "it is closing"),
+        new OutlookNotRespondingException("Outlook does not respond.", 30, 4242),
+        new System.Runtime.InteropServices.COMException("The RPC server is unavailable.", unchecked((int)0x800706BA)),
+    };
+
+    [Theory]
+    [MemberData(nameof(OfAnOutlookThatIsAway))]
+    public void ALookThatEndedWithOutlook_DidNotFail_AndIsTakenAnew(Exception away)
     {
         using FolderLooker looker = new();
         Queue<Action> beside = new();
         looker.Start = beside.Enqueue;
-        looker.Ask("folder", 100, _ => throw new OutlookUnavailableException("Outlook was closed."));
+        looker.Ask("folder", 100, _ => throw away);
         beside.Dequeue()();
         looker.Ask("folder", 100, _ => throw new InvalidOperationException("No table."));
         beside.Dequeue()();

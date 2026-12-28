@@ -203,8 +203,10 @@ public sealed class SearchedPlacesTests
         {
             Missing = Enumerable.Range(0, missing).Select(i => new MissingMailView { EntryId = "m" + i }).ToList(),
             LeftoverEntries = Enumerable.Range(0, leftovers).Select(i => new IndexFolderRow("gone", 1, Noon.AddDays(-i), null, "url" + i)).ToList(),
+            InOutlook = 10,
+            InIndex = 10 + leftovers,
         },
-        10, 10 + leftovers);
+        Noon, 42, null, TimeSpan.FromSeconds(40));
 
     [Fact]
     public void WhatIsRemembered_IsBounded_AndTheFolderNotAskedForLongestMakesRoom()
@@ -226,11 +228,49 @@ public sealed class SearchedPlacesTests
     [Fact]
     public void KnownLeftovers_AreCountedByTheirAge_AndForgottenWhenTheIndexDropsThem()
     {
-        FolderLook look = Look(4);
+        FolderLook look = Look(4, missing: 1);
         Assert.Equal((4, 2), (look.LeftoversBefore(null), look.LeftoversBefore(Noon.AddDays(-1))));
 
         FolderLook kept = look.KeepOnly(new[] { "url1", "url3", "an entry of a mail that is there" });
         Assert.Equal(new[] { "url1", "url3" }, kept.Leftovers.Select(l => l.ItemUrl));
-        Assert.Equal((look.InOutlook, look.InIndex), (kept.InOutlook, kept.InIndex));
+        Assert.True(kept.IsOf(10, 14));
+        Assert.Equal((look.TakenUtc, look.Indexer, look.MissingSince), (kept.TakenUtc, kept.Indexer, kept.MissingSince));
+    }
+
+    /// <summary>Two numbers are no mail: how long one has been missing goes by the looks that did not find it.</summary>
+    [Fact]
+    public void AMailIsMissingSinceTheFirstLookThatDidNotFindIt()
+    {
+        static MissingMailsView Missing(int inOutlook, params string[] mails) => new()
+        {
+            InOutlook = inOutlook, InIndex = inOutlook - mails.Length, Missing = mails.Select(m => new MissingMailView { EntryId = m }).ToList(),
+        };
+        TimeSpan For(FolderLook look, int second, int? indexer = 42) => look.MissingFor(look.Found.Missing, indexer, Noon.AddSeconds(second));
+
+        // Without a look before it there is only the time the numbers have stood.
+        FolderLook first = new(Missing(10, "a"), Noon.AddSeconds(100), 42, null, TimeSpan.FromSeconds(40));
+        Assert.Equal(TimeSpan.FromSeconds(50), For(first, 110));
+        Assert.Equal(TimeSpan.Zero, For(first, 110, indexer: 43));
+
+        // The numbers are the same and the mail is another: the look before would have found it.
+        FolderLook another = new(Missing(10, "b"), Noon.AddSeconds(200), 42, first, TimeSpan.FromSeconds(140));
+        Assert.Equal(TimeSpan.FromSeconds(10), For(another, 210));
+
+        // Of two the younger counts, by the time of the numbers, which are new, and never from before the look that did not find it.
+        FolderLook both = new(Missing(12, "B", "c"), Noon.AddSeconds(300), 42, another, TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromSeconds(15), For(both, 310));
+        Assert.Equal(TimeSpan.FromSeconds(110), both.MissingFor(both.Found.Missing.Take(1), 42, Noon.AddSeconds(310)));
+        FolderLook back = new(Missing(12, "c"), Noon.AddSeconds(300), 42, another, TimeSpan.FromSeconds(240));
+        Assert.Equal(TimeSpan.FromSeconds(110), For(back, 310));
+
+        // Once the folder was whole, the time starts with the numbers again, also for a mail that was missing before.
+        FolderLook whole = both.NothingMissingAnyMore();
+        Assert.Equal((false, 0, TimeSpan.Zero), (whole.IsOf(12, 10), whole.Found.Missing.Count, whole.MissingFor(both.Found.Missing, 42, Noon.AddSeconds(310))));
+        FolderLook afterIt = new(Missing(12, "b", "c"), Noon.AddSeconds(400), 42, whole.KeepOnly(Array.Empty<string>()), TimeSpan.FromSeconds(20));
+        Assert.Equal(TimeSpan.FromSeconds(30), For(afterIt, 410));
+
+        // An indexer that was started anew is told again what the one before had been told.
+        FolderLook anew = new(Missing(12, "b", "c"), Noon.AddSeconds(400), 43, both, TimeSpan.Zero);
+        Assert.Equal(TimeSpan.FromSeconds(10), For(anew, 410, indexer: 43));
     }
 }

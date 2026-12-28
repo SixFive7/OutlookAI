@@ -92,8 +92,13 @@ public sealed class SearchCompletenessTests
         Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 90));
         Assert.Equal(TimeSpan.FromSeconds(10), Look(6, 4, true, 100));
 
+        // Nobody looked for longer than anybody is told to wait: the numbers can be another mail's by now.
+        Assert.Equal(TimeSpan.FromSeconds(300), Look(6, 4, true, 390));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 691));
+        Assert.Equal(TimeSpan.FromSeconds(300), Look(6, 4, true, 991));
+
         // Another folder is another clock.
-        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(105)));
+        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(992)));
     }
 
     [Fact]

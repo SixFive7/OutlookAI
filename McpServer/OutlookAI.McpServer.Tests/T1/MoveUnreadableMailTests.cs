@@ -275,6 +275,34 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal("done", service.FixSearch(Move(inbox, shown.ConfirmToken)).Status);
     }
 
+    /// <summary>The user answers when he is back, and what he said yes to is as it was.</summary>
+    [Fact]
+    public void AYesThatComesAnHourLater_StillMovesThem()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
+        using MailService service = Refusing(world);
+        string? token = service.FixSearch(Move(inbox)).ConfirmToken;
+        world.Now += TimeSpan.FromHours(1);
+        Assert.Equal("done", service.FixSearch(Move(inbox, token)).Status);
+        Assert.Equal(new[] { "Damaged offer" }, InOutlook(Aside(inbox)));
+    }
+
+    /// <summary>The same numbers an hour later, and another mail: a healthy one that came in a second ago.</summary>
+    [Fact]
+    public void AMailThatCameInInsteadOfTheOneThatWasMissing_IsNotMoved()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "slow offer");
+        using MailService service = Refusing(world);
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        world.Index(inbox, inbox.InOutlook.Single(m => m.Subject == "slow offer"));
+        world.Now += TimeSpan.FromHours(1);
+        Mail healthy = world.Put(inbox, "invoice of today", Noon.AddDays(-8));
+
+        NothingHappened(world, inbox, NotMoved(service, Move(inbox, words: Words)), "behind");
+        world.Index(inbox, healthy);
+        Assert.Equal(new[] { "invoice of today" }, Subjects(service.Search(Request())));
+    }
+
     [Fact]
     public void AMailWindowsSearchTookInAfterAll_IsLeftWhereItIs()
     {
