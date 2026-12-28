@@ -87,129 +87,102 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **Fold every duplicated piece of code into one copy, and let the add-in use OutlookAI.Core
-  (Q154, decided 2026-11-17).** The maintainer: *"Q154 b - refactor everything to bring this pattern
-  everywhere relevant. I want as much code shared as possible. And as a rule no code duplicated."*
-  (`AGENTS.md`, Shared code; `QUESTIONS.md` decision log, 2026-10-11 and 2026-11-17). The add-in
-  references Core's net48 build since stage S1 (Q167 (a)), which ended the "Phase-6 no-coupling
-  choice" (the gitignored v3.MD, lines 64, 79-80, 144, 184 and 264): both add-in build scripts
-  restore Core's packages, the solution holds Core so that F5 builds it, and the add-in may use one
-  part of Core, the namespace `OutlookAI.Core.AddIn`, which nothing in it may use to attach to
-  Outlook, start a COM apartment thread or open the index (Q164 (a); `check-pinned-constants.ps1`
-  check 15). It has used that namespace since stage S3: the fourteen files the server, Core or the
-  tests compiled as linked copies of the add-in's (L01-L07) are Core's, in
-  `McpServer/OutlookAI.Core/AddIn/`, and the reading of `~/.claude.json`, the `${VAR}` expansion and
-  the add-in's registry root (A06, A07, A10) have one copy each. Since stage S4 the task pane uses
-  it too: the signature code, the compose-document code, the recipient reader, the COM release and
-  identity and the window calls are Core's (A01-A05, A08, A09), `SignatureStore` is gone, Q162's
-  signature choice is built on Core's selection rule, and `T2/LivePaneTests` drives the pane on a test
-  guest (Q168 (b)). Q145's writer of an account's offline period goes into that namespace, beside
-  the seam it implements, for the same reason. A read-only
-  survey of master 9f4646d, made 2026-11-17, found 73 groups: the add-in against Core (A01-A12, the
-  signature catalog and the signature and draft-region bookmark code among them), the add-in's
-  linked source files (L01-L13), the server's own repetition (S01-S14), test doubles and helpers
-  (T01-T16), PowerShell helpers restated across scripts (P01-P13, of which P13 lists same-named
-  functions that are NOT duplicates) and values mirrored across languages (X01-X05). Each group has
-  its copies, how they diverged, a target home, its blockers and a stage of the survey's refactor
-  plan. It is in `.work\dup-survey-2026-11\` of the maintainer's checkout - README.txt,
-  inventory.tsv (one row a group), members.tsv (every copy's file and lines) and the detectors' raw
-  output - which is gitignored, so not in a clone. How far, and in what order, was decided on
-  2026-11-18 as Q163 to Q171.
-  Folded so far, each with its CHANGELOG entry, into `McpServer/OutlookAI.McpServer.Tests/Support/`:
-  the survey's T01, T02 and T04 (the stand-ins for Outlook's connection and for the search index),
-  T07 (repository paths), T08 (readers of compiled code and source text; ComposeOnReopenedDraftTests and
-  ReadOnlyFolderLookupTests keep member cutters with declaration rules of their own), T09, T10 to
-  T12 (the live tier's helpers, audit lines and tool-surface readers, with the test tags and the
-  mailer's tag checks, the drafting stream's two checks and the signature stream's tagged subject,
-  added since, among them; a stream adding another folds it when it lands) and T05
-  (the sweep and scan suites' one-mailbox profile, `AliceMailbox`, and the thread suites' walks,
-  `ThreadWalks`; the six thread, unindexed-store and folder-walk suites take that mailbox's SID,
-  prefix and frontier from it too, under the names they give them beside stores of their own).
-  PowerShell, into `Testbed/guest/ScriptHelpers.ps1` (decision 215 (a)), held there by
-  check-powershell-51 check 4: P01's `Invoke-NativeCommand` for all 17 of its copies, P09's
-  `Format-Seconds`, the build-VM runner's copy of which rounded 119.6 s to "1 m 60 s", and the
-  runners' `Stop-Refused`, `New-RunId`, `ConvertFrom-TrxText`, `Get-LeaseDecision` and
-  `Get-TaskExit`, which the live runner, the trust-removal probe and the build-VM runner share, P02's
-  `Invoke-Logged`, `Show-LogTail` and `Format-Argument`, P12's `Test-IsElevated`, and P03's `Say` for
-  the 18 copies that print the time and append to the script's log, and the two runners' (the SDK
-  installer, which travels alone, keeps an identical copy), beside `Write-ReportLine` for
-  the five scripts that collect a report (the mail sink's installer and the build-VM runner keep
-  their different ones as `Write-SinkLog` and `Write-RunLog`); P11's module
-  import is `Testbed/host/OwnEditionModules.ps1`, which the `Tools/` scripts dot-source too. The
-  guest runners' id, state, heartbeat wait and checkpoint restore went into
-  `Testbed/host/TestbedPool.ps1`, beside the narrow queries they ask (S7d step 2), and check 4 holds
-  that file and `TestbedLeasePath.ps1` to one copy too; its list of copies not folded yet is empty.
-  P05's guest guard is `Test-GuestIdentity` and `Assert-TestbedGuestIdentity` in the shared file
-  (S7c step 2), five scripts that travel alone keeping identical copies, and P06's Outlook profile
-  helpers are there too (S7c step 3), each script keeping the Office constants they read, with
-  `Select-OutlookHive` and `Resolve-ImportPrfClearance` since. So are P05's other guards,
-  `Assert-Elevated`, `Assert-Bitness` and `Assert-OutlookNotRunning`, each script giving its own
-  reason. Left of P04, the self-test helpers, which Q232 (1) folded into one strict shared set in
-  `ScriptHelpers.ps1`: two self-tests do not use it yet - `Set-OutlookIndexingDisabled.ps1`'s, whose
-  own `Pass` and `Fail` print a different message for each outcome, and `measurement-gate.ps1`'s,
-  which collects problems and which `check-measurement-privacy.ps1` calls - and four guards keep
-  identical copies of a `Pass`, and three of a `Fail`, for their own verdicts.
-  S6 folded the server's own repetition, the survey's S01 to S14, but for four shapes it left. The
-  two draft results' shared fields (S04, S11) are declared once since question 233 (c), all 27 in
-  `DraftOutcomeBase`, and the tool layer's JSON settings keep each answer's key order
-  (`DraftResultKeyOrder`). The parameter lists the
-  four draft tools each declare (S12) stay as they are, as the survey's target says: the MCP SDK
-  reads each tool's parameters from its own method, so they cannot be one list, and every
-  description two of them share is already a constant - twelve, `ToHint` and `CcHint` among them;
-  the six written out in place are each one tool's own. The corpus tool's thirteen STA operations,
-  which each opened the corpus store and released it the same way (S14), are folded in S5b: one
-  `WithOutlook`, and `WithCorpusStore` on it for the twelve that work in one store. The COM host's
-  two invoke methods, which declared the same six parameters (S13), are one
-  `InvokeAsync`. S10 had gone already with the incident commands (Q170 (a)). The hex stage
-  put the product's writers of bytes as hexadecimal, and its readers of them, into Core's `Hex`, and
-  the nine catch blocks it found writing out the text of the shared `ComObjects.DescribeFailure`
-  call it now. S5a has begun: the live tests' window calls are Core's `NativeWindows` and one
-  `TestWin32`. The survey's T03 is done: its eighteen stand-ins for the COM session are
-  `StandInSession` and `ForwardingSession`; and so is T05's rest, the five suites that spelled out
-  `AliceMailbox`'s profile and the index and thread-member builders they repeated. T15 is done too: the
-  over-long subject's refusal is checked through one `DraftRefusals`, the move/archive suites prove
-  the hub clean through their fixture, and `AuditLogIsolationTests` keeps its own path comparison on
-  purpose - it guards `AuditLog`'s, and a guard that borrowed the code under test would agree with
-  its mistakes. L11 stays as it is: `StressLines.cs` is one source the stress tool compiles and the
-  tests link, so they recompute every line they expect from the code that wrote it without loading
-  the tool's assembly. T06 is done: the setups it counted
-  are shared since T03 and T05 - no run of 15 identical lines is left between two T1 files - and the
-  two thread suites' three pairs of parallel tests assert through `ThreadWalks`, keeping their
-  names. T16 is done: the synthetic guest's values, which the settings template's tests and
-  `Testbed/host/New-LiveTestSettings.ps1`'s self-test each wrote out, are one fixture,
-  `Testbed/live-test-settings.synthetic.json`, held to the template's shape by
-  check-testbed-references check 8. S5a is complete. In parallel: the PowerShell helpers (S7).
-  Of Q171, the updater's signature check is Core's `InstallerSignature`, which the add-in calls and
-  `Tools/Publish-Release.ps1` compiles with Add-Type; the Windows file calls, the survey's X05, are
-  Core's `Win32File`, which `Testbed/host/New-LiveTestSettings.ps1` compiles with Add-Type; the
-  window calls five testbed scripts declared, P10's window half, are Core's `NativeWindows`, which
-  they compile after their own C# and every route to a guest stages beside them
-  (check-pinned-constants #16); and the guest scripts' copies of the test tag, the signature prefix
-  and the account classes are held to the C# by T1 `ScriptConstantCopyTests`. That is all of Q171:
-  P10's token half has no C# twin - nothing in C# reads a process's token - and is the scripts'
-  one `Get-ProcessElevation`, below. `Connect-ExchangeAccount.ps1`'s `AccountType -eq 0`, Outlook's
-  value for an Exchange account, has no C# twin either: nothing in C# reads an account's type.
-  The attach to an Outlook already running is one copy, `Connect-RunningOutlook` in the shared file,
-  which `Measure-FolderIdResolution.ps1`, `Measure-SignatureRoaming.ps1`, `Reset-HubPopulation.ps1`
-  and `Connect-ExchangeAccount.ps1` use, and the processes that open Outlook's Signatures and Add
-  Account dialogs, handed it as text by `Get-RunningOutlookAttachText`. The other attaches stay as
-  they are for now (2026-11-20): through the Running Object Table alone, which misses an Outlook
-  just started until its window has lost the focus, in `Install-OutlookAIAddIn.ps1`,
-  `Measure-ExchangeIndexIds.ps1` and `Measure-OfflineWindow.ps1`'s dialog helper; and through the
-  class factory, which starts an Outlook when none is running, in
-  `Add-IdentityAccount.ps1` (two), `Install-OutlookAIAddIn.ps1`, `Measure-SweepCost.ps1`,
-  `New-PopAccountPrf.ps1`, `OutlookMapiInterop.ps1`'s `Invoke-WithOutlookSession`,
-  `Rename-OutlookStore.ps1` and `Set-OutlookProgrammaticAccess.ps1`. `Restart-Guest.ps1`'s quit script
-  attaches through the table alone by design, so that it never starts the Outlook it is there to quit.
-  The read of another process's token elevation is one copy, `Get-ProcessElevation` in the shared file
-  (the survey's P10, its token half); `Restart-Guest.ps1`'s quit script, which runs on the guest, is
-  handed its text in the preamble it runs after, since P10's window half moved its window calls.
-  The add-in's VSTO trust and payload helpers are one copy in the shared file (the survey's P08). Its
-  last piece, the add-in's registration key, stays a value each of the three scripts writes beside
-  `Installer.iss`'s, and the guest's installer and `Tools/Switch-AddInBuild.ps1` read it out of
-  `Installer.iss` in their self-tests; the survey's X items take values like it.
-  The add-in build's guards and helpers are one copy, `Testbed/host/AddInBuild.ps1`, for the two
-  scripts that may build the add-in (the survey's P07).
+- [ ] **One copy of code, piece A: what the server reads of a mail and a folder tree (Q154).** Pieces A to G are what
+  is left of the refactor of Q154; no file is in two of them. A folder that does not open is left out of
+  `list_folders` and of a search's folders without a word, while the new-mail check and the search check count it; and
+  one failed call gives an empty field in one reader and ends the whole read in another. Wanted: one folder walk that
+  names every folder it could not open, with a bound of each caller's own; one text reader and one property reader
+  that know the failures `ComObjects.IsCallFailure` names, where an Outlook that is gone still comes out as an error;
+  one helper for a count that may fail; one table of store types; and last the calls to piece B's cut and piece C's
+  installer check. The walk and the readers each in a commit of their own.
+  Files: `OutlookComSession.cs`, `OutlookComSession.SearchCheck.cs`, `IOutlookSession.cs`, `DraftBefore.cs`,
+  `SpecialFolders.cs`, `ComErrorTokens.cs`, `MailRecipients.cs`, `MailService.cs`, `MailModels.cs`. After:
+  `stream/s2-search-check`, `stream/s4-search-refusals`, `stream/w-word-message-page`, `stream/e-embedded-objects`,
+  and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
+  does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
+
+- [ ] **One copy of code, piece B: letters and cuts in the text of a mail or a signature (Q154).** `HtmlToText` knows
+  11 names for letters and .NET's decoder, which the rest uses, knows all, so `caf&eacute;`, `&rsquo;` and `&bull;`
+  stay code in what `read` makes of an HTML mail, in signature excerpts and in tables. Eight places can cut an emoji
+  in half (`MailService.cs` has four of them, which piece A takes along), where `SendConfirmation.cs` and
+  `AttachmentFileWriter.cs` never do. A signature that exists only as `.rtf` is read by `SignatureCatalog` and not
+  recognised in a draft by `UnmarkedSignature`. Wanted: .NET's decoder everywhere, with a no-break space made a plain
+  one as now; one cut, in a new `TextCut.cs`; and the `.rtf` recognised.
+  Files: `HtmlToText.cs`, `SignatureRtf.cs`, `SignatureCatalog.cs`, `ClaudeStream.cs`, `RegisterAiDocument.cs`,
+  `DraftReadBack.cs`, `SendConfirmation.cs`, `AttachmentFileWriter.cs`, `UnmarkedSignature.cs`, `SignatureHtml.cs`,
+  `SignatureManager.cs`, `AITaskPane.cs`. After: `stream/w-word-message-page` and `stream/e-embedded-objects`. Held
+  by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
+  letter and per cut.
+
+- [ ] **One copy of code, piece C: one installer check, and one claim across processes (Q154).** The add-in asks
+  whether setup is running by one name and takes "exists, but may not be opened" as no; the server asks that name and
+  its `Global\` form and takes it as yes, which is right. And `stream/registerai-calls` makes one claim that a single
+  process at a time may have, `ProcessClaim.cs`, for its own three users; the lock on starting Outlook and the one on
+  the audit log still make their own. Wanted: `InstallerRunning.cs`, used by the add-in, and by the server in piece A;
+  the two take `ProcessClaim`, and each writes down what it does when a claim cannot be made;
+  `check-pinned-constants.ps1` holds the new class's name to `Installer.iss`.
+  Files: those two new ones, `OutlookStartLock.cs`, `AuditLog.cs`, `ThisAddIn.cs`, `check-pinned-constants.ps1`.
+  After: `stream/registerai-calls`; the check after `stream/v-clean-machine`. Held by: T1 on every user of a claim,
+  the audit stress tool, and on a guest the add-in's first run and an update while Outlook starts.
+
+- [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
+  reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
+  profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.
+  Cached Mode and the signatures take the cloud policy first, then the group policy, then the user's own setting;
+  `HealthReporting.cs` leaves the cloud policy out for Outlook's own search, and OutlookAI Settings names no policy
+  there at all. Wanted: one walk over the profile's sections that is told which profile runs, one order for every
+  setting, one strict reader of text in the registry, and `HealthReporting.cs`'s comment that the add-in writes
+  policies put right. Not checked: whether Outlook reads a cloud policy for that search setting.
+  Files: `AccountOfflinePeriodWriter.cs` (moves into the part of Core the add-in may use), `MailboxOfflinePeriods.cs`,
+  `MailService.SearchCheck.cs`, `HealthReporting.cs`, `ProfileAccountEntries.cs`, `TuningReconciler.cs`,
+  `CachedModeSettings.cs`, `OfficeVersions.cs`, `OutlookProfileRegistry.cs`, `OutlookTuningService.cs`. After:
+  `stream/s2-search-check`, `stream/s4-search-refusals` and `stream/w-word-message-page`. Held by: the T1 tests of
+  those classes, new ones with two profiles and with each policy alone and together, and the search check on the
+  Exchange VM.
+
+- [ ] **One copy of code, piece E: the live test mailer's store guard, and one way into a store (Q154).** (1) First,
+  and in a commit of its own: `SaveOpenDraft`, and `WorkInOpenDraft` of `stream/e-embedded-objects`, save a draft
+  without asking `LiveStoreWriteGuard`, which every other helper asks before it writes. All callers give the test
+  mailbox, so nothing is at risk today. Give both the guard, and let a T1 test ask it of every helper that saves,
+  moves, sends or deletes. (2) The sweep looks in Junk too, once it is known that counting it costs little: a test
+  mail that Outlook files as junk is now found only by the whole-store census. (3) 36 helpers each open Outlook, find
+  the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every marker and
+  tag check stays in its helper.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page` and
+  `stream/e-embedded-objects`; (1) better inside the second before it lands. Held by: T1 `LiveArtifactLedgerTests`,
+  `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the whole live tier on both Outlook guests, ending with
+  no tagged item.
+
+- [ ] **One copy of code, piece F: the test scripts' own versions of shared helpers (Q154).** Three scripts look for a
+  running Outlook in Windows' table alone and miss one that has just started; they take `Connect-RunningOutlook` from
+  `ScriptHelpers.ps1` (`Measure-OfflineWindow.ps1`, which attaches in a second process, takes
+  `Get-RunningOutlookAttachText`). The stand-in for the registry in self-tests stands three times and the reader of a
+  comma list twice, and two self-tests do not use the shared assertions yet.
+  Files, in `Testbed/guest`: `ScriptHelpers.ps1`, `Install-OutlookAIAddIn.ps1`, `Measure-ExchangeIndexIds.ps1`,
+  `Measure-OfflineWindow.ps1`, `New-OutlookProfile.ps1`, `Set-DefaultOutlookProfile.ps1`, `Build-Corpus.ps1`,
+  `Set-OutlookIndexingDisabled.ps1`; in `Testbed/host`: `Invoke-TestsOnBuildVm.ps1`, `New-TestbedClone.ps1`; in
+  `Tools/Checks`: `measurement-gate.ps1`, `check-measurement-privacy.ps1`. After: `stream/faster-runs`, which has two
+  of these files open. Held by: every self-test on the build VM, `check-powershell-51.ps1` check 4, and the add-in's
+  install and verify on a guest.
+
+- [ ] **One copy of code, piece G: self-test helpers out of the scripts that travel alone (Q154).** Six scripts that
+  reach a test machine without the shared file carry about 500 equal lines that only their `-SelfTest` uses, and that
+  runs on the build VM, in a whole checkout. Load `ScriptHelpers.ps1` inside `Invoke-SelfTest`, as
+  `check-personal-data.ps1` does; the guards they use on the test machine stay copied. Read first what
+  `check-testbed-references.ps1` asks of a script that loads the shared file.
+  Files, in `Testbed/guest`: `Install-MailSink.ps1`, `Invoke-BuildVmRun.ps1`, `Set-GuestClockHold.ps1`,
+  `Set-OutlookCrashDumps.ps1`, `Watch-OutlookFirstChance.ps1`, `Start-OutlookUnelevated.ps1`. After: piece F. Held by:
+  the six self-tests on the build VM, `check-powershell-51.ps1` check 4 and `check-testbed-references.ps1`.
+
+- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: `TryDeleteArtifact`
+  (`T2/LivePaneTests`, `T2/LiveSignatureTests`); the search for a seed mail (`T3/MoveArchiveLiveMcpToolTests`,
+  `T3/Phase4LiveMcpToolShapeTests`) and the clean-up loop (`T3/Phase4...` and `T3/Phase5LiveMcpToolShapeTests`); the
+  fake profile registry (`T1/SignatureDefaultTargetTests`, `T1/SignatureTestSupport`); `CodePage` (three signature
+  tests in T1); the readers of `Installer.iss` in the two `T1/InstallerCompromised...` tests, for which
+  `Support/InstallerScript.cs` is there; `WindowOf` in `T2/LiveComposeProbe`, which `NativeWindows` in Core has; and a
+  mouse click (`T2/LivePaneTests`, `TestInput.cs`), for `TestWin32`. After: `stream/w-word-message-page` and
+  `stream/e-embedded-objects`, which have some of these files open. Done when each has one copy and the build VM's
+  suite passes.
 
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the

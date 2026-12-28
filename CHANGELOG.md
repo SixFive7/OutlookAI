@@ -1877,10 +1877,12 @@ published under the MIT License and stay under it.
   Every one of its 67 items was held against the code, the decision log and the open branches. 32 of
   them went: done, overtaken by a decision, or gone with the code they were about, such as the full
   scan of a mailbox. The others say in a few lines what is wanted, why, and how it is known to be
-  done. Measured facts that stood nowhere else moved to the documents they belong to: the runbook,
-  the notes on the COM host, the numbers register, the gap map and `McpServer/README.md`. Ten small
-  choices that were still open in the list were made on the maintainer's behalf; `QUESTIONS.md` has
-  them under 2026-12-28.
+  done. What is left of the shared-code refactor (Q154) stands as seven pieces, each with its own
+  files and what it waits for, and the copies kept on purpose stand with their reasons in
+  `McpServer/README.md`. Measured facts that stood nowhere else moved to the documents they belong
+  to: the runbook, the notes on the COM host, the numbers register, the gap map and
+  `McpServer/README.md`. Ten small choices that were still open in the list were made on the
+  maintainer's behalf; `QUESTIONS.md` has them under 2026-12-28.
 
 - 🔧 **A test run that passed removes its own build copies, 1.1 GB for a live run, and keeps its results.**
   On 2026-12-25 the maintainer's disk had 15 GB left, and 110 GB of what filled it was what the two

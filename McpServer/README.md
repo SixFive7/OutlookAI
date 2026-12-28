@@ -294,6 +294,25 @@ Absent means this server is **not stating** an outcome, which is deliberately no
 
 Two consequences worth knowing. `ComSessionOperations` fails closed, so a contract method added without a classification produces an over-cautious `unknown` rather than a false `unchanged` - and T1 `SessionRetryClassificationTests` fails the build until it is classified. And T1 `AtomicityClaimsTests` asserts on `advice` as well as `message`: the defect that made this necessary was a correct message travelling beside an advice string that said the opposite, in one payload, with a test watching only the message.
 
+## What stays written twice, and why
+
+The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at in the refactor of November and December 2026 and stay:
+
+- **The draft tools' parameter lists** (`Tools/OutlookTools.cs`). The MCP SDK reads each tool's parameters from its own method, so they cannot be one list. Every description two tools share is a constant.
+- **`StressLines.cs` and `SearchCrawlScope.cs`** are one file each, compiled into a second project by a link in the `.csproj`. The guest also compiles `SearchCrawlScope.cs` itself, with `Add-Type`.
+- **Facts repeated in Pascal, Markdown, MSBuild and the guest installer** (Q171 (a)). Those languages cannot read a C# constant. `Tools/Checks/check-pinned-constants.ps1` fails when a copy differs, and so does the guest installer's own check of the text it looks for.
+- **The COM host's list of exception types** (`ComHostErrorMapper`), held to the server's by the same script, check 10.
+- **Starting a program in `ClaudeProcess` and in `RegisterAi`**: about 30 similar lines. They end the program differently on purpose, and each is a checked wrapper of its own for the build's rule on risky calls.
+- **The guards that a script which travels alone uses on a test machine** (`# travels-alone:`). `Tools/Checks/check-powershell-51.ps1`, check 4, holds the copies equal.
+- **The `Pass` and `Fail` of the guards in `Tools/Checks`**: a guard's own output, a few lines each.
+- **Script functions with the same name and a different job**: `Invoke-Execute`, `Invoke-Verify`, `Show-Plan`, `Invoke-SelfTest`, `Resolve-Dotnet` (one says where it looked, one throws), `Show-Tail` (each its own log), `Invoke-Git` (one feeds text in, one throws).
+- **`New-Object -ComObject Outlook.Application` in the scripts that start an Outlook on purpose**: a call of one line. `Restart-Guest.ps1` looks for a running Outlook without starting one, so that it never starts the Outlook it is to quit.
+- **Short registry reads and writes in the add-in** (`ClaudeServices`, `McpRegistrationService`, `PromptStore`, `OutlookTuningService`). What a refused read or write means differs for each caller.
+- **Event handlers of 4 to 7 lines** in the add-in's pane, settings window and tab control.
+- **`RunSta` in the live tests' mailer and in the corpus tool.** The mailer has one time limit per call; the corpus tool runs for hours and is watched for silence instead (`ComStaRunner`).
+- **What counts as a mail folder**: Outlook's own type nearly everywhere, the folder's class in the search check, because the class comes with the count.
+- **Test stand-ins with a rule of their own**: `ComposeOnReopenedDraftTests` and `ReadOnlyFolderLookupTests` cut a member out of source text by their own rule, `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
+
 ## Load-bearing facts (learned in Phases 1–6; the code comments reference these)
 
 1. **Decoded 24-byte index EntryIDs are NOT openable on cached-Exchange stores** — `GetItemFromID` returns 0x80040107 for every store of this shape. The index URL's value is the store UID + folder segments + timestamp; `HitLocator` maps a hit to the real (~70-byte) EntryID by walking to the folder and probing via `Folder.GetTable` with a DASL subject + received-time window (5 s tolerance for mail, 120 s for attachment rows), tiering down to `Items.Restrict`. Located EntryIDs are cached per process; reads average well under 100 ms. **Two folders of one name** can share a path (the Exchange guest's two top-level `Conversation Action Settings`), and the index keeps one path for both: when the folder `Folders[name]` gives does not hold the item, every other folder at the path is probed too, read by each child's own name (`Com/FolderPathCandidates.cs`, decided 2026-11-18). **An item without a ReceivedTime** - an appointment, a task - is matched on its CreationTime, which the index files as its `System.Message.DateReceived` (Q98 (f); the Exchange guest's holiday appointments, 2026-11-18), and of several items within the tolerance the NEAREST in time wins (`Com/ClosestByTime.cs`): items of one subject made in one batch sit tenths of a second apart.
