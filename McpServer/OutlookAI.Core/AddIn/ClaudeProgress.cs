@@ -78,6 +78,9 @@ namespace OutlookAI.Core.AddIn
             return "Claude Code gave no sign of life for " + Limit(limit) + ", so OutlookAI stopped it. Your draft stays as you have it. Please try again.";
         }
 
+        /// <summary>What the person reads while the answer waits for a window that Outlook has open over the mail.</summary>
+        public const string WaitsForOutlook = "Claude's answer is ready. It goes in once you have closed the window that Outlook has open over this email.";
+
         /// <summary>What the person reads after pressing Stop.</summary>
         public const string Stopped = "Stopped. Your draft stays as you have it.";
 

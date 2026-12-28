@@ -731,41 +731,47 @@ namespace OutlookAI.TaskPane
                 run: async doc =>
                 {
                     string recipientsText = GetRecipientSummary();
-
-                    SignatureInfo chosen;
-                    if (signatures.Count == 1)
+                    return await RunRequestAsync(async (stop, progress) =>
                     {
                         // One signature installed: the choice is trivial - no AI call.
-                        chosen = signatures[0];
-                    }
-                    else
-                    {
-                        ShowStatus("Selecting the best signature...", false);
-                        string answer = await RunRequestAsync((stop, progress) => ClaudeService.SelectSignatureAsync(
-                            signatures, draftText, threadText, recipientsText, stop, progress));
-                        chosen = SignatureAutoChoice.FindNamed(signatures, answer);
-                        if (chosen == null)
+                        SignatureInfo chosen = signatures[0];
+                        if (signatures.Count > 1)
                         {
-                            string shown = answer ?? "";
-                            shown = Excerpt(shown, AnswerExcerptChars);
-                            InvokeOnUI(() => ShowStatus("AI answered \"" + shown + "\", which matches no installed signature.", true));
-                            return false;
+                            ShowStatus("Selecting the best signature...", false);
+                            string answer = await ClaudeService.SelectSignatureAsync(
+                                signatures, draftText, threadText, recipientsText, stop, progress);
+                            chosen = SignatureAutoChoice.FindNamed(signatures, answer);
+                            if (chosen == null)
+                            {
+                                string shown = Excerpt(answer ?? "", AnswerExcerptChars);
+                                InvokeOnUI(() =>
+                                {
+                                    _requestTimer.Stop();
+                                    ShowStatus("AI answered \"" + shown + "\", which matches no installed signature.", true);
+                                });
+                                return false;
+                            }
                         }
-                    }
 
-                    bool applied = false;
-                    InvokeOnUI(() =>
-                    {
-                        if (_disposed || !ApplySignatureToDocument(doc, chosen.PreferredFilePath))
-                            return;
+                        bool applied = false;
+                        await WhenOutlookIsFree.RunAsync(
+                            InvokeOnUI, MailIsFree, SayTheAnswerWaits,
+                            () =>
+                            {
+                                // From here the status line says how it ended.
+                                _requestTimer.Stop();
+                                if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                                    return;
 
-                        // Asked for by the user, but chosen by the AI: a later automatic choice
-                        // may still change it, as it may change the one Outlook put in.
-                        RememberSignature(doc, chosen.Name);
-                        ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
-                        applied = true;
+                                // Asked for by the user, but chosen by the AI: a later automatic choice
+                                // may still change it, as it may change the one Outlook put in.
+                                RememberSignature(doc, chosen.Name);
+                                ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
+                                applied = true;
+                            },
+                            stop);
+                        return applied;
                     });
-                    return applied;
                 });
         }
 
@@ -897,44 +903,23 @@ namespace OutlookAI.TaskPane
                     ThisAddIn.ReleaseCom(doc);
                 }
 
-                SignatureInfo chosen;
-                if (candidates.Count == 1)
+                // One signature to add to a draft that has none needs no choice, but it is put in like a chosen one, under
+                // Stop: a reply that goes away takes what is on its way to it along.
+                string recipientsText = GetRecipientSummary();
+                await RunRequestAsync(async (stop, progress) =>
                 {
-                    // One signature to add to a draft that has none: the choice needs no request.
-                    chosen = candidates[0];
-                }
-                else
-                {
-                    string recipientsText = GetRecipientSummary();
-                    string answer = await RunRequestAsync((stop, progress) => ClaudeService.SelectSignatureAsync(
-                        candidates, draftText, threadText, recipientsText, stop, progress), showsProgress: false);
-                    chosen = SignatureAutoChoice.FindNamed(candidates, answer);
-                    DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
-                }
-
-                if (chosen == null || _disposed || IsDisposed)
-                    return;
-
-                doc = GetWordDocument();
-                if (doc == null)
-                    return;
-                try
-                {
-                    // A person may have changed the signature while the AI chose: theirs stays. And a signature
-                    // that is the AI's choice already is not put in over itself.
-                    string region = ComposeDocument.ReadSignatureText(doc);
-                    if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
-                        return;
-                    if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                    SignatureInfo chosen = candidates[0];
+                    if (candidates.Count > 1)
                     {
-                        RememberSignature(doc, chosen.Name);
-                        ShowStatus("The AI chose the signature \"" + chosen.Name + "\".", false);
+                        string answer = await ClaudeService.SelectSignatureAsync(
+                            candidates, draftText, threadText, recipientsText, stop, progress);
+                        chosen = SignatureAutoChoice.FindNamed(candidates, answer);
+                        DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                     }
-                }
-                finally
-                {
-                    ThisAddIn.ReleaseCom(doc);
-                }
+
+                    return chosen != null && await WhenOutlookIsFree.RunAsync(
+                        InvokeOnUI, MailIsFree, SayTheAnswerWaits, () => PutAutomaticSignature(chosen, before, candidates), stop);
+                }, showsProgress: false);
             }
             catch (OperationCanceledException)
             {
@@ -948,6 +933,32 @@ namespace OutlookAI.TaskPane
             finally
             {
                 _autoSignatureBusy = false;
+            }
+        }
+
+        /// <summary>
+        /// Puts the automatic choice in. A person may have changed the signature while the AI chose: theirs stays. And a
+        /// signature that is the AI's choice already is not put in over itself.
+        /// </summary>
+        private void PutAutomaticSignature(SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates)
+        {
+            object doc = GetWordDocument();
+            if (doc == null)
+                return;
+            try
+            {
+                string region = ComposeDocument.ReadSignatureText(doc);
+                if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
+                    return;
+                if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                {
+                    RememberSignature(doc, chosen.Name);
+                    ShowStatus("The AI chose the signature \"" + chosen.Name + "\".", false);
+                }
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(doc);
             }
         }
 
@@ -1083,6 +1094,8 @@ namespace OutlookAI.TaskPane
                     first,
                     ask: round => AskForDraftAsync(actionLabel, round, stop, progress),
                     onOutlooksThread: InvokeOnUI,
+                    isFree: MailIsFree,
+                    waits: SayTheAnswerWaits,
                     read: () => ReadDraftVersion(doc, selectedText),
                     put: (round, answer) => PutAnswerIntoDraft(doc, new EditTurn
                     {
@@ -1117,6 +1130,7 @@ namespace OutlookAI.TaskPane
             _incorporating = round.PreviousAnswer != null;
             _requestDetail = null;
             ShowProgress();
+            _requestTimer.Start();
             DebugLog("Sending to Claude", extra:
                 $"draftText ({round.Draft.Text.Length} chars), sigText ({round.Draft.Signature.Length} chars), "
                 + $"threadText ({round.Draft.Thread.Length} chars), {round.Changes.Count} change(s) since the last call");
@@ -1125,6 +1139,22 @@ namespace OutlookAI.TaskPane
 
             DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
             return result;
+        }
+
+        /// <summary>
+        /// Whether Outlook has no window open over this mail: a question before it sends it, a file to choose, the
+        /// spelling. Such a window switches the mail's own off, and nothing is put in the mail until it is on again.
+        /// </summary>
+        private bool MailIsFree()
+        {
+            IntPtr window = NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+            return window == IntPtr.Zero || NativeWindows.IsWindowEnabled(window);
+        }
+
+        private void SayTheAnswerWaits()
+        {
+            _requestTimer.Stop();
+            ShowStatus(ClaudeProgressText.WaitsForOutlook, false);
         }
 
         /// <summary>

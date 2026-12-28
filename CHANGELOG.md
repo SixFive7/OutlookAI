@@ -3232,6 +3232,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **No answer goes into a mail while Outlook asks you something about that mail.**
+  When you press Send while Claude still works, and Outlook asks whether the mail may go without a
+  subject, the answer could go into the mail under that question. Your "Send anyway" would then have
+  sent a text you never read. v3.1.0.325 has the same fault, but there a request ends after 2 minutes;
+  now it may take as long as Claude needs. The answer waits until Outlook's window over the mail is
+  closed, and the pane says that it is ready and waits. What you typed meanwhile counts, as always, and
+  a mail that is sent takes nothing more. The AI's choice of a signature waits in the same way. Found by
+  reading the code; not seen in Outlook, nor whether Outlook takes a change to a mail at that moment.
+
 - 🐛 **An AI edit in a reply to a plain-text mail keeps the quoted mail.**
   Outlook marks where the quoted mail begins, and the AI pane writes above that mark. In a reply to or
   a forward of a plain-text mail Outlook puts no such mark. So when there was no signature between

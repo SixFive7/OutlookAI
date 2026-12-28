@@ -53,7 +53,7 @@ public sealed class ClaudeServiceProcessTests
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", panePath));
         Assert.Contains("first = DraftRound.First(draft, startsOver: freshDraft);", action, StringComparison.Ordinal);
-        Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,", action);
+        Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
         string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", panePath));
         Assert.Contains("ClaudeService.ProcessEmailAsync(actionLabel, _editHistory, round, stop, progress)", ask, StringComparison.Ordinal);
     }
