@@ -59,7 +59,15 @@ public sealed class LivePaneTests
     [Trait("Requires", "AddInRegistry")]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
-    public void ThePaneRewritesTheDraftInParagraphs_ThenItsAIChoosesTheSignature_WithThePictureEmbedded()
+    public void ThePaneRewritesTheDraftInParagraphs_ThenItsAIChoosesTheSignature_WithThePictureEmbedded() =>
+        OnTheTestedAddIn(() =>
+        {
+            DriveThePane();
+            DriveThePaneOnADraftWithoutASignature();
+            DriveThePaneOnADraftWithTheDefaultIn();
+        });
+
+    private void OnTheTestedAddIn(Action drive)
     {
         // A test machine's checkpoint holds the add-in of the day it was made; only a run that installed the tested
         // commit's (Invoke-LiveTierOnGuest.ps1 -WithAddIn) has the pane this test means to drive, and that run marks it.
@@ -74,14 +82,23 @@ public sealed class LivePaneTests
         foreach (string commit in testedAddIn)
         {
             _output.WriteLine("the add-in under test: " + commit);
-            DriveThePane();
-            DriveThePaneOnADraftWithoutASignature();
-            DriveThePaneOnADraftWithTheDefaultIn();
+            drive();
         }
     }
 
     /// <summary>The file a run with -WithAddIn writes into the suite's source folder once the tested add-in is ready.</summary>
     internal const string TestedAddInMark = ".tested-addin";
+
+    /// <summary>
+    /// "Edit selection only" writes the answer over the selected words and nothing else, the signature included. And an
+    /// edit of the draft whose answer takes a table out does that, the pane says so, and one undo brings the draft back.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void EditSelectionOnly_ChangesTheSelectionAlone_AndATableTheAITakesOutIsNamedAndComesBack() =>
+        OnTheTestedAddIn(DriveThePaneOnASelection);
 
     private void DriveThePane()
     {
@@ -256,6 +273,89 @@ public sealed class LivePaneTests
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    private void DriveThePaneOnASelection()
+    {
+        using TestSignature signature = TestSignature.Create(Marker, "S");
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: signature.Name, bodyAnswer: "2 and a half");
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-selection"),
+            body: null, display: true, signature: signature.Name,
+            bodyHtml: "<p>Line one</p><table border=\"1\"><tr><td>Item</td><td>Cost</td></tr></table><p>Line two of it</p>");
+        try
+        {
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window with its signature",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(signature.BodyMarker, StringComparison.Ordinal));
+            IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(opened.Window, "WindowsForms10.EDIT", null));
+            IntPtr selection = WaitForWindow("the pane's Edit selection only button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit selection only"));
+            IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
+            string before = string.Empty;
+            InTheDraft(draft, document =>
+            {
+                before = OpenDraftDocument.Whole(document);
+                (int start, int end) = OpenDraftDocument.Find(document, "two");
+                OpenDraftDocument.Select(document, start, end);
+            });
+            _output.WriteLine("before:    " + before);
+
+            PaneControls.SetText(prompt, "Say how many. " + Marker);
+            PaneControls.Click(selection);
+            WaitForThePanesWord(opened.Window, standIn, "Done!");
+            string after = string.Empty;
+            InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
+            _output.WriteLine("selection: " + after);
+            Assert.Equal(TextIn(before).Replace("Line two of it", "Line 2 and a half of it", StringComparison.Ordinal), TextIn(after));
+
+            // One request and no more: the signature is not part of what was selected.
+            Thread.Sleep(3000);
+            string asked = Assert.Single(standIn.Prompts());
+            Assert.Contains("The user selected this part of the draft.", asked, StringComparison.Ordinal);
+            Assert.Contains("[[table:1 holding: Item | Cost]]", asked, StringComparison.Ordinal);
+            Assert.Contains("[[remove picture:1]]", asked, StringComparison.Ordinal);
+            InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
+            InTheDraft(draft, document => Assert.Equal(before, OpenDraftDocument.Whole(document)));
+
+            standIn.AnswerBodiesWith("All of it\n[[remove table:1]]");
+            PaneControls.Click(edit);
+            WaitForThePanesWord(opened.Window, standIn, "Done. The AI took 1 table out of your draft; Ctrl+Z brings it back.");
+            InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
+            _output.WriteLine("table out: " + after);
+            Assert.Contains("tables 0 ", after, StringComparison.Ordinal);
+            Assert.Contains("text \"All of it\\x0D", after, StringComparison.Ordinal);
+            InTheDraft(draft, document => Assert.True((bool)((dynamic)document).Undo(1)));
+            InTheDraft(draft, document => Assert.Equal(before, OpenDraftDocument.Whole(document)));
+        }
+        finally
+        {
+            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
+            TryDeleteArtifact(draft.EntryId);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            PaneControls.ParkPointer();
+            _output.WriteLine(UserVisibleWindows.List(
+                "after the pane test on a selection", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
+    private void InTheDraft(DraftOutcome draft, Action<object> work) =>
+        Assert.True(LiveOutlookTestMailer.WorkInOpenDraft(Hub, draft.EntryId, Marker, work), "the draft's window must be open");
+
+    /// <summary>The whole text out of <see cref="OpenDraftDocument.Whole"/>, without the position the draft ends at.</summary>
+    private static string TextIn(string whole) => whole[whole.IndexOf(" signature ", StringComparison.Ordinal)..];
+
+    /// <summary>Waits until every request is answered and the pane says <paramref name="word"/>.</summary>
+    private void WaitForThePanesWord(IntPtr window, ClaudeCliStandIn standIn, string word)
+    {
+        string status = WaitFor<string>(
+            "the pane's word \"" + word + "\"", () => PaneControls.ReadStatus(window),
+            s => s.Contains(word, StringComparison.Ordinal) && standIn.RunningCount() == 0);
+        _output.WriteLine("pane status: \"" + status + "\"");
     }
 
     /// <summary>

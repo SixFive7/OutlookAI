@@ -3173,6 +3173,15 @@ published under the MIT License and stay under it.
   lists and links are still lost. The live tests `LiveDraftObjectProbeTests` and `LiveDraftEditTests`
   hold all of this to Outlook's own compose window.
 
+- 🐛 **"Edit selection only" changes the text you selected and nothing else in the draft.**
+  It asked the AI for the whole draft with only that part changed, and then wrote the answer over
+  the whole draft, so any word the AI changed elsewhere changed with it, and formatting was lost
+  from top to bottom. Now the AI is asked for the new text of that part, and only that goes in, in
+  its place, also when you typed above it in the meantime. The signature is left alone too: the AI
+  used to choose one again after every edit. A selection in one table cell works, and so does one
+  that holds a whole table or a picture, which stays. A selection across cells, in the signature or
+  in the quoted mail is refused, and the pane says what to select instead.
+
 - 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
   An edit in the pane was a row of small steps to Outlook: 11 on the test machine, for a draft with
   a picture and a table. Now it is one, and its undo brings back the text, the pictures, the tables

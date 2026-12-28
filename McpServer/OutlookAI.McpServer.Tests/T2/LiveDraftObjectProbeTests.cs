@@ -53,19 +53,19 @@ public sealed class LiveDraftObjectProbeTests
             Step(draft, "as made", document => Describe(document, "a table from HTML"));
             Step(draft, "a picture", document =>
             {
-                Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at));
+                OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddPicture(picture, false, true, at));
                 Describe(document, "a picture before line two");
             });
-            Step(draft, "one undo after the product's write", document => MeasureUndo(document, record: false));
-            Step(draft, "one undo after the product's write in an undo record", document => MeasureUndo(document, record: true));
+            Step(draft, "one undo after the product's write", MeasureUndo);
             Step(draft, "one undo after the whole region is overwritten", MeasureUndoOfAnOverwrite);
             Step(draft, "a move without the clipboard", MeasureMove);
             Step(draft, "an Office object", document => AddOfficeObject(document));
             Step(draft, "a chart", document =>
             {
-                Insert(document, 1, "inline", (shapes, at) => shapes.AddChart2(201, 51, at));
+                OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) => shapes.AddChart2(201, 51, at));
                 Describe(document, "a chart before line one");
             });
+            Step(draft, "one undo after the product's write, an Office object and a chart in the draft", MeasureUndo);
             Step(draft, "the product's write around all of them", document =>
             {
                 Write(document, "New first line\n[[picture:1]]\nNew last line");
@@ -73,11 +73,16 @@ public sealed class LiveDraftObjectProbeTests
             });
             Step(draft, "a floating drawing", document =>
             {
-                Insert(document, 1, "floating", (shapes, at) => shapes.AddPicture(picture, false, true, 10, 10, 20, 20, at));
+                OpenDraftDocument.Insert(document, 1, "floating", (shapes, at) => shapes.AddPicture(picture, false, true, 10, 10, 20, 20, at));
                 Describe(document, "a floating picture at line one");
                 Write(document, "Refused?");
-                Say("undo of the floating picture: " + Try(() => (bool)((dynamic)document).Undo(1)));
+                Say("undo of the floating picture: " + OpenDraftDocument.Try(() => (bool)((dynamic)document).Undo(1)));
                 Describe(document, "after that undo");
+                Say("the floating picture deleted: " + OpenDraftDocument.Try(() =>
+                {
+                    OpenDraftDocument.DeleteFloating(document);
+                    return "yes";
+                }));
             });
 
             Assert.True(
@@ -88,7 +93,8 @@ public sealed class LiveDraftObjectProbeTests
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             UpdateDraftOutcome updated = Service.UpdateDraft(draft.EntryId, body: "Revised by update_draft " + Marker, display: false);
             Say($"update_draft: {updated.Status}, changed {string.Join("+", updated.Changed ?? Array.Empty<string>())}, "
-                + $"images dropped {updated.InlineImagesDropped?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
+                + $"images dropped {updated.InlineImagesDropped?.ToString(CultureInfo.InvariantCulture) ?? "none"}, "
+                + $"kept {string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>())}");
             SayHtml("the mail update_draft revised", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, updated.EntryId));
         }
         finally
@@ -120,41 +126,17 @@ public sealed class LiveDraftObjectProbeTests
         Assert.True(open, "no open window shows the draft at the step \"" + name + "\"");
     }
 
-    private void MeasureUndo(object document, bool record)
+    private void MeasureUndo(object document)
     {
-        string before = Look(document);
-        object? application = null;
-        object? undo = null;
-        try
-        {
-            if (record)
-            {
-                application = ((dynamic)document).Application;
-                undo = ((dynamic)application!).UndoRecord;
-                ((dynamic)undo!).StartCustomRecord("OutlookAI probe");
-                Say("recording: " + (bool)((dynamic)undo).IsRecordingCustomRecord);
-            }
-
-            Write(document, "New one\n[[picture:1]]\nNew two");
-            if (record)
-            {
-                ((dynamic)undo!).EndCustomRecord();
-                Say("still recording: " + (bool)((dynamic)undo).IsRecordingCustomRecord);
-            }
-        }
-        finally
-        {
-            ComObjects.Release(undo);
-            ComObjects.Release(application);
-        }
-
+        string before = OpenDraftDocument.Look(document);
+        Write(document, "New one\n[[picture:1]]\nNew two");
         Describe(document, "written");
         UndoUntil(document, before);
     }
 
     private void MeasureUndoOfAnOverwrite(object document)
     {
-        string before = Look(document);
+        string before = OpenDraftDocument.Look(document);
         object? range = null;
         try
         {
@@ -173,10 +155,20 @@ public sealed class LiveDraftObjectProbeTests
     /// <summary>How many single undo steps bring back the text and the objects, up to 40.</summary>
     private void UndoUntil(object document, string before)
     {
+        // Right after an Office object or a chart went in, Word answers "nothing to undo" for a while.
+        System.Diagnostics.Stopwatch since = System.Diagnostics.Stopwatch.StartNew();
+        bool ready = (bool)((dynamic)document).Undo(1);
+        while (!ready && since.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            Thread.Sleep(1000);
+            ready = (bool)((dynamic)document).Undo(1);
+        }
+
+        Say($"the first undo that did something came {since.Elapsed.TotalSeconds:F1} s after the write: {ready}");
         for (int steps = 1; steps <= 40; steps++)
         {
-            bool undone = (bool)((dynamic)document).Undo(1);
-            string now = Look(document);
+            bool undone = steps == 1 ? ready : (bool)((dynamic)document).Undo(1);
+            string now = OpenDraftDocument.Look(document);
             if (steps == 1)
             {
                 Say("after one undo: " + (now == before ? "everything is back" : "not everything is back: " + now));
@@ -200,9 +192,9 @@ public sealed class LiveDraftObjectProbeTests
 
     private void MeasureMove(object document)
     {
-        string before = Look(document);
+        string before = OpenDraftDocument.Look(document);
         uint clipboard = GetClipboardSequenceNumber();
-        Insert(document, 1, "inline", (shapes, at) =>
+        OpenDraftDocument.Insert(document, 1, "inline", (shapes, at) =>
         {
             object? shape = null;
             object? source = null;
@@ -235,7 +227,7 @@ public sealed class LiveDraftObjectProbeTests
             string? failure = null;
             try
             {
-                Insert(document, 2, "inline", (shapes, at) => shapes.AddOLEObject(
+                OpenDraftDocument.Insert(document, 2, "inline", (shapes, at) => shapes.AddOLEObject(
                     type, Type.Missing, false, false, Type.Missing, Type.Missing, Type.Missing, at));
             }
             catch (Exception ex) when (ex is COMException or RuntimeBinderException)
@@ -263,66 +255,10 @@ public sealed class LiveDraftObjectProbeTests
             + $"out of order {report.OutOfOrder.Count}, unknown tokens {report.UnknownTokens.Count}");
     }
 
-    /// <summary>
-    /// Runs <paramref name="insert"/> with the document's inline or floating shapes and a collapsed range at the start of
-    /// paragraph <paramref name="paragraph"/>.
-    /// </summary>
-    private static void Insert(object document, int paragraph, string kind, Func<dynamic, object, object?> insert)
-    {
-        object? shapes = null;
-        object? paragraphs = null;
-        object? one = null;
-        object? range = null;
-        object? at = null;
-        object? inserted = null;
-        try
-        {
-            paragraphs = ((dynamic)document).Paragraphs;
-            one = ((dynamic)paragraphs!).Item(paragraph);
-            range = ((dynamic)one!).Range;
-            int start = (int)((dynamic)range!).Start;
-            at = ((dynamic)document).Range(start, start);
-            shapes = kind == "floating" ? ((dynamic)document).Shapes : ((dynamic)document).InlineShapes;
-            inserted = insert(shapes!, at!);
-        }
-        finally
-        {
-            ComObjects.Release(inserted);
-            ComObjects.Release(shapes);
-            ComObjects.Release(at);
-            ComObjects.Release(range);
-            ComObjects.Release(one);
-            ComObjects.Release(paragraphs);
-        }
-    }
-
-    /// <summary>The draft region as one line: its text and the count of what stands in it.</summary>
-    private static string Look(object document)
-    {
-        int end = ComposeDocument.FindDraftEnd(document);
-        object? region = null;
-        object? shapes = null;
-        object? tables = null;
-        try
-        {
-            region = ((dynamic)document).Range(0, end);
-            shapes = ((dynamic)region!).InlineShapes;
-            tables = ((dynamic)region).Tables;
-            return $"[0,{end}) shapes {(int)((dynamic)shapes!).Count} tables {(int)((dynamic)tables!).Count} text \""
-                + Escaped((string?)((dynamic)region).Text ?? string.Empty) + "\"";
-        }
-        finally
-        {
-            ComObjects.Release(tables);
-            ComObjects.Release(shapes);
-            ComObjects.Release(region);
-        }
-    }
-
     private void Describe(object document, string what)
     {
-        Say(what + ": " + Look(document));
-        Say("   the product reads: \"" + Escaped(Try(() => ComposeDocument.ReadDraftText(document))) + "\"");
+        Say(what + ": " + OpenDraftDocument.Look(document));
+        Say("   the product reads: \"" + OpenDraftDocument.Escaped(OpenDraftDocument.Try(() => ComposeDocument.ReadDraftText(document))) + "\"");
         object? shapes = null;
         object? fields = null;
         object? floating = null;
@@ -360,7 +296,10 @@ public sealed class LiveDraftObjectProbeTests
         }
     }
 
-    private void SayHtml(string what, string html)
+    private void SayHtml(string what, string html) => Say(what + ": " + CountHtml(html));
+
+    /// <summary>What a mail's HTML holds of the things these tests put in a draft, as one line.</summary>
+    internal static string CountHtml(string html)
     {
         int Count(string sought)
         {
@@ -374,32 +313,9 @@ public sealed class LiveDraftObjectProbeTests
             return count;
         }
 
-        Say($"{what}: {html.Length} characters, <img {Count("<img")}, cid: {Count("src=\"cid:")}, <table {Count("<table")}, "
+        return $"{html.Length} characters, <img {Count("<img")}, cid: {Count("src=\"cid:")}, <table {Count("<table")}, "
             + $"<o:OLEObject {Count("<o:OLEObject")}, <v:shape {Count("<v:shape ")}, <v:rect {Count("<v:rect")}, "
-            + $"Rent {Count("Rent")}, New first line {Count("New first line")}, Revised {Count("Revised by update_draft")}");
-    }
-
-    private static string Try<T>(Func<T> read)
-    {
-        try
-        {
-            return Convert.ToString(read(), CultureInfo.InvariantCulture) ?? string.Empty;
-        }
-        catch (Exception ex) when (ex is COMException or RuntimeBinderException)
-        {
-            return "(refused: 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + ex.Message.Trim() + ")";
-        }
-    }
-
-    private static string Escaped(string text)
-    {
-        StringBuilder shown = new StringBuilder(text.Length);
-        foreach (char c in text)
-        {
-            _ = c < ' ' ? shown.Append("\\x").Append(((int)c).ToString("X2", CultureInfo.InvariantCulture)) : shown.Append(c);
-        }
-
-        return shown.ToString();
+            + $"Rent {Count("Rent")}, New first line {Count("New first line")}, Revised {Count("Revised by update_draft")}";
     }
 
     private void Say(string line) => _output.WriteLine("PROBE " + line);

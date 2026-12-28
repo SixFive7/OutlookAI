@@ -1,0 +1,149 @@
+using OutlookAI.Core.AddIn;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// "Edit selection only" (<see cref="DraftSelection"/>, on a <see cref="FakeWordDocument"/>): the answer takes the place of
+/// what is selected, nothing beside it changes, and what cannot be replaced by itself is refused with what to do instead.
+/// </summary>
+public sealed class DraftSelectionTests
+{
+    // "Dear all,|" 0-9, "Hello there|" 10-21, the picture and its mark 22-23, the table 24-34, "Bye|" 35-38, the signature.
+    private const string Drafted = "Dear all,|Hello there|{P}|{T ab;c/d;e}|Bye|";
+
+    private static FakeWordDocument Draft() => FakeWordDocument.Draft(Drafted, "Name|Firm|", "From: x|");
+
+    private static string Shown(FakeWordDocument document) => document.Content.Text.Replace('\r', '|').Replace("|\a", ";", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(16, 21, "there", " you ", "Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(15, 22, "there", "you", "Dear all,|Hello you|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(0, 22, "Dear all,\rHello there", "Hi\n", "Hi|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(10, 23, "Hello there\r[[picture:1]]", "A\nB\n[[picture:1]] C", "Dear all,|A|B|/ C|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(10, 23, "Hello there\r[[picture:1]]", "No marker", "Dear all,|No marker|/|ab;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(24, 26, "ab", "X\nY", "Dear all,|Hello there|/|X|Y;c;;d;e;;Bye|Name|Firm|From: x||")]
+    [InlineData(22, 38, "[[picture:1]]\r[[table:2 holding: ab | c / d | e]]\rBye", "[[picture:1]]\n[[table:2]]\nSee you",
+        "Dear all,|Hello there|/|ab;c;;d;e;;See you|Name|Firm|From: x||")]
+    public void TheAnswer_TakesThePlaceOfTheSelection_AndNothingElseChanges(int start, int end, string selected, string answer, string expected)
+    {
+        FakeWordDocument document = Draft();
+        string before = document.Everything;
+        document.Select(start, end);
+
+        using DraftSelection selection = DraftSelection.Take(document, out string? refusal)!;
+
+        Assert.Null(refusal);
+        Assert.Equal(selected, selection.Text);
+        (bool written, string? error) = selection.Replace(document, answer, DraftWriteOptions.KeepEverything, out DraftWriteReport report);
+        Assert.True(written, error);
+        Assert.Equal(expected, Shown(document));
+        Assert.Equal(answer.Contains("[[table", StringComparison.Ordinal) ? 2 : selected.Contains("[[picture", StringComparison.Ordinal) ? 1 : 0, report.Kept.Count);
+        Assert.Equal(1, document.UndoSteps);
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void EverythingSelected_IsTheDraftsPart_AndATableAtItsEndKeepsTheTextBelowApart()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(0, document.Content.End);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.EndsWith("\rBye", selection.Text, StringComparison.Ordinal);
+            Assert.True(selection.Replace(document, "Up\n[[picture:1]]\n[[table:2]]\nDown", DraftWriteOptions.KeepEverything, out _).Written);
+            Assert.Equal("Up|/|ab;c;;d;e;;Down|Name|Firm|From: x||", Shown(document));
+        }
+
+        // From the greeting to the end of the table: "Bye" stays a paragraph of its own below what comes in.
+        document = Draft();
+        document.Select(0, 35);
+        using (DraftSelection selection = DraftSelection.Take(document, out _)!)
+        {
+            Assert.True(selection.Replace(document, "Up\n[[picture:1]]\n[[table:2]]\nDown", DraftWriteOptions.KeepEverything, out _).Written);
+            Assert.Equal("Up|/|ab;c;;d;e;;Down|Bye|Name|Firm|From: x||", Shown(document));
+        }
+    }
+
+    [Theory]
+    [InlineData(12, 12, 1, 1, DraftSelection.NothingSelected)]
+    [InlineData(21, 22, 2, 1, DraftSelection.NothingSelected)]
+    [InlineData(22, 23, 7, 1, DraftSelection.NothingSelected)]
+    [InlineData(39, 43, 2, 1, DraftSelection.OutsideTheDraft)]
+    [InlineData(0, 4, 2, 5, DraftSelection.OutsideTheDraft)]
+    [InlineData(24, 28, 2, 1, DraftSelection.AcrossCells)]
+    [InlineData(24, 28, 4, 1, DraftSelection.AcrossCells)]
+    [InlineData(10, 28, 2, 1, DraftSelection.AcrossCells)]
+    [InlineData(28, 38, 2, 1, DraftSelection.AcrossCells)]
+    [InlineData(10, 20, 6, 1, DraftSelection.InPieces)]
+    public void WhatCannotBeReplacedByItself_IsRefused(int start, int end, int type, int story, string why)
+    {
+        FakeWordDocument document = Draft();
+        document.Select(start, end, type, story);
+
+        Assert.Null(DraftSelection.Take(document, out string? refusal));
+        Assert.Equal(why, refusal);
+        Assert.Equal(0, document.Changes);
+    }
+
+    [Fact]
+    public void TheSelectionOfAnotherWindow_IsNotTakenForThisDrafts()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(16, 21);
+        document.SelectedIn = Draft();
+
+        Assert.Null(DraftSelection.Take(document, out string? refusal));
+        Assert.Equal(DraftSelection.AnotherWindow, refusal);
+    }
+
+    [Fact]
+    public void ASelectionMovesAlongWithWhatIsTypedAboveIt_AndOneThatWasChangedIsLeftAlone()
+    {
+        FakeWordDocument document = Draft();
+        document.Select(16, 21);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        document.Range(0, 0).InsertBefore("Oh. ");
+
+        Assert.True(selection.Replace(document, "you", DraftWriteOptions.KeepEverything, out _).Written);
+        Assert.StartsWith("Oh. Dear all,|Hello you|/|", Shown(document), StringComparison.Ordinal);
+
+        document = Draft();
+        document.Select(16, 21);
+        using DraftSelection other = DraftSelection.Take(document, out _)!;
+        document.Range(17, 18).Text = "H";
+        string before = document.Everything;
+        (bool written, string? error) = other.Replace(document, "you", DraftWriteOptions.KeepEverything, out _);
+        Assert.False(written);
+        Assert.Equal("the selected text changed while the AI was at work", error);
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Fact]
+    public void AnEditOfTheSelectionThatFailsAnywhere_IsTakenBack()
+    {
+        for (int change = 1; change < 50; change++)
+        {
+            FakeWordDocument document = Draft();
+            string before = document.Everything;
+            document.Select(0, 38);
+            using DraftSelection selection = DraftSelection.Take(document, out _)!;
+            document.FailChange = change;
+
+            (bool written, _) = selection.Replace(
+                document, "Up\n[[picture:1]]\nDown", DraftAnswer.Read("[[remove table:2]]", selection.Text).Options, out DraftWriteReport report);
+            if (written)
+            {
+                Assert.True(change > 2);
+                Assert.Equal("Up|/|Down|Name|Firm|From: x||", Shown(document));
+                return;
+            }
+
+            Assert.False(report.PartlyChanged);
+            Assert.Equal(before, document.Everything);
+        }
+
+        Assert.Fail("No edit went through.");
+    }
+}

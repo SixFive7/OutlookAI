@@ -433,7 +433,7 @@ The task pane automatically appears when you open a compose window. It resets it
 1. Highlight specific text in the Outlook email editor
 2. Type an instruction in the text box (e.g., "Make this more formal", "Translate to French")
 3. Click **Edit selection only**
-4. Only the selected text is modified; everything else remains unchanged
+4. Only the selected text is modified; everything else remains unchanged. In a table, select text inside one cell, or the whole table
 
 ### Inline Responses
 

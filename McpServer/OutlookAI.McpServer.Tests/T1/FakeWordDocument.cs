@@ -143,6 +143,9 @@ public sealed class FakeWordDocument
 
     private (int Start, int End, int Type, int Story) _selected;
 
+    /// <summary>The document whose window was worked in last, when that is not this one's.</summary>
+    public FakeWordDocument? SelectedIn { get; set; }
+
     public WordList InlineShapes => Content.InlineShapes;
 
     public WordList Shapes => new(Floating(0, _now.Marks.Count));
@@ -306,6 +309,8 @@ public sealed class FakeWordDocument
         private readonly FakeWordDocument _document;
 
         internal WordSelection(FakeWordDocument document) => _document = document;
+
+        public FakeWordDocument Document => _document.SelectedIn ?? _document;
 
         public int Type => _document._selected.Type;
 

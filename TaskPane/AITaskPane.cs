@@ -727,13 +727,7 @@ namespace OutlookAI.TaskPane
                     ShowStatus("Please enter instructions for editing the selection.", true);
                     return;
                 }
-                string selectedText = GetSelectedText();
-                if (string.IsNullOrWhiteSpace(selectedText))
-                {
-                    ShowStatus("Please select text in the email editor first.", true);
-                    return;
-                }
-                await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text), selectedText);
+                await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text), selectionOnly: true);
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -1100,9 +1094,12 @@ namespace OutlookAI.TaskPane
         /// came from - a quick button's stored prompt, or what the user typed wrapped by
         /// <see cref="ClaudeService.BuildDraftLabel"/> - and the SAME string is what the edit
         /// history records, so a prompt edited later cannot rewrite what a past turn asked for.
+        /// With <paramref name="selectionOnly"/> the answer takes the place of the selected text and nothing
+        /// else in the mail changes, its signature neither.
         /// </summary>
-        private async Task ProcessAction(string actionLabel, string selectedText = null)
+        private async Task ProcessAction(string actionLabel, bool selectionOnly = false)
         {
+            DraftSelection selection = null;
             bool freshDraft = false;
             string draftText = null;
             string signatureText = null;
@@ -1121,6 +1118,16 @@ namespace OutlookAI.TaskPane
                 },
                 read: doc =>
                 {
+                    if (selectionOnly)
+                    {
+                        selection = DraftSelection.Take(doc, out string refusal);
+                        if (selection == null)
+                        {
+                            ShowStatus(refusal, true);
+                            return false;
+                        }
+                    }
+
                     // Read signature/thread fresh on every action. Caching them across
                     // the pane lifetime sent stale context to the AI when Outlook reused
                     // an inspector window for a different mail item.
@@ -1141,19 +1148,19 @@ namespace OutlookAI.TaskPane
 
                     string result = await ClaudeService.ProcessEmailAsync(
                         actionLabel, _editHistory,
-                        draftText, signatureText, threadText, selectedText);
+                        draftText, signatureText, threadText, selection?.Text);
 
                     DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
 
                     return doc =>
                     {
-                        if (!WriteAnswerToDocument(result, doc, draftText, out string done))
+                        if (!WriteAnswerToDocument(result, doc, draftText, selection, out string done))
                             return false;
 
                         _editHistory.Add(new EditTurn
                         {
                             Label = actionLabel,
-                            SelectedText = selectedText,
+                            SelectedText = selection?.Text,
                             Result = result
                         });
 
@@ -1167,7 +1174,8 @@ namespace OutlookAI.TaskPane
                     };
                 });
 
-            if (bodyWritten)
+            selection?.Dispose();
+            if (bodyWritten && !selectionOnly)
                 await ChooseSignatureAutomaticallyAsync(signatureText);
         }
 
@@ -1282,7 +1290,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Puts the AI's answer in the draft through OutlookAI.Core, in place of the whole draft region
+        /// Puts the AI's answer in the draft through OutlookAI.Core: in place of <paramref name="selection"/>
+        /// (<see cref="DraftSelection.Replace"/>), or without one in place of the whole draft region
         /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
         /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
         /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
@@ -1290,24 +1299,27 @@ namespace OutlookAI.TaskPane
         /// has always written; the MCP server writes soft line breaks instead, and which of the two the pane
         /// should write is measured on a test machine before it changes (Q165 (c)).
         /// </summary>
-        private bool WriteAnswerToDocument(string answer, object doc, string draftText, out string done)
+        private bool WriteAnswerToDocument(string answer, object doc, string draftText, DraftSelection selection, out string done)
         {
             done = null;
             try
             {
-                DraftAnswer read = DraftAnswer.Read(answer, sent: draftText);
+                DraftAnswer read = DraftAnswer.Read(answer, sent: selection?.Text ?? draftText);
                 DebugLog("WriteDraft BEFORE", doc);
-                var written = ComposeDocument.WriteDraftText(
-                    doc, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
+                DraftWriteReport report;
+                var written = selection != null
+                    ? selection.Replace(doc, read.Text, read.Options, out report)
+                    : ComposeDocument.WriteDraftText(
+                        doc, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out report);
                 DebugLog("WriteDraft AFTER", doc);
-                if (written.Inserted)
+                if (written.Item1)
                 {
                     done = DraftAnswer.Done(report);
                     return true;
                 }
 
-                Debug.WriteLine("WriteAnswerToDocument: " + written.Error);
-                ShowStatus(report.Explain(written.Error), true);
+                Debug.WriteLine("WriteAnswerToDocument: " + written.Item2);
+                ShowStatus(report.Explain(written.Item2), true);
                 return false;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is InvalidOperationException)
@@ -1315,40 +1327,6 @@ namespace OutlookAI.TaskPane
                 Debug.WriteLine("WriteAnswerToDocument error: " + ex.Message);
                 ShowStatus("Could not update email: " + ex.Message, true);
                 return false;
-            }
-        }
-
-        // === Selection support ===
-
-        private string GetSelectedText()
-        {
-            object doc = null;
-            object app = null;
-            object sel = null;
-            try
-            {
-                doc = GetWordDocument();
-                if (doc == null) return null;
-                app = ((dynamic)doc).Application;
-                sel = ((dynamic)app).Selection;
-                string text = ((dynamic)sel).Text as string;
-                if (!string.IsNullOrEmpty(text) && text.EndsWith("\r"))
-                    text = text.Substring(0, text.Length - 1);
-                return string.IsNullOrWhiteSpace(text) ? null : text;
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (InvalidCastException)
-            {
-                return null;
-            }
-            finally
-            {
-                ThisAddIn.ReleaseCom(sel);
-                ThisAddIn.ReleaseCom(app);
-                ThisAddIn.ReleaseCom(doc);
             }
         }
 

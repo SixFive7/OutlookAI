@@ -155,6 +155,10 @@ internal sealed class ClaudeCliStandIn : IDisposable
     public void AnswerSignaturesWith(string signatureName) =>
         File.WriteAllText(Path.Combine(_directory, SignatureAnswerFileName), signatureName, new UTF8Encoding(false));
 
+    /// <summary>What the stand-in answers any other request with from now on.</summary>
+    public void AnswerBodiesWith(string body) =>
+        File.WriteAllText(Path.Combine(_directory, BodyAnswerFileName), body, new UTF8Encoding(false));
+
     /// <summary>Every prompt the stand-in was sent, oldest first.</summary>
     public IReadOnlyList<string> Prompts()
     {

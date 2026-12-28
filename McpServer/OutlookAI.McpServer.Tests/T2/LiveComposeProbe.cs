@@ -724,22 +724,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
             return true;
         }
 
-        uint mine = Q149Native.GetCurrentThreadId();
-        uint theirs = current == IntPtr.Zero ? 0 : NativeWindows.GetWindowThreadProcessId(current, out _);
-        bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
-        try
-        {
-            _ = BringWindowToTop(_hwnd);
-            _ = TestWin32.SetForegroundWindow(_hwnd);
-        }
-        finally
-        {
-            if (attached)
-            {
-                _ = AttachThreadInput(mine, theirs, false);
-            }
-        }
-
+        TestWin32.TakeForeground(_hwnd);
         PumpedStaRunner.PumpedWait(100);
         return HasForeground;
     }
@@ -1036,14 +1021,6 @@ internal sealed class Q149ForegroundHolder : IDisposable
 
     [DllImport("user32.dll")]
     private static extern void PostQuitMessage(int exitCode);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BringWindowToTop(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? moduleName);
