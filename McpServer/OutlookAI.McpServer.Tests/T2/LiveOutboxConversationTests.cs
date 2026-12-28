@@ -31,8 +31,13 @@ public sealed class LiveOutboxConversationTests
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
 
+    /// <summary>
+    /// On the test guests alone, where the hub is a data file (decided 2026-12-28): a mail held back in a mailbox on a server is
+    /// not this test's to leave there when a run is broken off.
+    /// </summary>
     [Fact]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "PstStore")]
     public void TheListOfTheOutbox_GivesTheConversationOfAWaitingMail()
     {
         string subject = _fixture.TaggedSubject("outboxconversation lapwing");

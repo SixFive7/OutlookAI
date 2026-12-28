@@ -309,6 +309,8 @@ public sealed class CorpusDefaultFolderTests
 
         public object? ParentOf(object folder) => null;
 
+        public bool IsSession(object parent) => false;
+
         public string? RootEntryId => null;
 
         public SpecialFolderFacts Describe(object folder) => new(null, null, null, null, null);

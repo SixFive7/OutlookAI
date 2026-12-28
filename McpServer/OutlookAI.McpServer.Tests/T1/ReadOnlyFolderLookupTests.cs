@@ -1203,6 +1203,11 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.False(Walk(pst, plain)(deleted.EntryId));
         Assert.False(Walk(pst, pst.Root)(deleted.EntryId));
 
+        // Where the root's own id does not read, the session above it ends the walk.
+        pst.RootSaysAnotherId = true;
+        Assert.False(Walk(pst, plain)(deleted.EntryId));
+        Assert.True(Walk(pst, deep)(deleted.EntryId));
+
         // Every folder the walk was handed is released, once, and the one it was given is not.
         Assert.NotEmpty(pst.Released);
         Assert.Equal(pst.ParentsHandedOut, pst.Released);
@@ -1898,7 +1903,12 @@ public sealed class ReadOnlyFolderLookupTests
             };
         }
 
-        public string? RootEntryId => _rootUnreadable ? null : Root.EntryId;
+        public string? RootEntryId => _rootUnreadable || RootSaysAnotherId ? null : Root.EntryId;
+
+        /// <summary>The store's root folder does not give the EntryID a walk up ends with.</summary>
+        internal bool RootSaysAnotherId { get; set; }
+
+        public bool IsSession(object parent) => !_rootUnreadable && parent is string;
 
         public object? ParentOf(object folder)
         {

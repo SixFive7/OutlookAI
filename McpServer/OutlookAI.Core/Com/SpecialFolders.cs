@@ -155,6 +155,9 @@ namespace OutlookAI.Core.Com
         /// <summary>The <c>EntryID</c> of the folder <c>Store.GetRootFolder</c> hands out, at which a walk up its folders ends; null when it would not read.</summary>
         string? RootEntryId { get; }
 
+        /// <summary>Whether what <see cref="ParentOf"/> gave is the session, and the folder it was asked for the store's root; false when it does not say.</summary>
+        bool IsSession(object parent);
+
         /// <summary>The facts the archive answer and its verification need, read without side effects.</summary>
         SpecialFolderFacts Describe(object folder);
 
@@ -1216,6 +1219,20 @@ namespace OutlookAI.Core.Com
             {
                 OutlookComSession.TryReadRootFolder(_store, out _, out string? entryId);
                 return entryId;
+            }
+        }
+
+        /// <inheritdoc />
+        public bool IsSession(object parent)
+        {
+            const int OlNamespace = 1; // OlObjectClass; a folder is 2
+            try
+            {
+                return (int)((dynamic)parent).Class == OlNamespace;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return false;
             }
         }
 

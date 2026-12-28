@@ -167,8 +167,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether <paramref name="folder"/> itself, or any folder above it, has the EntryID <paramref name="wantedEntryId"/> -
-        /// compared by EntryID, never by name. False only when the walk came to the top of the store
-        /// (<see cref="ISpecialFolderStore.RootEntryId"/>) without meeting it. Null, not known, when a folder on the way did not
+        /// compared by EntryID, never by name. False only when the walk came to the top of the store without meeting it: its root
+        /// by its EntryID (<see cref="ISpecialFolderStore.RootEntryId"/>), or a folder with the session above it. Either is enough,
+        /// because no test machine has a shared mailbox to show that its root says who it is as the others do. Null, not known, when a folder on the way did not
         /// give its parent or its EntryID, when the top is not known, and past
         /// <see cref="OutlookComSession.FolderWalkDepthGuard"/> levels: an answer of "no" there let a move into Deleted Items
         /// through. <paramref name="folderEntryId"/> is the start folder's EntryID when the caller already read it, or null to
@@ -200,6 +201,11 @@ namespace OutlookAI.Core.Com
                     if (up == null)
                     {
                         return null;
+                    }
+
+                    if (store.IsSession(up))
+                    {
+                        return false;
                     }
 
                     current = up;

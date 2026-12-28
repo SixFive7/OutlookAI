@@ -27,7 +27,7 @@ public sealed class KeepAllMailTests
         internal Scene(int months = 12, int days = 0, int mode = 700, int? policyMonths = null)
         {
             Account = World.Account(Alice, "AA10", "1a2b");
-            World.PutIndexed(Account.Holding(World, "Inbox", 3), "invoice one", Noon.AddDays(-2));
+            World.PutIndexed(Account.Holding(World, "Inbox", 3), "invoice one", Noon.AddDays(-2), conversation: ThreadAnswerOrRefusalTests.Talk);
             World.Connection = new ComConnectionModes(mode, new[] { new ComAccountConnection(Alice, "AA10", mode) });
             Section = World.Profile.AddAccount(Alice, months, days);
             Service = World.Service();
@@ -151,6 +151,9 @@ public sealed class KeepAllMailTests
         Assert.Equal("outlookNotRestarted", Refused(scene.Service).Refusal.Reason);
         scene.World.RestartOutlook();
         Assert.Equal(StillFetching, scene.StillComing());
+
+        // thread rests on the same mailboxes.
+        Assert.Contains(StillFetching, scene.Service.Thread(ThreadAnswerOrRefusalTests.Talk, null, null).Advice!);
 
         // Another restart in those days does not start them again.
         scene.World.Now += TimeSpan.FromDays(2);
