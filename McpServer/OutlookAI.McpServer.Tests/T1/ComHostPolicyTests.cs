@@ -311,7 +311,17 @@ public sealed class ComHostPolicyTests
         Assert.True(ComHostPolicy.StartFailureBackoffThreshold > 0);
     }
 
-    // ---------------------------------------------------------------- PatienceAfterQueue
+    // ---------------------------------------------------------------- once a request has its turn
+
+    [Theory]
+    [InlineData(false, 1_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]     // a second left is no reason to end a move half way
+    [InlineData(false, 290_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]
+    [InlineData(false, 900_000, 900_000)]                                             // more than that, asked for, stands
+    [InlineData(true, 1_000, 1_000)]                                                  // a read has what it was given
+    public void AChange_AlwaysGetsItsWholeDeadline_OnceItHasItsTurn(bool readsOnly, long left, long expected)
+    {
+        Assert.Equal(expected, ComHostPolicy.DeadlineAfterQueue(readsOnly, ComHostOperationClass.Operation, left));
+    }
 
     [Theory]
     [InlineData(true, 5_000, 0, 5_000)]        // no wait for the turn: the whole budget

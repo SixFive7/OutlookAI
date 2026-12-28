@@ -628,8 +628,14 @@ namespace OutlookAI.Core.Services
         /// things fix it: the value is now strictly below the operation deadline, and each
         /// item is dispatched with what is LEFT of this budget
         /// (<see cref="MinimumItemBudgetMs"/> is the floor below which the item is reported
-        /// as not attempted instead), so the batch is bounded by this number plus one
-        /// result-return rather than by this number plus a whole extra deadline.
+        /// as not attempted instead).
+        /// </para>
+        /// <para>
+        /// WHAT IS LEFT BOUNDS THE READS AND THE WAIT FOR A TURN, NOT THE MOVE (2026-12-28). A move that Outlook
+        /// has runs to the whole operation deadline (<c>ComHostPolicy.DeadlineAfterQueue</c>), since the COM host is
+        /// ended at a deadline, and with a second left that was in the middle of a healthy move. So this number says
+        /// which items START, and only a move that hangs can take the batch past it, by one deadline. No agent waits
+        /// for that: the call answers within 45 s.
         /// </para>
         /// <para>
         /// 240 000 is 80% of the operation deadline: a full 50-id batch stays comfortably
@@ -6267,7 +6273,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal static string BatchItemTimedOutMessage(string detail)
         {
-            return "The move did not answer within the batch's remaining time budget (" + detail
+            return "The move did not answer in time (" + detail
                 + "). Whether it took effect is UNKNOWN - the COM host was ended to reclaim the call. Check where the item "
                 + "is now (search for it, or read it) before re-issuing, and re-issue the rest as a smaller batch.";
         }

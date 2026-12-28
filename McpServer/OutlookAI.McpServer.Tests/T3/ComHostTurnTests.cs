@@ -115,6 +115,47 @@ public sealed class ComHostTurnTests
     }
 
     [Fact]
+    public async Task AChangeThatWaitedLongForItsTurn_IsNotEndedOnWhatIsLeftOfItsTime()
+    {
+        // update_draft with a new subject: a read and then the change, on one budget. The read's turn comes after 3 s
+        // of its 5, and the change takes 4: it was ended after 2, in the middle, over an Outlook with nothing wrong.
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":3000:" + nameof(IOutlookSession.GetAccounts) + ";"
+            + ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryDiscardDraft) + AnswersTheRest);
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        int? host = supervisor.ChildProcessId;
+
+        Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        Stopwatch took = Stopwatch.StartNew();
+        gateway.Run(
+            session =>
+            {
+                _ = session.GetProfileName();
+                return session.TryDiscardDraft("draft", "store", out _);
+            },
+            budgetMilliseconds: 5_000);
+
+        Assert.True(took.Elapsed > TimeSpan.FromSeconds(6), $"it ended after {took.Elapsed.TotalSeconds:F1} s, within its budget; this proves nothing");
+        _ = await front;
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    [Fact]
+    public async Task AChange_WaitsForItsTurnNoLongerThanItsBudget()
+    {
+        using ComHostSupervisor supervisor = Supervisor(
+            "crash:" + nameof(IOutlookSession.TryDiscardDraft) + ";" + ComHostFaultInjection.SessionAnswerKind + ":5000:"
+            + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+        _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.TryDiscardDraft), 1_000));
+        Assert.False(front.IsCompleted, "the request in front should still be running; without that this test proves nothing");
+        _ = await front;
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    [Fact]
     public async Task ARequestCancelledBeforeItsTurn_IsNeverSent()
     {
         // The host would crash on it, so the same host answering afterwards proves it never arrived.

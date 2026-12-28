@@ -107,9 +107,11 @@ longer call, could end a move or a draft in the middle. A request whose time is 
 turn now gives up on its own wait (`OutlookBusyException`, `OutlookBusy` to the agent) and was
 never sent; the request in front goes on. A request that only reads counts its wait as part of
 its budget, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
-or at its deadline. A request that changes something is waited for to the end once it is sent. A
-child that hangs is still ended, at the deadline of the request that hangs in it, and the next
-request gets a new child.
+or at its deadline. A request that changes something is waited for to the end once it is sent, and
+always gets the whole deadline of its class then (`ComHostPolicy.DeadlineAfterQueue`): what its caller
+had left after earlier steps or a long wait bounds its wait for the turn, and is no reason to end a
+draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
+in it, and the next request gets a new child.
 
 **None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
 within 45 s: with its result, or with a value that `wait_for_result` gives the result for, while the

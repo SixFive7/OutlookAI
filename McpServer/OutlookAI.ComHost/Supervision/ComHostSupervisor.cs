@@ -429,6 +429,8 @@ namespace OutlookAI.ComHost.Supervision
                 }
 
                 _runningOperation = operation;
+                bool readsOnly = ComSessionOperations.IsRetryable(operation);
+                deadline = ComHostPolicy.DeadlineAfterQueue(readsOnly, operationClass, deadline);
 
                 // The first operation on a fresh child also pays for establishing the COM
                 // session, which may cold-start OUTLOOK.EXE, so it gets a wider floor than the
@@ -457,7 +459,6 @@ namespace OutlookAI.ComHost.Supervision
 
                 // How long the CALLER still waits, its time in the queue counted: a request that only reads never takes
                 // longer than its budget - outlook_health's 5 s are 5 s of health.
-                bool readsOnly = ComSessionOperations.IsRetryable(operation);
                 long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queuedMilliseconds);
                 if (patience <= 0)
                 {
@@ -492,7 +493,7 @@ namespace OutlookAI.ComHost.Supervision
                     deadline,
                     CurrentGeneration(),
                     countsTowardUnresponsive: ComHostPolicy.TimeoutIndicatesUnresponsiveness(
-                        operationClass, deadlineOverrideMilliseconds));
+                        operationClass, readsOnly ? deadlineOverrideMilliseconds : deadline));
                 if (!_pending.TryAdd(id, pending))
                 {
                     throw new InvalidOperationException("Duplicate request id.");
