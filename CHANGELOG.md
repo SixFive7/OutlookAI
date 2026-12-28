@@ -1008,8 +1008,9 @@ published under the MIT License and stay under it.
   night (question 268) that work at low priority no longer counts. The limit is now on Windows' own
   counter `% Priority Time`, the time the processors ran threads at normal priority or above: 36 to
   41 % that night, where the PC was 96 to 99 % busy in all. Every line a waiting run prints, and the
-  status of `Set-TestbedPause.ps1`, give both figures. The counter includes the virtual machines,
-  whose processors run above every program because Hyper-V runs its root scheduler on this host.
+  status of `Set-TestbedPause.ps1`, give both figures. Of a virtual machine that works hard the counter
+  shows a third to a half: for the rest Windows runs it at its lowest priority, where it gives way to
+  every other program.
 
 - ✅ **The compose measurement also runs the product's own drafting, Outlook's typed text, and cold starts.**
   As the maintainer decided on 2026-11-18, the Q149 suite stays (Q210 (a)) and gains seven cells.
@@ -2059,19 +2060,29 @@ published under the MIT License and stay under it.
   process by its id, 0.4 ms a call (0.1 ms under PowerShell 7), measured on 2026-12-15. Since the processor
   budget the gate asks it for every live lease at every start; the build runner's self-test pins it.
 
-- 🔧 **The test machines in use hold at most 12 of the host's 32 processors together (237 (a)).**
+- 🔧 **The test machines in use hold at most 16 of the host's 32 processors together (237 (a)).**
   A run's gate (`Testbed/host/TestbedLoad.ps1`) let any number of test machines run while the host
   read less than 70 % busy, and under Windows 11's root scheduler Hyper-V's own processor caps and
   weights are not enforced: a 25 % cap changed nothing, and a machine's virtual processors run above
-  every program of the maintainer's. Now a run also starts only when its machine's virtual processors
-  fit, beside those of the test machines in use, within 3/8 of the host's logical processors - 12 of
-  32: three build machines, two Outlook machines, or one of each. In use is a testbed machine with a
+  every program of the maintainer's for about half the time they work. Now a run also starts only when
+  its machine's virtual processors fit, beside those of the test machines in use, within half of the
+  host's logical processors - 16 of 32: two Outlook machines and a build machine, one and two, or three
+  build machines and the Exchange machine. In use is a testbed machine with a
   live lease, taken by hand or by a process that still runs, read from the lease files under the
   gate's claim, so two runs never both fit on one reading; the sizes come from one `Get-VM` a run, and
   a machine may always start while none is in use. Both runners name the machine they start, the
   idle-saver and the pause switch's status take the testbed's machines from one list, and the pause
   switch's self-test pins the budget, the decision and which leases count. Runbook section 4.13 and
   `AGENTS.md` say so; fewer virtual processors per machine wait for the next rebuild.
+  Until 2026-12-28 it was three eighths, 12. A release's three runs need exactly 16 together, so one of
+  them always waited, and a measurement that night showed the room: beside test machines at work, on a
+  PC 100 % busy, four busy threads of normal priority got 92 to 97 % of a processor each. Both numbers
+  were decided on the maintainer's behalf.
+  Since that day the processors also go to the runs in the order they queued, whatever machine each
+  wants. Before, whichever run looked first took the 4 processors a build machine gave back, an Outlook
+  machine needs 6, and at 04:19 that night ten live runs waited while more build runs queued. A run that
+  came earlier and cannot start for another reason, because its machines are busy or the memory does not
+  hold one, is passed over.
 
 - 🔧 **New test VMs and clones are made in the testbed's own folder, never the host's default folders.**
   On 2026-11-30 all ten test VMs were moved with Hyper-V's `Move-VMStorage` into one folder per VM in

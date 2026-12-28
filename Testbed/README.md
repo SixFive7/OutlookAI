@@ -1740,17 +1740,33 @@ work slowed down, and every run took about twice as long. So a run starts only t
   back at 100 %. The measurement is Windows' own `% Priority Time`, the
   share of time the processors ran threads that are not low priority; every line about the load gives
   `% Processor Time`, busy in all, beside it. Both include the VMs because this host runs the
-  hypervisor's root scheduler (runbook section 4.13 has the measurements). Task Manager shows a higher
+  hypervisor's root scheduler; of the work of a VM that works hard only a third to a half counts, since
+  for the rest Windows lets it give way to every other program (runbook section 4.13 has the
+  measurements). Task Manager shows a higher
   figure, % Processor Utility, which weighs frequency boost in.
-- **The processor budget** (237 (a), decided by the maintainer 2026-11-30). The test VMs in use may hold
-  at most 3/8 of the host's logical processors together - 12 of the testbed host's 32 - so a run starts
-  only when its VM's virtual processors fit beside theirs: three build VMs, or two Outlook guests, or one
-  of each, but not more. In use is a testbed VM with a live lease, taken by hand or by a process that
+- **The processor budget** (237 (a), decided on the maintainer's behalf 2026-11-30). The test VMs in use may
+  hold at most half of the host's logical processors together - 16 of the testbed host's 32, three eighths
+  or 12 until 2026-12-28 - so a run starts only when its VM's virtual processors fit beside theirs: two
+  Outlook guests and a build VM, or one guest and two build VMs, or three build VMs and the Exchange VM,
+  but not more. In use is a testbed VM with a live lease, taken by hand or by a process that
   still runs: a run leases its VM before it starts it and until it has saved it again, so the leases
   are read, from their files, and Hyper-V is asked only once a run for each VM's size. Under the root
   scheduler Hyper-V's own processor caps and weights are not enforced, and a VM's virtual processors
-  run above every program of the maintainer's (runbook section 4.13): the budget bounds how many run.
-  A VM may always start while no test VM is in use.
+  run above every program of the maintainer's for about half the time they work: the budget bounds how many
+  run, and leaves him the other 16. Beside VMs at work on a full host four busy normal threads got 92 to 97 %
+  of a processor each (runbook section 4.13). A VM may always start while no test VM is in use.
+- **First come, first served, over all kinds of test VM** (2026-12-28). A run does not take processors of
+  the budget that a run queued before it waits for, whatever VMs the two want. Before, whichever run
+  looked first took what a build VM gave back, 4 processors, which is too few for an Outlook guest: a live
+  run could wait for as long as build runs kept coming. An earlier run that cannot start for another
+  reason - its guests are all busy, or the memory does not hold one yet - is passed over, and the later one
+  goes on. The price is that 4 processors of the budget can stay unused until a second build VM is given
+  back.
+- **Nothing holds the live runs' builds on this host apart**, and nothing needs to (measured 2026-12-28).
+  A live run publishes the server, the tools and the suite here before it takes a guest, below normal
+  priority like everything agents start here. On a full host six of those builds at once took 8 to 11
+  minutes each, and one or two at once 3 to 11: one after another, six would have taken longer (runbook
+  section 4.13).
 - **The memory budget** (236 (d), decided by the maintainer 2026-11-30; how it counts decided on his behalf
   by the coordinating chat, 2026-12-15). A VM starts only while the host's available memory covers its
   realistic size and what the test VMs in use will still take as they grow to theirs, with 16 GB kept free
