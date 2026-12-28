@@ -19,9 +19,8 @@ namespace OutlookAI.Core.Services
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
         /// <summary>
-        /// Test/diagnostic escape hatch: skip the freshness gap-sweep and return index
-        /// results only. NOT exposed on the MCP tool - since D34 the sweep is always on
-        /// for agents (with graceful degradation when it cannot run).
+        /// For tests and diagnostics: does without the check of new mail, and answers from the index alone. It is refused
+        /// sooner, for a mail that came in just now counts as missing. Not a parameter of the search tool.
         /// </summary>
         public bool IndexOnly { get; set; }
 
@@ -40,6 +39,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The scoped store's display name - set by the search from <see cref="StoreId"/> or <see cref="FolderId"/>, never by a caller.</summary>
         internal string? ScopeStoreName { get; set; }
+
+        /// <summary>The same store by its own entry id, where Outlook named it.</summary>
+        internal string? ScopeStoreEntryId { get; set; }
 
         /// <summary>The scoped folder's names joined by '/', for reading only - set by the search from <see cref="FolderId"/>.</summary>
         internal string? ScopeFolderPath { get; set; }
@@ -92,7 +94,10 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
-        /// <summary>ONLY attachment-content entries, any type. Overrides <see cref="IncludeAttachmentHits"/>.</summary>
+        /// <summary>
+        /// ONLY attachment-content entries, any type. Overrides <see cref="IncludeAttachmentHits"/>. Only the index knows the
+        /// text of an attachment, so this is refused while the index does not hold every mail by itself.
+        /// </summary>
         public bool AttachmentHitsOnly { get; set; }
 
         /// <summary>Order results by size instead of date (big-mail discovery; index path only).</summary>
@@ -986,6 +991,12 @@ namespace OutlookAI.Core.Services
         /// over-fetching one row past the cap, so true is definite, not a guess.
         /// </summary>
         public bool Truncated { get; set; }
+
+        /// <summary>
+        /// The mailboxes this search would have covered and did not, because the user left them out (question 270); null when
+        /// there are none. To be said with the result.
+        /// </summary>
+        public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
         /// <summary>Index query wall-clock cost.</summary>
         public long IndexElapsedMs { get; set; }

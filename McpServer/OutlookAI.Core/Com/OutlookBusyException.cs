@@ -11,8 +11,8 @@ namespace OutlookAI.Core.Com
     /// <para>
     /// A request that changes something raises this only before it was sent, and one that only reads changes
     /// nothing, so nothing was changed by the request that raises it. Derives from <see cref="TimeoutException"/>
-    /// so every layer that degrades on a deadline - the check of recent mail falls back to index-only results -
-    /// degrades on this too, with the message as its reason.
+    /// so every layer that handles a deadline - a search that is refused because Outlook did not answer -
+    /// handles this too, with the message as its reason.
     /// </para>
     /// </summary>
     public sealed class OutlookBusyException : TimeoutException
@@ -20,7 +20,7 @@ namespace OutlookAI.Core.Com
         /// <summary>What the agent is told to do with it.</summary>
         public const string AgentAdvice =
             "Nothing was changed. Outlook is working on an earlier call of this server, which goes on: repeat this call "
-            + "when that one has answered. search returns indexed mail meanwhile.";
+            + "when that one has answered.";
 
         /// <summary>Creates the exception.</summary>
         /// <param name="operation">The request that gave up.</param>

@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>What a search covers, for the search check: the same folders are counted, and no others.</summary>
@@ -14,5 +17,17 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>What the search's new-mail check read from Outlook; null when none ran, as in outlook_health.</summary>
         public NewMailRead? NewMail { get; set; }
+
+        /// <summary>The mailboxes left out of searches (question 270), by Outlook's own store id: they are not counted.</summary>
+        internal IReadOnlyCollection<string> LeavingOut { get; set; } = Array.Empty<string>();
+
+        /// <summary>The mailboxes that are looked at and no others, by the same id; null for all in scope.</summary>
+        internal IReadOnlyCollection<string>? Only { get; set; }
+
+        /// <summary>
+        /// Counts the folders of a mailbox only when nothing else stands against it: the cheap look at a mailbox that is
+        /// left out, before the comparison that can bring it back.
+        /// </summary>
+        internal bool ObstaclesFirst { get; set; }
     }
 }

@@ -62,7 +62,7 @@ namespace OutlookAI.Core.IndexSearch
         public IReadOnlyList<IndexHit> Hits { get; }
 
         /// <summary>
-        /// Wall-clock cost of the query including connection open and row drain, and of the
+        /// Wall-clock cost of the query, and of a wider one where the first left too few rows, including connection open and row drain, and of the
         /// displacement refetch when one ran (<see cref="IndexOrderGuard"/>).
         /// </summary>
         public long ElapsedMilliseconds { get; }
@@ -266,6 +266,26 @@ namespace OutlookAI.Core.IndexSearch
             // attachment's kind - v3.MD block (q)), so admission happens in code and the
             // statement over-fetches candidates to keep "TOP n" meaning n ADMITTED rows.
             int sqlTop = IndexRowFilter.ComputeSqlTop(query.Top, query.Scope != null, WsSqlBuilder.MaxTop);
+            IndexSearchResult result = Search(query, sqlTop, commandTimeoutSeconds, out bool wider);
+
+            // A full statement with too few admitted rows says nothing about the rows behind it, so it is asked for more:
+            // a caller is told of matches it did not get, or gets them.
+            while (wider && sqlTop < WsSqlBuilder.MaxTop)
+            {
+                sqlTop = Math.Min(sqlTop * WiderBy, WsSqlBuilder.MaxTop);
+                long before = result.ElapsedMilliseconds;
+                result = Search(query, sqlTop, commandTimeoutSeconds, out wider, before);
+            }
+
+            return result;
+        }
+
+        /// <summary>How much more a statement asks for when the first left too few rows.</summary>
+        private const int WiderBy = 8;
+
+        /// <summary><paramref name="wider"/> is true when a statement that asks for more rows could give more hits.</summary>
+        private IndexSearchResult Search(IndexQuery query, int sqlTop, int? commandTimeoutSeconds, out bool wider, long elapsedBefore = 0)
+        {
             string sql = WsSqlBuilder.Build(query, sqlTop);
             Stopwatch stopwatch = Stopwatch.StartNew();
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, sqlTop, commandTimeoutSeconds);
@@ -277,7 +297,7 @@ namespace OutlookAI.Core.IndexSearch
             HashSet<string>? excluded = query.ExcludedStorePrefixes == null || query.ExcludedStorePrefixes.Count == 0
                 ? null
                 : new HashSet<string>(query.ExcludedStorePrefixes, StringComparer.OrdinalIgnoreCase);
-            List<IndexHit> admitted = Admit(mapped, query.Kinds, excluded);
+            List<IndexHit> admitted = Admit(mapped, query, excluded);
             IReadOnlyList<IndexHit> candidates = admitted;
             int scanned = mapped.Count;
             int dropped = scanned - admitted.Count;
@@ -297,7 +317,7 @@ namespace OutlookAI.Core.IndexSearch
                     IReadOnlyList<IReadOnlyDictionary<string, object?>> refetchRows =
                         _client.ExecuteRows(WsSqlBuilder.Build(query, sqlTop, true), sqlTop, commandTimeoutSeconds);
                     List<IndexHit> refetchMapped = MapRows(refetchRows);
-                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query.Kinds, excluded);
+                    List<IndexHit> refetchAdmitted = Admit(refetchMapped, query, excluded);
                     scanned += refetchMapped.Count;
                     dropped += refetchMapped.Count - refetchAdmitted.Count;
                     candidates = IndexOrderGuard.Merge(admitted, refetchAdmitted);
@@ -326,10 +346,10 @@ namespace OutlookAI.Core.IndexSearch
                 hits.Add(ordered[i]);
             }
 
-            bool exhausted = refetchFailed
-                || (hits.Count < query.Top && (statementFilledTop || refetchFilledTop));
+            wider = hits.Count < query.Top && (statementFilledTop || refetchFilledTop);
+            bool exhausted = refetchFailed || wider;
             return new IndexSearchResult(
-                hits, stopwatch.ElapsedMilliseconds, sql, _client.Provider, scanned, dropped, exhausted);
+                hits, elapsedBefore + stopwatch.ElapsedMilliseconds, sql, _client.Provider, scanned, dropped, exhausted);
         }
 
         private static List<IndexHit> MapRows(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
@@ -343,7 +363,7 @@ namespace OutlookAI.Core.IndexSearch
             return mapped;
         }
 
-        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, KindFilter kinds, HashSet<string>? excludedStorePrefixes)
+        private static List<IndexHit> Admit(IReadOnlyList<IndexHit> mapped, IndexQuery query, HashSet<string>? excludedStorePrefixes)
         {
             List<IndexHit> admitted = new List<IndexHit>(mapped.Count);
             for (int i = 0; i < mapped.Count; i++)
@@ -353,7 +373,7 @@ namespace OutlookAI.Core.IndexSearch
                 bool excluded = excludedStorePrefixes != null
                     && mapped[i].StorePrefix != null
                     && excludedStorePrefixes.Contains(mapped[i].StorePrefix!);
-                if (!excluded && IndexRowFilter.Keep(mapped[i], kinds))
+                if (!excluded && IndexRowFilter.Keep(mapped[i], query.Kinds) && (query.Admits == null || query.Admits(mapped[i])))
                 {
                     admitted.Add(mapped[i]);
                 }
@@ -508,11 +528,13 @@ namespace OutlookAI.Core.IndexSearch
             {
                 row.TryGetValue("System.Subject", out object? subject);
                 row.TryGetValue("System.Size", out object? size);
+                row.TryGetValue("System.ItemUrl", out object? url);
                 found.Add(new IndexFolderRow(
                     subject as string,
                     size == null ? (long?)null : Convert.ToInt64(size, CultureInfo.InvariantCulture),
                     UtcOf(row, "System.Message.DateReceived"),
-                    UtcOf(row, "System.DateModified")));
+                    UtcOf(row, "System.DateModified"),
+                    url as string));
             }
 
             return found;

@@ -171,7 +171,7 @@ namespace OutlookAI.ComHost.Supervision
     /// type name.
     /// </para>
     /// </summary>
-    public sealed class ComHostUnresponsiveException : TimeoutException
+    public sealed class ComHostUnresponsiveException : TimeoutException, IRetryAfter
     {
         /// <summary>Creates the exception after repeated timeouts.</summary>
         public ComHostUnresponsiveException(int consecutiveTimeouts, int retryAfterSeconds)
@@ -214,7 +214,7 @@ namespace OutlookAI.ComHost.Supervision
     /// results rather than failing the search.
     /// </para>
     /// </summary>
-    public sealed class ComHostStartingException : TimeoutException
+    public sealed class ComHostStartingException : TimeoutException, IRetryAfter
     {
         /// <summary>Creates the exception.</summary>
         public ComHostStartingException(int retryAfterSeconds, string reason)

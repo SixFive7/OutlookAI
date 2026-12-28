@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.IndexSearch;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>outlook_health's searchCheck block: whether a search can find every mail (question 260). It only reports.</summary>
@@ -138,6 +140,17 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Index entries with no mail.</summary>
         public int Leftovers { get; set; }
+
+        /// <summary>Those entries. Not part of an answer: a search leaves them out of its hits.</summary>
+        internal IReadOnlyList<IndexFolderRow> LeftoverEntries { get; set; } = Array.Empty<IndexFolderRow>();
+
+        /// <summary>The same look with other mails named as missing.</summary>
+        internal MissingMailsView With(IReadOnlyList<MissingMailView> missing)
+        {
+            MissingMailsView copy = (MissingMailsView)MemberwiseClone();
+            copy.Missing = missing;
+            return copy;
+        }
     }
 
     /// <summary>One mail the index misses.</summary>

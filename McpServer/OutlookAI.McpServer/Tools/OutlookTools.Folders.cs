@@ -159,10 +159,9 @@ internal static class RetiredArguments
     {
         if (argument == "exhaustive" || argument == "resume_token")
         {
-            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers from the "
-                + "Windows Search index, and reads through Outlook only the mail newer than it. Nothing was searched. "
-                + "Search again without '" + argument + "', and read advice, which names mail the answer does not "
-                + "cover; outlook_health says whether the index can be relied on.";
+            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers only when the "
+                + "Windows Search index holds every mail of the folders searched, and is refused with the reason when it "
+                + "does not. Nothing was searched. Search again without '" + argument + "'.";
         }
 
         string opening = tool + " no longer takes '" + argument + "' - it was removed when folders and stores became "

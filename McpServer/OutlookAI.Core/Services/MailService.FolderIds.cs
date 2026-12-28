@@ -498,6 +498,7 @@ namespace OutlookAI.Core.Services
             {
                 ComStoreDetail detail = PickStore(stores, parts, "store_id");
                 request.ScopeStoreName = detail.DisplayName;
+                request.ScopeStoreEntryId = detail.StoreId;
                 return ResolveFolderScope(detail, detail.DisplayName, null, request.IncludeSubfolders);
             }
 
@@ -568,6 +569,7 @@ namespace OutlookAI.Core.Services
 
             request.ScopeFolderEntryId = detail.EntryId;
             request.ScopeStoreName = detail.StoreDisplayName;
+            request.ScopeStoreEntryId = detail.StoreEntryId;
             request.ScopeFolderPath = FolderScopeResolver.JoinNames(detail.PathSegments);
             request.ScopeFolderPathShared = detail.PathShared;
             folderFoundVia = FolderFoundViaOutlook;
@@ -648,7 +650,9 @@ namespace OutlookAI.Core.Services
                 }
 
                 FolderScopeResolution scope = FolderScopeResolver.ForIndexedFolder(roots[0].StorePrefix, rows[0], request.IncludeSubfolders);
-                request.ScopeStoreName = StoreNameForUid(folderUid) ?? roots[0].StoreDisplayName;
+                ComStoreDetail? store = StoreForUid(folderUid);
+                request.ScopeStoreName = store?.DisplayName ?? roots[0].StoreDisplayName;
+                request.ScopeStoreEntryId = store?.StoreId;
                 request.ScopeFolderPath = scope.RequestedFolder;
                 request.ScopeFolderPathShared = PathSharedIfOutlookIsAt(request.ScopeFolderEntryId!);
                 return scope;
@@ -691,13 +695,13 @@ namespace OutlookAI.Core.Services
                 + "two apart.";
         }
 
-        /// <summary>The display name Outlook gives the store whose items carry <paramref name="providerUidHex"/>, when its list has exactly one.</summary>
-        private string? StoreNameForUid(string providerUidHex)
+        /// <summary>The store whose items carry <paramref name="providerUidHex"/>, when Outlook's list has exactly one.</summary>
+        private ComStoreDetail? StoreForUid(string providerUidHex)
         {
             List<ComStoreDetail> named = (TryGetStoreDetailsForIds() ?? Array.Empty<ComStoreDetail>())
                 .Where(d => string.Equals(OutlookIds.ProviderUidHexOf(d.RootFolderEntryId), providerUidHex, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            return named.Count == 1 ? named[0].DisplayName : null;
+            return named.Count == 1 ? named[0] : null;
         }
 
         /// <summary>
@@ -777,11 +781,11 @@ namespace OutlookAI.Core.Services
                 case StoreNameDecision.NotIndexed:
                     return FolderScopeResolver.ForUnindexedStore(folder);
                 case StoreNameDecision.Refused:
-                    throw new ArgumentException(mapRefusal, "store_id");
+                    throw new IndexCopiesException(mapRefusal);
             }
 
-            IReadOnlyList<StoreScopeInfo> catalog = GetCatalog(SearchIndexTimeoutSeconds);
-            List<StoreScopeInfo> named = catalog
+            IReadOnlyList<StoreScopeInfo> stores = ListIndexStores(SearchIndexTimeoutSeconds);
+            List<StoreScopeInfo> named = stores
                 .Where(s => string.Equals(s.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (named.Count > 1)
@@ -790,7 +794,7 @@ namespace OutlookAI.Core.Services
                 // old copy of the store as a second root of the same name and the same folder paths. The name
                 // rule cannot tell the live one from the stale one, and picking the first would answer from
                 // the copy that no longer changes - so it is refused, with the reason.
-                throw new ArgumentException(DescribeSeveralIndexStoresNamed(store, named), "store_id");
+                throw new IndexCopiesException(DescribeSeveralIndexStoresNamed(store, named));
             }
 
             StoreScopeInfo? match = named.FirstOrDefault();
@@ -813,7 +817,7 @@ namespace OutlookAI.Core.Services
                         string.Equals(r.StorePrefix, match.StorePrefix, StringComparison.OrdinalIgnoreCase)));
                 if (contested != null)
                 {
-                    throw new ArgumentException(DescribeUnmatchableStore(contested), "store_id");
+                    throw new IndexCopiesException(DescribeUnmatchableStore(contested));
                 }
 
                 return FolderScopeResolver.ForPrimaryStoreSegments(match.StorePrefix, folderSegments, includeSubfolders);
@@ -822,7 +826,7 @@ namespace OutlookAI.Core.Services
             // Delegate store: scope under an owner's /1/<name> subtree - one owner's, never the first of several
             // (a stale copy of the owner's store after an .ost rebuild holds the same subtree).
             List<(StoreScopeInfo Owner, string Scope)> delegateScopes = new List<(StoreScopeInfo Owner, string Scope)>();
-            foreach (StoreScopeInfo owner in catalog)
+            foreach (StoreScopeInfo owner in stores)
             {
                 string delegateScope = DelegateScope(owner, store);
                 bool exists;
@@ -843,9 +847,7 @@ namespace OutlookAI.Core.Services
 
             if (delegateScopes.Count > 1)
             {
-                throw new ArgumentException(
-                    DescribeSeveralIndexStoresNamed(store, delegateScopes.Select(d => d.Owner).ToList()),
-                    "store_id");
+                throw new IndexCopiesException(DescribeSeveralIndexStoresNamed(store, delegateScopes.Select(d => d.Owner).ToList()));
             }
 
             if (delegateScopes.Count == 1)
@@ -869,6 +871,18 @@ namespace OutlookAI.Core.Services
             // store filters which mail may come back and a widened scope would answer with another
             // store's mail.
             return FolderScopeResolver.ForUnindexedStore(folder);
+        }
+
+        /// <summary>
+        /// The index does not say which of its places is a mailbox's. A search goes on to compare the mailbox with Outlook, which
+        /// says what is wrong with it.
+        /// </summary>
+        private sealed class IndexCopiesException : ArgumentException
+        {
+            internal IndexCopiesException(string? message)
+                : base(message, "store_id")
+            {
+            }
         }
 
         /// <summary>
