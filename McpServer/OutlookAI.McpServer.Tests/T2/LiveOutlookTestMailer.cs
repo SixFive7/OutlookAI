@@ -3351,39 +3351,47 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// One folder's entry: always the count, plus the item list when <paramref name="plan"/>
-    /// can afford it. Degrades to a count on any failure - a folder the tripwire can only
-    /// count is still guarded, while a folder it cannot measure at all would be a hole.
+    /// can afford it. A list that did not read is read once more: mail that arrived during the
+    /// read, or one failed call, is over by then. When that fails too the folder is a count - a
+    /// folder the tripwire can only count is still guarded, while a folder it cannot measure at
+    /// all would be a hole.
     /// </summary>
-    private static FolderCensus CaptureFolder(dynamic folder, string key, bool isVolatile, CensusIdentityPlan plan)
+    internal static FolderCensus CaptureFolder(dynamic folder, string key, bool isVolatile, CensusIdentityPlan plan)
     {
-        dynamic? items = null;
-        try
+        plan.NoteFolderMeasured();
+        for (bool secondRead = false; ; secondRead = true)
         {
-            plan.NoteFolderMeasured();
-            items = folder.Items;
-            int count = (int)items.Count;
-
-            // The REASON travels with the count. Without it the verdict over this folder invents
-            // one - "folder above the identity budget" - which is the wrong sentence in five of
-            // the six cases and points the reader at the wrong number.
-            if (!plan.TryIdentify(key, isVolatile, count, out CensusCountReason refused))
+            dynamic? items = null;
+            try
             {
-                return FolderCensus.CountOnly(count, refused);
-            }
+                items = folder.Items;
+                int count = (int)items.Count;
 
-            List<CensusItem>? walked = WalkFolderItems(folder, items, count);
-            if (walked == null)
+                // The REASON travels with the count. Without it the verdict over this folder invents
+                // one - "folder above the identity budget" - which is the wrong sentence in five of
+                // the six cases and points the reader at the wrong number.
+                if (!plan.TryIdentify(key, isVolatile, count, out CensusCountReason refused))
+                {
+                    return FolderCensus.CountOnly(count, refused);
+                }
+
+                List<CensusItem>? walked = WalkFolderItems(folder, items, count);
+                if (walked != null)
+                {
+                    plan.Spend(walked.Count);
+                    return FolderCensus.WithItems(walked);
+                }
+
+                if (secondRead)
+                {
+                    plan.NoteDegradedToCount();
+                    return FolderCensus.CountOnly(count, CensusCountReason.TableUnusable);
+                }
+            }
+            finally
             {
-                plan.NoteDegradedToCount();
-                return FolderCensus.CountOnly(count, CensusCountReason.TableUnusable);
+                Release(items);
             }
-
-            plan.Spend(walked.Count);
-            return FolderCensus.WithItems(walked);
-        }
-        finally
-        {
-            Release(items);
         }
     }
 

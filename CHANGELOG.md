@@ -2101,9 +2101,12 @@ published under the MIT License and stay under it.
   Q9 on the maintainer's behalf as option (b). A 100,000-item Archive and every folder of the
   160,000-item test corpus are only counted, the census stops walking a store after 120 s and counts
   the rest, and its time limit stays as it is (Q10 (a)). A folder walked before the run is walked
-  again after it up to 20,000. When a folder is only counted, the failure message names the reason,
-  and it says when the reading taken after a run was weaker than the one taken before it: then the
-  same untouched mailbox can look like a loss on one pass and like ordinary filing on the next. An
+  again after it up to 20,000. A folder whose list did not read, because mail arrived meanwhile or a
+  call failed, is read once more before it is only counted (2026-12-28): a folder that is listed
+  before the run and counted after it cannot show that one mail went while another came. When a
+  folder is only counted, the failure message names the reason, and it says when the reading taken
+  after a run was weaker than the one taken before it: then the same untouched mailbox can look like
+  a loss on one pass and like ordinary filing on the next. An
   item's received time is read by the zone of the column it came from, because Outlook reports it in
   local time under `ReceivedTime` and in UTC under `urn:schemas:httpmail:datereceived` (Q11,
   measured 2026-10-03); otherwise the same mail got two fingerprints. T1 holds the numbers at their

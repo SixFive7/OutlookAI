@@ -343,13 +343,6 @@
   real run has ever reached that limit. Give it half the time a whole check took (`timeBudgetMs`), and check that it
   says so and covers fewer folders. Done when both pass on a test guest.
 
-- [ ] **The live tests' count guard reads a folder once more when it could not list it.** The guard compares every
-  mail folder before and after a run. A folder listed before the run and only counted after it cannot show that one
-  mail went while another came: that is noted and does not fail the run. None of the 286 live runs whose logs are kept
-  (2026-10 to 2026-12) met it, and no live test may write in the Exchange VM's real mailbox, but this is what watches
-  that mailbox. About ten lines in `CaptureFolder` (`T2/LiveOutlookTestMailer.cs`), best together with the sweep's two
-  leftovers above. Done when a live run on the Exchange VM passes with it.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
