@@ -24,6 +24,19 @@ public sealed class InstallerClientRegistrationTests
 
     // ===== Installer.iss =====
 
+    /// <summary>
+    /// Inno Setup writes a log only when told to, and neither the add-in's updater nor Windows Settings passes /LOG: without
+    /// these two every line the script logs, an app's own error among them, goes nowhere.
+    /// </summary>
+    [Fact]
+    public void SetupAndTheUninstallerAlwaysWriteTheirLog()
+    {
+        string[] setup = InstallerScript.Section(InstallerScript.Text(), "Setup");
+
+        Assert.Contains("SetupLogging=yes", setup);
+        Assert.Contains("UninstallLogging=yes", setup);
+    }
+
     [Fact]
     public void SetupReconcilesAfterTheRuntime_OnEveryInstallAndEverySilentUpdate()
     {

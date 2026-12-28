@@ -28,12 +28,11 @@ namespace OutlookAI.Core.AddIn
     public static class ServerDotnetRuntime
     {
         /// <summary>
-        /// The Microsoft.NETCore.App version the server and its COM host ask for - their runtimeconfig
-        /// names 11.0.0 alone, which any 11.x satisfies - and the version of the package setup
-        /// installs. Its major is the server's target framework's: Tools/Checks/check-pinned-constants.ps1
-        /// holds the two together.
+        /// The Microsoft.NETCore.App version setup installs for the server and its COM host. Their
+        /// runtimeconfig asks for 11.0.0, which any 11.x satisfies. Its major is the server's target
+        /// framework's: Tools/Checks/check-pinned-constants.ps1 holds the two together.
         /// </summary>
-        public const string Version = "11.0.0";
+        public const string Version = "11.0.1";
 
         /// <summary>
         /// The private copy's folder, in OutlookAI's per-user folder beside <c>Setup</c>. The server's
@@ -81,6 +80,21 @@ namespace OutlookAI.Core.AddIn
         {
             return IsComplete(DefaultRoot()) || IsMachineWideInstalled();
         }
+
+        /// <summary>
+        /// What a person reads while <see cref="IsAvailable"/> is false, in OutlookAI Settings and in outlook_health.
+        /// </summary>
+        /// <param name="lastTry">What became of the try just made, one sentence (<see cref="RuntimeSetupTool.Run"/>), or null.</param>
+        public static string MissingText(string? lastTry = null)
+        {
+            return "The .NET " + Major + " runtime that OutlookAI's mail server needs is not on this PC, so no AI app can start the server. "
+                + (lastTry == null ? "" : lastTry + " ")
+                + "OutlookAI fetches it, about 40 MB, at every Outlook start until it is there; running the OutlookAI installer again does so too. "
+                + @"The log is %LOCALAPPDATA%\OutlookAI\" + FolderName + SetupLogSuffix + ".";
+        }
+
+        /// <summary>What the name of the setup helper's log adds to the runtime folder's: <c>dotnet-setup.log</c>, beside it.</summary>
+        public const string SetupLogSuffix = "-setup.log";
 
         /// <summary>
         /// True when the machine-wide .NET holds some Microsoft.NETCore.App of <see cref="Major"/>:

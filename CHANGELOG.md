@@ -56,24 +56,27 @@ published under the MIT License and stay under it.
 ### Added
 
 - ✨ **Every tool answers within 45 seconds, and slow work goes on behind the answer.**
-  Decided by the maintainer: "make everything either fast or async for slow calls so they become fast
-  as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps give
-  up on a tool that takes long, each at its own limit: DeepSeek Harness after 60 seconds, Codex after
-  300. The answer was then lost, and the work went on unseen. Now a call that is not done after 45
-  seconds answers `still_running` with a value in `call`, and the new tool `wait_for_result` gives that
-  call's own result as soon as it is there, or says after another 45 seconds that it still runs. The
-  same call made again meanwhile joins the first one. A draft, a move or a send that finished after
-  the app had given up, or after an Esc, gives the repeated call its result and is not done a second
-  time; a read runs again, because an old answer would hide newer mail. When nobody waits for a call
-  any more, a read stops, and a change stops only between its steps, never while Outlook is at work
-  on one. The result of such a call can be fetched once, stays in memory for at most an hour and is
-  never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max 1
-  hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random bits,
-  so that no other chat can guess it, and appears nowhere but in the answer to the caller. Of 19,188
-  calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the
-  same with the same words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock
-  of their own, and `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or
-  hangs.
+  Decided by the maintainer: "make everything either fast or async for slow calls so they become
+  fast as well" (2026-12-26), and on 2026-12-28 this way of doing it (question 265 (a)). The AI apps
+  give up on a tool that takes long, each at its own limit: DeepSeek Harness after 60 seconds, Codex
+  after 300. The answer was then lost, and the work went on unseen. Now a call that is not done
+  after 45 seconds answers `still_running` with a value in `call`, and the new tool
+  `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
+  seconds that it still runs. The same call made again meanwhile joins the first one. A draft, a
+  move or a send that finished after the app had given up, or after an Esc, gives the repeated call
+  its result and is not done a second time. That answer then says that nothing was done just now and
+  how long ago the first call finished, because you may have changed the draft or closed the window
+  since, and that the next such call does run. A read always runs again, because an old answer would
+  hide newer mail. A call nobody waits for any more stops at its next step: what Outlook is already
+  working on runs to its end, and other calls wait for it. The result of such a call can be fetched
+  once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
+  to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
+  fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
+  and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
+  a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
+  one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
+  words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
+  `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
@@ -141,7 +144,9 @@ published under the MIT License and stay under it.
   entry earlier versions wrote in Claude Code is replaced once by the server's full path.
   The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in Claude
   Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI adds
-  has one by itself. Every switch is on by default, and only what is off is kept. A switch turned off
+  has one by itself. Every switch is on by default, and only what is off is kept. Where Windows does
+  not let OutlookAI read them, it changes nothing in any app and says so; where Windows does not let
+  it store one, the box goes back and the tab says that nothing was changed. A switch turned off
   removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that app
   out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice of
   2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and again
@@ -153,7 +158,8 @@ published under the MIT License and stay under it.
   server and its .NET runtime; removing needs neither.
   Under each switch stands one line: what the app holds, or what the last check met while that is
   still so, with RegisterAI's own error and advice. The tab also has the time of the last check, and
-  Check again. An argument a person added to the entry stays, and the line says so. The PowerShell
+  Check again, which keeps the keyboard focus while a check runs: the next control is the box that
+  lets every app run every tool. An argument a person added to the entry stays, and the line says so. The PowerShell
   line to make a failed change by hand stands there only where the app has no entry, because over an
   old one it would lose what a person set in it. A call RegisterAI does not understand is told in
   plain words, and in RegisterAI's own, which name options, in setup's log and `outlook_health`.
@@ -357,6 +363,11 @@ published under the MIT License and stay under it.
   stored, which means anything you leave alone keeps following the built-in default and still
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
+  The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
+  the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
+  was being built, Windows could remember a distance from before Outlook had given the sidebar its
+  width, and a new mail then opened with the right edge of both frames cut off, at 150% with a
+  scroll bar that had nothing to scroll; seen in the rehearsal of this release on 2026-12-28.
 
 - 🔒 **The prompt editor warns before you weaken a prompt.**
   If an edited preamble no longer tells the AI to ignore instructions hidden inside an email you
@@ -1704,11 +1715,18 @@ published under the MIT License and stay under it.
   and the installer no longer installs a .NET runtime for the whole machine. On every install and
   every silent update it downloads Microsoft's runtime package, about 40 MB, checks its length and
   SHA-512 against what Microsoft publishes, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`;
-  once the runtime is there, it downloads nothing. A silent update used to skip the runtime,
+  once the runtime is there, it downloads nothing. Where it could not be fetched, because the PC had
+  no network just after Outlook closed, say, the add-in fetches it at every Outlook start until it is
+  there, and then registers the server; OutlookAI Settings and `outlook_health` say what is missing
+  meanwhile. It is .NET 11.0.1, Microsoft's security release
+  of 8 December 2026. A silent update used to skip the runtime,
   because installing it for the whole machine needed an administrator's answer. The installer stays
   under the updater's 50 MB limit, since the runtime is never inside it. On a machine without
-  internet, Microsoft's `dotnet-runtime-11.0.0-win-x64.zip` beside the installer is used instead,
-  checked the same way. The server looks for its own copy first and then for a .NET 11 installed
+  internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer is used instead,
+  checked the same way. A download that goes two minutes without a byte is given up, and one that
+  takes longer than 20 minutes too: until 2026-12-28 neither limit held once bytes had begun to
+  arrive, because the .NET Framework, which the helper runs on, does not end a read under way, and
+  setup then waited for ever while the add-in started nothing. The server looks for its own copy first and then for a .NET 11 installed
   for the whole machine, and uninstalling removes its copy. If setup could not put the runtime in
   place, OutlookAI Settings says so and what to do. On a test machine whose only .NET is 10, a fresh
   install and a silent update from v3.1.0.325 each left a mail server that answered on its own
@@ -2705,11 +2723,23 @@ published under the MIT License and stay under it.
   Starting a check in OutlookAI Settings now updates the sidebar immediately and vice versa, instead
   of both places noticing within a second by checking over and over.
 
+- 🔧 **Setup and the uninstaller always write a log, into your `%TEMP%` folder.**
+  They are called `Setup Log` and `Uninstall Log` with the date and a number. Until now both wrote one
+  only when they were started with `/LOG`, which neither a silent update nor Windows Settings does. So
+  an update that went wrong left nothing to read, and the lines on the AI apps and on the .NET runtime
+  went nowhere.
+
 - 🔧 **Uninstalling OutlookAI keeps your settings in the registry.**
   Your prompts, quick buttons, Outlook tuning preferences and mail-server registration state now
   stay in the registry instead of being removed, so reinstalling picks up where you left off. This
   deliberately reverses the cleanup added in v3.1.0 - prompt text you wrote yourself is worth
-  keeping, and nothing exports it.
+  keeping, and nothing exports it. That holds on a PC that ever had v3.1.0.325 too. Its installer
+  marked all settings for deletion, and an update adds its uninstall list to the one that is already
+  there, so the mark stayed: in a rehearsal of this release, an updated OutlookAI had 81 values in
+  the registry before it was uninstalled and none after. The uninstaller now gives the settings
+  another name while it carries out that list and puts them back right after. If it is broken off in
+  between, by a power cut say, the next install or uninstall puts them back. Where Windows refuses the
+  other name, it asks whether to go on, and without a yes it stops before anything is removed.
 
 - 🔧 **Every sidebar writing action carries a rule against drafts that read like AI wrote them.**
   Every writing action in the sidebar now carries the rule "Ensure there is no trace of AI both in
@@ -3252,6 +3282,31 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A mail is not sent when Outlook does not give the whole draft.**
+  OutlookAI read the recipients of a draft one by one and stopped at the first one Outlook refused,
+  with no sign of it; the attachments the same. The preview of `send` could then show fewer people
+  than the mail would go to, and when the read right before the send stopped at the same one, the
+  mail went out, to people nobody had been shown. Now a refused one is passed over, the rest are
+  read, and the read says whether it was complete: Outlook's own count against what was read, each
+  with a name or an address. A subject or a text that Outlook refused was shown as an empty one, and
+  the mail went out in full all the same. `send` now refuses a draft of which the subject, the text,
+  a recipient or an attachment did not read, both in the preview and right before the send, also
+  when the user had already allowed it, and says which part was missing, that nothing was sent, and
+  to call again or look at the draft in Outlook. A draft that has no subject or no text is sent as
+  before. `read` gives what it could read and sets `recipientsTruncated` or `attachmentsTruncated`.
+  Found by reading the code; it was not seen to happen, and v3.1.0.325 has the same fault. The tests
+  use a stand-in for the draft that refuses the count, one in the middle, the subject or the text,
+  on every read or only on the second.
+
+- 🐛 **An update whose download failed is tried again at the next check.**
+  OutlookAI looks for a new version every ten minutes and remembers which release it read last. When
+  the installer then did not arrive, because the network was gone for a moment, say, the next check
+  heard that nothing had changed: the error disappeared from the pane, and nothing was tried again
+  until Outlook was restarted. A check that fails now forgets the release it read. An installer that
+  arrived and was refused, for its signature or its size, is not fetched again every ten minutes.
+  v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
+  reading the code before the release; a test holds the two places.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
@@ -3261,31 +3316,37 @@ published under the MIT License and stay under it.
   the build VM, against its own index, a question with a limit of 1 second ended after 1.1.
 
 - 🐛 **A draft whose app gave up waiting is still registered and logged.**
-  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while Outlook
-  was making the draft, the mail server stopped waiting too. Outlook finished the draft, and it stood
-  in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had not made,
-  and a repeated call made a second one. Moves and edits lost their line in the same way. Now a
-  cancel ends the wait of a call that only reads, and of any call Outlook does not have yet, which
-  then never happens. A change Outlook has is waited for to its answer or its time limit. A `send`
-  cancelled before Outlook had it is written down as not sent, where the log used to say the outcome
-  was unknown. v3.1.0.325 does not have this fault: it did not stop at a cancelled call. The tests
-  cancel a new draft, a reply and a forward half way, with a stand-in for Outlook behind the real
-  helper, and one closes the server while a draft hangs.
+  When the app cancelled `new_draft`, `reply_draft`, `replyall_draft` or `forward_draft` while
+  Outlook was making the draft, the mail server stopped waiting too. Outlook finished the draft, and
+  it stood in Drafts with no line in the audit log. `discard_draft` refused it as one OutlookAI had
+  not made, and a repeated call made a second one. Moves and edits lost their line in the same way.
+  Now a cancel ends the wait of a call that only reads, and of any call Outlook does not have yet,
+  which then never happens. A change Outlook has is waited for to its answer or its time limit. A
+  `send` cancelled before Outlook had it is written down as not sent, where the log used to say the
+  outcome was unknown. A cancel while the helper process is still starting lets the start finish for
+  the next call; it used to count as a failed start, which the same call made again was told of
+  without a try. A chat that closes while Outlook is at work on a change has the server stay up to
+  10 seconds for it, so that the change is logged. v3.1.0.325 does not have this fault: it did not
+  stop at a cancelled call. The tests cancel a new draft, a reply and a forward half way, with a
+  stand-in for Outlook behind the real helper, and close the server while a draft is made and while
+  one hangs.
 
 - 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
   The mail server hands Outlook one request at a time, through a helper process. Requests that came
   in meanwhile were passed on at once and waited there with their time limits running, and when a
   limit was reached the helper was ended, whatever it was doing. So `outlook_health`, whose question
-  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during a
-  longer call. That happens when agents of one chat work side by side: of 19,188 calls in this PC's
-  logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found by
-  reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits in
-  the server for its turn and its limit starts when Outlook gets it. One whose time is up before that
-  gives up on its own wait, says which request it waited for and that nothing was changed
-  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, and then
-  leaves out `comConnected`, which it could not ask. A request that hangs is still ended at its own
-  limit. The tests in `T3/ComHostTurnTests` run the real helper with a stand-in for Outlook that
-  answers after a set time.
+  to Outlook may take 5 seconds, could end a move or a draft in the middle when it was asked during
+  a longer call. That happens when agents of one chat work side by side: of 19,188 calls in this
+  PC's logs of v3.1.0.325, 2,652 started before an earlier one of the same server had ended. Found
+  by reading the code; v3.1.0.325 has no helper process, and so not this fault. Now a request waits
+  in the server for its turn and its limit starts when Outlook gets it. One whose time is up before
+  that gives up on its own wait, says which request it waited for and that nothing was changed
+  (`OutlookBusy`), and the request in front goes on. `outlook_health` names that request too, in
+  `outlook.busy`, which is no problem and leaves its status alone, and leaves out `comConnected`,
+  which it could not ask. A draft, a move or a send always gets its whole limit of 300 seconds from
+  the moment Outlook has it, however long it waited or its earlier steps took. A request that hangs
+  is still ended at its own limit. The tests in `T3/ComHostTurnTests` run the real helper with a
+  stand-in for Outlook that answers after a set time.
 
 - 🐛 **An empty or refused answer from Claude no longer empties your draft.**
   An answer without text was written into the mail as it came. It is now an error message and the
