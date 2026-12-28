@@ -1567,3 +1567,19 @@
   after a new decision, "OutlookAI contributors", or no copyright line at all; and whether a T1 test
   then holds every file to it, as BrowserAI's `HouseRuleTests.EverySourceFileCarriesTheTwoLineSpdxHeader`
   does.
+
+- [ ] **OutlookAI handles everything to do with contacts** (asked for by the maintainer 2026-12-27, in the chat that cleaned up
+  his contacts: *"OutlookAI should be able to handle that. Send a message to the OutlookAI chat for a feature request to, handle
+  everything to do with contacts."*). When it is built is his to say; the design is put to him first. What that chat needed and
+  had to script itself: **reading** - the contacts folders per mailbox with their counts, real ones apart from hidden ones
+  (Recipient Cache, GAL Contacts, Companies); contacts with all their fields, photo and dates included; doubles inside a book and
+  between books, by normalised number, address and name; whose number or address this is, over all mailboxes, and when there was
+  last mail with that person; the remembered addresses apart from real contacts; per mailbox, whether its contacts may be read
+  and changed. **Writing** - create, change, merge, move between mailboxes, delete to Deleted Items, set the photo, many at once,
+  with a dry run, a record of the state before and an undo; contacts to an archive data file and back; a book as one .vcf and as
+  .msg per contact, with a count, and a .vcf into a chosen mailbox. What it met, measured there on 2026-12-28 and not checked
+  here: Outlook for Android shows every contacts folder of a mailbox, after about 8 minutes; saving or moving a contact with a
+  birthday adds a birthday to the calendar each time; Outlook rewrites foreign numbers and sometimes the display name of an
+  address, so read back after saving; numbers pasted from a phone can hold invisible characters, so compare ordinal;
+  `AddStoreEx` type 3 is the old ANSI format, which loses characters, and 2 is Unicode; .vcf files come in Windows-1252 and in
+  UTF-8; reading `ItemProperties` per contact is very slow, asking for named fields is fast.
