@@ -124,6 +124,17 @@ public sealed class DraftMarkdownTests
         }
     }
 
+    [Fact]
+    public void TwoLinksToOneAddress_WithASpaceBetweenThem_StayTwo()
+    {
+        const string Page = "https://example.com";
+        DraftLine line = new(new[] { new DraftRun("Offer", false, false, Page), Plain(" "), new DraftRun("and terms", false, false, Page) });
+
+        Assert.Equal("[Offer](https://example.com) [and terms](https://example.com)", DraftMarkdown.Write(line));
+        Assert.Equal(Shown(line), Shown(Assert.Single(DraftMarkdown.Read(DraftMarkdown.Write(line)))));
+        Assert.Equal("l{Offer|https://example.com} l{and terms|https://example.com}", Shown(line));
+    }
+
     /// <summary>Closed before a link and opened again behind it, two marks would stand where neither can close or open.</summary>
     [Fact]
     public void AFormatThatGoesOnThroughALinkOrAnAddress_StaysOpenAcrossIt()

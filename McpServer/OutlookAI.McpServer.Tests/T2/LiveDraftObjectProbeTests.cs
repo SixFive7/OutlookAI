@@ -43,8 +43,7 @@ public sealed class LiveDraftObjectProbeTests
     public void WhatWordMakesOfTheObjectsInADraft_AndWhatIsLeftOfThem()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        string picture = Path.Combine(
-            Path.GetDirectoryName(signature.FilePath)!, Path.GetFileNameWithoutExtension(signature.FilePath) + "_files", "sigimg.png");
+        string picture = signature.PicturePath;
         DraftOutcome draft = Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("objects-probe"),
             body: null, display: true, signature: signature.Name, bodyHtml: Lines);

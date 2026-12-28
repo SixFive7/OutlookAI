@@ -232,8 +232,8 @@ public sealed class ComposeOnReopenedDraftTests
 
         Assert.Contains("justDerived: true)", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
         Assert.Contains("justDerived: false)", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
-        Assert.Contains("justDerived: false)", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
-        Assert.Contains("EditorGate(), justDerived)", CodeOnly(MemberBody("ComposeReopened")), StringComparison.Ordinal);
+        Assert.Contains("justDerived: false,", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
+        Assert.Contains("EditorGate(), justDerived,", CodeOnly(MemberBody("ComposeReopened")), StringComparison.Ordinal);
     }
 
     [Fact]

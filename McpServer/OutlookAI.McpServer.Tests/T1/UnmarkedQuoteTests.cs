@@ -96,7 +96,7 @@ public sealed class UnmarkedQuoteTests
         Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
 
         Assert.StartsWith("-----Original Message-----\rFrom: A. Sender", ComposeDocument.ReadThreadText(reply), StringComparison.Ordinal);
-        Assert.Equal("See the page.", ComposeDocument.ReadDraftText(reply));
+        Assert.Equal("See [the page](https://www.example.com/).", ComposeDocument.ReadDraftText(reply));
     }
 
     [Fact]

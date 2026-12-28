@@ -61,8 +61,14 @@ public sealed class FakeWordDocument
 
     private int _shapes;
 
-    /// <summary>What a range answers for a list and other paragraphs together: Word's documentation has 5, and nobody measured it.</summary>
+    /// <summary>What a range answers for a list and other paragraphs together; 5 is what Word did on 2026-12-28.</summary>
     public int MixedListType { get; set; } = 5;
+
+    /// <summary>
+    /// Whether a list says by its type that it is bulleted (2) or numbered (3), as Word's documentation has it. Every list of
+    /// a mail answered 4 on 2026-12-28, one with levels, and only the level says which it is.
+    /// </summary>
+    public bool ListsSayTheirKind { get; set; }
 
     /// <summary>The undo that fails, counted from 1; 0 for none.</summary>
     public int FailUndo { get; set; }
@@ -536,12 +542,34 @@ public sealed class FakeWordDocument
 
         public int StoryType { get; internal set; } = 1;
 
+        /// <summary>A field's code, whose text is the code.</summary>
+        internal bool OfCode { get; init; }
+
         internal void Move(int start, int end) => (Start, End) = (start, end);
 
         public string Text
         {
-            get => string.Concat(_document._now.Marks.Skip(Start).Take(End - Start)
-                .Select(m => TextRetrievalMode.IncludeFieldCodes ? m.Code ?? m.Shows : m.Shows));
+            get
+            {
+                // Asked for the codes of fields, Word shows them in the place of what the fields show (measured 2026-12-28).
+                StringBuilder text = new();
+                bool inResult = false;
+                foreach (Mark mark in _document._now.Marks.Skip(Start).Take(End - Start))
+                {
+                    if (OfCode || !TextRetrievalMode.IncludeFieldCodes)
+                    {
+                        _ = text.Append(OfCode ? mark.Code : mark.Shows);
+                        continue;
+                    }
+
+                    bool between = mark.Code == "\u0014";
+                    inResult = between || (inResult && mark.Code != "\u0015");
+                    _ = inResult ? text : text.Append(mark.Code ?? mark.Shows);
+                }
+
+                return text.ToString();
+            }
+
             set
             {
                 IReadOnlyList<Mark> marks = _document.Marks(value, Start, UpToTheLastMark);
@@ -639,7 +667,8 @@ public sealed class FakeWordDocument
             }
         }
 
-        public WordList Fields => new(Array.Empty<object>());
+        public WordList Fields => new(Enumerable.Range(Start, End - Start).Where(i => _document._now.Marks[i].Code == "\u0013")
+            .Select(i => (object)new WordField(_document, i)));
 
         public WordList ShapeRange => new(_document.Floating(Start, End));
 
@@ -721,6 +750,21 @@ public sealed class FakeWordDocument
         private static string Plain(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", string.Empty)).Trim('\r', '\n');
     }
 
+    /// <summary>A field: a mark, its code, a mark, what it shows, and a mark.</summary>
+    public sealed class WordField
+    {
+        private readonly FakeWordDocument _document;
+        private readonly int _start;
+
+        internal WordField(FakeWordDocument document, int start) => (_document, _start) = (document, start);
+
+        private int Next(string mark) => Enumerable.Range(_start, _document._now.Marks.Count - _start).First(i => _document._now.Marks[i].Code == mark);
+
+        public WordRange Code => new(_document, _start + 1, Next("\u0014")) { OfCode = true };
+
+        public WordRange Result => _document.Range(Next("\u0014") + 1, Next("\u0015"));
+    }
+
     public sealed record WordParagraphFormat(bool Centred);
 
     public sealed class WordTextRetrieval
@@ -740,7 +784,12 @@ public sealed class FakeWordDocument
 
         private Mark First => _document._now.Marks[_marks[0]];
 
-        public int ListType => _marks.Select(m => _document._now.Marks[m].List).Distinct().Count() > 1 ? _document.MixedListType : First.List;
+        public int ListType => _marks.Select(m => _document._now.Marks[m].List).Distinct().Count() > 1 ? _document.MixedListType
+            : First.List == 0 || _document.ListsSayTheirKind ? First.List : 4;
+
+        /// <summary>The list's levels, each with the style of its numbers: 23 is a bullet, 0 is 1, 2, 3.</summary>
+        public WordListTemplate? ListTemplate => First.List == 0 ? null : new WordListTemplate(
+            new WordList(Enumerable.Range(1, 9).Select(_ => (object)new WordListLevel(First.List == BulletList ? 23 : 0))));
 
         public int ListLevelNumber => First.Level;
 
@@ -765,21 +814,41 @@ public sealed class FakeWordDocument
 
         public void ListOutdent() => Each(m => m with { Level = Math.Max(1, m.Level - 1) });
 
-        /// <summary>Asked for the kind it has, Word takes the list away.</summary>
+        /// <summary>
+        /// Asked for the kind it has, Word takes the list away; asked to make an item of the other kind, it makes that of the
+        /// whole list the item is in (measured 2026-12-28).
+        /// </summary>
         private void Apply(int list)
         {
-            if (ListType == list)
+            if (_marks.All(m => _document._now.Marks[m].List == list))
             {
                 RemoveNumbers();
+                return;
             }
-            else
+
+            List<int> paragraphs = Enumerable.Range(0, _document._now.Marks.Count).Where(i => _document._now.Marks[i].EndsAParagraph).ToList();
+            HashSet<int> changing = _marks.ToHashSet();
+            foreach (int mark in _marks.Where(m => _document._now.Marks[m].List != 0))
             {
-                Each(m => m with { List = list, Level = Math.Max(1, m.Level) });
+                foreach (int step in new[] { -1, 1 })
+                {
+                    for (int i = paragraphs.IndexOf(mark); i >= 0 && i < paragraphs.Count
+                        && _document._now.Marks[paragraphs[i]].List == _document._now.Marks[mark].List; i += step)
+                    {
+                        _ = changing.Add(paragraphs[i]);
+                    }
+                }
             }
+
+            _document.Set(0, _document._now.Marks.Count, m => m with { List = list, Level = Math.Max(1, m.Level) }, changing.ToList());
         }
 
         private void Each(Func<Mark, Mark> to) => _document.Set(0, _document._now.Marks.Count, to, _marks);
     }
+
+    public sealed record WordListTemplate(WordList ListLevels);
+
+    public sealed record WordListLevel(int NumberStyle);
 
     public sealed class WordHyperlinks
     {
@@ -871,11 +940,18 @@ public sealed class FakeWordDocument
 
         public void Delete() => _document.Replace(_start, _end, Array.Empty<Mark>());
 
-        /// <summary>Before its first row, which leaves the table whole and puts an empty paragraph above it.</summary>
+        /// <summary>
+        /// Before its first row, which leaves the table whole and puts an empty paragraph above it, unless there is one: then it
+        /// does nothing (seen on 2026-12-28).
+        /// </summary>
         public WordTable Split(int beforeRow)
         {
             _document.FailIf("Split");
-            _document.Replace(_start, _start, Marks("\r"));
+            if (_start == 0 || !_document._now.Marks[_start - 1].EndsAParagraph)
+            {
+                _document.Replace(_start, _start, Marks("\r"));
+            }
+
             return this;
         }
     }

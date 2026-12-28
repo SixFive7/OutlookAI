@@ -22,19 +22,34 @@ namespace OutlookAI.Core.AddIn
         private static readonly Regex Link = new Regex(
             DraftMarkdown.LinkEnd, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
+        /// <summary>The title an answer gives the mail (<see cref="DraftTitle.Append"/>): alone on its line, and to the line's last brackets.</summary>
+        private static readonly Regex TitleLine = new Regex(
+            @"(?m)^[ \t]*\[\[[ \t]*(?:title|subject)[ \t]*:(?<title>[^\r\n]*)\]\][ \t]*(?:\r?\n|\z)(?:[ \t]*\r?\n)?",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
+
         private readonly IReadOnlyList<string> _asRead;
         private readonly bool _startsOver;
 
-        private DraftAnswer(string text, IReadOnlyList<string> remove, IReadOnlyList<string> asRead, bool startsOver)
+        private DraftAnswer(string text, string? title, IReadOnlyList<string> remove, IReadOnlyList<string> asRead, bool startsOver)
         {
             Text = text;
+            Title = title;
             Remove = remove;
             _asRead = asRead;
             _startsOver = startsOver;
         }
 
-        /// <summary>The text for the draft, without the removals.</summary>
+        /// <summary>The text for the draft, without the removals and the title.</summary>
         public string Text { get; }
+
+        /// <summary>The title the answer gives the mail; null when it leaves the one that is there.</summary>
+        public string? Title { get; }
+
+        /// <summary>
+        /// Whether the answer is a title and nothing else, which is what a request about the title alone can bring: the text
+        /// then stays as it is, and is not taken for an empty one.
+        /// </summary>
+        public bool IsTitleAlone => Title != null && Remove.Count == 0 && string.IsNullOrWhiteSpace(Text);
 
         /// <summary>What the answer takes out, each as <c>picture:1</c>.</summary>
         public IReadOnlyList<string> Remove { get; }
@@ -66,14 +81,30 @@ namespace OutlookAI.Core.AddIn
 
         private static DraftAnswer Read(string? answer, string? sent, string? request, bool startsOver)
         {
+            string? title = null;
+            string withoutTitle = TitleLine.Replace(answer ?? string.Empty, m =>
+            {
+                // A person can write about such a line in the mail itself: one that was in the draft is text.
+                if ((sent ?? string.Empty).Contains(m.Value.Trim()))
+                    return m.Value;
+                title = title ?? CleanTitle(m.Groups["title"].Value);
+                return string.Empty;
+            });
             string known = sent + "\n" + request;
-            string text = Link.Replace(answer ?? string.Empty, m =>
+            string text = Link.Replace(withoutTitle, m =>
                 Names(known, m.Groups["to"].Value) ? m.Value : m.Value + " (" + m.Groups["to"].Value + ")");
             List<string> remove = Removal.Matches(text).Cast<Match>().Select(m => m.Groups["name"].Value.ToLowerInvariant()).Distinct().ToList();
             return new DraftAnswer(
-                remove.Count == 0 ? text : Removal.Replace(AloneOnItsLine.Replace(text, string.Empty), string.Empty), remove,
+                remove.Count == 0 ? text : Removal.Replace(AloneOnItsLine.Replace(text, string.Empty), string.Empty), title, remove,
                 ObjectTokens.Any.Matches(sent ?? string.Empty).Cast<Match>().Select(m => m.Value).ToList(),
                 startsOver);
+        }
+
+        /// <summary>A title as a mail can have it, on one line and no longer than Outlook takes; null when nothing is left.</summary>
+        private static string? CleanTitle(string title)
+        {
+            string clean = Regex.Replace(title, @"[\s\p{Cc}]+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Trim();
+            return clean.Length == 0 ? null : clean.Length <= DraftTitle.LongestTitle ? clean : clean.Substring(0, DraftTitle.LongestTitle).Trim();
         }
 
         /// <summary>What a removal names the object of <paramref name="token"/> by: <c>picture:1</c>.</summary>
@@ -137,10 +168,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The pane's word that an answer is in the draft, with what it took out, and where the text does not stand as the AI
-        /// had it.
+        /// The pane's word that an answer is in the draft, with what it took out, where the text does not stand as the AI had
+        /// it, and what became of the mail's title (<see cref="DraftTitle.Told"/>).
         /// </summary>
-        public string Done(DraftWriteReport report)
+        /// <param name="report">What the write did.</param>
+        /// <param name="ofTheTitle">What there is to say of the title; null for nothing.</param>
+        public string Done(DraftWriteReport report, string? ofTheTitle = null)
         {
             List<string> said = new List<string>();
             if (report.Removed.Count > 0)
@@ -159,7 +192,8 @@ namespace OutlookAI.Core.AddIn
                     + "around them.");
             }
 
-            return said.Count > 0 ? "Done. " + string.Join(" ", said) : report.Unchanged ? NothingNew : Plain;
+            string done = said.Count > 0 ? "Done. " + string.Join(" ", said) : report.Unchanged ? NothingNew : Plain;
+            return ofTheTitle == null ? done : (done == Plain ? "Done." : done) + " " + ofTheTitle;
         }
 
         /// <summary>

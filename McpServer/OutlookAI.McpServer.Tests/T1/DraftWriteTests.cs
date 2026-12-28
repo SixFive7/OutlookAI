@@ -142,7 +142,9 @@ public sealed class DraftWriteTests
         Assert.False(inserted);
         Assert.NotNull(error);
         Assert.True(report.PartlyChanged);
-        Assert.Contains("_MailAutoSig", document.Everything, StringComparison.Ordinal);
+
+        // The signature has its marker back, wherever it now stands.
+        Assert.Equal(Signature.Replace('|', '\r'), ReadSignature(document));
     }
 
     [Fact]
@@ -197,18 +199,16 @@ public sealed class DraftWriteTests
         }
     }
 
-    [Theory]
-    [InlineData("Text{F}|", null, "the draft holds a drawing that floats beside the text")]
-    [InlineData("Text|{T a;b}", "From: somebody|", "the table at the end of the draft touches the quoted mail below it")]
-    public void ADraftThatCannotBeRewritten_IsLeftAlone_AndTheMessageSaysWhy(string draft, string? quote, string why)
+    [Fact]
+    public void ADraftThatCannotBeRewritten_IsLeftAlone_AndTheMessageSaysWhy()
     {
-        FakeWordDocument document = FakeWordDocument.Draft(draft, quote: quote);
+        FakeWordDocument document = FakeWordDocument.Draft("Text{F}|");
         string before = document.Everything;
 
         (bool inserted, string? error, DraftWriteReport report) = Write(document, "New");
 
         Assert.False(inserted);
-        Assert.StartsWith(why, error, StringComparison.Ordinal);
+        Assert.StartsWith("the draft holds a drawing that floats beside the text", error, StringComparison.Ordinal);
         Assert.False(report.PartlyChanged);
         Assert.Equal(before, document.Everything);
         Assert.Equal(0, document.Changes);
@@ -226,7 +226,7 @@ public sealed class DraftWriteTests
 
         Assert.Equal((false, ComposeDocument.ReachesBelowRefusal), (Write(document, "New").Inserted, Write(document, "New").Error));
         Assert.Equal(ComposeDocument.ReachesBelowRefusal, Write(document, "New", options: Remove("table:1")).Error);
-        Assert.Equal(ComposeDocument.ReachesBelowRefusal, ComposeDocument.WhyRefused(document, newText: true, DraftWriteOptions.KeepEverything));
+        Assert.Equal(ComposeDocument.ReachesBelowRefusal, ComposeDocument.WhyRefused(document, DraftWriteOptions.KeepEverything));
         Assert.Equal("[[table:1 holding: Hello | Name]]", ComposeDocument.ReadDraftText(document));
         Assert.Equal(before, document.Everything);
         Assert.Equal(0, document.Changes);
@@ -236,15 +236,68 @@ public sealed class DraftWriteTests
     public void WhyRefused_SaysWhatTheWriteItselfWouldSay_AndTouchesNothing()
     {
         FakeWordDocument document = FakeWordDocument.Draft(Drafted, Signature);
-        string? why = ComposeDocument.WhyRefused(document, newText: true, Remove("chart:7"));
+        string? why = ComposeDocument.WhyRefused(document, Remove("chart:7"));
 
         Assert.StartsWith("the draft holds no chart:7 to take out.", why, StringComparison.Ordinal);
         Assert.Equal(0, document.Changes);
         Assert.Equal(why, Write(document, "New", options: Remove("chart:7")).Error);
-        Assert.Null(ComposeDocument.WhyRefused(document, newText: true, Remove("table:2")));
+        Assert.Null(ComposeDocument.WhyRefused(document, Remove("table:2")));
     }
 
     // ------------------------------------------------------------------ where the text goes
+
+    /// <summary>
+    /// Text or a table a person has right at the quoted mail, with no line between the two: the draft's text was written above
+    /// what was there already, or not at all. The separator line, which the stand-in has as centred, stays the quoted mail's.
+    /// </summary>
+    [Theory]
+    [InlineData("One|Agreed", "One\nNew", "One\nNew\nc From: x\nText\n\n", "One\vNew\n\nc From: x\nText\n\n")]
+    [InlineData("Agreed", "New", "New\nc From: x\nText\n\n", "New\n\nc From: x\nText\n\n")]
+    [InlineData("Look {P} here", "New [[picture:1]] there", "New / there\nc From: x\nText\n\n", null)]
+    [InlineData("One|{T a;b}", "New\n[[table:1]]", "New\na;b;;\nc From: x\nText\n\n", "New\na;b;;\nc From: x\nText\n\n")]
+    [InlineData("One|{T a;b}", "New\n[[table:1]]\nBelow", "New\na;b;;Below\n\nc From: x\nText\n\n", "New\na;b;;Below\n\nc From: x\nText\n\n")]
+    public void ADraftThatRunsIntoTheQuotedMail_IsWrittenInItsOwnPlace(string draft, string answer, string pane, string? server)
+    {
+        foreach (DraftTextLayout layout in server == null ? new[] { DraftTextLayout.Paragraphs } : new[] { DraftTextLayout.Paragraphs, DraftTextLayout.LineBreaks })
+        {
+            FakeWordDocument document = FakeWordDocument.Draft(draft, null, "{c}From: x|Text|");
+            string before = document.Everything;
+            string thread = ComposeDocument.ReadThreadText(document);
+
+            Assert.Equal((true, null), ComposeDocument.WriteDraftText(document, answer, layout, true, DraftWriteOptions.KeepEverything, out _));
+
+            Assert.Equal(layout == DraftTextLayout.Paragraphs ? pane : server, document.Formatted);
+            Assert.Equal(answer, ComposeDocument.ReadDraftText(document).Replace('\v', '\n').Replace("[[table:1 holding: a | b]]", "[[table:1]]", StringComparison.Ordinal));
+            Assert.Equal(thread, ComposeDocument.ReadThreadText(document));
+            Assert.True(document.Undo(1));
+            Assert.Equal(before, document.Everything);
+        }
+    }
+
+    [Theory]
+    [InlineData("One|Agreed", "One\nAgreed\nKind regards\n\nc From: x\nText\n\n")]
+    [InlineData("One|{T a;b}", "One\na;b;;Kind regards\n\nc From: x\nText\n\n")]
+    [InlineData("", "Kind regards\n\nc From: x\nText\n\n")]
+    public void ASignaturePutInWhereTheDraftRunsIntoTheQuotedMail_StandsBetweenTheTwo(string draft, string expected)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, null, "{c}From: x|Text|");
+        string text = ComposeDocument.ReadDraftText(document);
+        string file = Path.Combine(Path.GetTempPath(), "OutlookAI-" + Guid.NewGuid().ToString("N") + ".htm");
+        File.WriteAllText(file, "<html><body><p>Kind regards</p></body></html>");
+        try
+        {
+            Assert.Equal((true, null), ComposeDocument.ApplySignature(document, file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        Assert.Equal(expected, document.Formatted);
+        Assert.Equal(
+            (text, "Kind regards", "From: x\rText"),
+            (ComposeDocument.ReadDraftText(document), ComposeDocument.ReadSignatureText(document), ComposeDocument.ReadThreadText(document)));
+    }
 
     [Theory]
     [InlineData(false, "Above\ra\r\ab\r\a\r\aBelow\rName\rFirm\r\r")]

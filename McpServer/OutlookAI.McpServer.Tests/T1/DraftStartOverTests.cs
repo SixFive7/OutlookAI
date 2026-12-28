@@ -23,7 +23,7 @@ public sealed class DraftStartOverTests
     }
 
     [Theory]
-    [InlineData("{c}{B Dear} all,|{o1}milk|{P}|{T a;b}Bye||", "Name|", null, "**New**\n- one", "<b>New</b>\no1 one\n\nName\n\n", 2)]
+    [InlineData("{c}{B Dear} all,|{o1}milk|{P}|{T a;b}Bye||", "Name|", null, "**New**\n- one\n- two", "<b>New</b>\no1 one\no1 two\n\nName\n\n", 2)]
     [InlineData("{o1}milk|", "Name|", "From: x|", "New\nBye", "New\nBye\nName\nFrom: x\n\n", 0)]
     [InlineData("||", "Name|", null, "New", "New\n\nName\n\n", 0)]
     [InlineData("", "Name|", null, "New", "New\nName\n\n", 0)]
@@ -35,6 +35,7 @@ public sealed class DraftStartOverTests
     [InlineData("{o1}milk|", null, "From: x|", "New", "New\n\nFrom: x\n\n", 0)]
     [InlineData("Old|{T a;b}", null, "From: x|", "New", "New\n\nFrom: x\n\n", 1)]
     [InlineData("{T a;b}", null, "From: x|", "New", "New\n\nFrom: x\n\n", 1)]
+    [InlineData("Old|and {B more}", null, "{c}From: x|", "New", "New\n\nc From: x\n\n", 0)]
     public void TheAnswer_TakesThePlaceOfTheWholeDraft_AndNothingOfTheOldOnesLook(
         string draft, string? signature, string? quote, string answer, string expected, int gone)
     {
@@ -111,16 +112,15 @@ public sealed class DraftStartOverTests
 
     /// <summary>Said before the AI works, not after it: what an answer would be refused for.</summary>
     [Theory]
-    [InlineData("Text{F}|", null, ComposeDocument.FloatingDrawingRefusal, ComposeDocument.FloatingDrawingRefusal)]
-    [InlineData("Text|{T a;b}", "From: x|", ComposeDocument.TableAtQuoteRefusal, null)]
-    [InlineData("Text|{T a;b}|", "From: x|", null, null)]
-    [InlineData("Text|{P}|", null, null, null)]
-    public void WhetherAnAnswerCanGoIn_IsKnownBeforeTheAIIsAsked(string draft, string? quote, string? whyNoEdit, string? whyNoNewDraft)
+    [InlineData("Text{F}|", null, ComposeDocument.FloatingDrawingRefusal)]
+    [InlineData("Text|{T a;b}", "From: x|", null)]
+    [InlineData("Text|{P}|", null, null)]
+    public void WhetherAnAnswerCanGoIn_IsKnownBeforeTheAIIsAsked(string draft, string? quote, string? whyNot)
     {
         FakeWordDocument document = FakeWordDocument.Draft(draft, quote: quote);
 
-        Assert.Equal(whyNoEdit, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
-        Assert.Equal(whyNoNewDraft, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
+        Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
+        Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
         Assert.Equal(0, document.Changes);
     }
 

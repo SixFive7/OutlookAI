@@ -65,6 +65,9 @@ internal sealed class TestSignature : IDisposable
     /// <summary>The .htm path (what the override inserts).</summary>
     public string FilePath { get; }
 
+    /// <summary>The picture file its <c>withPicture</c> gives it: one pixel, for a test that wants a picture in a draft too.</summary>
+    public string PicturePath => Path.Combine(_resourceDir, "sigimg.png");
+
     /// <summary>
     /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a
     /// SECOND one with its own name and its own body marker - what a test swapping one signature for

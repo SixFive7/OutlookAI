@@ -30,7 +30,7 @@ public sealed class DraftFileScanTests
     }
 
     /// <summary>What was read, a line each: its name, what it is, and the content that goes on, or why none does.</summary>
-    private string[] Read(FakeWordDocument document, FakeMail? mail = null)
+    private string[] Read(FakeWordDocument document, FakeMailWithFiles? mail = null)
     {
         string[] read = _scan.Read(document, mail).Select(source => (Source: source, File: source.Make(_reader)))
             .Select(s => s.Source.Name + (s.Source.InText ? " (" : " [") + s.File.What + (s.Source.InText ? "): " : "]: ")
@@ -108,7 +108,7 @@ public sealed class DraftFileScanTests
     public void ReadAheadGoesInSteps_AndLeavesNothingForTheReadItself()
     {
         FakeWordDocument document = Draft("{P 100x40}|{P 100x40}|{P 1x1}{P 100x40}|{P 600x450}|{P 600x450}|{C 100x40}|{C 100x40}|", null, null);
-        var mail = new FakeMail(new FakeAttachment("a.txt", "one"), new FakeAttachment("b.txt", "two"));
+        var mail = new FakeMailWithFiles(new FakeAttachment("a.txt", "one"), new FakeAttachment("b.txt", "two"));
         int steps = 0;
         while (_scan.ReadAhead(document, mail))
         {
@@ -212,7 +212,7 @@ public sealed class DraftFileScanTests
     [Fact]
     public void AttachmentsGoWithTheirBytes_WithoutThoseThatBelongToTheText()
     {
-        var mail = new FakeMail(
+        var mail = new FakeMailWithFiles(
             new FakeAttachment("image001.png", "in the text") { Hidden = true },
             new FakeAttachment("image002.png", "in the text of the forwarded mail") { Flags = 5 },
             new FakeAttachment("offerte.txt", "the offer") { Hidden = false, Flags = 0 },
@@ -238,7 +238,7 @@ public sealed class DraftFileScanTests
     public void AnAttachmentReplacedByAnother_IsSeenByItsContent_AndTheSameOneIsKeptOnce()
     {
         FakeWordDocument document = FakeWordDocument.Draft("Text|");
-        var mail = new FakeMail(new FakeAttachment("prices.txt", "10 euro"));
+        var mail = new FakeMailWithFiles(new FakeAttachment("prices.txt", "10 euro"));
         IReadOnlyList<DraftSource> first = _scan.Read(document, mail);
         Assert.Same(first[0].Content, _scan.Read(document, mail)[0].Content);
 
@@ -255,7 +255,7 @@ public sealed class DraftFileScanTests
     {
         FakeWordDocument document = FakeWordDocument.Draft("Text|");
         var large = new FakeAttachment("photos.zip", "content") { Size = (int)(DraftHandover.MostMedia / 4 * 3) + 1, Changed = new DateTime(2026, 12, 28) };
-        var mail = new FakeMail(large);
+        var mail = new FakeMailWithFiles(large);
         Read(document, mail);
         Read(document, mail);
         Assert.Equal(1, mail.Read);
@@ -297,9 +297,9 @@ public sealed class DraftFileScanTests
 }
 
 /// <summary>A mail as far as its attachments go. Public, because the scan works late-bound.</summary>
-public sealed class FakeMail
+public sealed class FakeMailWithFiles
 {
-    public FakeMail(params FakeAttachment[] attachments)
+    public FakeMailWithFiles(params FakeAttachment[] attachments)
     {
         Attachments = new FakeAttachments(this);
         foreach (FakeAttachment attachment in attachments)
@@ -315,10 +315,10 @@ public sealed class FakeMail
 
     public sealed class FakeAttachments
     {
-        private readonly FakeMail _mail;
+        private readonly FakeMailWithFiles _mail;
         private readonly List<FakeAttachment> _all = new();
 
-        internal FakeAttachments(FakeMail mail) => _mail = mail;
+        internal FakeAttachments(FakeMailWithFiles mail) => _mail = mail;
 
         public int Count => _all.Count;
 

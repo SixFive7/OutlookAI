@@ -11,6 +11,13 @@ namespace OutlookAI.Core.AddIn
         public static readonly DraftWriteReport Nothing = new DraftWriteReport(
             Array.Empty<string>(), Array.Empty<string>(), 0, Array.Empty<int>(), Array.Empty<string>(), partlyChanged: false);
 
+        /// <summary>An answer that leaves the draft's text as it is.</summary>
+        public static readonly DraftWriteReport TextStays = new DraftWriteReport(
+            Array.Empty<string>(), Array.Empty<string>(), 0, Array.Empty<int>(), Array.Empty<string>(), partlyChanged: false)
+        {
+            Unchanged = true,
+        };
+
         /// <summary>The report of a write that failed.</summary>
         internal static DraftWriteReport Failed(bool partlyChanged) => partlyChanged
             ? new DraftWriteReport(
