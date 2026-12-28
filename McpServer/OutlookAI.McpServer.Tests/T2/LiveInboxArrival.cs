@@ -30,6 +30,15 @@ internal static class LiveInboxArrival
     /// </summary>
     internal const int DeadlineSeconds = 180;
 
+    /// <summary>
+    /// How long it may take where the mail really leaves the machine, one that declares no local sink. After
+    /// <see cref="DeadlineSeconds"/> of it Outlook is asked once more to deliver, and the wait says where the mail is by
+    /// then. On 2026-12-28 one seed of a run on the Exchange VM was not back after 180 s, while the two whose times that
+    /// run printed took 12.7 s and 14.2 s; the same test passed alone an hour later. Ten minutes is a choice, not a
+    /// measurement: it costs nothing while mail arrives as it should.
+    /// </summary>
+    internal const int RealServerDeadlineSeconds = 600;
+
     /// <summary>Gap between sweeps while waiting. Each sweep is a real COM folder read.</summary>
     internal const int PollIntervalMs = 3000;
 
@@ -75,7 +84,10 @@ internal static class LiveInboxArrival
     /// <exception cref="TimeoutException">The mail did not arrive inside the deadline.</exception>
     internal static ComMailBrief WaitFor(OutlookComSession session, string hubStore, string subject, DateTime sentUtc)
     {
-        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(DeadlineSeconds);
+        bool realServer = !LiveMailSink.NudgeWhileWaiting;
+        int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(deadline);
+        bool askedAgain = false;
         string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         int polls = 0;
         while (wait.HasTimeLeft)
@@ -96,13 +108,40 @@ internal static class LiveInboxArrival
                 i => i.FolderKind == "inbox" && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)
             {
+                Console.WriteLine($"[arrival] a mail this run sent itself was found in the hub Inbox after a wait of {wait.Elapsed.TotalSeconds:F1} s");
                 return hit;
+            }
+
+            if (realServer && !askedAgain && wait.Elapsed.TotalSeconds >= DeadlineSeconds)
+            {
+                askedAgain = true;
+                Console.WriteLine($"[arrival] a mail this run sent itself is not in the hub Inbox after {DeadlineSeconds} s; Outlook is asked to deliver again. Where the store holds it: {WhereItIs(hubStore, subject)}");
+                LiveOutlookTestMailer.RequestDelivery();
             }
 
             Thread.Sleep(PollIntervalMs);
         }
 
         throw new TimeoutException(
-            $"Seed mail did not arrive in the hub Inbox within {DeadlineSeconds} s (D20 round trip).");
+            $"Seed mail did not arrive in the hub Inbox within {deadline} s (D20 round trip). Where the store holds it now: {WhereItIs(hubStore, subject)}");
+    }
+
+    /// <summary>
+    /// Every folder of the store that holds a mail with this subject, by number for a default folder - 4 the Outbox, 5
+    /// Sent Items, 6 the Inbox, 23 Junk Email - for the message of a wait that ran out. A seed of 2026-12-28 stayed away
+    /// on the Exchange VM, and with the clean-up after it nothing was left to tell a mail Outlook never sent from one the
+    /// mail server kept. READ-ONLY, and it never hides the timeout it explains: a look that fails says so.
+    /// </summary>
+    private static string WhereItIs(string hubStore, string subject)
+    {
+        try
+        {
+            (IReadOnlyList<string> lines, _, _) = LiveOutlookTestMailer.CensusTaggedArtifactsInWholeStore(hubStore, subject);
+            return string.Join(" | ", lines);
+        }
+        catch (Exception ex)
+        {
+            return "not read (" + ex.GetType().Name + ": " + ex.Message + ")";
+        }
     }
 }
