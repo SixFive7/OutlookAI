@@ -1162,6 +1162,33 @@ public static class LiveOutlookTestMailer
         });
     }
 
+    /// <summary>What a MAPI session of this process opens a store with (<see cref="MapiMailbox"/>): the profile Outlook runs on and the store's id.</summary>
+    public static (string Profile, byte[] StoreId) ReadStoreAddress(string storeDisplayName)
+    {
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for its address.");
+                return ((string)ns.CurrentProfileName, Convert.FromHexString((string)store.StoreID));
+            }
+            finally
+            {
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
     /// <summary>A binary MAPI property of a store, in upper-case hex, or null when it cannot be read.</summary>
     private static string? ReadHexProperty(dynamic store, string tag)
     {
@@ -1236,12 +1263,13 @@ public static class LiveOutlookTestMailer
     /// <summary>
     /// One default folder's share of the zero-artifact proof. The folder is looked up WITHOUT
     /// creating it (Q84, <see cref="ResolveWithoutCreating"/>): a folder the store does not have
-    /// holds no artifact, so it counts 0. A folder whose existence could not be established on a
-    /// non-Exchange store THROWS instead - this count is what proves a run left nothing behind,
-    /// and reading "could not look" as "empty" would let it prove that falsely. An Exchange store
-    /// keeps the old answer for a folder that would not open, 0, exactly as before.
+    /// holds no artifact, so it counts 0. A folder that could not be looked in THROWS instead - this
+    /// count is what proves a run left nothing behind, and reading "could not look" as "empty" would
+    /// let it prove that falsely. An Exchange store is asked for such a folder once more: there
+    /// "not found" is the answer for a folder the mailbox does not have, and any other failure is one
+    /// to throw. Until 2026-12-28 an Exchange folder that would not open counted 0.
     /// </summary>
-    private static int CountMatchingInFolder(object session, dynamic store, int folderId, string subjectFragment)
+    internal static int CountMatchingInFolder(object session, dynamic store, int folderId, string subjectFragment)
     {
         dynamic? folder = null;
         dynamic? table = null;
@@ -1259,15 +1287,33 @@ public static class LiveOutlookTestMailer
 
             if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
             {
-                if (exchangeStore)
+                if (!exchangeStore)
                 {
-                    return 0; // as before: an Exchange default folder that would not open counted 0
+                    throw new InvalidOperationException(DescribeUnprovenFolder(folderId));
                 }
 
-                throw new InvalidOperationException(DescribeUnprovenFolder(folderId));
+                try
+                {
+                    resolved = store.GetDefaultFolder(folderId);
+                }
+                catch (Exception ex) when (SpecialFolders.IsMapiNotFound(ex))
+                {
+                    return 0;
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    throw new InvalidOperationException(
+                        "Default folder " + folderId.ToString(CultureInfo.InvariantCulture) + " of the swept Exchange store would not open, asked twice ("
+                        + ComObjects.DescribeFailure(ex) + "), so zero artifacts is not proven there.", ex);
+                }
+
+                if (resolved == null)
+                {
+                    return 0;
+                }
             }
 
-            folder = resolved!; // set whenever the resolution is Resolved
+            folder = resolved!;
 
             try
             {
@@ -3351,39 +3397,47 @@ public static class LiveOutlookTestMailer
 
     /// <summary>
     /// One folder's entry: always the count, plus the item list when <paramref name="plan"/>
-    /// can afford it. Degrades to a count on any failure - a folder the tripwire can only
-    /// count is still guarded, while a folder it cannot measure at all would be a hole.
+    /// can afford it. A list that did not read is read once more: mail that arrived during the
+    /// read, or one failed call, is over by then. When that fails too the folder is a count - a
+    /// folder the tripwire can only count is still guarded, while a folder it cannot measure at
+    /// all would be a hole.
     /// </summary>
-    private static FolderCensus CaptureFolder(dynamic folder, string key, bool isVolatile, CensusIdentityPlan plan)
+    internal static FolderCensus CaptureFolder(dynamic folder, string key, bool isVolatile, CensusIdentityPlan plan)
     {
-        dynamic? items = null;
-        try
+        plan.NoteFolderMeasured();
+        for (bool secondRead = false; ; secondRead = true)
         {
-            plan.NoteFolderMeasured();
-            items = folder.Items;
-            int count = (int)items.Count;
-
-            // The REASON travels with the count. Without it the verdict over this folder invents
-            // one - "folder above the identity budget" - which is the wrong sentence in five of
-            // the six cases and points the reader at the wrong number.
-            if (!plan.TryIdentify(key, isVolatile, count, out CensusCountReason refused))
+            dynamic? items = null;
+            try
             {
-                return FolderCensus.CountOnly(count, refused);
-            }
+                items = folder.Items;
+                int count = (int)items.Count;
 
-            List<CensusItem>? walked = WalkFolderItems(folder, items, count);
-            if (walked == null)
+                // The REASON travels with the count. Without it the verdict over this folder invents
+                // one - "folder above the identity budget" - which is the wrong sentence in five of
+                // the six cases and points the reader at the wrong number.
+                if (!plan.TryIdentify(key, isVolatile, count, out CensusCountReason refused))
+                {
+                    return FolderCensus.CountOnly(count, refused);
+                }
+
+                List<CensusItem>? walked = WalkFolderItems(folder, items, count);
+                if (walked != null)
+                {
+                    plan.Spend(walked.Count);
+                    return FolderCensus.WithItems(walked);
+                }
+
+                if (secondRead)
+                {
+                    plan.NoteDegradedToCount();
+                    return FolderCensus.CountOnly(count, CensusCountReason.TableUnusable);
+                }
+            }
+            finally
             {
-                plan.NoteDegradedToCount();
-                return FolderCensus.CountOnly(count, CensusCountReason.TableUnusable);
+                Release(items);
             }
-
-            plan.Spend(walked.Count);
-            return FolderCensus.WithItems(walked);
-        }
-        finally
-        {
-            Release(items);
         }
     }
 
@@ -3598,32 +3652,11 @@ public static class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Test folders a cleanup guard may legitimately FAIL over: any that still holds
-    /// something, or still lives outside Deleted Items. <paramref name="wedgedEmpty"/>
-    /// receives the rest - EMPTY folders stranded in Deleted Items by the documented
-    /// same-session <c>Folders.Remove</c> limitation, which <see cref="DeleteTestFolders"/>
-    /// deliberately tolerates and reports rather than failing on. Read-only.
-    /// <para>
-    /// Exists because asserting the RAW test-folder count fails the suite over exactly
-    /// the remnant the cleanup helper just decided was acceptable - a test pinning an
-    /// Outlook limitation instead of a contract, which is a flake by construction (it
-    /// depends on whether Outlook has restarted since the folder was created).
-    /// </para>
+    /// The store's test folders, counted by what they ask for (<see cref="TestFolderReading"/>). Read-only.
     /// </summary>
-    public static int CountLiveTestFolders(string storeDisplayName, out int wedgedEmpty)
+    public static TestFolderReading ReadTestFolders(string storeDisplayName)
     {
-        wedgedEmpty = CountWedgedEmptyTestFolders(storeDisplayName, out int live);
-        return live;
-    }
-
-    /// <summary>
-    /// Splits the remaining test folders into the ones that still matter (anywhere but
-    /// Deleted Items, or holding items) and the empty ones wedged in Deleted Items by the
-    /// documented same-session Folders.Remove limitation. Read-only.
-    /// </summary>
-    private static int CountWedgedEmptyTestFolders(string storeDisplayName, out int liveTestFolders)
-    {
-        (int Wedged, int Live) counts = RunSta(() =>
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -3644,7 +3677,7 @@ public static class LiveOutlookTestMailer
                 List<(string EntryId, string Name, int Depth)> inDeleted = new();
                 CollectTestFolders(deleted, inDeleted, 0);
                 List<(string EntryId, string Name, int Depth)> all = new();
-                CollectTestFolders(root, all, 0);
+                int notOpened = CollectTestFolders(root, all, 0);
 
                 HashSet<string> deletedIds = new(inDeleted.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 int wedged = 0;
@@ -3684,45 +3717,11 @@ public static class LiveOutlookTestMailer
                     }
                 }
 
-                return (wedged, live);
+                return new TestFolderReading(live, wedged, notOpened);
             }
             finally
             {
                 Release(deleted);
-                Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
-        });
-
-        liveTestFolders = counts.Live;
-        return counts.Wedged;
-    }
-
-    public static int CountTestFolders(string storeDisplayName)
-    {
-        return RunSta(() =>
-        {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
-            dynamic? root = null;
-            try
-            {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for test-folder count.");
-                root = store.GetRootFolder();
-                List<(string EntryId, string Name, int Depth)> matches = new();
-                CollectTestFolders(root, matches, 0);
-                return matches.Count;
-            }
-            finally
-            {
                 Release(root);
                 Release(store);
                 Release(stores);
@@ -3822,7 +3821,7 @@ public static class LiveOutlookTestMailer
             });
 
             total += actionsThisPass;
-            if (actionsThisPass == 0 && CountTestFolders(storeDisplayName) == 0)
+            if (actionsThisPass == 0 && !ReadTestFolders(storeDisplayName).Any)
             {
                 return total; // verified clean
             }
@@ -3830,23 +3829,23 @@ public static class LiveOutlookTestMailer
             Thread.Sleep(1500); // let the store register moves before the next walk
         }
 
-        int wedged = CountWedgedEmptyTestFolders(storeDisplayName, out int liveTestFolders);
-        if (liveTestFolders != 0)
+        TestFolderReading left = ReadTestFolders(storeDisplayName);
+        if (left.Standing != 0)
         {
             throw new InvalidOperationException(
                 "Test folders kept reappearing for the whole cleanup window - manual check required (S3).");
         }
 
-        if (wedged > 0)
+        if (left.EmptyInDeletedItems > 0)
         {
             // DOCUMENTED OUTLOOK LIMITATION (see this method's remarks): a folder created
             // and removed inside ONE Outlook session can wedge in Deleted Items -
             // Folders.Remove keeps failing with the synchronization error until Outlook
             // restarts. What is left is EMPTY and sits in Deleted Items, so it holds no
             // test artifact and no real mail; failing the suite over it would only teach
-            // everyone to ignore the cleanup guard. Reported, and swept by the next run.
+            // everyone to ignore the cleanup guard. Reported, and swept at the next run's end.
             Console.WriteLine(
-                $"[cleanup] {wedged} empty test folder(s) wedged in Deleted Items until Outlook restarts "
+                $"[cleanup] {left.EmptyInDeletedItems} empty test folder(s) wedged in Deleted Items until Outlook restarts "
                 + "(documented same-session limitation) - no items involved.");
             return total;
         }
@@ -3977,13 +3976,18 @@ public static class LiveOutlookTestMailer
         }
     }
 
-    private static void CollectTestFolders(dynamic folder, List<(string EntryId, string Name, int Depth)> matches, int depth)
+    /// <summary>
+    /// Every folder below <paramref name="folder"/> whose name carries <see cref="TestFolderNamePrefix"/>. Returns how many
+    /// places would not open: a test folder behind one of them is not among the matches.
+    /// </summary>
+    internal static int CollectTestFolders(dynamic folder, List<(string EntryId, string Name, int Depth)> matches, int depth)
     {
         if (depth > 32)
         {
-            return;
+            return 1;
         }
 
+        int notOpened = 0;
         dynamic? children = null;
         try
         {
@@ -3995,24 +3999,17 @@ public static class LiveOutlookTestMailer
                 try
                 {
                     child = children[i];
-                    string? name = null;
-                    try
-                    {
-                        name = (string?)child.Name;
-                    }
-                    catch (COMException)
-                    {
-                    }
-
+                    string? name = (string?)child.Name;
                     if (name != null && name.Contains(TestFolderNamePrefix, StringComparison.Ordinal))
                     {
                         matches.Add(((string)child.EntryID, name, depth));
                     }
 
-                    CollectTestFolders(child, matches, depth + 1);
+                    notOpened += CollectTestFolders(child, matches, depth + 1);
                 }
                 catch (COMException)
                 {
+                    notOpened++;
                 }
                 finally
                 {
@@ -4022,11 +4019,14 @@ public static class LiveOutlookTestMailer
         }
         catch (COMException)
         {
+            notOpened++;
         }
         finally
         {
             Release(children);
         }
+
+        return notOpened;
     }
 
     /// <summary>
@@ -5294,7 +5294,7 @@ public static class LiveOutlookTestMailer
         }
     }
 
-    private static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
+    internal static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
     {
         TimeSpan join = budget ?? DefaultStaBudget;
         T result = default!;

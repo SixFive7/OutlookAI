@@ -120,6 +120,9 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
 
     public List<(string Key, string ValueName)> Deletes { get; } = new();
 
+    /// <summary>When set, a write is recorded and changes nothing - a write that silently did not happen.</summary>
+    public bool DropWrites { get; set; }
+
     public static string KeyFor(string profile, int entry)
     {
         return OutlookProfileRegistry.BuildOutlookRootKeyPath(FakeSignatureSettings.Office) + "\\"
@@ -144,8 +147,15 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
 
     public FakeProfileAccountRegistry Add(string profile, int entry, Dictionary<string, object?> values)
     {
+        return Add(KeyFor(profile, entry), values);
+    }
+
+    /// <summary>An entry under a key the test spells itself; its profile is the one the key names.</summary>
+    public FakeProfileAccountRegistry Add(string key, Dictionary<string, object?> values)
+    {
+        string profile = ProfileAccountEntries.ProfileNameOf(key)!;
         Profile(profile);
-        _entries.Add((KeyFor(profile, entry), profile, new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase)));
+        _entries.Add((key, profile, new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase)));
         return this;
     }
 
@@ -171,7 +181,10 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
     {
         Sets.Add((key, valueName, value));
         Dictionary<string, object?> entry = Find(key) ?? throw new InvalidOperationException("no such entry: " + key);
-        entry[valueName] = value;
+        if (!DropWrites)
+        {
+            entry[valueName] = value;
+        }
     }
 
     public void DeleteValue(string key, string valueName)

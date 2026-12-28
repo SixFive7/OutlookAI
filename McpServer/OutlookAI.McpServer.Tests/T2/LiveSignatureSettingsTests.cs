@@ -689,19 +689,7 @@ public sealed class LiveSignatureSettingsTests
             return;
         }
 
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                LiveOutlookTestMailer.DeleteItemByEntryId(Hub, entryId, Marker);
-                break;
-            }
-            catch (Exception) when (attempt < 2)
-            {
-                Thread.Sleep(1000);
-            }
-        }
-
+        LiveDraftCleanup.DeleteItem(Hub, Marker, entryId);
         LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
     }
 }

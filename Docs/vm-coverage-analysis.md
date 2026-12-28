@@ -743,7 +743,7 @@ test able to produce its input.
    degraded, and `LiveSweepScopeTests.FolderScopedSweep_UnknownFolder_DegradesWithAdvice_NeverThrows`
    covers only the *named-but-nonexistent* case. `[I]` A folder that exists and throws on open is
    producible: a folder whose `DefaultItemType` is not `olMailItem`, or one made unreadable through
-   permissions, or the `wedgedEmpty` shape `LiveOutlookTestMailer.CountLiveTestFolders` already has a
+   permissions, or the empty folder in Deleted Items that `LiveOutlookTestMailer.ReadTestFolders` already has a
    counter for. **This one needs a design decision, not just a generator flag** - see question 4.
 10. **A store whose display name cannot be read.** `[V]` `StoreNaming` exists entirely for gap G2:
     every scope, bucket, label and refusal message is keyed by `DisplayName`, so a store whose

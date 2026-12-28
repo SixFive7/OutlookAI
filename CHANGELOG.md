@@ -467,6 +467,15 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
+  `update_draft` promises that attaching a file and naming one of the same name in
+  `remove_attachments` replaces it. The code adds first and then removes the copies with the lowest
+  numbers, so it counts on Outlook putting a new file last, and until now the live test used
+  different names only. The other test gives the check for new mail half the time a whole one just
+  took, and asks that it says it stopped and covers fewer folders. Both held on an indexed test guest
+  on 2026-12-28: the file left was the new one, and a check of 10 folders in 450 ms, given 225 ms,
+  covered 6 and said so.
+
 - ✅ **Live tests read each kind of draft as it leaves Outlook, at the test machine's mail server.**
   A new mail, a reply, a forward and a reply to a plain-text mail, each with a signature that holds
   a picture, and two drafts that `update_draft` rewrote, are made and sent by OutlookAI to the test
@@ -1228,7 +1237,13 @@ published under the MIT License and stay under it.
   account's own; every item a run makes carries the test tag and a run marker the host records before
   the run starts; a reply, a send, a move or a delete touches only the run's own tagged items in the
   test account; and the sweep takes back only items of a recorded run, by tag and marker, so an aborted
-  run's leftovers go with the next run and never by a subject pattern. Exchange also maps the test
+  run's leftovers go with the next run and never by a subject pattern. The sweep looks for the tests'
+  own folders every time, also when no tagged mail is left, and a folder that will not open counts as
+  not proven, where it counted as empty. After Outlook's copy it sweeps the mailbox as the server
+  holds it, through a MAPI session of its own: on 2026-12-28 the server still held an empty test
+  folder and one mail in the Outbox that Outlook's own copy did not show. That sweep deletes a mail
+  only when its subject carries the tag and the marker of a recorded run, and a test folder only when
+  it is empty, and a run that leaves something there fails. Exchange also maps the test
   mailbox into the profile a second time, as an online entry reached through the real mailbox's Full
   Access; before every baseline the tripwire now proves by the store's record key that the hub's name
   is the test account's own store and that the second entry is neither censused nor written through,
@@ -2259,9 +2274,12 @@ published under the MIT License and stay under it.
   Q9 on the maintainer's behalf as option (b). A 100,000-item Archive and every folder of the
   160,000-item test corpus are only counted, the census stops walking a store after 120 s and counts
   the rest, and its time limit stays as it is (Q10 (a)). A folder walked before the run is walked
-  again after it up to 20,000. When a folder is only counted, the failure message names the reason,
-  and it says when the reading taken after a run was weaker than the one taken before it: then the
-  same untouched mailbox can look like a loss on one pass and like ordinary filing on the next. An
+  again after it up to 20,000. A folder whose list did not read, because mail arrived meanwhile or a
+  call failed, is read once more before it is only counted (2026-12-28): a folder that is listed
+  before the run and counted after it cannot show that one mail went while another came. When a
+  folder is only counted, the failure message names the reason, and it says when the reading taken
+  after a run was weaker than the one taken before it: then the same untouched mailbox can look like
+  a loss on one pass and like ordinary filing on the next. An
   item's received time is read by the zone of the column it came from, because Outlook reports it in
   local time under `ReceivedTime` and in UTC under `urn:schemas:httpmail:datereceived` (Q11,
   measured 2026-10-03); otherwise the same mail got two fingerprints. T1 holds the numbers at their
@@ -2827,8 +2845,13 @@ published under the MIT License and stay under it.
   callback and four of its constants - and `TestWin32` declares the calls only tests make: the
   screen capture's, and those two or three test files each declared, a foreground window, a child
   walk, a window's text and a posted message among them. Two test helpers that wrote bytes as hex by
-  hand use .NET's own writer. No test changed what it checks: the build machine ran the same tests,
-  by name, before and after each step, and the 164 live test methods are the same 164.
+  hand use .NET's own writer. More small copies went on 2026-12-28: five signature tests ask
+  `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
+  profile's account registry serves both files that had one, the two tests of the compromised
+  certificate read the installer through `InstallerScript`, three live tests delete a draft through
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
+  build machine ran the same tests, by name, before and after each step, and the 164 live test
+  methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
@@ -4107,6 +4130,12 @@ published under the MIT License and stay under it.
   (`live.storesNotQueried`), is marked incomplete, and says to drop the account. When the index
   shows the conversation going on in an account the live check did not walk, the answer says that
   too.
+
+- ✅ **The test-mail tool says it moved the folders it made to Deleted Items, not that they are gone.**
+  `corpus-teardown` printed `folders removed 2`. In a data file, deleting a folder only moves it to
+  Deleted Items, so the two folders were still there, empty. The line now ends with `folders moved to
+  Deleted Items 2`, and a T1 test holds it. The folders stay: a guest's test mailbox is rebuilt only for
+  a new frozen checkpoint, and no test sees them.
 
 - ✅ **A live test that waits for a mail it sent says where the mail is when it stays away.**
   On 2026-12-28 one test of 161 on the Exchange test machine ended because the mail it had sent itself was

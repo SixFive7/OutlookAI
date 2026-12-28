@@ -41,13 +41,11 @@
   cut off a write in Claude Code; and remove both folders when they are empty. Done when a trial on the build VM
   uninstalls and updates beside a running RegisterAI and nothing is left.
 
-- [ ] **Two leftovers of our live tests still stand in the test account.** Seen read-only on 2026-12-28. (1) An empty
-  folder `OutlookAI-McpTest-Folder-Nested` in Deleted Items: the last run on the Exchange VM left it, and the sweep at
-  a run's end removes test folders only when it also finds a tagged mail (`T2/ArtifactSweepPlan.cs`). Make it look for
-  test folders every time, count a folder that will not open as "not proven" and not as empty, and hold both with T1
-  tests. (2) One tagged mail in the Outbox, made on 2026-11-18 at 03:35 by a run that ended clean: on 2026-12-16 that
-  VM's own Outlook showed an empty Outbox, so read there where the mail is visible, in the cached and in the online
-  entry of the mailbox. Done when a run on that VM has removed both through the tested sweep and says so.
+- [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
+  test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
+  sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
+  `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
+  Done when that run's line `sweep[..., on the server]` says it removed them.
 
 - [ ] **What `send` does with a draft that lies in Deleted Items: the maintainer decides.** Today it sends one: it
   asks only whether the item was sent already (`ReadsSentOrSubmitted`), never which folder holds it, so a draft that
@@ -135,27 +133,22 @@
   those classes, new ones with two profiles and with each policy alone and together, and the search check on the
   Exchange VM.
 
-- [ ] **One copy of code, piece E: the live test mailer's store guard, and one way into a store (Q154).** (1) First,
-  and in a commit of its own: `SaveOpenDraft`, and `WorkInOpenDraft` of `stream/e-embedded-objects`, save a draft
-  without asking `LiveStoreWriteGuard`, which every other helper asks before it writes. All callers give the test
-  mailbox, so nothing is at risk today. Give both the guard, and let a T1 test ask it of every helper that saves,
-  moves, sends or deletes. (2) The sweep looks in Junk too, once it is known that counting it costs little: a test
-  mail that Outlook files as junk is now found only by the whole-store census. (3) 36 helpers each open Outlook, find
-  the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every marker and
-  tag check stays in its helper.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page` and
-  `stream/e-embedded-objects`; (1) better inside the second before it lands. Held by: T1 `LiveArtifactLedgerTests`,
-  `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the whole live tier on both Outlook guests, ending with
-  no tagged item.
+- [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
+  Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
+  marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
+  little: a test mail that Outlook files as junk is now found only by the whole-store census. (3) The write guard on
+  `SaveOpenDraft` and `WorkInOpenDraft`, and the T1 test that asks it of every helper that saves, moves, sends or
+  deletes, come with `stream/e-embedded-objects`; look then whether a helper from another branch goes past it.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page`,
+  `stream/e-embedded-objects`, `stream/s4-b5-words` and `stream/c-contacts`, which all have the mailer open. Held by: T1
+  `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
+  guests, ending with no tagged item.
 
-- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: `TryDeleteArtifact`
-  (`T2/LivePaneTests`, `T2/LiveSignatureTests`); the search for a seed mail (`T3/MoveArchiveLiveMcpToolTests`,
-  `T3/Phase4LiveMcpToolShapeTests`) and the clean-up loop (`T3/Phase4...` and `T3/Phase5LiveMcpToolShapeTests`); the
-  fake profile registry (`T1/SignatureDefaultTargetTests`, `T1/SignatureTestSupport`); `CodePage` (three signature
-  tests in T1); the readers of `Installer.iss` in the two `T1/InstallerCompromised...` tests, for which
-  `Support/InstallerScript.cs` is there; `WindowOf` in `T2/LiveComposeProbe`, which `NativeWindows` in Core has; and a
-  mouse click (`T2/LivePaneTests`, `TestInput.cs`), for `TestWin32`. After: `stream/w-word-message-page` and
-  `stream/e-embedded-objects`, which have some of these files open. Done when each has one copy and the build VM's
+- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: the search for a seed mail
+  (`T3/MoveArchiveLiveMcpToolTests`, `T3/Phase4LiveMcpToolShapeTests`); the clean-up loop (`T3/Phase4...` and
+  `T3/Phase5LiveMcpToolShapeTests`); and `WindowOf` in `T2/LiveComposeProbe` with the window interface it uses, which
+  `NativeWindows` in Core has, and which `T2/LiveOutlookTestMailer` declares once more. After: `stream/s4-b5-words`,
+  `stream/n-offline` and `stream/n-pane`, which have these files open. Done when each has one copy and the build VM's
   suite passes.
 
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
@@ -305,31 +298,6 @@
   `outcome` as the `ComFailure` arm does. In the same round the two tests that are missing beside it: a mail that
   moved while its audit line could not be written answers `applied` and the rest of the batch is not tried, and a COM
   host that crashes during `new_draft` answers `unknown`. Done when T1 and T3 hold all of this.
-
-- [ ] **Two live tests for what only a real Outlook can show.** (1) `update_draft` promises that attaching a file and
-  naming one of the same name in `remove_attachments` replaces it. The code adds the new file first and then removes
-  the copies with the lowest numbers, so it counts on Outlook putting a new file last. The live test uses different
-  names only, and if this is wrong the old file is what gets sent. Replace a file by one of the same name and another
-  size, and check which one is left. (2) The check for new mail stops at its time limit and keeps what it has, and no
-  real run has ever reached that limit. Give it half the time a whole check took (`timeBudgetMs`), and check that it
-  says so and covers fewer folders. Done when both pass on a test guest.
-
-- [ ] **The live tests' count guard reads a folder once more when it could not list it.** The guard compares every
-  mail folder before and after a run. A folder listed before the run and only counted after it cannot show that one
-  mail went while another came: that is noted and does not fail the run. None of the 286 live runs whose logs are kept
-  (2026-10 to 2026-12) met it, and no live test may write in the Exchange VM's real mailbox, but this is what watches
-  that mailbox. About ten lines in `CaptureFolder` (`T2/LiveOutlookTestMailer.cs`), best together with the sweep's two
-  leftovers above. Done when a live run on the Exchange VM passes with it.
-
-- [ ] **Move `T2/CorpusFreshnessTests.cs` to T1.** Its tests need no Outlook, no mailbox and no settings file and run
-  in the ordinary suite, while T2 is where the live tests are. A rename with its namespace, a `using` for the settings
-  classes it takes from T2, its opening comment, and the two documents that name the path (`Docs/magic-numbers.md`,
-  `Docs/research/pop3-account-routes.md`). Done when the build VM's suite runs as many tests as before.
-
-- [ ] **`corpus-teardown` says it moved the folders it made to Deleted Items; today it prints `folders removed 2`.**
-  In a data file, deleting a folder only moves it there. Change the printed line and the count's name, and close item
-  7 of the runbook's section 3b with the choice: the empty folders stay, because a guest's hub is rebuilt only for a
-  new frozen checkpoint and no test sees them. Done when a T1 test holds the new line.
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
