@@ -730,16 +730,15 @@ namespace OutlookAI.Core.Services
 
         private static WindowsSearchView DescribeWindowsSearch(WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill)
         {
+            bool hasWork = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Stuck;
             return new WindowsSearchView
             {
                 Condition = NameOf(windows),
                 Status = reading.StatusName,
                 PausedBecause = reading.PausedBecause,
                 Waiting = reading.Status == null ? (long?)null : reading.Waiting,
-                SecondsWithoutProgress = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Stuck
-                    ? (long)standstill.TotalSeconds
-                    : (long?)null,
-                PatienceSeconds = reading.Patience.HasValue ? (long)reading.Patience.Value.TotalSeconds : (long?)null,
+                SecondsWithoutProgress = hasWork ? (long)standstill.TotalSeconds : (long?)null,
+                StuckAfterSeconds = hasWork ? (long)WindowsSearchWatch.StuckAfter.TotalSeconds : (long?)null,
                 Error = reading.Error,
             };
         }
@@ -799,7 +798,7 @@ namespace OutlookAI.Core.Services
                 case SearchVerdict.Complete:
                     long gone = verdicts.Sum(v => v.Leftover);
                     string notEstablished = NamesOf(v => v.Mailbox.NotEstablished != null);
-                    return "Every folder that holds mail in Outlook on this PC holds as many in the index."
+                    return "Every folder that holds mail in Outlook on this PC holds as many in the index. That counts mails, not the words in them."
                         + (gone == 0
                             ? string.Empty
                             : " The index also holds " + gone.ToString(CultureInfo.InvariantCulture) + " entries of folders that are empty or gone in Outlook.")

@@ -128,9 +128,9 @@ public sealed class SearchCheckTests
         }
     }
 
-    private static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(1) };
+    private static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };
 
-    private static WindowsSearchReading Busy() => new() { Status = 5, Waiting = 40, ItemsInIndex = 100, Patience = TimeSpan.FromMinutes(1) };
+    private static WindowsSearchReading Busy() => new() { Status = 5, Waiting = 40, ItemsInIndex = 100 };
 
     /// <summary>A folder as Outlook has it. A contacts folder is not for mail, and Deleted Items is, though it can hold nothing but contacts.</summary>
     private sealed record StandInFolder(string Path, string EntryId, long? Items, bool ForMail, bool HasMail);
@@ -257,7 +257,7 @@ public sealed class SearchCheckTests
         using MailService busy = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Busy()));
         SearchCheckView check = CheckTwice(busy);
         Assert.Equal("behind", check.Verdict);
-        Assert.Equal((40L, 60L), (check.WindowsSearch!.Waiting!.Value, check.WindowsSearch.PatienceSeconds!.Value));
+        Assert.Equal((40L, 40L, 480L), (check.WindowsSearch!.Waiting!.Value, check.WindowsSearch.SecondsWithoutProgress!.Value, check.WindowsSearch.StuckAfterSeconds!.Value));
         Assert.Null(check.Mailboxes![0].Folders);
         Assert.Null(check.AskAgainInSeconds);
 

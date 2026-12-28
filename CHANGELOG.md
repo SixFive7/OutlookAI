@@ -60,7 +60,7 @@ published under the MIT License and stay under it.
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers
   under `searchCheck`: `complete`; `behind`, while Windows is still working or may not have heard of
   the change yet; `stopped`, when its service does not run, was paused or has stood still for longer
-  than the indexer gives any one item, and then equal numbers count for nothing; `noAnswer`, when it
+  than 8 minutes, and then equal numbers count for nothing; `noAnswer`, when it
   did not say in time what it is doing; `unreadableMails`, when Windows is done and mails are missing,
   with the folders they are missing from; `moreInIndex`, when the index still lists mail that is
   gone from a folder that holds other mail, which can go on for weeks and is no sign that any is
@@ -81,6 +81,8 @@ published under the MIT License and stay under it.
   search read from Outlook itself counted in, which is what a search will ask before it answers.
   An Online Archive or another mailbox that is read from its server is asked for its first mail once,
   not at every check.
+  The check compares how many mails there are and reads none of their words, so it does not prove that
+  Windows read the text of every mail and attachment; the answer says so.
   Outlook does not say whether an Exchange mailbox has finished downloading, so the answer names the
   mailboxes of which this was not checked. A lookup that names the missing mails of one folder, by
   pairing Outlook's list of the folder with the index's, is in the server's code, and no tool offers

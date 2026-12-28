@@ -370,10 +370,9 @@ public sealed class SearchCompletenessTests
 
     // ================================================================ what Windows Search is doing
 
-    private static WindowsSearchReading Reading(int? status, long waiting = 0, int pausedReason = 0, long items = 100, int? patience = 60) => new()
+    private static WindowsSearchReading Reading(int? status, long waiting = 0, int pausedReason = 0, long items = 100) => new()
     {
         Status = status, Waiting = waiting, PausedReason = pausedReason, ItemsInIndex = items,
-        Patience = patience.HasValue ? TimeSpan.FromSeconds(patience.Value) : null,
     };
 
     [Theory]
@@ -404,27 +403,14 @@ public sealed class SearchCompletenessTests
     private static readonly DateTime Start = new(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void AnIndexWhoseQueueOnlyGrows_IsStuck_OnceItsOwnPatienceHasPassed()
+    public void AnIndexWhoseQueueOnlyGrows_IsStuck_AfterEightMinutesWithoutAnyMovement()
     {
         // The stuck index of 2026-12-23: processing notifications, not paused, and a queue that only grew.
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start, out _));
-        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddSeconds(60), out _));
-        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(61), out TimeSpan standstill));
-        Assert.Equal(TimeSpan.FromSeconds(61), standstill);
-    }
-
-    [Theory]
-    [InlineData(4, 120, 120_000, 960)]
-    [InlineData(1, 0, 20_000, 20)]
-    [InlineData(null, 120, 120_000, null)]
-    [InlineData(4, null, 120_000, null)]
-    [InlineData(4, 120, null, null)]
-    [InlineData(0, 120, 120_000, null)]
-    [InlineData(4, 120, 0, null)]
-    public void ThePatience_IsEveryTryTheIndexerGivesAnItem_AndNoneWhenASettingIsMissing(object? tries, object? wait, object? filter, int? seconds)
-    {
-        Assert.Equal(seconds, (int?)LiveWindowsSearch.PatienceOf(tries, wait, filter)?.TotalSeconds);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddMinutes(8), out _));
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(481), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromSeconds(481), standstill);
     }
 
     [Theory]
@@ -440,13 +426,13 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
-    public void AnIdleHour_IsNoStandstill_AndWithoutAPatienceNothingIsCalledStuck()
+    public void AnIdleHour_IsNoStandstill_AndNeitherIsAPauseThatEndsByItself()
     {
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start, out _));
         Assert.Equal(WindowsSearchCondition.Done, watch.Observe(Reading(0), 50, Start.AddHours(1), out _));
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 7), 50, Start.AddHours(1).AddSeconds(1), out _));
 
-        Assert.Equal(WindowsSearchCondition.Working, WindowsSearchWatch.ConditionOf(Reading(5, 7, patience: null), TimeSpan.FromDays(1)));
+        Assert.Equal(WindowsSearchCondition.Working, WindowsSearchWatch.ConditionOf(Reading(1, 7, pausedReason: 8), TimeSpan.FromDays(1)));
     }
 }

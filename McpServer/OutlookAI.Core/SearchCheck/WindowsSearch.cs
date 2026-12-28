@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using Microsoft.Win32;
 
 using OutlookAI.Core.Services;
 using OutlookAI.Testbed.SearchScope;
@@ -16,7 +15,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its service does not run, or it is paused until somebody or something else lets it go on, or it is shutting down.</summary>
         Stopped = 1,
 
-        /// <summary>It has work, and nothing has moved for longer than one item can take it.</summary>
+        /// <summary>It has work, and nothing has moved for eight minutes (<see cref="WindowsSearchWatch.StuckAfter"/>).</summary>
         Stuck = 2,
 
         /// <summary>It is working, or has work waiting.</summary>
@@ -43,12 +42,6 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Items waiting: found by a crawl, announced by a program such as Outlook, and announced as urgent.</summary>
         public long Waiting { get; set; }
-
-        /// <summary>
-        /// The longest one item can keep the indexer busy, by its own settings (<see cref="LiveWindowsSearch.PatienceOf"/>).
-        /// Null when they do not read.
-        /// </summary>
-        public TimeSpan? Patience { get; set; }
 
         /// <summary>Why it did not answer; null when it did.</summary>
         public string? Error { get; set; }
@@ -143,38 +136,7 @@ namespace OutlookAI.Core.SearchCheck
                 PausedReason = counters.PausedReason,
                 ItemsInIndex = counters.NumberOfItems,
                 Waiting = (long)counters.IncrementalCount + counters.NotificationQueue + counters.HighPriorityQueue,
-                Patience = ReadPatience(),
             };
-        }
-
-        /// <summary>
-        /// The indexer's settings, from the registry: ISearchManager's own two timeouts answered 0 on the one PC they
-        /// were read on (2026-12-26), where the registry holds the values it works by.
-        /// </summary>
-        private static TimeSpan? ReadPatience()
-        {
-            try
-            {
-                using RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows Search\Gathering Manager", writable: false);
-                return PatienceOf(key?.GetValue("RetryLimit"), key?.GetValue("RetryIntervalSeconds"), key?.GetValue("FilterHostProcessTimeout"));
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Without it nothing is called stuck; the rest of the reading stands.
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// Every try the indexer gives an item, each taking all the time a filter process gets (in milliseconds) and
-        /// followed by the wait before the next: 4 times 120 + 120 seconds, 16 minutes, as Windows 11 comes. Null when
-        /// a setting is missing. Pure; internal so T1 can hand it values.
-        /// </summary>
-        internal static TimeSpan? PatienceOf(object? tries, object? secondsBetweenTries, object? filterMilliseconds)
-        {
-            return tries is int limit && limit > 0 && secondsBetweenTries is int wait && wait >= 0 && filterMilliseconds is int filter && filter > 0
-                ? TimeSpan.FromTicks(limit * (TimeSpan.FromSeconds(wait) + TimeSpan.FromMilliseconds(filter)).Ticks)
-                : (TimeSpan?)null;
         }
 
         /// <inheritdoc />
@@ -199,6 +161,13 @@ namespace OutlookAI.Core.SearchCheck
     /// </summary>
     public sealed class WindowsSearchWatch
     {
+        /// <summary>
+        /// Without any movement for longer than this while it has work, Windows Search is stuck. Measured on 2026-12-28 by
+        /// freezing the programs that read mail for it (Docs/magic-numbers.md): it ends or replaces a frozen one by itself and goes on,
+        /// and with every one of them frozen, one after another, nothing moved for 6.5 minutes at the longest.
+        /// </summary>
+        public static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(8);
+
         private readonly object _lock = new object();
         private WindowsSearchReading? _last;
         private long _lastMails;
@@ -239,8 +208,7 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// What one reading says, given how long nothing has moved. Stuck needs the indexer's own patience to have
-        /// passed: it gives up on an item after that long, so a longer standstill is not one hard item. Pure.
+        /// What one reading says, given how long nothing has moved (<see cref="StuckAfter"/>). Pure.
         /// </summary>
         public static WindowsSearchCondition ConditionOf(WindowsSearchReading reading, TimeSpan withoutProgress)
         {
@@ -269,7 +237,7 @@ namespace OutlookAI.Core.SearchCheck
                 return WindowsSearchCondition.Done;
             }
 
-            return reading.Status != 1 && reading.Patience.HasValue && withoutProgress > reading.Patience.Value
+            return reading.Status != 1 && withoutProgress > StuckAfter
                 ? WindowsSearchCondition.Stuck
                 : WindowsSearchCondition.Working;
         }
