@@ -72,6 +72,9 @@ internal sealed class SearchWorld
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
 
+        /// <summary>One of the folders in which Outlook keeps its sync logs and conflict copies, as it says itself, whatever the name.</summary>
+        internal bool IsSyncIssues { get; init; }
+
         /// <summary>Whether mail stands here that is still to be sent, as Outlook says; null when it does not say.</summary>
         internal bool? HoldsMailToSend { get; set; } = false;
 
@@ -115,9 +118,9 @@ internal sealed class SearchWorld
         internal Folder this[string path] => Folders.Single(f => f.Path == path);
 
         /// <summary>A folder with so many mails, all of them in the index too, from a day before the scene and further back.</summary>
-        internal Folder Holding(SearchWorld world, string path, int mails, bool forMail = true)
+        internal Folder Holding(SearchWorld world, string path, int mails, bool forMail = true, bool isSyncIssues = false)
         {
-            Folder folder = new(this, path, forMail);
+            Folder folder = new(this, path, forMail) { IsSyncIssues = isSyncIssues };
             Folders.Add(folder);
             for (int i = 0; i < mails; i++)
             {
@@ -356,6 +359,15 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
             {
+                Mailbox? top = _mailboxes.FirstOrDefault(m => TestFolders.RootEntryId(m.Name) == (string?)args![0]);
+                if (top != null)
+                {
+                    args![1] = null;
+                    return new ComFolderDetail(
+                        (string)args[0]!, top.Name, Array.Empty<string>(), top.Name, top.StoreEntryId, (string)args[0]!, defaultItemType: 0,
+                        itemCount: 0, unreadCount: 0, isStoreRoot: true, refusedAsTarget: null);
+                }
+
                 Folder? folder = _mailboxes.SelectMany(m => m.Folders).FirstOrDefault(f => f.EntryId == (string?)args![0]);
                 return TestFolders.Describe(args, folder?.Mailbox.StoreEntryId, folder == null ? false : folder.HoldsMailToSend);
             });
@@ -382,10 +394,12 @@ internal sealed class SearchWorld
         List<Folder> asked = mailbox.Folders
             .Where(f => f.OutlookHasIt && (top == null || f.Path == top || (below && f.Path.StartsWith(top + "/", StringComparison.Ordinal))))
             .ToList();
-        int first = untilMail ? asked.FindIndex(f => f.ForMail && f.InOutlook.Count > 0) : -1;
+        bool SyncIssues(Folder folder) => top == null && folder.IsSyncIssues;
+        int first = untilMail ? asked.FindIndex(f => f.ForMail && !SyncIssues(f) && f.InOutlook.Count > 0) : -1;
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
-                .Select(f => new ComFolderCount(top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.InOutlook.Count, f.ForMail))
+                .Select(f => new ComFolderCount(
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.InOutlook.Count, f.ForMail, SyncIssues(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -446,17 +460,18 @@ internal sealed class SearchWorld
             mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, Array.Empty<string>(), from.EntryId, to.EntryId);
     }
 
-    /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it.</summary>
+    /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it, the top of a mailbox too.</summary>
     private ComSweepResult Sweep(
         DateTime sinceUtc, int cap, string? onlyStore, bool below, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc, string? folderEntryId)
     {
         Step("sweep");
-        Folder? top = folderEntryId == null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
+        Mailbox? all = folderEntryId == null ? null : _mailboxes.FirstOrDefault(m => TestFolders.RootEntryId(m.Name) == folderEntryId);
+        Folder? top = folderEntryId == null || all != null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
         List<Folder> folders = _mailboxes
-            .Where(m => m.Detail.OpenFailure == null && (top != null || onlyStore == null || m.Name == onlyStore))
+            .Where(m => m.Detail.OpenFailure == null && (all == null ? top != null || onlyStore == null || m.Name == onlyStore : m == all))
             .SelectMany(m => m.Folders)
             .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.Path)
-                && (top == null ? KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
+                && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
         List<ComMailBrief> read = new();
         List<string> capped = new();

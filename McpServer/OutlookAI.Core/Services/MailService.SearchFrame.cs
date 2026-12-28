@@ -58,6 +58,20 @@ namespace OutlookAI.Core.Services
             /// </summary>
             internal List<ComMailBrief> Doubtful { get; } = new List<ComMailBrief>();
 
+            /// <summary>
+            /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
+            /// and knows a folder by its name only.
+            /// </summary>
+            internal void LeaveOutSyncIssues(SearchStanding standing)
+            {
+                var folders = new HashSet<string>(
+                    standing.Mailboxes.SelectMany(m => m.Compared.Mailbox.SyncIssues).Select(f => f.EntryId).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+                foreach (List<ComMailBrief> mails in new[] { Matching, Doubtful, Seen })
+                {
+                    mails.RemoveAll(m => m.FolderEntryId != null && folders.Contains(m.FolderEntryId));
+                }
+            }
+
             /// <summary>Looks at mails that were opened as the check looks at those it read; null when it read nothing.</summary>
             internal Func<IReadOnlyList<ComMailBrief>, NewMailCheck>? Sift { get; set; }
 
@@ -213,6 +227,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
+                newMail?.LeaveOutSyncIssues(standing);
                 var heldWhole = new HashSet<string>(standing.Mailboxes.SelectMany(m => m.HeldWhole), StringComparer.OrdinalIgnoreCase);
                 FoldersReadWhole readWhole = SettleFoldersReadWhole(newMail, standing, leftOut);
                 RefuseWhatIsInDoubt(newMail, heldWhole, readWhole, leftOut);

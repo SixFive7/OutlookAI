@@ -47,8 +47,11 @@ namespace OutlookAI.Core.SearchCheck
     public sealed class OutlookFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public OutlookFolderCount(string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true, bool readWhole = false)
+        public OutlookFolderCount(
+            string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true, bool readWhole = false,
+            bool isSyncIssues = false)
         {
+            IsSyncIssues = isSyncIssues;
             ReadWhole = readWhole;
             IsMailFolder = isMailFolder;
             Path = path ?? throw new ArgumentNullException(nameof(path));
@@ -88,6 +91,9 @@ namespace OutlookAI.Core.SearchCheck
         /// index holds of it is no leftover.
         /// </summary>
         public bool IsMailFolder { get; }
+
+        /// <summary>Whether it is "Sync Issues" or stands below it; see <see cref="MailboxToJudge.SyncIssues"/>.</summary>
+        internal bool IsSyncIssues { get; }
     }
 
     /// <summary>One mailbox to judge.</summary>
@@ -122,6 +128,13 @@ namespace OutlookAI.Core.SearchCheck
         /// search covers them, and every answer says how many there are.
         /// </summary>
         public long NotSearchableMails { get; set; }
+
+        /// <summary>
+        /// Outlook's own folder "Sync Issues" and those below it, which hold its logs and the copies of conflicts. A search of the
+        /// whole mailbox leaves them out, and so does its count; one that names such a folder treats it as any other. Not among
+        /// them is a folder the index files as one with a folder of the user's: the two are counted and searched together.
+        /// </summary>
+        internal IReadOnlyList<OutlookFolderCount> SyncIssues { get; set; } = Array.Empty<OutlookFolderCount>();
 
         /// <summary>The index store its mail is filed under - for a shared mailbox, that of the account which opened it.</summary>
         public StoreScopeInfo? IndexStore { get; set; }
@@ -160,6 +173,16 @@ namespace OutlookAI.Core.SearchCheck
         public string IndexPathOf(OutlookFolderCount folder)
         {
             return FiledAs != null ? FiledAs + "/" + folder.Name : folder.Path;
+        }
+
+        /// <summary>
+        /// Whether a search leaves out what the index holds at this path: <see cref="NotSearchableFolder"/>, and
+        /// <see cref="SyncIssues"/>. Neither is a hit, nor the leftover of a folder that is gone.
+        /// </summary>
+        internal bool LeavesOut(string indexPath)
+        {
+            return NotSearchableFolder.Holds(PathBelow(indexPath))
+                || SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>An index path of this mailbox as a path below the mailbox: without the name a shared one is filed under.</summary>
@@ -354,7 +377,7 @@ namespace OutlookAI.Core.SearchCheck
                 {
                     foreach (KeyValuePair<string, long> gone in held.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
                     {
-                        if (BelongsTo(mailbox, gone.Key) && !NotSearchableFolder.Holds(mailbox.PathBelow(gone.Key)) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
+                        if (BelongsTo(mailbox, gone.Key) && !mailbox.LeavesOut(gone.Key) && !sums.ContainsKey(KeyOf(mailbox, gone.Key)))
                         {
                             folders.Add(Compare(KeyOf(mailbox, gone.Key), gone.Key, gone.Key, Array.Empty<string>(), 0, gone.Value, null, false));
                         }

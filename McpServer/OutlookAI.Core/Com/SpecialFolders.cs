@@ -614,6 +614,67 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// The entry id of the folder in which Outlook keeps its sync logs and conflict copies, "Sync Issues" - or, only where the
+        /// store does not say which one that is, of the three that stand below it. Empty when it has none or does not say. They are
+        /// read off the Inbox, on an Exchange store too: Outlook makes these folders itself, once it has something to put in them,
+        /// so asking for one by its kind can make it, in a shared mailbox for everyone who uses it.
+        /// </summary>
+        public static IReadOnlyCollection<string> SyncIssuesEntryIds(ISpecialFolderStore store)
+        {
+            if (store == null)
+            {
+                throw new ArgumentNullException(nameof(store));
+            }
+
+            List<string> found = new List<string>();
+            object? inbox;
+            OutlookComSession.DefaultFolderResolution opened = IsExchangeStore(store.ExchangeStoreType)
+                ? CallDefaultFolder(store, OlFolderInbox, out inbox)
+                : ResolveByValidMask(store, OlFolderInbox, FolderIpmInboxValid, out inbox);
+            if (opened != OutlookComSession.DefaultFolderResolution.Resolved)
+            {
+                return found;
+            }
+
+            try
+            {
+                PropertyRead designations = store.ReadFolderProperty(inbox!, AdditionalRenEntryIdsSchema);
+                foreach (int kind in new[] { OlFolderSyncIssues, OlFolderConflicts, OlFolderLocalFailures, OlFolderServerFailures })
+                {
+                    if (OpenDesignated(store, designations, AdditionalRenIndex(kind), out object? folder) != OutlookComSession.DefaultFolderResolution.Resolved)
+                    {
+                        continue;
+                    }
+
+                    string? entryId;
+                    try
+                    {
+                        entryId = store.EntryIdOf(folder!);
+                    }
+                    finally
+                    {
+                        store.Release(folder);
+                    }
+
+                    if (!string.IsNullOrEmpty(entryId))
+                    {
+                        found.Add(entryId!);
+                        if (kind == OlFolderSyncIssues)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                store.Release(inbox);
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// <c>Store.GetDefaultFolder</c> with NO proof that the folder exists: on a store without
         /// it, Outlook creates it. For the move-to-archive path ONLY - the caller asked for mail
         /// to be moved INTO the folder - and that path must report what it created

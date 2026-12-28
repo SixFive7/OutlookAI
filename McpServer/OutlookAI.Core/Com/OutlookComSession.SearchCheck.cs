@@ -213,12 +213,14 @@ namespace OutlookAI.Core.Com
             {
                 object? store = null;
                 object? start = null;
+                IReadOnlyCollection<string>? syncIssues = null;
                 try
                 {
                     if (folderEntryId == null)
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
+                        syncIssues = SpecialFolders.SyncIssuesEntryIds(new ComSpecialFolderStore(store, _namespace!, storeEntryId));
                     }
                     else
                     {
@@ -230,7 +232,7 @@ namespace OutlookAI.Core.Com
                         throw new InvalidOperationException("Outlook opens no folder with this id.");
                     }
 
-                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
+                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues);
                 }
                 finally
                 {
@@ -245,17 +247,18 @@ namespace OutlookAI.Core.Com
         /// left out when it is the top of a store. Internal so T1 can hand it folders of its own.
         /// </summary>
         internal static ComFolderCounts CountFrom(
-            object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs)
+            object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
+            IReadOnlyCollection<string>? syncIssues = null)
         {
-            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs);
+            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>());
             if (ownEntryId != null)
             {
-                counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId);
+                counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId, isSyncIssues: false);
             }
 
             if (ownEntryId == null || includeSubfolders)
             {
-                counting.AddBelow(start, string.Empty, 1);
+                counting.AddBelow(start, string.Empty, 1, inSyncIssues: false);
             }
 
             return counting.Outcome();
@@ -270,14 +273,16 @@ namespace OutlookAI.Core.Com
             private readonly int _maxFolders;
             private readonly bool _untilMail;
             private readonly int _timeBudgetMs;
+            private readonly IReadOnlyCollection<string> _syncIssues;
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
             private bool _allRead = true;
             private bool _mailFound;
             private bool _timeUsedUp;
 
-            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs)
+            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues)
             {
+                _syncIssues = syncIssues;
                 _maxFolders = maxFolders;
                 _untilMail = untilMail;
                 _timeBudgetMs = timeBudgetMs;
@@ -288,14 +293,14 @@ namespace OutlookAI.Core.Com
                 return new ComFolderCounts(_counts, _allRead && !_timeUsedUp, _mailFound, _timeUsedUp);
             }
 
-            internal void Add(object folder, string path, FolderFacts facts, string? entryId)
+            internal void Add(object folder, string path, FolderFacts facts, string? entryId, bool isSyncIssues)
             {
-                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder));
-                _mailFound = _untilMail && HoldsMail(folder, facts);
+                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues));
+                _mailFound = _untilMail && !isSyncIssues && HoldsMail(folder, facts);
             }
 
             /// <summary>Adds every folder below this one.</summary>
-            internal void AddBelow(object folder, string path, int depth)
+            internal void AddBelow(object folder, string path, int depth, bool inSyncIssues)
             {
                 if (Ended())
                 {
@@ -327,10 +332,12 @@ namespace OutlookAI.Core.Com
                             child = ((dynamic)children!)[i];
                             FolderFacts facts = ReadFolderFacts(child!);
                             string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                            Add(child!, childPath, facts, facts.EntryId);
+                            bool isSyncIssues = inSyncIssues
+                                || (facts.EntryId != null && _syncIssues.Contains(facts.EntryId, StringComparer.OrdinalIgnoreCase));
+                            Add(child!, childPath, facts, facts.EntryId, isSyncIssues);
                             if (facts.HasFolders)
                             {
-                                AddBelow(child!, childPath, depth + 1);
+                                AddBelow(child!, childPath, depth + 1, isSyncIssues);
                             }
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))

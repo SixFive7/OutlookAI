@@ -1,5 +1,6 @@
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -802,6 +803,80 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRefusedException refused = Refused(service, Request(folderId: aside.Id));
         Assert.Equal(("notSearchableFolder", aside.Id), (refused.Refusal.Reason, refused.Refusal.FolderId));
         Assert.Contains("goto_folder", refused.Message, StringComparison.Ordinal);
+    }
+
+    // ================================================================ Outlook's own logs and conflict copies
+
+    [Fact]
+    public void SyncIssues_AreNeitherSearchedNorCounted_UnlessTheirFolderIsAskedFor()
+    {
+        // Outlook says which folder it is; the name is the one of its language. Windows Search has none of its logs but two.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        Folder logs = inbox.Mailbox.Holding(world, "Synchronisatieproblemen", 0, isSyncIssues: true);
+        Folder conflicts = inbox.Mailbox.Holding(world, "Synchronisatieproblemen/Conflicten", 0, isSyncIssues: true);
+        world.Put(logs, "Synchronisatielogboek:", Noon.AddDays(-3));
+        world.PutIndexed(conflicts, "invoice one, as it was before the conflict", Noon.AddDays(-2));
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request(storeId: inbox.Mailbox.Id))));
+        MailboxCheckView whole = Assert.Single(service.CheckSearch().Mailboxes!);
+        Assert.Equal(("complete", 1, 6L, 6L), (whole.Verdict, whole.FoldersCompared, whole.InOutlook, whole.InIndex));
+
+        // A folder like any other for a search that names it: found where the index has it, refused where it does not.
+        Assert.Equal(new[] { "invoice one, as it was before the conflict" }, Subjects(service.Search(Request(folderId: conflicts.Id))));
+        Assert.Equal(("behind", logs.Id), (Refused(service, Request(folderId: logs.Id)).Refusal.Reason, Refused(service, Request(folderId: logs.Id)).Refusal.FolderId));
+    }
+
+    [Fact]
+    public void ANewCopyOfAConflict_IsNoHit_WhereTheWholeMailboxIsAskedForByItsTopFolder()
+    {
+        // Then the check of new mail reads every folder of the mailbox, and the copy with them.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "invoice of a moment ago");
+        Folder conflicts = inbox.Mailbox.Holding(world, "Sync Issues/Conflicts", 0, isSyncIssues: true);
+        world.Put(conflicts, "invoice of a moment ago, the copy");
+        world.Put(conflicts, "a copy that was not read whole", cut: true);
+        using MailService service = world.Service();
+
+        string top = OutlookIds.FolderIdFromEntryId(TestFolders.RootEntryId(inbox.Mailbox.Name))!;
+        Assert.Equal(new[] { "invoice of a moment ago" }, Subjects(service.Search(Request(folderId: top))));
+    }
+
+    [Fact]
+    public void AFolderOfTheUsers_FiledInTheIndexAsOneWithACopyFolder_IsSearchedAndCountedWithIt()
+    {
+        // Of a shared mailbox the index has the bare names, so the two are one folder there.
+        SearchWorld world = new();
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        sales.Holding(world, "Inbox", 3);
+        world.PutIndexed(sales.Holding(world, "Projects/Conflicts", 3), "invoice about a conflict", Noon.AddDays(-2));
+        sales.Holding(world, "Sync Issues", 4, isSyncIssues: true);
+        sales.Holding(world, "Sync Issues/Conflicts", 2, isSyncIssues: true);
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "invoice about a conflict" }, Subjects(service.Search(Request())));
+        Assert.Equal(0, world.Times("mails"));
+    }
+
+    [Fact]
+    public void AMailboxWithNothingButOutlooksLogs_HoldsNoMailToMiss()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
+        Mailbox old = world.DataFile("Old", indexed: false);
+        Folder logs = old.Holding(world, "Sync Issues", 7, isSyncIssues: true);
+        using MailService service = world.Service();
+        Assert.Equal(new[] { "invoice one" }, Subjects(service.Search(Request())));
+
+        // One mail elsewhere in it is one that would be missed.
+        world.Put(old.Holding(world, "Kept", 0), "The one mail");
+        service.ClearSweepCache();
+        Assert.Equal(("notInTheIndex", old.Id), (Refused(service).Refusal.Reason, Refused(service).Refusal.StoreId));
+        Assert.Equal(7, logs.InOutlook.Count);
     }
 
     // ================================================================ what no number shows

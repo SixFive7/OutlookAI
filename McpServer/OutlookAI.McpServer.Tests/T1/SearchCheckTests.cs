@@ -516,6 +516,22 @@ public sealed class SearchCheckTests
     }
 
     [Fact]
+    public void TheCount_SaysWhichFoldersAreSyncIssues_AndTakesNothingInThemForAMail()
+    {
+        WalkedFolder logs = new("logs", null, new WalkedFolder("copies", null, new WalkedFolder("of a user")));
+        ComFolderCounts counts = OutlookComSession.CountFrom(
+            new WalkedFolder("top", null, new WalkedFolder("1"), logs, new WalkedFolder("2")), null, true, 100, untilMail: false, timeBudgetMs: 0,
+            new[] { "0LOGS" });
+        Assert.Equal(
+            new[] { ("1", false), ("logs", true), ("logs/copies", true), ("logs/copies/of a user", true), ("2", false) },
+            counts.Folders.Select(f => (f.Path, f.IsSyncIssues)));
+
+        // Whether there is any mail: none of theirs is opened to see, or this folder would fail for want of a table.
+        ComFolderCounts any = OutlookComSession.CountFrom(new WalkedFolder("top", null, logs), null, true, 100, untilMail: true, timeBudgetMs: 0, new[] { "0logs" });
+        Assert.Equal((true, false, 3), (any.AllRead, any.MailFound, any.Folders.Count));
+    }
+
+    [Fact]
     [Trait("TimeZone", "Machine")]
     public void AMailboxWindowsSearchLeavesOut_CannotBeJudged_WhateverItsNumbers()
     {
@@ -1134,10 +1150,10 @@ public sealed class SearchCheckTests
             rows.Rows.Select(r => (r.EntryId, r.Subject, r.MessageClass, r.Size, r.ReceivedUtc, r.ModifiedUtc)));
         Assert.Equal(DateTimeKind.Utc, rows.Rows[0].ReceivedUtc!.Value.Kind);
 
-        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false) }, allRead: false, mailFound: true, timeUsedUp: true));
+        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true) }, allRead: false, mailFound: true, timeUsedUp: true));
         Assert.Equal((false, true, true), (counts.AllRead, counts.MailFound, counts.TimeUsedUp));
         ComFolderCount old = Assert.Single(counts.Folders);
-        Assert.Equal(("Contacts/Old", "Old", "01", null, false), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder));
+        Assert.Equal(("Contacts/Old", "Old", "01", null, false, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues));
     }
 
     [Fact]

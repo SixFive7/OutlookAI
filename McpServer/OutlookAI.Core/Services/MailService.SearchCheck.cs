@@ -739,9 +739,16 @@ namespace OutlookAI.Core.Services
                     List<OutlookFolderCount> all = read.Folders
                         .Select(f => new OutlookFolderCount(
                             whole || above.Length == 0 ? f.Path : f.Path.Length == 0 ? above : above + "/" + f.Path, f.Name, f.EntryId, f.Items,
-                            isMailFolder: f.IsMailFolder))
+                            isMailFolder: f.IsMailFolder, isSyncIssues: f.IsSyncIssues))
                         .ToList();
-                    wholeHoldsMail = whole ? HoldsMail(all) : (bool?)null;
+                    if (mailbox.WholeMailbox)
+                    {
+                        var ofTheUser = new HashSet<string>(all.Where(f => !f.IsSyncIssues).Select(mailbox.IndexPathOf), StringComparer.OrdinalIgnoreCase);
+                        mailbox.SyncIssues = all.Where(f => f.IsSyncIssues && !ofTheUser.Contains(mailbox.IndexPathOf(f))).ToList();
+                        all.RemoveAll(mailbox.SyncIssues.Contains);
+                    }
+
+                    wholeHoldsMail = whole ? HoldsMail(all.Where(f => !f.IsSyncIssues)) : (bool?)null;
                     ILookup<bool, OutlookFolderCount> setAside =
                         (whole && !mailbox.WholeMailbox ? FiledWith(mailbox, all, folder!.EntryId, above, scope.IncludeSubfolders) : all)
                         .ToLookup(f => NotSearchableFolder.Holds(f.Path));

@@ -115,8 +115,9 @@ namespace OutlookAI.Core.Com
     public sealed class ComFolderCount
     {
         /// <summary>Creates a count.</summary>
-        public ComFolderCount(string path, string name, string? entryId, long? items, bool isMailFolder = true)
+        public ComFolderCount(string path, string name, string? entryId, long? items, bool isMailFolder = true, bool isSyncIssues = false)
         {
+            IsSyncIssues = isSyncIssues;
             IsMailFolder = isMailFolder;
             Path = path;
             Name = name;
@@ -138,6 +139,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>False for a folder of contacts, appointments, tasks, notes or journal entries, which holds no mail.</summary>
         public bool IsMailFolder { get; }
+
+        /// <summary>
+        /// True for Outlook's own folder of sync logs and conflict copies ("Sync Issues", whatever its name in Outlook's language)
+        /// and for every folder below it. Known only when a whole store was counted.
+        /// </summary>
+        public bool IsSyncIssues { get; }
     }
 
     /// <summary>One page of a folder's own table (COM-free data).</summary>

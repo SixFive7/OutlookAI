@@ -517,6 +517,31 @@ public sealed class ReadOnlyFolderLookupTests
         AssertCreatedNothing(pst);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SyncIssues_IsFoundByWhatTheInboxSaysOfIt_AndNeverAskedForByItsKind(bool exchange)
+    {
+        FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.MeasuredTierPst();
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+
+        // The three others stand below "Sync Issues", so they count only where that one is not known.
+        store.AddSpecial(SpecialFolders.OlFolderConflicts, "Conflicten");
+        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderConflicts), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
+        store.AddSpecial(SpecialFolders.OlFolderSyncIssues, "Synchronisatieproblemen");
+        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderSyncIssues), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
+
+        Assert.All(store.GetDefaultFolderCalls, kind => Assert.Equal(SpecialFolders.OlFolderInbox, kind));
+        AssertCreatedNothing(store);
+
+        // An Inbox that does not open, or does not say, leaves the folders like any other.
+        store.InboxDesignationRead = PropertyReadStatus.Failed;
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+        store.InboxDesignationRead = PropertyReadStatus.Found;
+        store.DefaultFolderCallFails.Add(SpecialFolders.OlFolderInbox);
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+    }
+
     [Fact]
     public void Resolve_TheSweepsFourFolders_OnTheMeasuredPst_CreatesNothing()
     {
