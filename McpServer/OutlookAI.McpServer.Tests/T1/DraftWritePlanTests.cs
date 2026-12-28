@@ -227,6 +227,18 @@ public sealed class DraftWritePlanTests
     }
 
     [Theory]
+    [InlineData(1, DraftObjectKind.Drawing)]
+    [InlineData(3, DraftObjectKind.Chart)]
+    [InlineData(6, DraftObjectKind.Drawing)]
+    [InlineData(7, DraftObjectKind.EmbeddedObject)]
+    [InlineData(13, DraftObjectKind.Picture)]
+    [InlineData(17, DraftObjectKind.Drawing)]
+    public void AndEveryFloatingOne_WhichOfficeNumbersOtherwise(int officeType, DraftObjectKind expected)
+    {
+        Assert.Equal(expected, DraftObjectScan.KindOfFloating(officeType));
+    }
+
+    [Theory]
     [InlineData("Item\r\aCost [EUR]\r\a\r\aRent\r\a100\r\a\r\a")]
     [InlineData("Item\aCost [EUR]\a\aRent\a100\a\a")]
     public void ATablesNote_HoldsItsCells_AndCannotEndTheTokenEarly(string wordText)

@@ -145,7 +145,7 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 DraftLook look = DraftLook.At(document, end, selectionStart: start);
-                if (look.Failure != null || look.Floating > 0)
+                if (look.Failure != null || look.Unplaced > 0)
                 {
                     refusal = look.Failure != null ? ComposeDocument.LookRefusal(look.Failure, string.Empty) + "." : Floats;
                     return null;
@@ -210,7 +210,7 @@ namespace OutlookAI.Core.AddIn
                     return (false, ComposeDocument.LookRefusal(look.Failure ?? "not the same as before", ", so nothing was written"));
                 }
 
-                if (look.Floating > 0)
+                if (look.Unplaced > 0)
                 {
                     // Put there while the AI was at work: it stands in no place of the text, so the text held does not show it.
                     return (false, ComposeDocument.FloatingDrawingRefusal);

@@ -98,6 +98,47 @@ public sealed class DraftRewriteTests
     public void WhatTheAnswerSays_BecomesOutlooksOwnFormat(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
 
+    /// <summary>
+    /// A drawing, a picture or a text box beside the text stays at its anchor, which is a position that shows nothing: the AI
+    /// reads it as a marker, and one its answer leaves out needs no line of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("{F}Dear all,|Bye|", "[[drawing:1 80x40]]Dear all,\nBye", "[[drawing:1]]Dear Anna,\nBye", "~Dear Anna,\nBye\nName\n\n")]
+    [InlineData("One|Two {F}words|", "One\nTwo [[drawing:1 80x40]]words", "One\nTwo more [[drawing:1 80x40]]words", "One\nTwo more ~words\nName\n\n")]
+    [InlineData("One|Two {F}words|", "One\nTwo [[drawing:1 80x40]]words", "All new\nBye", "All new\nBye~\nName\n\n")]
+    [InlineData("{F}One|{F}Two|{P}|", "[[drawing:1 80x40]]One\n[[drawing:2 80x40]]Two\n[[picture:3]]", "New\n[[picture:3]]", "New~~\n/\nName\n\n")]
+    [InlineData("One|{T a;b}{F}Two|{P}|", "One\n[[table:1 holding: a | b]]\n[[drawing:2 80x40]]Two\n[[picture:3]]", "One\n[[table:1]]\n[[picture:3]]", "One\na;b;;~/\nName\n\n")]
+    [InlineData("One|{T a;b}{F}Two|", "One\n[[table:1 holding: a | b]]\n[[drawing:2 80x40]]Two", "One\n[[table:1]]\n[[drawing:2]]Three", "One\na;b;;~Three\nName\n\n")]
+    public void ADrawingBesideTheText_StaysWhereItIsAnchored(string draft, string read, string answer, string expected)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
+        Assert.Equal(read, ComposeDocument.ReadDraftText(document));
+        string before = document.Everything;
+        document.CountFrom();
+        Assert.Equal((true, null), Write(document, read));
+        Assert.Equal((before, 0), (document.Everything, document.Changes));
+
+        Assert.Equal(expected, After(draft, answer));
+    }
+
+    [Fact]
+    public void ADrawingBesideTheText_GoesWhenItIsNamed_AndWithTheWholeDraft()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("One|{F}Two|", "Name|");
+        DraftAnswer answer = DraftAnswer.Read("[[remove drawing:1]]\nOne\nTwo", ComposeDocument.ReadDraftText(document), request: null);
+
+        Assert.True(ComposeDocument.WriteDraftText(
+            document, answer.Text, DraftTextLayout.Paragraphs, true, answer.Options, out DraftWriteReport report).Inserted);
+
+        Assert.Equal("One\nTwo\nName\n\n", document.Formatted);
+        Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
+        Assert.True(document.Undo(1));
+        Assert.True(ComposeDocument.WriteDraftText(
+            document, "New", DraftTextLayout.Paragraphs, true, DraftWriteOptions.StartOver(Array.Empty<string>()), out report).Inserted);
+        Assert.Equal("New\nName\n\n", document.Formatted);
+        Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
+    }
+
     /// <summary>A line that goes or comes leaves its neighbours their paragraph, and a field stays when none of its words changed.</summary>
     [Theory]
     [InlineData("Dear all,|{c}CONFIDENTIAL|", "Dear all,", "Dear all,\nName\n\n")]

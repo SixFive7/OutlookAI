@@ -336,6 +336,97 @@ public sealed class LiveDraftEditTests
         });
     }
 
+    /// <summary>
+    /// A drawing and a text box that float beside the text: a rewrite writes around the place each has in it, taking one out
+    /// is one undo step like any other, and both are still that in the saved mail.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void AFloatingDrawing_StaysWithItsLine_AndGoesWhenItIsNamed()
+    {
+        WithDraft("floating", "none", "<p>Line one</p><p>Line two</p><p>Line three</p>", draft =>
+        {
+            In(draft, document =>
+            {
+                OpenDraftDocument.Insert(document, 3, "floating", (shapes, at) => shapes.AddTextbox(1, 10, 10, 80, 30, at));
+                OpenDraftDocument.Insert(document, 2, "floating", (shapes, at) => shapes.AddShape(33, 10, 10, 60, 30, at));
+            });
+            In(draft, document =>
+            {
+                string before = OpenDraftDocument.Whole(document);
+                string read = ComposeDocument.ReadDraftText(document);
+                Say("before: " + before + " read as " + OpenDraftDocument.Escaped(read));
+                Check(Regex.IsMatch(read, @"^Line one\s+\[\[drawing:1 \d+x\d+\]\]Line two\s+\[\[drawing:2 \d+x\d+\]\]Line three\s*$"), "each is read at the start of its line");
+
+                DraftWriteReport report = Write(document, "New one\nAnd another\n[[drawing:1]]Line two, longer\n[[drawing:2]]New three");
+                Say("after:  " + OpenDraftDocument.Whole(document));
+                Check(report.Kept.Count == 2 && Beside(document).SequenceEqual(new[] { "Line two, longer", "New three" }), "both stay with their lines");
+                Undo(document, before, "a rewrite around both");
+
+                report = Write(document, "New one\nNew two");
+                Say("after:  " + OpenDraftDocument.Whole(document));
+                Check(report.Kept.Count == 2 && Beside(document).Count == 2, "a text that names neither leaves both");
+                Undo(document, before, "a text that names neither");
+
+                (bool inserted, string? error) = ComposeDocument.WriteDraftText(
+                    document, "New one\nNew two\n[[drawing:2]]Line three", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+                    new DraftWriteOptions(new[] { "[[drawing:1]]" }, Array.Empty<string>()), out report);
+                Say("after:  " + OpenDraftDocument.Whole(document));
+                Check(inserted && report.Removed.Count == 1 && Beside(document).SequenceEqual(new[] { "Line three" }), "the one named goes: " + (error ?? "no error"));
+                Undo(document, before, "one taken out");
+            });
+
+            In(draft, _ => { }, saveAndClose: true);
+            string id = draft.EntryId;
+            UpdateDraftOutcome first = Update(ref id, "a plain body", text: "New body");
+            Check(Kept(first, "[[drawing:1", "[[drawing:2"), "both are kept in the saved mail");
+            UpdateDraftOutcome second = Update(ref id, "a new body and one of them named", text: "Newer body", remove: new[] { first.ObjectsKept![0] });
+            Check(second.ObjectsRemoved?.Count == 1 && Kept(second, "[[drawing:"), "the one named goes from the saved mail and the other stays");
+        });
+    }
+
+    /// <summary>The lines that the floating drawings are anchored in, from the top.</summary>
+    private static IReadOnlyList<string> Beside(object document)
+    {
+        SortedDictionary<int, string> lines = new SortedDictionary<int, string>();
+        object? shapes = null;
+        try
+        {
+            shapes = ((dynamic)document).Shapes;
+            for (int i = 1; i <= (int)((dynamic)shapes!).Count; i++)
+            {
+                object? shape = null;
+                object? anchor = null;
+                object? paragraphs = null;
+                object? line = null;
+                object? range = null;
+                try
+                {
+                    shape = ((dynamic)shapes).Item(i);
+                    anchor = ((dynamic)shape!).Anchor;
+                    paragraphs = ((dynamic)anchor!).Paragraphs;
+                    line = ((dynamic)paragraphs!).Item(1);
+                    range = ((dynamic)line!).Range;
+                    lines.Add((int)((dynamic)anchor).Start, ((string)((dynamic)range!).Text).Trim());
+                }
+                finally
+                {
+                    ComObjects.Release(range);
+                    ComObjects.Release(line);
+                    ComObjects.Release(paragraphs);
+                    ComObjects.Release(anchor);
+                    ComObjects.Release(shape);
+                }
+            }
+        }
+        finally
+        {
+            ComObjects.Release(shapes);
+        }
+
+        return lines.Values.ToList();
+    }
+
     [Fact]
     [Trait("Requires", "MailAccount")]
     public void UpdateDraft_OfAMailWithAnOfficeObjectAndAChart_KeepsThem()

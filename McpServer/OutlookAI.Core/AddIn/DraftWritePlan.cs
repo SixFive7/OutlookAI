@@ -149,6 +149,21 @@ namespace OutlookAI.Core.AddIn
                 pieces[0] = FormattedText.Empty;
             }
 
+            for (int i = 0; i < objects.Count; i++)
+            {
+                if (objects[i].Floats && !anchors.Contains(i))
+                {
+                    // It stands beside the text and needs no line of its own: the break in front of what comes next goes below
+                    // it. The one that ends a table's line stays with the table.
+                    FormattedText above = pieces[i].TrimEnd('\n');
+                    above = above.Length == 0 && pieces[i].Length > 0 && i > 0 && objects[i - 1].Kind == DraftObjectKind.Table
+                        ? pieces[i].Substring(0, 1)
+                        : above;
+                    pieces[i + 1] = pieces[i].Substring(above.Length) + pieces[i + 1];
+                    pieces[i] = above;
+                }
+            }
+
             List<DraftGap> gaps = new List<DraftGap>();
             for (int i = 0; i <= objects.Count; i++)
             {
@@ -199,6 +214,11 @@ namespace OutlookAI.Core.AddIn
             if (placed && after.Kind != DraftObjectKind.Table)
             {
                 // The text says where this one stands, on a line of its own or in the middle of one.
+                return text.Replace('\n', lineBreak);
+            }
+
+            if (after.Floats)
+            {
                 return text.Replace('\n', lineBreak);
             }
 

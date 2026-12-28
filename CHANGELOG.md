@@ -3240,8 +3240,10 @@ published under the MIT License and stay under it.
   where the draft holds more of that kind, because it may have become another one's. A table that an
   earlier `body_html` brought goes when a new body replaces that one, unless somebody has changed its
   text or put a picture in it since; after a restart of the server such a table counts as yours, and
-  stays. A draft with a drawing that floats beside the text is not rewritten, nor is one with a table
-  that runs on into the signature. The message says why, and the pane says it before Claude starts.
+  stays. A picture, drawing or text box that floats beside the text stays as well: it has a marker
+  like the others and moves with the line it belongs to. A draft with a table that runs on into the
+  signature is not rewritten, nor is one with a floating drawing that Outlook gives no place in the
+  text. The message says why, and the pane says it before Claude starts.
   `update_draft` then says that the call changed nothing, where any failed edit used to be reported as
   "whether it was applied is unknown", also one that ended before anything was saved; and a window
   you have the draft open in stays open, with what you typed since the draft was last saved, where

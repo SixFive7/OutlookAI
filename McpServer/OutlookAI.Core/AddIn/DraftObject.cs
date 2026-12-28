@@ -18,7 +18,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>A chart.</summary>
         Chart,
 
-        /// <summary>Any other shape Word keeps in the line of text: SmartArt, a drawing canvas, ink, a control.</summary>
+        /// <summary>Any other shape, in the line of text or beside it: SmartArt, a drawing canvas, an arrow, a text box.</summary>
         Drawing,
 
         /// <summary>A Word table, with whatever its cells hold.</summary>
@@ -35,12 +35,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>An object over the document range <c>[start, end)</c>.</summary>
         public DraftObject(DraftObjectKind kind, int start, int end, string size = "")
-            : this(0, kind, start, end, size, Nothing)
+            : this(0, kind, start, end, size, false, Nothing)
         {
         }
 
         private DraftObject(
-            int number, DraftObjectKind kind, int start, int end, string size, IReadOnlyDictionary<DraftObjectKind, int> inside)
+            int number, DraftObjectKind kind, int start, int end, string size, bool floats, IReadOnlyDictionary<DraftObjectKind, int> inside)
         {
             if (start < 0 || end <= start)
             {
@@ -52,8 +52,16 @@ namespace OutlookAI.Core.AddIn
             Start = start;
             End = end;
             Size = size;
+            Floats = floats;
             Inside = inside;
         }
+
+        /// <summary>
+        /// A drawing, picture or text box that floats beside the text, anchored at <paramref name="anchor"/>. That position is
+        /// its own: it shows no character, and the drawing goes when it goes (measured 2026-12-28).
+        /// </summary>
+        internal static DraftObject Beside(DraftObjectKind kind, int anchor, string size) =>
+            new DraftObject(0, kind, anchor, anchor + 1, size, true, Nothing);
 
         /// <summary>1-based position among the draft's objects as it was read - the N of its token; 0 before <see cref="Arrange"/>.</summary>
         public int Number { get; }
@@ -74,14 +82,17 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public string Size { get; }
 
+        /// <summary>Whether it floats beside the text and so needs no line of its own.</summary>
+        public bool Floats { get; }
+
         /// <summary>The pictures and other objects in a table's cells, by kind: they go where the table goes.</summary>
         public IReadOnlyDictionary<DraftObjectKind, int> Inside { get; }
 
         /// <summary>This object under the number it had before others were taken out of the draft.</summary>
-        internal DraftObject WithNumber(int number) => new DraftObject(number, Kind, Start, End, Size, Inside);
+        internal DraftObject WithNumber(int number) => new DraftObject(number, Kind, Start, End, Size, Floats, Inside);
 
         /// <summary>This object <paramref name="moved"/> positions further on.</summary>
-        internal DraftObject MovedBy(int moved) => new DraftObject(Number, Kind, Start + moved, End + moved, Size, Inside);
+        internal DraftObject MovedBy(int moved) => new DraftObject(Number, Kind, Start + moved, End + moved, Size, Floats, Inside);
 
         /// <summary>
         /// The objects in document order, numbered from 1, no two of them overlapping: a picture inside a table is part
@@ -115,7 +126,7 @@ namespace OutlookAI.Core.AddIn
                 DraftObjectKind kind = next.Kind == DraftObjectKind.Table ? DraftObjectKind.Table : last.Kind;
                 arranged[arranged.Count - 1] = new DraftObject(
                     last.Number, kind, last.Start, Math.Max(last.End, next.End),
-                    kind == DraftObjectKind.Table ? string.Empty : last.Size.Length > 0 ? last.Size : next.Size, inside);
+                    kind == DraftObjectKind.Table ? string.Empty : last.Size.Length > 0 ? last.Size : next.Size, false, inside);
             }
 
             return arranged;

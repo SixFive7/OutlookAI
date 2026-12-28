@@ -112,7 +112,7 @@ public sealed class DraftStartOverTests
 
     /// <summary>Said before the AI works, not after it: what an answer would be refused for.</summary>
     [Theory]
-    [InlineData("Text{F}|", null, ComposeDocument.FloatingDrawingRefusal)]
+    [InlineData("Text{F}|", null, null)]
     [InlineData("Text|{T a;b}", "From: x|", null)]
     [InlineData("Text|{P}|", null, null)]
     public void WhetherAnAnswerCanGoIn_IsKnownBeforeTheAIIsAsked(string draft, string? quote, string? whyNot)
@@ -122,6 +122,9 @@ public sealed class DraftStartOverTests
         Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
         Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
         Assert.Equal(0, document.Changes);
+
+        document.Float(2);
+        Assert.Equal(ComposeDocument.FloatingDrawingRefusal, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
     }
 
     /// <summary>

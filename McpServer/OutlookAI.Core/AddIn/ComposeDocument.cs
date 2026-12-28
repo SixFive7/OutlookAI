@@ -686,7 +686,7 @@ namespace OutlookAI.Core.AddIn
                 return LookRefusal(look.Failure, ", so nothing was written");
             }
 
-            if (look.Floating > 0)
+            if (look.Unplaced > 0)
             {
                 return FloatingDrawingRefusal;
             }
@@ -1187,9 +1187,9 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Why a draft with a floating drawing is not rewritten.</summary>
+        /// <summary>Why a draft with a floating drawing that has no place in the text is not rewritten (<see cref="DraftLook.Unplaced"/>).</summary>
         internal const string FloatingDrawingRefusal =
-            "the draft holds a drawing that floats beside the text, and a rewrite could remove it. "
+            "the draft holds a drawing that floats beside the text, and Outlook does not say where, so a rewrite could remove it. "
             + "Set the drawing to In Line with Text, or take it out, and try again";
 
         /// <summary>

@@ -71,12 +71,13 @@ public sealed class FakeWordDocument
 
     /// <summary>The whole document as one line: its text, its objects and its bookmarks.</summary>
     public string Everything =>
-        string.Concat(_now.Marks.Select(m => (m.Table > 0 ? "t" : string.Empty) + (m.Shape > 0 ? "s" : string.Empty) + m.Shows))
+        string.Concat(_now.Marks.Select(m => (m.Table > 0 ? "t" : string.Empty) + (m.Shape > 0 ? "s" : string.Empty) + (m.Floating ? "f" : string.Empty) + m.Shows))
         + " " + string.Join(" ", _now.Bookmarks.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Key + b.Value));
 
     /// <summary>
     /// The text with its format, a paragraph a line: <c>&lt;b&gt;</c>, <c>&lt;i&gt;</c>, a link as <c>[text|address]</c>, and
-    /// <c>o1</c> or <c>n1</c> before an item of a list, with its level, and <c>c</c> before a centred paragraph.
+    /// <c>o1</c> or <c>n1</c> before an item of a list, with its level, <c>c</c> before a centred paragraph, and <c>~</c> where a
+    /// floating drawing is anchored.
     /// </summary>
     public string Formatted
     {
@@ -94,7 +95,7 @@ public sealed class FakeWordDocument
                 }
 
                 code += mark.Code;
-                paragraph += mark.Code == "\u0013" ? "[" : mark.EndsAParagraph ? string.Empty : mark.Shows;
+                paragraph += mark.Code == "\u0013" ? "[" : mark.EndsAParagraph ? string.Empty : mark.Floating ? "~" : mark.Shows;
                 if (mark.Code == "\u0015")
                 {
                     paragraph += "|" + code.Split('"')[1] + "]";
@@ -124,7 +125,7 @@ public sealed class FakeWordDocument
 
     /// <summary>
     /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
-    /// Word says, <c>{F}</c> a paragraph with a floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart,
+    /// Word says, <c>{F}</c> a drawing that floats beside the text, anchored there, <c>{O}</c> an Office object, <c>{C}</c> a chart,
     /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
     /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, and
     /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
@@ -266,7 +267,7 @@ public sealed class FakeWordDocument
         Replace(at, at, marks);
     }
 
-    /// <summary>Anchors a floating drawing at a position, without a character of its own there.</summary>
+    /// <summary>Anchors a floating drawing at a character, without a position of its own: nobody has seen Word do that.</summary>
     public void Float(int at) => Change(now => now with { Marks = now.Marks.Select((m, i) => i == at ? m with { Floating = true } : m).ToList() });
 
     public WordHyperlinks Hyperlinks => new(this);
@@ -416,7 +417,7 @@ public sealed class FakeWordDocument
         text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r').Select(c => new Mark(c.ToString())).ToList();
 
     private IEnumerable<object> Floating(int start, int end) =>
-        Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)Range(i, i + 1));
+        Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)new WordFloatingShape(this, i));
 
     private IEnumerable<(int Start, int End, int Value)> Runs(int start, int end, Func<Mark, int> of)
     {
@@ -840,6 +841,23 @@ public sealed class FakeWordDocument
         public object? LinkFormat => null;
 
         public WordRange Range => _document.Range(_start, _end);
+    }
+
+    /// <summary>A drawing beside the text: 60 by 30 points, of the type Office has for an AutoShape.</summary>
+    public sealed class WordFloatingShape
+    {
+        private readonly FakeWordDocument _document;
+        private readonly int _anchor;
+
+        internal WordFloatingShape(FakeWordDocument document, int anchor) => (_document, _anchor) = (document, anchor);
+
+        public int Type => 1;
+
+        public float Width => 60;
+
+        public float Height => 30;
+
+        public WordRange Anchor => _document.Range(_anchor, _anchor + 1);
     }
 
     public sealed class WordEquation

@@ -202,7 +202,9 @@ public sealed class DraftWriteTests
     [Fact]
     public void ADraftThatCannotBeRewritten_IsLeftAlone_AndTheMessageSaysWhy()
     {
-        FakeWordDocument document = FakeWordDocument.Draft("Text{F}|");
+        FakeWordDocument document = FakeWordDocument.Draft("Text|");
+        document.Float(2);
+        document.CountFrom();
         string before = document.Everything;
 
         (bool inserted, string? error, DraftWriteReport report) = Write(document, "New");

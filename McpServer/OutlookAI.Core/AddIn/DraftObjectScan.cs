@@ -1,27 +1,28 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>What stands in a region of a draft that text cannot hold, or why Outlook did not say.</summary>
     internal sealed class DraftLook
     {
-        private DraftLook(IReadOnlyList<DraftObject> objects, int floating, string? failure)
+        private DraftLook(IReadOnlyList<DraftObject> objects, int unplaced, string? failure)
         {
             Objects = objects;
-            Floating = floating;
+            Unplaced = unplaced;
             Failure = failure;
         }
 
-        /// <summary>The objects in the line of text, arranged (<see cref="DraftObject.Arrange"/>).</summary>
+        /// <summary>The objects in the text and beside it, arranged (<see cref="DraftObject.Arrange"/>).</summary>
         public IReadOnlyList<DraftObject> Objects { get; }
 
         /// <summary>
-        /// How many floating drawings are anchored in the region. One stands in no place of the text, so the text around it
-        /// cannot be told from its anchor.
+        /// How many drawings float beside the region's text without a position of their own in it, so that the text around them
+        /// cannot be told from their anchors. None did on 2026-12-28.
         /// </summary>
-        public int Floating { get; }
+        public int Unplaced { get; }
 
         /// <summary>The failed call, when Outlook did not say what the region holds; null when it did.</summary>
         public string? Failure { get; }
@@ -37,9 +38,8 @@ namespace OutlookAI.Core.AddIn
             int start = selectionStart ?? 0;
             try
             {
-                return new DraftLook(
-                    DraftObjectScan.Find(document, start, end, selected: selectionStart != null),
-                    DraftObjectScan.CountFloating(document, start, end), null);
+                IReadOnlyList<DraftObject> objects = DraftObjectScan.Find(document, start, end, selected: selectionStart != null, out int unplaced);
+                return new DraftLook(objects, unplaced, null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
@@ -60,8 +60,13 @@ namespace OutlookAI.Core.AddIn
         /// <paramref name="selected"/>, a table it lies inside of is not one of them: Word names it for a range in one of its
         /// cells. In the draft as a whole every table counts, one that runs on into the mail below as well.
         /// </summary>
-        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected)
+        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected) =>
+            Find(document, regionStart, regionEnd, selected, out _);
+
+        /// <summary>As the other; <paramref name="unplaced"/> is <see cref="DraftLook.Unplaced"/>.</summary>
+        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected, out int unplaced)
         {
+            unplaced = 0;
             List<DraftObject> found = new List<DraftObject>();
             if (regionEnd <= regionStart)
             {
@@ -151,6 +156,8 @@ namespace OutlookAI.Core.AddIn
                         ComObjects.Release(table);
                     }
                 }
+
+                unplaced = AddFloating(document, region!, found);
             }
             finally
             {
@@ -164,34 +171,60 @@ namespace OutlookAI.Core.AddIn
             return DraftObject.Arrange(found);
         }
 
-        /// <summary>How many floating drawings are anchored in <c>[regionStart, regionEnd)</c>.</summary>
-        public static int CountFloating(object document, int regionStart, int regionEnd)
+        /// <summary>
+        /// Adds the drawings that are anchored in <paramref name="region"/>, each at the position its anchor has for itself
+        /// (<see cref="DraftObject.Beside"/>), and returns how many have none.
+        /// </summary>
+        private static int AddFloating(object document, object region, List<DraftObject> found)
         {
-            if (regionEnd <= regionStart)
-            {
-                return 0;
-            }
-
-            dynamic doc = document;
-            object? all = null;
-            object? region = null;
-            object? anchored = null;
+            object? anchored = Anchored(document, region);
             try
             {
-                all = doc.Shapes;
-                if ((int)((dynamic)all!).Count == 0)
+                int unplaced = 0;
+                int count = anchored == null ? 0 : (int)((dynamic)anchored).Count;
+                for (int i = 1; i <= count; i++)
                 {
-                    return 0;
+                    object? shape = null;
+                    object? anchor = null;
+                    try
+                    {
+                        shape = ((dynamic)anchored!).Item(i);
+                        anchor = ((dynamic)shape!).Anchor;
+                        int at = (int)((dynamic)anchor!).Start;
+                        if (ComposeDocument.RangeText(document, at, at + 1).Length > 0 || found.Any(o => o.Floats && o.Start == at))
+                        {
+                            unplaced++;
+                            continue;
+                        }
+
+                        found.Add(DraftObject.Beside(KindOfFloating((int)((dynamic)shape).Type), at, SizeOf(shape)));
+                    }
+                    finally
+                    {
+                        ComObjects.Release(anchor);
+                        ComObjects.Release(shape);
+                    }
                 }
 
-                region = doc.Range(regionStart, regionEnd);
-                anchored = ((dynamic)region!).ShapeRange;
-                return (int)((dynamic)anchored!).Count;
+                return unplaced;
             }
             finally
             {
                 ComObjects.Release(anchored);
-                ComObjects.Release(region);
+            }
+        }
+
+        /// <summary>The floating drawings anchored in <paramref name="range"/>; null when the document has none at all.</summary>
+        private static object? Anchored(object document, object range)
+        {
+            object? all = null;
+            try
+            {
+                all = ((dynamic)document).Shapes;
+                return (int)((dynamic)all!).Count == 0 ? null : (object?)((dynamic)range).ShapeRange;
+            }
+            finally
+            {
                 ComObjects.Release(all);
             }
         }
@@ -237,20 +270,22 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Takes one object out of the document. A table goes by its own delete: clearing a range that is exactly a table
-        /// empties its cells and leaves the table. The answer is how many inline shapes went with it, itself included.
+        /// empties its cells and leaves the table. The answer is how many shapes went with it, itself included.
         /// </summary>
         public static int Delete(object document, DraftObject found)
         {
             dynamic doc = document;
             object? range = null;
             object? shapes = null;
+            object? anchored = null;
             object? tableList = null;
             object? table = null;
             try
             {
                 range = doc.Range(found.Start, found.End);
                 shapes = ((dynamic)range!).InlineShapes;
-                int count = (int)((dynamic)shapes!).Count;
+                anchored = Anchored(document, range!);
+                int count = (int)((dynamic)shapes!).Count + (anchored == null ? 0 : (int)((dynamic)anchored).Count);
                 if (found.Kind != DraftObjectKind.Table)
                 {
                     _ = ((dynamic)range).Delete();
@@ -264,6 +299,7 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
+                ComObjects.Release(anchored);
                 ComObjects.Release(shapes);
                 ComObjects.Release(table);
                 ComObjects.Release(tableList);
@@ -288,6 +324,28 @@ namespace OutlookAI.Core.AddIn
                     return DraftObjectKind.Picture;
                 case 12: // wdInlineShapeChart
                     return DraftObjectKind.Chart;
+                default:
+                    return DraftObjectKind.Drawing;
+            }
+        }
+
+        /// <summary>
+        /// The kind of a floating shape of Office's type <paramref name="officeType"/> (<c>MsoShapeType</c>), which numbers them
+        /// otherwise than Word does its inline ones.
+        /// </summary>
+        internal static DraftObjectKind KindOfFloating(int officeType)
+        {
+            switch (officeType)
+            {
+                case 3: // msoChart
+                    return DraftObjectKind.Chart;
+                case 7: // msoEmbeddedOLEObject
+                case 10: // msoLinkedOLEObject
+                case 12: // msoOLEControlObject
+                    return DraftObjectKind.EmbeddedObject;
+                case 11: // msoLinkedPicture
+                case 13: // msoPicture
+                    return DraftObjectKind.Picture;
                 default:
                     return DraftObjectKind.Drawing;
             }
