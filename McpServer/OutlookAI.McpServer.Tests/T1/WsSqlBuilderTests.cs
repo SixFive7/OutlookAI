@@ -688,7 +688,7 @@ public sealed class WsSqlBuilderTests
         foreach ((string typed, string condition) in new[]
         {
             ("fac;DROP TABLE x", InFour("((" + Asked("fac*") + " AND " + Asked("DROP*") + ") OR " + Asked("fac;DROP*") + ")") + " AND " + Word("TABLE")),
-            ("a')--b", "(((" + Word("a") + " AND " + Word("b") + ") OR (" + In(Language, Asked("a'')--b*") + " OR " + Asked("a\u2019)--b*")) + ")) OR "),
+            ("a')--b", "(((" + Word("a") + " AND " + Word("b") + ") OR (CONTAINS(#G0, '\"a'')--b*\"', 1031) OR CONTAINS(#G0, '\"a\u2019)--b*\"', 1031))) OR "),
             ("fac\"tuur", Word("fac") + " AND " + Word("tuur")),
             ("*factuur", Word("factuur")),
         })
