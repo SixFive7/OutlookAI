@@ -3076,6 +3076,12 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
+  When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a
+  draft and of `update_draft` left that person out with no sign of it. It now sets
+  `recipientsTruncated`, as `read` does. `send` refuses such a draft (the entry on whole drafts
+  below), and its answer to a repeated call, which gives the recipients again, has the sign too.
+
 - 🐛 **A search hit on an attachment whose file name holds a `/` is taken for that attachment.**
   The index's address for an attachment ends in the attachment's file name, and only the part behind
   the last `/` was looked at, so such a hit was read as a folder and led to no mail. Everything

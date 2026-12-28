@@ -4698,7 +4698,7 @@ namespace OutlookAI.Core.Services
                 Displayed = created.Displayed,
                 ConversationId = created.Draft.ConversationId,
                 Recipients = recipients,
-                RecipientsTruncated = truncated ? true : (bool?)null,
+                RecipientsTruncated = truncated || !created.Draft.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
                 UnresolvedRecipients = unresolved,
                 UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
@@ -5474,7 +5474,7 @@ namespace OutlookAI.Core.Services
                 Displayed = updated.Displayed,
                 ConversationId = updated.Draft.ConversationId,
                 Recipients = recipients,
-                RecipientsTruncated = truncated ? true : (bool?)null,
+                RecipientsTruncated = truncated || !updated.Draft.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
                 UnresolvedRecipients = unresolved,
                 UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
@@ -5814,8 +5814,8 @@ namespace OutlookAI.Core.Services
             }
 
             return "Nothing was sent by this call. An earlier send call handed this draft to Outlook at "
-                + earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
-                + " UTC and its answer never came back, and the draft can no longer be found, as happens to a draft once "
+                + UtcText(earlier.TimestampUtc)
+                + " and its answer never came back, and the draft can no longer be found, as happens to a draft once "
                 + "it is sent: the mail very probably went out. Look for it in Sent Items and the Outbox (search) and tell "
                 + "the user what you find. Do not write or send the mail again.";
         }
@@ -5889,6 +5889,8 @@ namespace OutlookAI.Core.Services
             };
         }
 
+        private static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+
         /// <summary>
         /// The answer to a call repeated after an earlier one sent the draft: nothing is sent, and the
         /// answer says when the mail went - from the audit line, when it was recorded. Its own audit line is
@@ -5898,7 +5900,9 @@ namespace OutlookAI.Core.Services
             string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
         {
             AuditSendRepeat(entryId, store, account, hitId, "already_sent");
-            string when = earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+            int total = 0;
+            bool truncated = false;
+            string when = UtcText(earlier.TimestampUtc);
             return new SendOutcome
             {
                 Status = "already_sent",
@@ -5913,7 +5917,9 @@ namespace OutlookAI.Core.Services
                 Store = store,
                 Account = account,
                 Subject = state?.Subject,
-                Recipients = state == null ? null : CapRecipients(state.Recipients, out int _, out bool _),
+                Recipients = state == null ? null : CapRecipients(state.Recipients, out total, out truncated),
+                RecipientsTruncated = truncated || state?.RecipientsComplete == false ? true : (bool?)null,
+                RecipientsTotal = truncated ? total : (int?)null,
                 SentAtUtc = earlier.WasSent ? earlier.TimestampUtc : (DateTime?)null,
             };
         }

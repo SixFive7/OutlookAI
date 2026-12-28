@@ -17,12 +17,6 @@
   (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
   (2) and (3) with question 223.
 
-- [ ] **The draft tools' recipient lists do not say when they are short.** `new_draft`, `reply_draft`,
-  `replyall_draft`, `forward_draft` and `update_draft` answer with the draft's recipients as they read. When Outlook
-  refuses one, it is left out with no sign, where `send` refuses such a draft and `read` sets `recipientsTruncated`.
-  The flag is there: `ComDraftInfo.RecipientsComplete`. Done when all five answers set `recipientsTruncated` from it,
-  with a test.
-
 - [ ] **The pane leaves out an `&` in its status text and in the name of a person's own quick button.** By the code,
   seen by nobody: "R&D" reads "RD", because a label and a button take the sign for a shortcut key as long as
   `UseMnemonic` is on, and it is on by default. It concerns `lblStatus`, the buttons made from the person's list and

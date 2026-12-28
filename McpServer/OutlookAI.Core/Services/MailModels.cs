@@ -2205,7 +2205,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Recipients on the saved draft (capped - check RecipientsTruncated).</summary>
         public IReadOnlyList<RecipientView>? Recipients { get; set; }
 
-        /// <summary>True when Recipients was capped at the payload limit (present only then).</summary>
+        /// <summary>True when Recipients was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
         public bool? RecipientsTruncated { get; set; }
 
         /// <summary>Real recipient count before capping (present only when capped).</summary>
