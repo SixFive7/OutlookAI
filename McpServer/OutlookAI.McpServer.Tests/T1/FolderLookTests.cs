@@ -40,6 +40,7 @@ public sealed class FolderLookTests
         // A mail that was deleted just now leaves the index in seconds, which is sooner than a look at all of them.
         SearchRefusedException young = Refused(service);
         Assert.Equal(("behind", 20, 0), (young.Refusal.Reason, young.Refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal((6L, 7L), (young.Refusal.InOutlook, young.Refusal.InIndex));
         Assert.Contains("mail in 'Inbox' of 'alice@example.com' has just changed", young.Message, StringComparison.Ordinal);
         world.Now += TimeSpan.FromSeconds(30);
         Assert.Equal(("behind", 10, 0), (Refused(service).Refusal.Reason, Refused(service).Refusal.AskAgainInSeconds, beside.Count));

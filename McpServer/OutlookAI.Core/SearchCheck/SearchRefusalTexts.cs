@@ -503,7 +503,9 @@ namespace OutlookAI.Core.SearchCheck
             refusal.FolderId = about?.FolderId;
             refusal.Folders = folders.Count > 1 ? folders : null;
             refusal.InOutlook = folder.InOutlook;
-            refusal.InIndex = folder.InOutlook - standing.FolderMissing;
+
+            // Where no mail is missing it is the index's own number that does not come out. Two equal ones would say that nothing is wrong.
+            refusal.InIndex = standing.FolderMissing > 0 ? folder.InOutlook - standing.FolderMissing : folder.ReadWhole ? folder.InIndex : folder.Held;
         }
 
         /// <summary>Of the folders the refusal is about those these mails stand in, by path; the one it names when that is not known.</summary>
