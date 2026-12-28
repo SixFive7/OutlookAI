@@ -48,7 +48,8 @@ namespace OutlookAI.McpServer.Tools;
 /// <para>
 /// WHEN THE CALLER GOES (an Esc, or the app's own limit), the work is told to stop once nobody waits for it
 /// and nobody was given a value to ask by. A read stops. A change stops only between its steps: what Outlook already
-/// has is waited for to its answer (<c>ComHostSupervisor.InvokeAsync</c>).
+/// has is waited for to its answer (<c>ComHostSupervisor.InvokeAsync</c>). The end of the server is the same for
+/// every call at once, and waits <see cref="EndsWithin"/> for the change Outlook has (<see cref="EndAsync"/>).
 /// </para>
 /// </summary>
 internal sealed class RunningCalls
@@ -58,6 +59,12 @@ internal sealed class RunningCalls
     /// (<c>OutlookTools.WaitForResult.cs</c>), and T1 holds them together.
     /// </summary>
     internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The longest the server stays at its end for a change that Outlook is at work on. A draft or a move takes 1 to 14 s,
+    /// by the project's own measurements.
+    /// </summary>
+    internal static readonly TimeSpan EndsWithin = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Environment override for <see cref="ComOperationBudgets.AnswerWithinMs"/>, in milliseconds. For the
@@ -194,6 +201,28 @@ internal sealed class RunningCalls
 
         // Not started again, as a call that joined it is: the request this value came from is over.
         return answer ?? OutlookTools.StoppedCall();
+    }
+
+    /// <summary>
+    /// The server ends. Every call is told to stop, and a change that Outlook has already is waited for, up to
+    /// <paramref name="atMost"/>: it is then registered and has its line in the audit log.
+    /// </summary>
+    internal async Task EndAsync(TimeSpan atMost)
+    {
+        Task changes;
+        lock (_lock)
+        {
+            // A change at work is always here: only its result, handed over, takes it out.
+            changes = Task.WhenAll(_byKey.Values.Where(call => !call.IsRead).Select(call => call.Work));
+            foreach (Call call in _byKey.Values)
+            {
+                _ = call.Stop.CancelAsync();
+            }
+        }
+
+        using var ended = new CancellationTokenSource();
+        await Task.WhenAny(changes, Task.Delay(atMost, _time, ended.Token)).ConfigureAwait(false);
+        await ended.CancelAsync().ConfigureAwait(false);
     }
 
     /// <summary>

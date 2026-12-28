@@ -116,8 +116,10 @@ in it, and the next request gets a new child.
 **None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
 within 45 s: with its result, or with a value that `wait_for_result` gives the result for, while the
 work goes on here to its own deadline (`Tools/RunningCalls.cs`, `McpServer/README.md`). A Timeout is then
-the result under that value. The server that ends with work under way gives the child the same grace as
-always and waits for nothing else.
+the result under that value. When the server ends with work under way, it lets the requests that are still
+open have their answer, tells everything else to stop and waits up to 10 s for a change that Outlook has
+(`RunningCalls.EndAsync`), so that a draft or a move made just then has its line in the audit log. Only
+then does it close the pipe. An app that ends the server's process outright gets none of this.
 
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
 not give every other tool ten minutes: its budget expiry is a documented partial answer

@@ -266,6 +266,31 @@ public sealed class ComHostTurnTests
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }
 
+    /// <summary>A chat that closes while Outlook makes a draft: the draft is registered and logged first.</summary>
+    [Fact]
+    public async Task ADraftAtWorkWhenTheServerEnds_IsStillLogged()
+    {
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":5000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        MailService service = new(new RemoteComGateway(supervisor));
+        RunningCalls calls = new(TimeSpan.FromSeconds(1), RunningCalls.KeptFor, TimeProvider.System);
+        int before = DraftLines("new_draft");
+        CallToolResult answer = await calls.AnswerAsync(
+            "new_draft",
+            null,
+            async stop => await OutlookTools.GuardAsync(
+                stop,
+                () => service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body")),
+            CancellationToken.None);
+        Assert.Contains("still_running", Assert.IsType<TextContentBlock>(Assert.Single(answer.Content)).Text, StringComparison.Ordinal);
+        Assert.Equal(before, DraftLines("new_draft"));
+
+        await calls.EndAsync(TimeSpan.FromSeconds(30));
+        service.Dispose();
+        Assert.Equal(before + 1, DraftLines("new_draft"));
+    }
+
     private static int DraftLines(string tool)
     {
         string log = Path.Combine(AuditIsolation.ThrowawayDirectory, "audit.log");

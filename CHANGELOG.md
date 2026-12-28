@@ -3259,9 +3259,10 @@ published under the MIT License and stay under it.
   cancelled before Outlook had it is written down as not sent, where the log used to say the outcome
   was unknown. A cancel while the helper process is still starting lets the start finish for the next
   call; it used to count as a failed start, which the same call made again was told of without a
-  try. v3.1.0.325 does not have this fault: it did not stop at a cancelled call. The tests
-  cancel a new draft, a reply and a forward half way, with a stand-in for Outlook behind the real
-  helper, and one closes the server while a draft hangs.
+  try. A chat that closes while Outlook is at work on a change has the server stay up to 10 seconds
+  for it, so that the change is logged. v3.1.0.325 does not have this fault: it did not stop at a
+  cancelled call. The tests cancel a new draft, a reply and a forward half way, with a stand-in for
+  Outlook behind the real helper, and close the server while a draft is made and while one hangs.
 
 - 🐛 **A short request no longer cuts off a longer one that Outlook is still working on.**
   The mail server hands Outlook one request at a time, through a helper process. Requests that came

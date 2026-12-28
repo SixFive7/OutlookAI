@@ -491,6 +491,37 @@ public sealed class RunningCallsTests
         Assert.Same(result, await Ends(_calls.WaitAsync(value, default)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheEndOfTheServer_StopsEveryCall_AndWaitsTenSecondsForAChange(bool ends)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), RunningCalls.EndsWithin);
+        await _calls.EndAsync(RunningCalls.EndsWithin);
+
+        (_, Work read) = await SlowCall("search");
+        var change = new Work { GoesOnWhenStopped = true };
+        Task<CallToolResult> asked = Ask("new_draft", change);
+        await change.Started;
+        _time.Advance(AnswerWithin);
+        ValueIn(await Ends(asked), "new_draft", 45);
+
+        Task end = _calls.EndAsync(RunningCalls.EndsWithin);
+        await Until(() => read.ToldToStop && change.ToldToStop);
+        _time.Advance(RunningCalls.EndsWithin - TimeSpan.FromMilliseconds(1));
+        Assert.False(end.IsCompleted);
+        if (ends)
+        {
+            change.Finish(Result("the draft"));
+        }
+        else
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(1));
+        }
+
+        await end.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     [Fact]
     public async Task ACallCancelledBeforeItBegan_NeverRuns()
     {
