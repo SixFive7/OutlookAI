@@ -177,11 +177,11 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         new App("deepseek-harness", "DeepSeek Harness") { HasLimits = true, CanAsk = false, HasCommand = false, AfterChange = "Start a new DeepSeek Harness session to use the change." },
     };
 
-    public App Claude => Apps[0];
+    public App Claude => Apps.Single(app => app.Id == "claude-code");
 
-    public App Codex => Apps[1];
+    public App Codex => Apps.Single(app => app.Id == "codex");
 
-    public App DeepSeek => Apps[2];
+    public App DeepSeek => Apps.Single(app => app.Id == "deepseek-harness");
 
     /// <summary>Files an entry names that are not there.</summary>
     public HashSet<string> Gone { get; } = new(StringComparer.OrdinalIgnoreCase);
