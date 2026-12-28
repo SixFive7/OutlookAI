@@ -36,7 +36,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
-public sealed class LivePaneTests
+public sealed partial class LivePaneTests
 {
     private static readonly TimeSpan PaneTimeout = TimeSpan.FromSeconds(120);
 

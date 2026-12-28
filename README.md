@@ -17,6 +17,7 @@ An AI-powered email assistant for Microsoft Outlook: a VSTO add-in with an AI wr
   - [Quick Actions](#quick-actions)
   - [Instruction-Based Drafting and Editing](#instruction-based-drafting-and-editing)
   - [Context Awareness](#context-awareness)
+  - [Pictures and Attachments](#pictures-and-attachments)
   - [Iterative Refinement](#iterative-refinement)
   - [Typing While Claude Works](#typing-while-claude-works)
   - [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)
@@ -87,11 +88,26 @@ The AI automatically sees the full context of the email you're working on:
 - **Email signature** — Detected via Outlook's `_MailAutoSig` bookmark. Provided to the AI for tone matching but excluded from the AI's output, since Outlook inserts signatures automatically.
 - **Quoted thread** — Detected via Outlook's `_MailOriginal` bookmark. Provided for context when replying, so the AI can address the content of the conversation. Also excluded from the AI's output.
 
+- **Pictures and attachments** — What stands in the mail beside its text, and what is attached to it. See the next section.
+
 This means the AI knows what you're replying to, matches your signature's tone, and never duplicates your signature or the quoted thread.
+
+### Pictures and Attachments
+
+With **Edit current draft**, **Edit selection only** and the quick buttons, Claude also gets what your draft holds beside its text. So you can ask "describe the chart below the second paragraph" or "does the price in my text match the attached offer?".
+
+- **Pictures, charts, drawings and Office objects**, in your draft and in the quoted mail, the way they look in the mail. The same picture in a long thread goes once.
+- **Attachments**, also those of a mail you forward: pictures; PDFs as they are; the text of text files and of Word, Excel and PowerPoint files (the kinds of 2007 and later), without their layout and pictures. Of any other file, of an attached mail and of a file with a password on it, Claude gets the name and the size.
+
+Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
+
+The pane says what goes along - "3 pictures and offerte.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the pane names them.
+
+**What leaves your PC, and to whom.** Every request sends Claude the text of your draft, your signature and the quoted mail, and these pictures and files. They go to Anthropic, through Claude Code, under your own Claude account and its privacy settings, and to nobody else. **Draft new email** sends no picture and no attachment. To keep them all on your PC, untick **Give Claude the pictures and attachments of your draft** on the **Claude Code** tab of **OutlookAI Settings**: Claude then sees only where a picture stands in your text.
 
 ### Iterative Refinement
 
-When using **Edit current draft**, each AI interaction is recorded in an edit history. On subsequent edits, the AI sees all previous turns — what action was taken, what instruction was given, and what the result was. This lets you chain operations naturally:
+All requests about one open mail are one conversation with Claude. It knows every earlier step - what you asked for and what it answered - and a later request brings the draft as it stands by then, but only the pictures and attachments that are new or changed. The pane then says "offerte.pdf was already sent". This lets you chain operations naturally:
 
 1. "Draft a thank-you email to Sarah for organizing the offsite"
 2. "Make it shorter"
@@ -99,6 +115,8 @@ When using **Edit current draft**, each AI interaction is recorded in an edit hi
 4. "Make the tone more formal"
 
 Each step builds on the last, with full context of the conversation.
+
+The conversation ends when you close the mail or Outlook, an hour after its last answer, when you choose another model, and at **Draft new email**, which starts over. Nothing of it is kept on disk. When it ended but the mail is still open, the next request sends Claude everything again, your earlier steps too.
 
 ### Typing While Claude Works
 
@@ -109,7 +127,7 @@ You can go on typing in the draft meanwhile. When Claude's answer comes, Outlook
 - Nothing changed: the answer goes into the draft.
 - Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
 
-This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A picture or a table you put in or take out counts as a change, and so do bold, italics, a link and a list. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not, and neither do colors and fonts, which the answer leaves as they are. With **Edit selection only** the answer takes the place of the text you selected as it stands by then; when you have taken all of it out, the request ends and the draft stays as you have it.
+This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A picture, a table or an attachment you put in or take out counts as a change, and so do bold, italics, a link and a list. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not, and neither do colors and fonts, which the answer leaves as they are. With **Edit selection only** the answer takes the place of the text you selected as it stands by then; when you have taken all of it out, the request ends and the draft stays as you have it.
 
 After **Draft new email** Claude is not given what stood in the draft before, also not in a later call. What you typed after pressing the button is, marked as typed since; of a line you changed, that is everything from the first change to the last. A picture or a table you put in after pressing the button stays in the new draft.
 
@@ -332,10 +350,10 @@ The compose sidebar is focused on email composition assistance. The following ar
 - **No per-account or per-recipient prompts** — Prompt text and the quick-button set are one shared configuration; they cannot vary by mail account, recipient or folder.
 - **No preview before applying** — AI results are written directly into the email draft. There is no intermediate preview/accept/reject step.
 - **No undo button** — Ctrl+Z in the draft takes back a whole AI edit in one step and brings back what you had. When the AI also changed the signature, that is a second step.
-- **No look at pictures** — The AI knows where a picture, chart or Office object stands in your draft, not what it shows. A draft with a drawing that floats beside the text is not rewritten until you set the drawing to In Line with Text.
+- **No rewrite around a floating drawing** — A draft with a drawing that floats beside the text is not rewritten until you set the drawing to In Line with Text.
+- **No more than about 18 MB of pictures and PDFs at once** — More than that Claude Code leaves out without a word, so OutlookAI leaves out the largest itself and names them.
 - **No saved one-off instructions** — Quick buttons hold instructions you reuse (see [Editable Prompts and Quick Buttons](#editable-prompts-and-quick-buttons)), but the free-text instruction box itself keeps no history or templates, so a one-off instruction must be typed each time.
 - **No reading or summarizing received emails in the sidebar** — The sidebar only works in compose mode (new, reply, forward). Reading, searching, and summarizing received mail is what the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) provides, through an agent like Claude Code.
-- **No attachment awareness in the sidebar** — The sidebar AI does not see email attachments (agents can read them via the MCP server's `save_attachment`).
 - **No full rich-text control** — The AI sets bold, italics, links and lists. Fonts, colors, headings and new tables are yours to add in Outlook's editor.
 - **No Outlook for Mac, Outlook on the web, or new Outlook** — Only classic desktop Outlook (2016, 2019, 2021, 2024) on Windows is supported.
 - **No keyboard shortcuts** — All actions require clicking buttons in the task pane.
@@ -471,16 +489,16 @@ OutlookAI invokes the Claude Code CLI (`claude`) as a subprocess. Several integr
 
 | Approach | Tradeoff |
 |---|---|
-| Persistent subprocess with NDJSON protocol | Eliminates startup latency but requires ~150 lines of protocol handling, process lifecycle management, and crash recovery |
+| Persistent subprocess with NDJSON protocol | One conversation for each draft: pictures and files are sent and paid for once, and a later request is short. Needs protocol handling, process lifecycle management, and crash recovery |
 | Claude Agent SDK via HTTP bridge | Same latency benefit, but adds a Node.js middleman process, ~150 MB of deployment overhead, and an extra IPC hop |
 | MCP server mode (`claude mcp serve`) | Designed for tool integration, not prompt-response — adds ~300 lines of JSON-RPC client code for no benefit in this use case |
-| Fire-and-forget subprocess (`claude -p`) | Simple, but pays ~500 ms CLI startup cost on every request |
+| Fire-and-forget subprocess (`claude -p`) | Simple, but every request starts from nothing and has to bring everything again |
 
-OutlookAI uses the **fire-and-forget** approach: each request starts its own `claude -p` process, writes the prompt to its stdin and reads the events it prints until the answer. No process is started ahead of time or left running.
+OutlookAI keeps **one `claude -p` process for each open draft**, started by its first request. A message is one line of JSON on its stdin, with the pictures and files in it, and OutlookAI reads the events it prints until the answer. The process ends with the draft, with Outlook, an hour after its last answer and after a request that failed; the next request then starts another and sends everything again. The choice of a signature is a question by itself, in a process that ends with the answer. No process is started ahead of time.
 
 **Technical details:**
 - CLI path: `%USERPROFILE%\.local\bin\claude.exe` — the native installer's location, which is the only path searched (PATH is not consulted)
-- CLI arguments: `-p --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
+- CLI arguments: `-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools "" --strict-mcp-config --no-session-persistence --settings {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","CLAUDE_CODE_DISABLE_ATTACHMENTS":"1","DISABLE_COMPACT":"1"},"permissions":{"deny":["Read(//**)","Read(~/**)","Read(/**)","Read(**)"]}} --max-turns 1 --effort max`, and ` --model <value>` unless you let Claude Code decide
 - No tools, no MCP servers, no saved transcript, no file read because a mail names it with `@`, and an empty working folder, `%LOCALAPPDATA%\OutlookAI\claude-work`
 - Time: no limit on a request that works. One that gives no sign of life for 15 minutes is ended (`HKCU\Software\OutlookAI\RequestTimeoutSeconds`, in seconds, changes that)
 - Output: one JSON event a line; the answer is the `result` of the last one
@@ -649,7 +667,7 @@ A request has no time limit while it works: the pane shows how long it has been 
 
 - Check your internet connection
 - Verify Claude Code works independently: `claude -p "Hello"`
-- Claude may be temporarily overloaded — try again in a moment. Every request starts its own Claude Code process, so the next one starts fresh
+- Claude may be temporarily overloaded — try again in a moment. A request after a failed one starts a new Claude Code process
 </details>
 
 <details>

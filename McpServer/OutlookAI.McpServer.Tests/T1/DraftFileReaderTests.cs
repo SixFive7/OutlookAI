@@ -18,13 +18,9 @@ public sealed class DraftFileReaderTests
     private static DraftFile Read(string name, byte[] content, DrawnPicture? drawn = null) =>
         new DraftFileReader((_, _) => drawn).Attachment(name, ContentSource.Of(content));
 
-    private static byte[] Ascii(string text) => Encoding.Latin1.GetBytes(text);
+    private static byte[] Ascii(string text) => SampleFiles.Bytes(text);
 
-    private const string TwoPages =
-        "%PDF-1.4\n%\u00e2\u00e3\n1 0 obj << /Type /Catalog /Pages 2 0 R /Outlines 9 0 R >> endobj\n"
-        + "2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n9 0 obj << /Type /Outlines /Count 40 >> endobj\n"
-        + "5 0 obj << /Length 40 >> stream\n<< /Type /Pages /Count 99 >> (is text here)\nendstream endobj\n"
-        + "trailer << /Root 1 0 R >>\nstartxref\n9\n%%EOF";
+    private static readonly string TwoPages = SampleFiles.Pdf();
 
     [Fact]
     public void APdfGoesAsItIs_WithItsPages_WhateverItIsCalled()
@@ -139,15 +135,15 @@ public sealed class DraftFileReaderTests
         int drawn = 0;
         var reader = new DraftFileReader((_, _) => { drawn++; return Drawn; });
         ContentSource picture = ContentSource.Of(new byte[] { 9 });
-        Assert.Equal("picture:1", reader.Object("picture:1", "picture", picture, VisiblePart.All).Name);
+        Assert.Equal("picture:1", reader.Object("picture:1", "picture", picture, PictureView.Whole).Name);
         reader.Done();
-        Assert.Equal("picture:2", reader.Object("picture:2", "picture", ContentSource.Of(new byte[] { 9 }), VisiblePart.All).Name);
+        Assert.Equal("picture:2", reader.Object("picture:2", "picture", ContentSource.Of(new byte[] { 9 }), PictureView.Whole).Name);
         Assert.Equal(1, drawn);
-        reader.Object("picture:2", "picture", picture, new VisiblePart(0.5, 0, 0, 0));
+        reader.Object("picture:2", "picture", picture, new PictureView(0.5, 0, 0, 0));
         Assert.Equal(2, drawn);
         reader.Done();
         reader.Done();
-        reader.Object("picture:1", "picture", picture, VisiblePart.All);
+        reader.Object("picture:1", "picture", picture, PictureView.Whole);
         Assert.Equal(3, drawn);
     }
 
@@ -165,26 +161,9 @@ public sealed class DraftFileReaderTests
 /// <summary>The text in Word, Excel and PowerPoint files, made here part by part.</summary>
 public sealed class OfficeTextTests
 {
-    private const string Types = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    private static string Relations(params (string Id, string Kind, string Target)[] relations) => SampleFiles.Relations(relations);
 
-    private static string Relations(params (string Id, string Kind, string Target)[] relations) =>
-        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-        + string.Concat(relations.Select(r => $"<Relationship Id=\"{r.Id}\" Type=\"{Types}{r.Kind}\" Target=\"{r.Target}\"/>")) + "</Relationships>";
-
-    private static byte[] Package(string main, params (string Name, string Xml)[] parts)
-    {
-        using var file = new MemoryStream();
-        using (var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach ((string name, string xml) in parts.Prepend(("_rels/.rels", Relations(("r1", "officeDocument", main)))))
-            {
-                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
-                writer.Write(xml);
-            }
-        }
-
-        return file.ToArray();
-    }
+    private static byte[] Package(string main, params (string Name, string Xml)[] parts) => SampleFiles.Package(main, parts);
 
     private static DraftFile Read(string name, byte[] file) => new DraftFileReader((_, _) => null).Attachment(name, ContentSource.Of(file));
 
@@ -362,25 +341,11 @@ public sealed class SheetNumberTests
 /// </summary>
 public sealed class PictureDrawingTests
 {
-    /// <summary>White, with red in the upper left quarter of each side and blue in the lower right.</summary>
-    private static byte[] Scene(int width, int height, ImageFormat format, Color? ground = null)
-    {
-        using var picture = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        using (Graphics graphics = Graphics.FromImage(picture))
-        {
-            graphics.Clear(ground ?? Color.White);
-            graphics.FillRectangle(Brushes.Red, 0, 0, width / 4, height / 4);
-            graphics.FillRectangle(Brushes.Blue, width * 3 / 4, height * 3 / 4, width / 4, height / 4);
-        }
+    private static byte[] Scene(int width, int height, ImageFormat format, Color? ground = null) => SampleFiles.Scene(width, height, format, ground);
 
-        using var file = new MemoryStream();
-        picture.Save(file, format);
-        return file.ToArray();
-    }
-
-    private static DrawnPicture Draw(byte[] file, VisiblePart? visible = null)
+    private static DrawnPicture Draw(byte[] file, PictureView? visible = null)
     {
-        DrawnPicture? drawn = PictureDrawing.Draw(ContentSource.Of(file), visible ?? VisiblePart.All);
+        DrawnPicture? drawn = PictureDrawing.Draw(ContentSource.Of(file), visible ?? PictureView.Whole);
         Assert.NotNull(drawn);
         return drawn!;
     }
@@ -390,10 +355,7 @@ public sealed class PictureDrawingTests
         using var stream = new MemoryStream(drawn.File);
         using var picture = new Bitmap(stream);
         Assert.Equal((drawn.Width, drawn.Height), (picture.Width, picture.Height));
-        int x = picture.Width - 4;
-        int y = picture.Height - 4;
-        return string.Concat(new[] { picture.GetPixel(3, 3), picture.GetPixel(x, 3), picture.GetPixel(3, y), picture.GetPixel(x, y) }
-            .Select(c => c.A < 128 ? '-' : c.R > 200 && c.B > 200 ? 'w' : c.R > 200 ? 'r' : c.B > 200 ? 'b' : '?'));
+        return SampleFiles.Corners(drawn.File);
     }
 
     [Fact]
@@ -411,32 +373,48 @@ public sealed class PictureDrawingTests
     public void OnlyThePartThatShows()
     {
         byte[] file = Scene(400, 400, ImageFormat.Png);
-        DrawnPicture corner = Draw(file, new VisiblePart(0.5, 0.5, 0, 0));
+        DrawnPicture corner = Draw(file, new PictureView(0.5, 0.5, 0, 0));
         Assert.Equal((200, 200), (corner.Width, corner.Height));
         Assert.Equal("wwwb", Corners(corner));
-        Assert.Equal("rrrr", Corners(Draw(file, new VisiblePart(0, 0, 0.8, 0.8))));
-        Assert.Equal(400, Draw(file, new VisiblePart(-0.2, -0.2, -0.1, 0)).Width);
-        Assert.Equal(1, Draw(file, new VisiblePart(0.7, 0, 0.7, 0)).Width);
+        Assert.Equal("rrrr", Corners(Draw(file, new PictureView(0, 0, 0.8, 0.8))));
+        Assert.Equal(400, Draw(file, new PictureView(-0.2, -0.2, -0.1, 0)).Width);
+        Assert.Equal(1, Draw(file, new PictureView(0.7, 0, 0.7, 0)).Width);
     }
 
     /// <summary>A photo as a phone makes it: which way it was held, the camera and the place are in the file.</summary>
     [Fact]
     public void APhotoIsTurnedAsItWasHeld_AndNothingElseOfItsNotesGoesAlong()
     {
-        byte[] plain = Scene(400, 200, ImageFormat.Jpeg);
-        byte[] camera = Encoding.ASCII.GetBytes("SECRETCAMERA\0");
-        byte[] notes = Encoding.ASCII.GetBytes("Exif\0\0II*\0").Concat(new byte[] { 8, 0, 0, 0, 2, 0 })
-            .Concat(new byte[] { 0x0F, 0x01, 2, 0, (byte)camera.Length, 0, 0, 0, 38, 0, 0, 0 })
-            .Concat(new byte[] { 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0 })
-            .Concat(new byte[4]).Concat(camera).ToArray();
-        byte[] photo = plain.Take(2).Concat(new byte[] { 0xFF, 0xE1, 0, (byte)(notes.Length + 2) }).Concat(notes).Concat(plain.Skip(2)).ToArray();
-        Assert.Contains("SECRETCAMERA", Encoding.Latin1.GetString(photo), StringComparison.Ordinal);
+        byte[] photo = SampleFiles.Photo(400, 200);
+        Assert.Contains(SampleFiles.Camera, Encoding.Latin1.GetString(photo), StringComparison.Ordinal);
 
         DrawnPicture drawn = Draw(photo);
         Assert.Equal((200, 400, "image/jpeg"), (drawn.Width, drawn.Height, drawn.MediaType));
         Assert.Equal("wrbw", Corners(drawn));
-        Assert.DoesNotContain("SECRETCAMERA", Encoding.Latin1.GetString(drawn.File), StringComparison.Ordinal);
+        Assert.DoesNotContain(SampleFiles.Camera, Encoding.Latin1.GetString(drawn.File), StringComparison.Ordinal);
         Assert.DoesNotContain("Exif", Encoding.Latin1.GetString(drawn.File), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// In a mail Word says how a photo is turned, and what its file says no longer counts; the part that shows is told in the
+    /// photo as it is stored, before that turning (measured 2026-12-28).
+    /// </summary>
+    [Fact]
+    public void InAMailItIsCutAsItIsStored_AndThenTurnedAsWordSays()
+    {
+        byte[] photo = SampleFiles.Photo(400, 200);
+        DrawnPicture asStored = Draw(photo, PictureView.Whole.Turned(0, false));
+        Assert.Equal((400, 200, "rwwb"), (asStored.Width, asStored.Height, Corners(asStored)));
+
+        DrawnPicture turned = Draw(photo, PictureView.Whole.Turned(90, false));
+        Assert.Equal((200, 400, "wrbw"), (turned.Width, turned.Height, Corners(turned)));
+
+        DrawnPicture withoutItsLeft = Draw(photo, new PictureView(0.5, 0, 0, 0).Turned(90, false));
+        Assert.Equal((200, 200, "wwbw"), (withoutItsLeft.Width, withoutItsLeft.Height, Corners(withoutItsLeft)));
+
+        Assert.Equal("bwwr", Corners(Draw(photo, PictureView.Whole.Turned(180, false))));
+        Assert.Equal("wrbw", Corners(Draw(photo, PictureView.Whole.Turned(0, true))));
+        Assert.Equal("bwwr", Corners(Draw(photo, PictureView.Whole.Turned(90, true))));
     }
 
     [Fact]
@@ -460,16 +438,43 @@ public sealed class PictureDrawingTests
         Assert.True(photo.File.Length * 3 < file.Length, photo.File.Length + " of " + file.Length);
     }
 
+    /// <summary>What Word draws of a chart is a metafile: lines on a sheet as wide as the page, with nothing behind them.</summary>
+    [Fact]
+    public void AMetafileIsDrawnOnWhite_WithoutTheEmptyRestOfItsSheet()
+    {
+        using var file = new MemoryStream();
+        using (var screen = Graphics.FromHwnd(IntPtr.Zero))
+        {
+            IntPtr device = screen.GetHdc();
+            using (var sheet = new Metafile(file, device, new Rectangle(0, 0, 600, 300), MetafileFrameUnit.Pixel, EmfType.EmfOnly))
+            using (Graphics graphics = Graphics.FromImage(sheet))
+            {
+                graphics.FillRectangle(Brushes.Red, 0, 0, 50, 25);
+                graphics.FillRectangle(Brushes.Blue, 150, 75, 50, 25);
+            }
+
+            screen.ReleaseHdc(device);
+        }
+
+        byte[] drawing = file.ToArray();
+        DrawnPicture whole = Draw(drawing);
+        Assert.Equal("rwww", Corners(whole));
+        DrawnPicture part = Draw(drawing, PictureView.Drawn(drawing));
+        Assert.Equal("rwwb", Corners(part));
+        Assert.InRange(part.Width / (double)whole.Width, 0.31, 0.36);
+        Assert.InRange(part.Height / (double)whole.Height, 0.31, 0.37);
+    }
+
     [Fact]
     public void WhatWindowsCannotDraw_OrWouldFillTheMemory_IsNotDrawn()
     {
-        Assert.Null(PictureDrawing.Draw(ContentSource.Of(Encoding.ASCII.GetBytes("no picture")), VisiblePart.All));
-        Assert.Null(PictureDrawing.Draw(ContentSource.Of(Array.Empty<byte>()), VisiblePart.All));
+        Assert.Null(PictureDrawing.Draw(ContentSource.Of(Encoding.ASCII.GetBytes("no picture")), PictureView.Whole));
+        Assert.Null(PictureDrawing.Draw(ContentSource.Of(Array.Empty<byte>()), PictureView.Whole));
 
         // A small file that says it is 60,000 by 60,000 pixels.
         byte[] huge = Scene(10, 10, ImageFormat.Bmp);
         BitConverter.GetBytes(60000).CopyTo(huge, 18);
         BitConverter.GetBytes(60000).CopyTo(huge, 22);
-        Assert.Null(PictureDrawing.Draw(ContentSource.Of(huge), VisiblePart.All));
+        Assert.Null(PictureDrawing.Draw(ContentSource.Of(huge), PictureView.Whole));
     }
 }

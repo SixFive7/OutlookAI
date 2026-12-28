@@ -92,6 +92,25 @@ published under the MIT License and stay under it.
   words and numbers. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own, and
   `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
+- ✨ **Claude sees the pictures and attachments of the draft you edit.**
+  The sidebar gave Claude the text of a mail and nothing else, so "describe the chart below" or
+  "does my price match the attached offer?" could not work. The maintainer's answers to questions
+  262 and 263, 2026-12-28: an edit gives Claude a full copy of what is in the draft, "Draft new
+  email" nothing. So "Edit current draft", "Edit selection only" and the quick buttons send every
+  picture, chart, drawing and Office object in the draft and in the quoted mail, as it looks in the
+  mail, under the name the draft's text has for it, and every attachment, those of a forwarded mail
+  too: pictures, PDFs as they are, and the text of Word, Excel, PowerPoint and text files. Of
+  anything else, an attached mail and a file with a password among them, Claude gets the name and
+  the size. The pictures of your own signature and 1x1 tracking pictures stay out. Each picture is
+  drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
+  away, where a photo was taken and with which camera never leave it. The pane says what goes along -
+  "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
+  OutlookAI sets no limit of its own, but Claude Code leaves out what goes over 24 MiB of base64,
+  about 18 MB of pictures and PDFs, without a word (measured on 2.1.358), so the largest stay out
+  and are named. An attachment you add or take out while Claude works counts as a change, like typed
+  words. "Give Claude the pictures and attachments of your draft" on the Claude Code tab of OutlookAI
+  Settings turns it off; README says what leaves your PC and to whom.
+
 - ✨ **You can go on typing in a draft while Claude works on it.**
   The maintainer's answer to question 264, 2026-12-28: "once the ai returns, can we give it the new
   version (if there are any changes) and ask the ai to account for these [...] Then repeat until the
@@ -104,8 +123,8 @@ published under the MIT License and stay under it.
   the running time. There is no limit on the number of calls: Stop, closing the draft or a failed
   call ends it, with the draft as you have it. Looking at the draft and putting the answer in are
   one step on Outlook's own thread, so nothing can be typed between the two. A change is anything you
-  do to the text of the draft or of the quoted mail, to a picture, table or other object in the
-  draft, or to its bold, italics, links and lists. A signature that OutlookAI or Outlook sets, a mail
+  do to the text of the draft or of the quoted mail, to a picture, table, attachment or other object
+  in the draft, or to its bold, italics, links and lists. A signature that OutlookAI or Outlook sets, a mail
   that saves itself, a spelling mark, a color and blank lines around the text are none. With "Edit
   selection only" the answer takes the place of the selected text as it stands by then; when nothing
   of it is left, the request ends and says so. After "Draft new email" Claude is still not given the
@@ -609,7 +628,7 @@ published under the MIT License and stay under it.
   `AttachmentFileWriter`, which writes only into OutlookAI's download folder (Q198 (a));
   `RegisterAiTool`, which starts only the RegisterAI.exe the install carries (Q246);
   `RuntimeSetupTool`, which starts only setup's helper that fetches the mail server's .NET runtime;
-  `ClaudeProcess`, which starts only the Claude Code CLI, and `ClaudeWorkFolder`, which makes the
+  `ClaudeRunning`, which starts only the Claude Code CLI, and `ClaudeWorkFolder`, which makes the
   empty folder it runs in; the COM host's supervisor; `PrivateRuntime`, which fetches the mail
   server's own .NET runtime; and the add-in's MCP registration and updater. Switched on, it found no
   risky call in the five shipped assemblies outside those classes. `T1/RiskyCallScannerTests` proves
@@ -825,7 +844,8 @@ published under the MIT License and stay under it.
   and clicks "Edit current draft" with the Win32 messages typing and clicking send, and reads the
   open window back, read only. The pane's requests go to `ClaudeCliStandIn`, which the test compiles
   with the .NET Framework's own C# compiler to where the add-in runs Claude Code, answers the body
-  and a signature name the test chose, and keeps every prompt for the test to read. It goes only
+  and a signature name the test chose, and keeps every message, with the pictures and files in it
+  byte for byte, for the test to read. It goes only
   onto a test machine - the live opt-in and a profile that is not Production come first - never over
   a real CLI, and is removed when the test ends, so the product needs no automation entry point. The
   test checks that the pane still writes one paragraph a line, that its AI's signature choice (Q162
@@ -1564,6 +1584,20 @@ published under the MIT License and stay under it.
   that nothing about that path was verified, and that line is the one place the gap is written down.
 
 ### Changed
+
+- 🔧 **All requests about one open draft are one conversation with Claude.**
+  Every request started a Claude Code of its own and told it everything again: the rules, the
+  earlier edits, the quoted mail. With pictures and files that would send and cost the same megabytes
+  at every press. The maintainer's answer to question 263, 2026-12-28: one conversation for each open
+  draft. The first request brings everything. A later one brings the draft as it stands, only the
+  pictures and attachments that are new or changed, compared by content and not by name, and one line
+  for the rest: "Unchanged since the last time: offerte.pdf, picture:1. Removed: prijs.xlsx." The
+  conversation is one Claude Code process that stays open; nothing of it is on disk. It ends when the
+  mail or Outlook closes, an hour after its last answer, at "Draft new email", with another model,
+  when the switch for pictures and attachments is turned off, and after a request that failed. The
+  next request then begins a new one with everything in it, the earlier edits too, without a question
+  or an error. The choice of a signature stays a question of its own. The prompts themselves moved
+  from the add-in to OutlookAI.Core, where tests read them.
 
 - 🔧 **A draft is opened again after it is written, and text that did not reach it is an error.**
   Every draft tool writes in Outlook's own editor, and until now took Outlook's word that the mail
@@ -3035,8 +3069,8 @@ published under the MIT License and stay under it.
   next, after a success, a failure or a timeout. Those did not stay warm either: of the add-in's 227
   actions recorded on the maintainer's PC from March to December 2026, 221 were followed by a
   warm-up that sent its bare "-" to the model 3.7 to 9.6 s later, a model request for nothing, and 6
-  by another action within 3 s that could use it. Each request now starts its own process, and the
-  mechanism is gone. Decided on 2026-11-30 (224 (a)).
+  by another action within 3 s that could use it. Claude Code is now started by the request that
+  needs it, and the mechanism is gone. Decided on 2026-11-30 (224 (a)).
 
 - 🗑️ **`move_mail` no longer creates folders, and no tool takes a folder path or a store name.**
   `move_mail`'s `create_folder` and `store` arguments are gone (Q134 and Q135, decided by the

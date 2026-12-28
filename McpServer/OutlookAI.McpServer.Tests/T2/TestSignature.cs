@@ -32,7 +32,7 @@ internal sealed class TestSignature : IDisposable
     /// <summary>The link a signature made with <c>withLink</c> carries, to a reserved domain, as Word shows it.</summary>
     public const string LinkText = "www.example.com";
 
-    private TestSignature(string name, string directory, bool second, bool styled, bool withPicture, bool withLink)
+    private TestSignature(string name, string directory, bool second, bool styled, bool withPicture, bool withLink, int pictureSide)
     {
         Name = name;
         _directory = directory;
@@ -44,7 +44,7 @@ internal sealed class TestSignature : IDisposable
         if (withPicture)
         {
             Directory.CreateDirectory(_resourceDir);
-            File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), TinyPng);
+            File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), pictureSide == 1 ? TinyPng : T1.SampleFiles.Scene(pictureSide, pictureSide, System.Drawing.Imaging.ImageFormat.Png));
         }
 
         File.WriteAllText(FilePath,
@@ -52,7 +52,7 @@ internal sealed class TestSignature : IDisposable
             + (styled ? "<p style=\"font-family:'" + StyledFirstLineFont + "';font-size:9.0pt;color:#C00000\">" : "<p>") + "Met vriendelijke groet,</p>"
             + "<p>" + BodyMarker + "</p>"
             + (withLink ? "<p><a href=\"https://" + LinkText + "/\">" + LinkText + "</a></p>" : string.Empty)
-            + (withPicture ? "<p><img width=\"1\" height=\"1\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>" : string.Empty)
+            + (withPicture ? "<p><img width=\"" + pictureSide + "\" height=\"" + pictureSide + "\" src=\"" + name + "_files/sigimg.png\" alt=\"logo\"></p>" : string.Empty)
             + "</body></html>");
         File.WriteAllText(_txtPath, "Met vriendelijke groet,\r\n" + BodyMarker + "\r\n" + (withLink ? LinkText + "\r\n" : string.Empty));
     }
@@ -75,12 +75,14 @@ internal sealed class TestSignature : IDisposable
     /// picture out - no <c>_files</c> folder, no <c>img</c> - for the crash hunt's arm that asks whether the
     /// picture is what sets the crash off (runbook 4.15, <c>HuntPlan.SignatureWithoutPictureVariable</c>).
     /// <paramref name="withLink"/> adds a line with a link (<see cref="LinkText"/>), as real signatures often have, and
-    /// Word holds as a field once the signature is in a draft.
+    /// Word holds as a field once the signature is in a draft. <paramref name="pictureSide"/> is the width and height of its
+    /// picture in pixels: a logo a person can see, where one pixel could be taken for a tracking picture.
     /// </summary>
-    public static TestSignature Create(string runMarker, string? label = null, bool styled = false, bool withPicture = true, bool withLink = false)
+    public static TestSignature Create(
+        string runMarker, string? label = null, bool styled = false, bool withPicture = true, bool withLink = false, int pictureSide = 1)
     {
         string name = SignatureCatalog.TestSignaturePrefix + "Sig" + runMarker + (label ?? string.Empty);
-        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled, withPicture, withLink);
+        return new TestSignature(name, SignatureCatalog.DefaultSignatureDirectory, label != null, styled, withPicture, withLink, pictureSide);
     }
 
     public void Dispose()

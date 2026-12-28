@@ -1089,7 +1089,6 @@ namespace OutlookAI.TaskPane
             bool freshDraft = false;
             bool withFiles = false;
             DraftRound first = null;
-            string signatureText = null;
             string said = null;
             bool bodyWritten = await RunDocumentActionAsync(
                 "ProcessAction(" + actionLabel + ")",
@@ -1126,31 +1125,45 @@ namespace OutlookAI.TaskPane
                         return false;
                     }
 
-                    DraftVersion draft = ReadDraftVersion(doc, selection, withFiles ? session : null);
-                    signatureText = draft.Signature;
-                    first = DraftRound.First(draft, startsOver: freshDraft);
+                    // With its pictures and attachments it takes longer, and is read under the running clock and Stop.
+                    if (!withFiles)
+                        first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);
                     return true;
                 },
                 // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in
                 // when nobody touched the draft while it was made; else the AI gets the draft as it stands and what
                 // changed (question 264).
-                run: doc => RunRequestAsync((stop, progress) => DraftRound.RunAsync(
-                    first,
-                    ask: round => AskForDraftAsync(session, actionLabel, round, stop, progress),
-                    onOutlooksThread: InvokeOnUI,
-                    isFree: MailIsFree,
-                    waits: SayTheAnswerWaits,
-                    read: () =>
+                run: doc => RunRequestAsync(async (stop, progress) =>
+                {
+                    Func<DraftVersion> read = () =>
                     {
                         selection?.ReadAgain(doc);
                         return ReadDraftVersion(doc, selection, withFiles ? session : null);
-                    },
-                    put: (round, answer) => PutAnswerIntoDraft(session, doc, actionLabel, round, answer, selection, out said),
-                    stop)));
+                    };
+                    if (first == null)
+                    {
+                        progress(ClaudeProgressText.Reads);
+                        DraftVersion draft = await DraftSession.ReadAsync(
+                            InvokeOnUI, MailIsFree, () => ReadDraftFiles(doc, session.ReadFilesAhead), read, stop);
+                        if (draft == null)
+                            return false;
+                        first = DraftRound.First(draft, startsOver: false);
+                    }
+
+                    return await DraftRound.RunAsync(
+                        first,
+                        ask: round => AskForDraftAsync(session, actionLabel, round, stop, progress),
+                        onOutlooksThread: InvokeOnUI,
+                        isFree: MailIsFree,
+                        waits: SayTheAnswerWaits,
+                        read: read,
+                        put: (round, answer) => PutAnswerIntoDraft(session, doc, actionLabel, round, answer, selection, out said),
+                        stop);
+                }));
 
             selection?.Dispose();
             if (bodyWritten && !selectionOnly)
-                await ChooseSignatureAutomaticallyAsync(signatureText, said);
+                await ChooseSignatureAutomaticallyAsync(first.Draft.Signature, said);
         }
 
         /// <summary>
@@ -1164,18 +1177,18 @@ namespace OutlookAI.TaskPane
             return new DraftVersion(
                 ComposeDocument.ReadDraftText(doc),
                 ComposeDocument.ReadSignatureText(doc),
-                ComposeDocument.ReadThreadText(doc),
+                filesFor == null ? ComposeDocument.ReadThreadText(doc) : filesFor.ReadThread(doc),
                 selection?.Text,
-                filesFor == null ? null : ReadDraftFiles(doc, filesFor));
+                filesFor == null ? null : ReadDraftFiles(doc, filesFor.ReadFiles));
         }
 
-        private IReadOnlyList<DraftSource> ReadDraftFiles(object doc, DraftSession session)
+        private T ReadDraftFiles<T>(object doc, Func<object, object, T> read)
         {
             object item = null;
             try
             {
                 item = GetCurrentMailItem();
-                return session.ReadFiles(doc, item);
+                return read(doc, item);
             }
             finally
             {

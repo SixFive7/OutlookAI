@@ -34,16 +34,21 @@ namespace OutlookAI.Core.AddIn
 
         private const int OrientationTag = 0x0112;
 
+        private static readonly RotateFlipType[] Quarters =
+        {
+            RotateFlipType.RotateNoneFlipNone, RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate180FlipNone, RotateFlipType.Rotate270FlipNone,
+        };
+
         /// <summary>Draws it, or returns null when Windows cannot: another kind of picture, a damaged one or a huge one.</summary>
         /// <param name="source">The file of the picture.</param>
-        /// <param name="visible">The part of it that shows.</param>
-        public static DrawnPicture? Draw(ContentSource source, VisiblePart visible)
+        /// <param name="view">Which part of it shows, and how that is turned.</param>
+        public static DrawnPicture? Draw(ContentSource source, PictureView view)
         {
             try
             {
                 using (Stream stream = source.Open())
                 using (Image image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false))
-                    return Draw(image, visible);
+                    return Draw(image, view);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is ExternalException || ex is OutOfMemoryException || ex is InvalidOperationException)
             {
@@ -52,14 +57,15 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static DrawnPicture? Draw(Image image, VisiblePart visible)
+        private static DrawnPicture? Draw(Image image, PictureView view)
         {
             if ((long)image.Width * image.Height > MostPixels)
                 return null;
             int pages = image.RawFormat.Guid == ImageFormat.Tiff.Guid ? image.GetFrameCount(FrameDimension.Page) : 1;
             bool photo = image.RawFormat.Guid == ImageFormat.Jpeg.Guid;
 
-            RotateFlipType turn = Turn(image);
+            // Word took over what the file says about it when the picture was put in, and it may have been turned since.
+            RotateFlipType turn = view.TurnedByWord ? RotateFlipType.RotateNoneFlipNone : Turn(image);
             if (turn != RotateFlipType.RotateNoneFlipNone)
                 image.RotateFlip(turn);
 
@@ -67,8 +73,8 @@ namespace OutlookAI.Core.AddIn
             GraphicsUnit unit = GraphicsUnit.Pixel;
             RectangleF whole = image.GetBounds(ref unit);
             var part = new RectangleF(
-                (float)(whole.X + (visible.Left * whole.Width)), (float)(whole.Y + (visible.Top * whole.Height)),
-                (float)Math.Max(1, visible.Width * whole.Width), (float)Math.Max(1, visible.Height * whole.Height));
+                (float)(whole.X + (view.Left * whole.Width)), (float)(whole.Y + (view.Top * whole.Height)),
+                (float)Math.Max(1, view.Width * whole.Width), (float)Math.Max(1, view.Height * whole.Height));
             double scale = Math.Min(1, LongestSide / (double)Math.Max(part.Width, part.Height));
             int width = Math.Max(1, (int)Math.Round(part.Width * scale));
             int height = Math.Max(1, (int)Math.Round(part.Height * scale));
@@ -88,6 +94,9 @@ namespace OutlookAI.Core.AddIn
                         image, new Rectangle(0, 0, width, height), part.X, part.Y, part.Width, part.Height, unit, edges);
                 }
 
+                if (view.Mirrored)
+                    drawn.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                drawn.RotateFlip(Quarters[view.Quarters]);
                 return Encode(drawn, photo, pages);
             }
         }

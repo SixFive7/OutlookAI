@@ -28,12 +28,12 @@ public sealed class FakeWordDocument
 
     /// <summary>
     /// One document position: what Range.Text shows for it; the table, the inline shape and the equation it is in, and the
-    /// shape's size in points; what it shows when field codes are asked for; its format; and, for a paragraph mark, the
-    /// paragraph's place in a list and whether it is centred.
+    /// shape's size in points; what it shows when field codes are asked for; its format; for a paragraph mark, the
+    /// paragraph's place in a list and whether it is centred; and the shape's number, from 1 in the order they were put in.
     /// </summary>
     private readonly record struct Mark(
         string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0,
-        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false)
+        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false, int Number = 0)
     {
         public bool EndsAParagraph => Shows.StartsWith('\r');
     }
@@ -46,8 +46,20 @@ public sealed class FakeWordDocument
     /// <summary>Every change from <see cref="FailChange"/> on fails, undo included.</summary>
     public bool FailsForGood { get; set; }
 
-    /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "UndoRecord", "Undo", "Split".</summary>
+    /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "EnhMetaFileBits", "AnchorID",
+    /// "UndoRecord", "Undo", "Split".</summary>
     public HashSet<string> FailReads { get; } = new();
+
+    /// <summary>The files of the pictures, by the shape's number. One without a file is only linked, and Word draws it.</summary>
+    public Dictionary<int, byte[]> Files { get; } = new();
+
+    /// <summary>How often a shape was changed, by its number: Word gives it another edit number every time.</summary>
+    public Dictionary<int, int> Edits { get; } = new();
+
+    /// <summary>What Word was asked that takes it long, in order: "xml 0-1" and "drawing 0-1", with the positions.</summary>
+    public List<string> Slow { get; } = new();
+
+    private int _shapes;
 
     /// <summary>What a range answers for a list and other paragraphs together: Word's documentation has 5, and nobody measured it.</summary>
     public int MixedListType { get; set; } = 5;
@@ -118,7 +130,8 @@ public sealed class FakeWordDocument
 
     /// <summary>
     /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
-    /// Word says, <c>{F}</c> a paragraph with a floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart,
+    /// Word says, <c>{F}</c> a paragraph with a floating drawing, <c>{O}</c> an Office object, <c>{C}</c> a chart, all with a
+    /// size like a picture, <c>{R 600x2}</c> a line across the page,
     /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
     /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, and
     /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
@@ -161,7 +174,7 @@ public sealed class FakeWordDocument
         Mark item = new(string.Empty);
         foreach (Match part in Regex.Matches(
             text,
-            @"\{T (?<rows>[^}]*)\}|\{P (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOCH])\}|\{(?<how>[BI]) (?<words>[^}]*)\}"
+            @"\{T (?<rows>[^}]*)\}|\{(?<sized>[POCRF]) (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOCH])\}|\{(?<how>[BI]) (?<words>[^}]*)\}"
                 + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<c>.)",
             RegexOptions.Singleline))
         {
@@ -172,7 +185,10 @@ public sealed class FakeWordDocument
             else if (part.Groups["w"].Success)
             {
                 float Points(string group) => int.Parse(part.Groups[group].Value, CultureInfo.InvariantCulture) * 0.75f;
-                marks.Add(new Mark("/", Shape: 3, Width: Points("w"), Height: Points("h")));
+                string sized = part.Groups["sized"].Value;
+                marks.AddRange(sized == "O" ? Workbook(Points("w"), Points("h"))
+                    : sized == "F" ? new[] { new Mark(string.Empty, Floating: true, Width: Points("w"), Height: Points("h"), Number: ++_shapes) }
+                    : new[] { new Mark("/", Shape: sized == "P" ? 3 : sized == "C" ? 12 : 6, Width: Points("w"), Height: Points("h"), Number: ++_shapes) });
             }
             else if (part.Groups["e"].Success)
             {
@@ -202,16 +218,11 @@ public sealed class FakeWordDocument
             {
                 switch (part.Groups["kind"].Value)
                 {
-                    case "P": marks.Add(new Mark("/", Shape: 3)); break;
-                    case "C": marks.Add(new Mark("/", Shape: 12)); break;
+                    case "P": marks.Add(new Mark("/", Shape: 3, Number: ++_shapes)); break;
+                    case "C": marks.Add(new Mark("/", Shape: 12, Number: ++_shapes)); break;
                     case "H": marks.Add(new Mark(string.Empty)); break;
-                    case "F": marks.Add(new Mark(string.Empty, Floating: true)); break;
-                    default:
-                        // The field's marks and code, which the text does not show, and the object in its result.
-                        marks.AddRange(Enumerable.Repeat(new Mark(string.Empty, Shape: 1), 5));
-                        marks.Add(new Mark("\u0001", Shape: 1));
-                        marks.Add(new Mark(string.Empty, Shape: 1));
-                        break;
+                    case "F": marks.Add(new Mark(string.Empty, Floating: true, Number: ++_shapes)); break;
+                    default: marks.AddRange(Workbook(0, 0)); break;
                 }
             }
             else
@@ -225,6 +236,13 @@ public sealed class FakeWordDocument
         return item;
     }
 
+    /// <summary>The field's marks and code, which the text does not show, and the object in its result.</summary>
+    private IEnumerable<Mark> Workbook(float width, float height)
+    {
+        Mark mark = new(string.Empty, Shape: 1, Width: width, Height: height, Number: ++_shapes);
+        return Enumerable.Repeat(mark, 5).Append(mark with { Shows = "\u0001" }).Append(mark);
+    }
+
     private IEnumerable<Mark> Table(IEnumerable<IEnumerable<string>> rows)
     {
         int table = ++_tables;
@@ -234,7 +252,7 @@ public sealed class FakeWordDocument
             {
                 foreach (char c in cell)
                 {
-                    yield return c == '^' ? new Mark("/", table, Shape: 3) : new Mark(c.ToString(), table);
+                    yield return c == '^' ? new Mark("/", table, Shape: 3, Width: 96, Height: 48, Number: ++_shapes) : new Mark(c.ToString(), table);
                 }
 
                 yield return new Mark("\r" + CellMark, table);
@@ -410,7 +428,7 @@ public sealed class FakeWordDocument
         text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r').Select(c => new Mark(c.ToString())).ToList();
 
     private IEnumerable<object> Floating(int start, int end) =>
-        Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)Range(i, i + 1));
+        Enumerable.Range(start, end - start).Where(i => _now.Marks[i].Floating).Select(i => (object)new WordFloating(this, i));
 
     private IEnumerable<(int Start, int End, int Value)> Runs(int start, int end, Func<Mark, int> of)
     {
@@ -570,9 +588,34 @@ public sealed class FakeWordDocument
             {
                 _document.FailIf("WordOpenXML");
                 IEnumerable<Mark> marks = _document._now.Marks.Skip(Start).Take(End - Start).ToList();
+                if (_document.Files.Count > 0)
+                {
+                    _document.Slow.Add("xml " + Start + "-" + End);
+                    // As Word does: a picture asked for alone is not there when another stands right before it.
+                    bool alone = End == Start + 1 && Start > 0 && _document._now.Marks[Start - 1].Shape > 0;
+                    return WithPictures(marks.Where(m => !alone).Where(m => m.Shape > 0 || m.Floating).GroupBy(m => m.Number).Select(g => g.First()));
+                }
+
                 return "<w:styles><w:tblPr/></w:styles><w:body>" + (marks.Any(m => m.Table > 0) ? "<w:tbl>" : string.Empty)
                     + (marks.Any(m => m.Equation > 0) ? "<m:oMath>" : string.Empty)
                     + (marks.Any(m => m.Shape > 0 || m.Floating) ? "<w:drawing>" : string.Empty) + "</w:body>";
+            }
+        }
+
+        private string WithPictures(IEnumerable<Mark> shapes) => WordPicturesTests.Xml(
+            string.Concat(shapes.Select(s => s.Floating ? WordPicturesTests.Inline("rId" + s.Number).Replace("wp:inline", "wp:anchor", StringComparison.Ordinal)
+                : s.Shape != 3 ? "<w:drawing><wp:inline/></w:drawing>" : WordPicturesTests.Inline("rId" + s.Number))),
+            shapes.Where(s => _document.Files.ContainsKey(s.Number)).Select(s => ("rId" + s.Number, s.Number + ".png", (byte[]?)_document.Files[s.Number])).ToArray());
+
+        /// <summary>What Word draws of the shape: here its number.</summary>
+        public byte[] EnhMetaFileBits
+        {
+            get
+            {
+                _document.Slow.Add("drawing " + Start + "-" + End);
+                _document.FailIf("EnhMetaFileBits");
+                int number = _document._now.Marks.Skip(Start).First(m => m.Number > 0).Number;
+                return Encoding.ASCII.GetBytes("drawing of " + number + (_document.Edits.TryGetValue(number, out int edit) ? ", edit " + edit : string.Empty));
             }
         }
 
@@ -768,9 +811,41 @@ public sealed class FakeWordDocument
 
         public float Height => _document._now.Marks[_start].Height;
 
+        public int AnchorID
+        {
+            get
+            {
+                _document.FailIf("AnchorID");
+                return 1000 + _document._now.Marks[_start].Number;
+            }
+        }
+
+        public int EditID => _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? edit : 0;
+
         public object? LinkFormat => null;
 
         public WordRange Range => _document.Range(_start, _end);
+    }
+
+    /// <summary>A picture that floats beside the paragraph it is anchored in.</summary>
+    public sealed class WordFloating
+    {
+        private readonly FakeWordDocument _document;
+        private readonly int _at;
+
+        internal WordFloating(FakeWordDocument document, int at) => (_document, _at) = (document, at);
+
+        public int Type => 13;
+
+        public float Width => _document._now.Marks[_at].Width;
+
+        public float Height => _document._now.Marks[_at].Height;
+
+        public int AnchorID => 1000 + _document._now.Marks[_at].Number;
+
+        public int EditID => 0;
+
+        public WordRange Anchor => _document.Range(_at, _at);
     }
 
     public sealed class WordEquation

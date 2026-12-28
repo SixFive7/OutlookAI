@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.CSharp.RuntimeBinder;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -115,6 +116,49 @@ internal static class OpenDraftDocument
             ComObjects.Release(tables);
             ComObjects.Release(shapes);
             ComObjects.Release(content);
+        }
+    }
+
+    /// <summary>
+    /// Everything that a reading of the draft could change: the text and what stands in it, whether it counts as changed, the
+    /// selection, the windows and the clipboard.
+    /// </summary>
+    internal static string State(object item, object document)
+    {
+        object? application = null;
+        object? selection = null;
+        try
+        {
+            // The document's own window is refused in a mail.
+            application = ((dynamic)document).Application;
+            selection = ((dynamic)application!).Selection;
+            return Whole(document) + $" item saved {(bool)((dynamic)item).Saved} selection {(int)((dynamic)selection!).Start}-{(int)((dynamic)selection).End}"
+                + $" windows {ComposeSurface.CountUserVisibleWindows()} clipboard {GetClipboardSequenceNumber()}";
+        }
+        finally
+        {
+            ComObjects.Release(selection);
+            ComObjects.Release(application);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    /// <summary>Attaches a file to the draft, as Insert &gt; Attach File does.</summary>
+    internal static void Attach(object item, string path)
+    {
+        object? attachments = null;
+        object? added = null;
+        try
+        {
+            attachments = ((dynamic)item).Attachments;
+            added = ((dynamic)attachments!).Add(path);
+        }
+        finally
+        {
+            ComObjects.Release(added);
+            ComObjects.Release(attachments);
         }
     }
 

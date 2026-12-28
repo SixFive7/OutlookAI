@@ -28,12 +28,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Enough to see whether a file is text, and what kind of file it is.</summary>
         private const int Look = 64 * 1024;
 
-        private readonly Func<ContentSource, VisiblePart, DrawnPicture?> _draw;
+        private readonly Func<ContentSource, PictureView, DrawnPicture?> _draw;
         private Dictionary<string, DraftFile> _made = new Dictionary<string, DraftFile>(StringComparer.Ordinal);
         private Dictionary<string, DraftFile> _used = new Dictionary<string, DraftFile>(StringComparer.Ordinal);
 
         /// <param name="draw">Draws a picture: PictureDrawing.Draw, which only the add-in's build of Core has.</param>
-        public DraftFileReader(Func<ContentSource, VisiblePart, DrawnPicture?> draw)
+        public DraftFileReader(Func<ContentSource, PictureView, DrawnPicture?> draw)
         {
             _draw = draw ?? throw new ArgumentNullException(nameof(draw));
         }
@@ -49,11 +49,11 @@ namespace OutlookAI.Core.AddIn
         /// <param name="name">What the text calls it: "picture:1".</param>
         /// <param name="what">What it is, in one word: "picture", "chart".</param>
         /// <param name="picture">The picture as the draft holds it.</param>
-        /// <param name="visible">The part of it that shows.</param>
-        public DraftFile Object(string name, string what, ContentSource picture, VisiblePart visible)
+        /// <param name="view">How the draft shows it.</param>
+        public DraftFile Object(string name, string what, ContentSource picture, PictureView view)
         {
-            return Made(name, what, true, "object " + visible.Left + " " + visible.Top + " " + visible.Width + " " + visible.Height, picture, () =>
-                Drawn(name, true, picture, visible, what)
+            return Made(name, what, true, "object " + view.Key, picture, () =>
+                Drawn(name, true, picture, view, what)
                 ?? DraftFile.ByName(name, true, picture.Length, picture.Hash(), what, OtherPicture));
         }
 
@@ -99,7 +99,7 @@ namespace OutlookAI.Core.AddIn
             if (PdfLook.Is(start))
                 return Pdf(name, file);
             if (SignaturePictures.IsPng(start) || SignaturePictures.IsJpeg(start) || SignaturePictures.IsGif(start) || SignaturePictures.IsBmp(start) || IsTiff(start))
-                return Drawn(name, false, file, VisiblePart.All, "picture") ?? Not(name, file, "picture", OtherPicture);
+                return Drawn(name, false, file, PictureView.Whole, "picture") ?? Not(name, file, "picture", OtherPicture);
             if (IsOtherPicture(start))
                 return Not(name, file, "picture", OtherPicture);
             if (Begins(start, 0, "PK\u0003\u0004"))
@@ -111,9 +111,9 @@ namespace OutlookAI.Core.AddIn
             return PlainText(name, file);
         }
 
-        private DraftFile? Drawn(string name, bool inText, ContentSource picture, VisiblePart visible, string what)
+        private DraftFile? Drawn(string name, bool inText, ContentSource picture, PictureView view, string what)
         {
-            DrawnPicture? drawn = _draw(picture, visible);
+            DrawnPicture? drawn = _draw(picture, view);
             if (drawn == null)
                 return null;
             string pages = drawn.Pages > 1 && !inText ? ", the first of its " + drawn.Pages + " pages" : "";

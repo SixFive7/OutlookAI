@@ -222,7 +222,8 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        private static int CountOf(object collection)
+        /// <summary>How many there are in one of Word's lists, which is given back.</summary>
+        internal static int CountOf(object collection)
         {
             try
             {
