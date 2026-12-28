@@ -6908,6 +6908,106 @@ back when it ends:
 * Make replies and forwards with `CreateItem` instead of `Reply()` and `Forward()`: a third less, and OutlookAI then
   doing what Outlook does in a reply - its recipients, subject, quoted text and conversation.
 
+### 4.19 The released version updating itself to a release candidate - the unindexed Outlook guests, 2026-12-28 (stream V)
+
+**Why this section exists.** Every installed copy reaches a release through its own updater, and that updater is the
+LAST release's: no test of today's code runs it. The clean-machine test of August 2026 got as far as the download, and
+three things had never been seen: the update installing itself after Outlook closes, the OutlookAI group with its
+Settings button on the Home tab right after that, and one request from the pane going to the end on an installed copy.
+
+**One call shows all three on a release candidate, and what goes wrong around them:**
+
+    pwsh -File Tools/Publish-Release.ps1 -VersionBump X.Y.Z          # the dry run: builds and signs the candidate
+    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v<version>\OutlookAI-v<version>.exe -Execute
+
+About 40 minutes on the guest, and it waits its turn before that. Exit 0 is PASS. `summary.txt` in
+`.work\release-rehearsals\<run>\` says every check, and each case's folder there holds numbered pictures of its steps:
+**look at them**, because a check sees only what it was written for - the pane that was cut off at its right edge was
+found by a person's look at two pictures. The candidate a release then publishes is built again from the same commit, so
+it is the same code under another signature.
+
+**Its cases**, each on the restored guest (`-Cases` takes some of them):
+
+| Case | What happens | What has to hold |
+|---|---|---|
+| `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
+| `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
+| `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
+| `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
+| `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; then as above |
+
+A sixth, `-Cases PaneOnly`, runs only when it is named: the candidate installed at once, and the pane alone at every scale,
+in seven minutes. It is for a second look at the pane.
+
+**The case `Update`**, a phase at a time (`guest/Measure-ReleaseRehearsal.ps1`):
+
+| Phase | What happens | What has to hold |
+|---|---|---|
+| Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server | OutlookAI was never here; the clock held (4.5c) |
+| Install | the installer of the latest release, as GitHub publishes it, double-clicked | that version is installed |
+| FirstStart | Outlook as a person starts it, VSTO's question answered with Install; a tuning choice made | it polls, downloads the candidate and accepts it; its pane says "ready - installs on close" |
+| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's |
+| SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
+| Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
+| QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
+| Scaled | the pane at 125, 150 and 200 %, asked with the real Claude Code, not logged in; then the mail's window made so low that the pane scrolls | the same as at 100 %; the error stands there to its last words, also scrolled down |
+| Uninstall | the uninstaller | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left; OutlookAI's entries in the AI apps go, the others stay |
+| InstallAgain | the candidate's own setup, double-clicked | the prompt and the choices from before the uninstall are in use |
+
+**Where it differs from a person's PC**, and so what it does not prove:
+
+* GitHub and Microsoft are a loopback server. Four names stand in the guest's hosts file, and a certificate that only
+  that guest trusts names them; the answer is GitHub's own for the latest release, with the candidate's tag, name, size,
+  notes and digest in it. So the installed version is unchanged and runs its own code, but proxies, GitHub's rate limit
+  and a slow line are not in it.
+* The clock is the frozen one of October 2026 (4.5b), so the candidate's signature is read with that date. Its root is
+  trusted on no machine but the maintainer's; the updater accepts exactly that result, with the pinned certificate.
+* The guest is not a new Windows: the VSTO runtime and the .NET SDKs were on it before. Its .NET 11 is moved aside in
+  Prepare, so the server can only run on the runtime setup puts in `%LOCALAPPDATA%\OutlookAI\dotnet`; its .NET 10 stays,
+  as on a PC that has 3.1.0.325.
+* The profile holds POP accounts with PST files, no Exchange.
+* The guest's screen offers 100, 125 and 150 %; the run asks for 200 % as well and says that it is not to be had.
+* The pane's Claude Code is the live pane tests' stand-in. Claude Code and Codex themselves are there for their
+  settings alone (`-AiApps`, by default `.work\media\ai-apps` with a copy of `claude.exe` and `codex.exe`); without that
+  folder the run goes without them and says so. No login goes into a guest.
+* `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
+
+**What was seen**, 3.1.0.325 to five candidates, each built by a release dry run ended before its tests:
+
+| Run | Candidate | What held, what did not |
+|---|---|---|
+| `20261228-043625` | `017aff40`, v3.2.0.1866 | the update: Outlook ended, setup by itself 7.4 s later |
+| `20261228-055138` | `fb745153`, v3.2.0.1915 | the update, 43 settings values before it and none lost; the group on the Home tab; one pane request to the end. Not: the uninstall, which took every setting; the pane, cut off at its right edge |
+| `20261228-063208` | the same | the same; the pane measured: 10 px over at 100 %, 15 to 16 at 150 % |
+| `20261228-064635` | the same, `-ClaudeCodeOff` | the person's "no" for Claude Code survived the update, and its switch in Settings put the entry in and took it out; the uninstall went from 77 values to 0 |
+| `20261228-074207` | `f2cc34a5`, v3.2.0.1916, with the uninstall repaired | the uninstall: 77 values before, 75 after, the two gone setup's own `InstallDir` and a time stamp; an uninstall broken off, 70 before and 70 after the next setup; the candidate on a PC that never had OutlookAI. Not, as meant, for their repairs were not in it: the pane, and the two cases without Microsoft's runtime: nobody fetched it at the next Outlook start, and with a download that hung setup still ran after 1,290 s |
+| `20261228-101114` | `76428b6e`, v3.2.0.1992, with every repair in it | all five cases, every check: the pane inside its edges at 100, 125 and 150 % and dragged; the uninstall as before; setup gave up 120 s after the last byte; the runtime came by itself at the next Outlook start, 91 s later where the download of the start before still hung. A picture showed what no check looked at: the end of an error was cut off in the pane |
+| `20261228-112449` | `ec21c45a`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
+| `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
+
+**What was found.**
+
+* **The update itself loses nothing.** Outlook ended 1.1 s after its window was closed, with an agent's mail server
+  connected, and setup started 4 to 7 s after that and took 14 to 36 s. The updater of 3.1.0.325 leaves its 45 MB
+  installer in `%TEMP%`.
+* **An uninstall after an update from 3.1 deleted every setting.** 3.1.0.325's installer marks the whole key
+  `HKCU\Software\OutlookAI` for deletion at uninstall, and Inno Setup adds an update's list to the old one, so a later
+  installer that marks only its own value does not take that back. The uninstaller now gives the settings another name
+  while Inno Setup works through its list, and the next setup puts back what a broken-off uninstall left there.
+* **An update that could not fetch the .NET runtime left the PC without a mail server, and nobody tried again.** The
+  update itself came through, and Settings named what was missing; four minutes into the next Outlook start, with the
+  runtime to be had again, nothing had fetched it. **And with a download that stopped half-way while its connection
+  stayed open, setup waited on**: it still ran 1,290 s after the last byte. Outlook opened normally meanwhile. Since
+  2026-12-28 setup gives up after two minutes without a byte, and the add-in fetches a missing runtime at the next
+  Outlook start.
+* **The new pane was cut off at its right edge**, 3.1's was not. No test had compared the two. Repaired, it still cut off the
+  last line of an error ("Then sign in with your Claude subscription in th..."): its height was measured with TextRenderer,
+  and a label paints with GDI+, whose lines are higher. Since then the run reads the error from the screen.
+* **On a 1024x768 screen Outlook puts the group behind "..."** at the end of its one-line Home ribbon, as it does with
+  any group that has no room; the menu ends with a heading "OutlookAI" and "Settings" under it. The run uses 1920x1080.
+* Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
+  list and uses UI Automation for the ribbon alone.
+
 ### 4.20 What a draft looks like when it leaves Outlook - the Outlook guests, 2026-12-28
 
 **Why this section exists.** The research for question 223 found that the signature's picture arrived as an attachment
