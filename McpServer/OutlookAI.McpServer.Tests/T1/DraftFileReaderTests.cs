@@ -139,15 +139,15 @@ public sealed class DraftFileReaderTests
         int drawn = 0;
         var reader = new DraftFileReader((_, _) => { drawn++; return Drawn; });
         ContentSource picture = ContentSource.Of(new byte[] { 9 });
-        Assert.Equal("picture:1", reader.Object("picture:1", picture, VisiblePart.All).Name);
+        Assert.Equal("picture:1", reader.Object("picture:1", "picture", picture, VisiblePart.All).Name);
         reader.Done();
-        Assert.Equal("picture:2", reader.Object("picture:2", ContentSource.Of(new byte[] { 9 }), VisiblePart.All).Name);
+        Assert.Equal("picture:2", reader.Object("picture:2", "picture", ContentSource.Of(new byte[] { 9 }), VisiblePart.All).Name);
         Assert.Equal(1, drawn);
-        reader.Object("picture:2", picture, new VisiblePart(0.5, 0, 0, 0));
+        reader.Object("picture:2", "picture", picture, new VisiblePart(0.5, 0, 0, 0));
         Assert.Equal(2, drawn);
         reader.Done();
         reader.Done();
-        reader.Object("picture:1", picture, VisiblePart.All);
+        reader.Object("picture:1", "picture", picture, VisiblePart.All);
         Assert.Equal(3, drawn);
     }
 

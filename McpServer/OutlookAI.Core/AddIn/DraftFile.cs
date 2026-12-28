@@ -38,7 +38,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public string Key { get; }
 
-        /// <summary>What it is, for Claude: "picture", "PDF of 3 pages", "TXT file".</summary>
+        /// <summary>What it is, for Claude: "picture", "PDF of 3 pages", "TXT file"; one word for what stands in the text.</summary>
         public string What { get; }
 
         /// <summary>The picture or the PDF; null when it goes as text or by name only.</summary>

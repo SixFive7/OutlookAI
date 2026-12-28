@@ -36,9 +36,13 @@ namespace OutlookAI.Core.AddIn
         public ContentSource? Content { get; }
 
         /// <summary>Something in the text, by the picture that the draft shows of it.</summary>
-        public static DraftSource Object(string name, ContentSource picture, VisiblePart visible)
+        /// <param name="name">Its name.</param>
+        /// <param name="what">What it is, in one word: "picture", "chart".</param>
+        /// <param name="picture">The picture.</param>
+        /// <param name="visible">The part of it that shows.</param>
+        public static DraftSource Object(string name, string what, ContentSource picture, VisiblePart visible)
         {
-            return new DraftSource(name, true, picture ?? throw new ArgumentNullException(nameof(picture)), visible, picture.Length, "", "");
+            return new DraftSource(name, true, picture ?? throw new ArgumentNullException(nameof(picture)), visible, picture.Length, what, "");
         }
 
         /// <summary>An attachment.</summary>
@@ -68,7 +72,7 @@ namespace OutlookAI.Core.AddIn
         internal DraftFile Make(DraftFileReader reader)
         {
             return Content == null ? reader.NameOnly(Name, InText, _size, _what, _why)
-                : InText ? reader.Object(Name, Content, _visible)
+                : InText ? reader.Object(Name, _what, Content, _visible)
                 : reader.Attachment(Name, Content);
         }
 

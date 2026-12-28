@@ -271,15 +271,11 @@ public sealed class LivePaneTests
             Assert.Contains("Applied signature \"" + agentsChoice.Name + "\"", reselectStatus, StringComparison.Ordinal);
             Assert.True(standIn.Prompts().Count > promptsBefore, "the click must have asked the stand-in");
 
-            // 224 (a): every Claude Code process the pane starts carries a request and ends with it. Until 2026-11-30
-            // each request also started one for the next, which the stand-in - waiting on stdin for good, where
-            // Claude Code gives up after a few seconds and sends the bare prompt to the model - kept running here.
-            _ = WaitFor("no Claude Code process running once the pane's requests are answered",
-                () => standIn.RunningCount(), n => n == 0);
-            Thread.Sleep(3000);
-            int running = standIn.RunningCount();
-            _output.WriteLine($"Claude Code processes running once the pane's requests are answered: {running}");
-            Assert.Equal(0, running);
+            // The conversation about this draft stays for its next request; every choice of a signature had a process of its
+            // own, which is gone, and none waits ahead of a request (224 (a)).
+            AssertOnlyTheDraftsOwnRuns(standIn);
+            int own = standIn.Messages().First(m => m.Sent.Words.Contains("Rewrite this mail. " + Marker, StringComparison.Ordinal)).Process;
+            Assert.All(standIn.Messages(), m => Assert.Equal(m.Sent.Words.Contains("## Available Signatures", StringComparison.Ordinal), m.Process != own));
 
             // The toggle pressed again hides the pane, and then reads not pressed.
             PressToggle(draft.EntryId);
@@ -291,15 +287,10 @@ public sealed class LivePaneTests
         }
         finally
         {
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            TryDeleteArtifact(draft.EntryId);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            PaneControls.ParkPointer();
-            // What this test leaves on screen, for the headless tests that count Outlook's windows after it.
-            _output.WriteLine(UserVisibleWindows.List(
-                "after the pane test", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+            CloseAndDelete(draft, "after the pane test");
         }
 
+        AssertNothingRuns(standIn, "closing the draft", System.Diagnostics.Stopwatch.StartNew());
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
@@ -360,12 +351,7 @@ public sealed class LivePaneTests
         }
         finally
         {
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            TryDeleteArtifact(draft.EntryId);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            PaneControls.ParkPointer();
-            _output.WriteLine(UserVisibleWindows.List(
-                "after the pane test on a selection", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+            CloseAndDelete(draft, "after the pane test on a selection");
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -382,7 +368,7 @@ public sealed class LivePaneTests
     {
         string status = WaitFor<string>(
             "the pane's word \"" + word + "\"", () => PaneControls.ReadStatus(window),
-            s => s.Contains(word, StringComparison.Ordinal) && standIn.RunningCount() == 0);
+            s => s.Contains(word, StringComparison.Ordinal) && standIn.RunningCount() <= 1);
         _output.WriteLine("pane status: \"" + status + "\"");
     }
 
@@ -458,12 +444,7 @@ public sealed class LivePaneTests
         }
         finally
         {
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            TryDeleteArtifact(draft.EntryId);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            PaneControls.ParkPointer();
-            _output.WriteLine(UserVisibleWindows.List(
-                "after the pane test without a signature", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+            CloseAndDelete(draft, "after the pane test without a signature");
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -508,14 +489,14 @@ public sealed class LivePaneTests
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
             PaneControls.Click(edit);
 
-            // The body, the signature request answered with the default, every Claude Code process ended - and then time for
-            // the pane to put the answer in, which would end in its word that it chose.
+            // The body, the signature request answered with the default - its process gone, the draft's own there - and then
+            // time for the pane to put the answer in, which would end in its word that it chose.
             List<string> statuses = new List<string>();
             OpenDraftReading written;
             try
             {
                 written = WaitFor(
-                    "the stand-in's body in the open window, its signature request answered and every Claude Code process ended",
+                    "the stand-in's body in the open window, and its signature request answered",
                     () =>
                     {
                         string now = PaneControls.ReadStatus(opened.Window);
@@ -528,7 +509,7 @@ public sealed class LivePaneTests
                     },
                     r => r.DraftText.Contains("Stand-in draft with the default", StringComparison.Ordinal)
                          && standIn.Prompts().Any(p => p.Contains("## Available Signatures", StringComparison.Ordinal))
-                         && standIn.RunningCount() == 0);
+                         && standIn.RunningCount() <= 1);
             }
             catch (TimeoutException ex)
             {
@@ -576,12 +557,7 @@ public sealed class LivePaneTests
         }
         finally
         {
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            TryDeleteArtifact(draft.EntryId);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            PaneControls.ParkPointer();
-            _output.WriteLine(UserVisibleWindows.List(
-                "after the pane test with the default", UserVisibleWindows.Take(), OutlookAI.Core.Com.ComposeSurface.CountUserVisibleWindows()));
+            CloseAndDelete(draft, "after the pane test with the default");
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -659,7 +635,7 @@ public sealed class LivePaneTests
             Assert.Contains("Rewrite this mail. " + Marker, asked, StringComparison.Ordinal);
             Assert.DoesNotContain(agentsText, asked, StringComparison.Ordinal);
             _output.WriteLine("\"Draft new email\": asked first, then replaced the draft, and sent nothing of the old one");
-            _ = WaitFor("the new draft's own requests answered", () => standIn.RunningCount(), n => n == 0);
+            AssertOnlyTheDraftsOwnRuns(standIn);
 
             // 4. The draft closes while Claude works: nobody waits for the answer, and nothing keeps running.
             standIn.Behave(StandInBehaviour.Silent);
@@ -707,7 +683,7 @@ public sealed class LivePaneTests
                 "the stand-in's draft after one press", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
                 r => r.DraftText.Contains("Stand-in draft in an empty mail", StringComparison.Ordinal));
             _output.WriteLine("\"Draft new email\" on an empty draft started on one press");
-            _ = WaitFor("its requests answered", () => standIn.RunningCount(), n => n == 0);
+            AssertOnlyTheDraftsOwnRuns(standIn);
         }
         finally
         {
@@ -752,15 +728,17 @@ public sealed class LivePaneTests
             string second = WaitForCall(standIn, 2);
             string said = WaitFor<string>("the pane's word that it takes the changes in", () => PaneControls.ReadStatus(opened.Window),
                 st => st.Contains(incorporating, StringComparison.Ordinal));
-            AssertHolds(second, answers[0], typed[0], agentsText);
+            // The conversation has its last answer, and is told that it was not used.
+            AssertHolds(second, "your last answer was not used", typed[0], agentsText);
+            Assert.DoesNotContain(answers[0], second, StringComparison.Ordinal);
             string between = AssertDraft(draft, holds: new[] { typed[0], agentsText }, not: new[] { answers[0] });
             _output.WriteLine($"typed during the first call: the answer stayed out, pane status \"{said}\", draft \"{Escaped(between)}\"");
             TypeAtTheStart(draft, typed[1]);
             standIn.Release(answers[1]);
 
             string third = WaitForCall(standIn, 3);
-            AssertHolds(third, answers[1], typed[0], typed[1]);
-            Assert.DoesNotContain(answers[0], third, StringComparison.Ordinal);
+            AssertHolds(third, "your last answer was not used", typed[0], typed[1]);
+            Assert.DoesNotContain(answers[1], third, StringComparison.Ordinal);
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
             standIn.Release(answers[2] + "\n" + typed[0] + "\n" + typed[1]);
             OpenDraftReading done = WaitFor(
@@ -770,9 +748,10 @@ public sealed class LivePaneTests
             _output.WriteLine("the third call was left alone, but for a save: draft \"" + Escaped(done.DraftText) + "\"");
             string finished = AssertDraft(draft, holds: new[] { answers[2], typed[0], typed[1] }, not: new[] { answers[0], answers[1], agentsText });
             Assert.Equal(3, BodyPrompts(standIn).Count);
-            AssertNothingRuns(standIn, "the answer", System.Diagnostics.Stopwatch.StartNew());
+            AssertOnlyTheDraftsOwnRuns(standIn);
 
-            // 2. Stop in the second call of a request: the draft stays as the person has it, the typed text in it.
+            // 2. Stop in the second call of a request: the draft stays as the person has it, the typed text in it, and the
+            // conversation goes on after it.
             ClickOnceEnabled(edit);
             _ = WaitForCall(standIn, 4);
             TypeAtTheStart(draft, typed[2]);
@@ -784,7 +763,9 @@ public sealed class LivePaneTests
             PaneControls.Click(WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop")));
             _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(opened.Window),
                 st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
-            AssertNothingRuns(standIn, "Stop in the second call", ending);
+            _output.WriteLine($"stopped {ending.Elapsed.TotalSeconds:F1} s after Stop");
+            AssertOnlyTheDraftsOwnRuns(standIn);
+            _ = Assert.Single(BodyProcesses(standIn));
             Assert.Equal(typed[2] + "\r" + finished, AssertDraft(draft, holds: new[] { typed[2], answers[2] }, not: new[] { answers[3] }));
 
             // 3. "Draft new email": what stood in the draft goes into neither call, what was typed after the press does.
@@ -794,7 +775,7 @@ public sealed class LivePaneTests
             TypeAtTheStart(draft, typed[3]);
             standIn.Release(answers[4]);
             string anewAgain = WaitForCall(standIn, 7);
-            AssertHolds(anewAgain, answers[4], typed[3], DraftRound.TypedIntoANewEmail);
+            AssertHolds(anewAgain, "your last answer was not used", typed[3], DraftRound.TypedIntoANewEmail);
             foreach (string old in new[] { typed[0], typed[2], answers[2], agentsText })
             {
                 Assert.DoesNotContain(old, anew, StringComparison.Ordinal);
@@ -808,7 +789,10 @@ public sealed class LivePaneTests
             _ = AssertDraft(draft, holds: new[] { answers[5], typed[3] }, not: new[] { typed[2], answers[2], answers[4] });
             _output.WriteLine("\"Draft new email\": the second call had what was typed after the press, and nothing of the old draft");
             Assert.Equal(7, BodyPrompts(standIn).Count);
-            _ = WaitFor("the new draft's own requests answered", () => standIn.RunningCount(), n => n == 0);
+
+            // A new email is a conversation of its own, and the one about the old text is gone.
+            Assert.Equal(2, BodyProcesses(standIn).Count);
+            AssertOnlyTheDraftsOwnRuns(standIn);
         }
         finally
         {
@@ -821,6 +805,10 @@ public sealed class LivePaneTests
     /// <summary>The prompts for a draft's text, oldest first: the requests for a signature that follow one left out.</summary>
     private static IReadOnlyList<string> BodyPrompts(ClaudeCliStandIn standIn) =>
         standIn.Prompts().Where(p => !p.Contains("## Available Signatures", StringComparison.Ordinal)).ToList();
+
+    /// <summary>The Claude Code processes that the requests for a draft's text went to, each once.</summary>
+    private static IReadOnlyList<int> BodyProcesses(ClaudeCliStandIn standIn) =>
+        standIn.Messages().Where(m => !m.Sent.Words.Contains("## Available Signatures", StringComparison.Ordinal)).Select(m => m.Process).Distinct().ToList();
 
     /// <summary>The prompt of a request's call, once it has come: the <paramref name="number"/>th for a draft's text.</summary>
     private static string WaitForCall(ClaudeCliStandIn standIn, int number) =>
@@ -900,6 +888,19 @@ public sealed class LivePaneTests
         _output.WriteLine($"no Claude Code process {since.Elapsed.TotalSeconds:F1} s after {after}");
     }
 
+    /// <summary>
+    /// One Claude Code process runs: the one that keeps the conversation about the draft open for its next request. No
+    /// choice of a signature follows any more that has not begun yet, so it is looked at twice.
+    /// </summary>
+    private void AssertOnlyTheDraftsOwnRuns(ClaudeCliStandIn standIn)
+    {
+        _ = WaitFor("one Claude Code process, the draft's own", () => standIn.RunningCount(), n => n == 1);
+        Thread.Sleep(3000);
+        _ = WaitFor("one Claude Code process, the draft's own, three seconds later", () => standIn.RunningCount(), n => n == 1);
+        _output.WriteLine("one Claude Code process runs, the draft's own");
+    }
+
+    /// <summary>The draft closed and gone, and what the test leaves on screen, for the headless tests that count Outlook's windows after it.</summary>
     private void CloseAndDelete(DraftOutcome draft, string when)
     {
         LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);

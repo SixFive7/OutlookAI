@@ -1102,6 +1102,7 @@ namespace OutlookAI.TaskPane
                     _freshDraft = false;
                     withFiles = !freshDraft && ClaudeService.GiveDraftFiles;
                     session = _session ?? (_session = ClaudeService.NewSession());
+                    _requestNotice = null;
                     ShowStatus("Processing...", false);
                     return true;
                 },
@@ -1189,7 +1190,6 @@ namespace OutlookAI.TaskPane
             _incorporating = round.PreviousAnswer != null;
             _requestDetail = null;
             _requestFiles = null;
-            _requestNotice = null;
             ShowProgress();
             _requestTimer.Start();
             DebugLog("Sending to Claude", extra:
@@ -1202,7 +1202,7 @@ namespace OutlookAI.TaskPane
                 _requestFiles = files;
                 InvokeOnUI(ShowProgress);
             });
-            _requestNotice = run.FileNotice;
+            _requestNotice = run.FileNotice ?? _requestNotice;
             string result = run.Answer.Text;
 
             DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");

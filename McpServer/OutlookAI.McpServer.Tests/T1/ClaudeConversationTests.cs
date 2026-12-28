@@ -370,7 +370,9 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
     {
         using DraftConversation conversation = New();
         DraftFile[] files = { Pdf("klein.pdf", 1, pages: 2), Pdf("groot.pdf", 2, pages: 500), Pdf("midden.pdf", 3, pages: 20) };
-        Assert.Equal("answer 1", Ask(conversation, "MODE:full-over-2", files).Answer.Text);
+        ClaudeRun run = Ask(conversation, "MODE:full-over-2", files);
+        Assert.Equal("answer 1", run.Answer.Text);
+        Assert.Equal("Claude got only the name of groot.pdf (100 B, more than Claude takes at once).", run.FileNotice);
         Assert.Equal(new[] { 3, 2 }, _stub.Files());
         Assert.Equal("klein.pdf and midden.pdf go to Claude. Only by name: groot.pdf (100 B, more than Claude takes at once).", _pane[^1]);
 
@@ -399,9 +401,10 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
         Assert.Equal("answer 1", run.Answer.Text);
         Assert.Equal("Claude could not read kapot.pdf, so this answer does without it.", run.FileNotice);
 
-        Assert.Null(Ask(conversation, "two", files).FileNotice);
-        Assert.Equal("Only by name: kapot.pdf (100 B, Claude did not take it).", _pane[^1]);
-        Assert.Equal(new[] { 1, 0 }, _stub.Files());
+        Assert.Equal("Claude got only the name of kapot.pdf (100 B, Claude did not take it).", Ask(conversation, "two", files).FileNotice);
+        Assert.Null(Ask(conversation, "three", files).FileNotice);
+        Assert.Equal("Only by name: kapot.pdf (100 B, Claude did not take it).", _pane[1]);
+        Assert.Equal(new[] { 1, 0, 0 }, _stub.Files());
         Assert.Equal(2, _stub.Processes().Count);
     }
 
@@ -429,17 +432,14 @@ public sealed class ConversationStub : StubProgram
 {
     private const string Source = """
         using System;
-        using System.Collections.Concurrent;
         using System.Diagnostics;
         using System.IO;
-        using System.Text;
         using System.Text.RegularExpressions;
         using System.Threading;
 
         internal static class Program
         {
             private static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
-            private static readonly BlockingCollection<string> Lines = new BlockingCollection<string>();
 
             private static int Main(string[] args)
             {
@@ -451,79 +451,63 @@ public sealed class ConversationStub : StubProgram
                 }
 
                 File.AppendAllText(Path.Combine(Here, "processes.txt"), Process.GetCurrentProcess().Id + "\n");
-                Thread reader = new Thread(Read);
-                reader.IsBackground = true;
-                reader.Start();
+                Talk.Start("MODE:deaf");
                 int answers = 0;
                 string line;
-                while ((line = Lines.Take()) != "end")
+                while ((line = Talk.Next()) != null)
                 {
-                    if (line.IndexOf("\"type\":\"control_request\"") >= 0) continue;
+                    if (Talk.IsInterrupt(line)) continue;
                     int files = Regex.Matches(line, "\"type\":\"(image|document)\"").Count;
                     MatchCollection texts = Regex.Matches(line, "\"text\":\"([^\"]*)\"");
                     string words = texts[texts.Count - 1].Groups[1].Value;
                     File.AppendAllText(Path.Combine(Here, "lines.txt"), line + "\n");
                     File.AppendAllText(Path.Combine(Here, "messages.txt"), files + " " + words + "\n");
                     answers++;
-                    Say("{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"requesting\"}");
+                    Talk.Say("{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"requesting\"}");
                     if (words.Contains("MODE:pause")) Thread.Sleep(3000);
                     if (words.Contains("MODE:slow") || words.Contains("MODE:late"))
                     {
                         for (int i = words.Contains("MODE:late") ? 3 : 1; i > 0; )
                         {
-                            string next = Lines.Take();
-                            if (next == "end") return 0;
-                            if (next.IndexOf("\"interrupt\"") >= 0) i--;
+                            string next = Talk.Next();
+                            if (next == null) return 0;
+                            if (Talk.IsInterrupt(next)) i--;
                         }
-                        Say("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_streaming\"}");
+                        Talk.SayStopped();
                         continue;
                     }
                     if (words.EndsWith("MODE:die") || (words.Contains("MODE:die-later") && answers > 1)) return 3;
                     if (words.EndsWith("MODE:fail") || (words.Contains("MODE:fail-later") && answers > 1))
                     {
-                        Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"something new\"}");
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"something new\"}");
                         continue;
                     }
                     if (words.Contains("MODE:signed-out"))
                     {
-                        Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":401,\"result\":\"Please run /login\"}");
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":401,\"result\":\"Please run /login\"}");
                         continue;
                     }
                     if ((words.Contains("MODE:full-later") && answers > 1) || (words.Contains("MODE:full-over-2") && files > 2))
                     {
-                        Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error\":\"prompt_too_long\",\"result\":\"Prompt is too long\"}");
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error\":\"prompt_too_long\",\"result\":\"Prompt is too long\"}");
                         continue;
                     }
                     if (words.Contains("MODE:refuse-any") && files > 0)
                     {
-                        Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":400,\"result\":\"API Error: 400\"}");
+                        Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":400,\"result\":\"API Error: 400\"}");
                         continue;
                     }
                     if (words.Contains("MODE:removed"))
-                        Say("{\"type\":\"assistant\",\"is_api_error_message\":true,\"api_error\":\"media_removed\",\"api_error_params\":{\"media\":\"document\"}}");
-                    Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"answer " + answers + "\"}");
+                        Talk.Say("{\"type\":\"assistant\",\"is_api_error_message\":true,\"api_error\":\"media_removed\",\"api_error_params\":{\"media\":\"document\"}}");
+                    Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"answer " + answers + "\"}");
                 }
                 return 0;
             }
-
-            private static void Read()
-            {
-                StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-                string line;
-                while ((line = input.ReadLine()) != null)
-                {
-                    Lines.Add(line);
-                    if (line.Contains("MODE:deaf")) Thread.Sleep(Timeout.Infinite);
-                }
-                Lines.Add("end");
-            }
-
-            private static void Say(string line) { Console.WriteLine(line); Console.Out.Flush(); }
         }
         """;
 
     public ConversationStub()
-        : base(Source)
+        : base(Source + Talk)
     {
     }
 
@@ -551,15 +535,8 @@ public sealed class ConversationStub : StubProgram
     public IReadOnlyList<int> Files() => Lines("messages.txt").Select(l => int.Parse(l.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture)).ToList();
 
     /// <summary>What a message was made of, in order: the words of a text, or the media type of a picture or a PDF.</summary>
-    public IReadOnlyList<string> Blocks(int message)
-    {
-        using JsonDocument line = JsonDocument.Parse(Lines("lines.txt")[message]);
-        return line.RootElement.GetProperty("message").GetProperty("content").EnumerateArray()
-            .Select(block => block.TryGetProperty("text", out JsonElement text)
-                ? text.GetString()!
-                : block.GetProperty("source").GetProperty("media_type").GetString()!)
-            .ToList();
-    }
+    public IReadOnlyList<string> Blocks(int message) =>
+        SentMessage.Of(Lines("lines.txt")[message]).Blocks.Select(block => block.Words ?? block.MediaType).ToList();
 
     /// <summary>The first process, once it has got a message.</summary>
     public int WaitForProcess()

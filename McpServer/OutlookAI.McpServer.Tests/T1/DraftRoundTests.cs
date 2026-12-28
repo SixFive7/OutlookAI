@@ -502,7 +502,7 @@ public sealed class DraftRoundTests
     private static DraftSource File(string name, byte content) => DraftSource.Attachment(name, ContentSource.Of(new[] { content }));
 
     private static DraftSource Picture(string name, byte content, double cropped = 0) =>
-        DraftSource.Object(name, ContentSource.Of(new[] { content }), new VisiblePart(cropped, 0, 0, 0));
+        DraftSource.Object(name, "picture", ContentSource.Of(new[] { content }), new VisiblePart(cropped, 0, 0, 0));
 
     private static DraftVersion With(params DraftSource[]? files) => new(Press, "Kind regards", "", files: files);
 

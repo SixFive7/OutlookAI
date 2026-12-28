@@ -651,6 +651,55 @@ public abstract class StubProgram : IDisposable
         T2.ClaudeCliStandIn.Compile(file, Executable);
     }
 
+    /// <summary>
+    /// For a program that answers one message after another, to stand behind its own source: the lines of its stdin, read on
+    /// a thread of their own, so that it sees an interrupt while it is at something, and what it says. In C# 5.
+    /// </summary>
+    internal const string Talk = """
+
+
+        internal static class Talk
+        {
+            private static readonly System.Collections.Concurrent.BlockingCollection<string> Lines = new System.Collections.Concurrent.BlockingCollection<string>();
+            private static readonly System.IO.StreamWriter Out = new System.IO.StreamWriter(System.Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false));
+
+            /// <summary>Begins to read; after a line with this in it, it reads no more.</summary>
+            public static void Start(string deafAfter)
+            {
+                System.Threading.Thread reader = new System.Threading.Thread(delegate()
+                {
+                    System.IO.StreamReader input = new System.IO.StreamReader(System.Console.OpenStandardInput(), new System.Text.UTF8Encoding(false));
+                    string line;
+                    do
+                    {
+                        line = input.ReadLine();
+                        Lines.Add(line);
+                        if (line != null && deafAfter != null && line.Contains(deafAfter)) System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+                    }
+                    while (line != null);
+                });
+                reader.IsBackground = true;
+                reader.Start();
+            }
+
+            /// <summary>The next line, waited for; null once stdin is closed.</summary>
+            public static string Next() { return Lines.Take(); }
+
+            /// <summary>The same, when it comes in time.</summary>
+            public static bool Next(int milliseconds, out string line) { return Lines.TryTake(out line, milliseconds); }
+
+            public static bool IsInterrupt(string line) { return line.StartsWith("{\"type\":\"control_request\"") && line.Contains("\"interrupt\""); }
+
+            public static void Say(string line) { Out.WriteLine(line); Out.Flush(); }
+
+            /// <summary>What Claude Code 2.1.358 says once it was interrupted.</summary>
+            public static void SayStopped()
+            {
+                Say("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_streaming\"}");
+            }
+        }
+        """;
+
     public string Folder { get; }
 
     public string Executable => Path.Combine(Folder, "claude.exe");

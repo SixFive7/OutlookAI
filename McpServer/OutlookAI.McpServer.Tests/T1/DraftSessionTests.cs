@@ -32,7 +32,7 @@ public sealed class DraftSessionTests : IClassFixture<ConversationStub>
         return new DrawnPicture(picture.ToArray(), "image/png", 10, 10, 1);
     }
 
-    private static DraftSource Picture(string name, byte seed) => DraftSource.Object(name, ContentSource.Of(new[] { seed }), VisiblePart.All);
+    private static DraftSource Picture(string name, byte seed) => DraftSource.Object(name, "picture", ContentSource.Of(new[] { seed }), VisiblePart.All);
 
     private static DraftSource Note(string name, string text) => DraftSource.Attachment(name, ContentSource.Of(Encoding.UTF8.GetBytes(text)));
 
