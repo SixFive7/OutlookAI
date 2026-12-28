@@ -75,7 +75,7 @@ namespace OutlookAI.Core.Services
         /// <summary>What Outlook itself gave of one mailbox, which the index then need not hold: a mail's own conversation, for thread.</summary>
         private sealed class GivenByOutlook
         {
-            internal GivenByOutlook(string? storeEntryId, Func<MailboxStanding, SearchCheckScope, NewMailCheck?, IReadOnlyList<MailboxStanding>> whatIsLeft)
+            internal GivenByOutlook(string? storeEntryId, Func<MailboxStanding, SearchCheckScope, IReadOnlyList<MailboxStanding>> whatIsLeft)
             {
                 StoreEntryId = storeEntryId;
                 WhatIsLeft = whatIsLeft;
@@ -87,7 +87,7 @@ namespace OutlookAI.Core.Services
             /// What stays the index's to answer of that mailbox when it cannot answer for all of it: the folders Outlook did not
             /// give, or the mailbox as it was. It is told the scope the mailbox was judged by, whose numbers it uses again.
             /// </summary>
-            internal Func<MailboxStanding, SearchCheckScope, NewMailCheck?, IReadOnlyList<MailboxStanding>> WhatIsLeft { get; }
+            internal Func<MailboxStanding, SearchCheckScope, IReadOnlyList<MailboxStanding>> WhatIsLeft { get; }
         }
 
         /// <summary>
@@ -200,7 +200,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 bool noMailbox = standing.Mailboxes.Count == 0;
-                standing = WithoutTheGiven(standing, given, scope, newMail, leftOut);
+                standing = WithoutTheGiven(standing, given, scope, leftOut);
                 List<MailboxStanding> cannot = standing.Mailboxes.Where(m => !m.CanAnswer).ToList();
                 if (standing.Judgement.Failure != null || noMailbox || cannot.Count > 0)
                 {
@@ -277,7 +277,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The standing with <see cref="GivenByOutlook.WhatIsLeft"/> in the place of the mailbox Outlook read, where that cannot answer.</summary>
         private static SearchStanding WithoutTheGiven(
-            SearchStanding standing, GivenByOutlook? given, SearchCheckScope scope, NewMailCheck? newMail, LeftOutHere leftOut)
+            SearchStanding standing, GivenByOutlook? given, SearchCheckScope scope, LeftOutHere leftOut)
         {
             // A mailbox that may take part again has to be complete by itself, or it stays left out.
             bool IsGiven(MailboxStanding m) => !m.CanAnswer && !leftOut.IsComingBack(m.Compared.Mailbox.StoreEntryId)
@@ -285,7 +285,7 @@ namespace OutlookAI.Core.Services
             return given == null
                 ? standing
                 : new SearchStanding(
-                    standing.Judgement, standing.Mailboxes.SelectMany(m => IsGiven(m) ? given.WhatIsLeft(m, scope, newMail) : new[] { m }).ToList());
+                    standing.Judgement, standing.Mailboxes.SelectMany(m => IsGiven(m) ? given.WhatIsLeft(m, scope) : new[] { m }).ToList());
         }
 
         /// <summary>

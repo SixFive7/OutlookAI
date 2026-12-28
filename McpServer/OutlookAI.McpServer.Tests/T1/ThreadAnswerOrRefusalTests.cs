@@ -381,9 +381,10 @@ public sealed class ThreadAnswerOrRefusalTests
 
         ThreadOutcome outcome = service.Thread(Talk, asked.EntryId, null);
 
+        // The index is not asked about a mailbox it lacks mail of, so all of that one comes from Outlook.
         AssertMembers(outcome, 1, 2, 3);
-        Assert.Equal(new[] { "index", "com", "index" }, outcome.Hits.Select(h => h.Source));
-        Assert.Equal((2, 1), (outcome.Live!.MembersWalked, outcome.Live.MembersAdded));
+        Assert.Equal(new[] { "com", "com", "index" }, outcome.Hits.Select(h => h.Source));
+        Assert.Equal((2, 2), (outcome.Live!.MembersWalked, outcome.Live.MembersAdded));
     }
 
     [Fact]
@@ -426,13 +427,16 @@ public sealed class ThreadAnswerOrRefusalTests
         Assert.DoesNotContain(WayOn, refused.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AMemberOnlyTheIndexKnows_ShowsThatOutlooksConversationIsNotWhole()
+    /// <summary>In the Inbox the check of new mail reads that member too, and it is as much a sign as one that check does not see.</summary>
+    [Theory]
+    [InlineData("Inbox")]
+    [InlineData("Projects")]
+    public void AMemberOutlooksConversationLacks_ShowsThatItIsNotWhole(string folder)
     {
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
         Mail asked = Member(world, alice, 1);
-        world.MissingFromConversations.Add(Member(world, alice, 2));
         LacksAMail(world, alice.Mailbox);
+        world.MissingFromConversations.Add(Member(world, alice.Mailbox[folder], 2));
         using MailService service = world.Service();
 
         AssertRefused("behind", alice.Mailbox, () => service.Thread(Talk, asked.EntryId, null));

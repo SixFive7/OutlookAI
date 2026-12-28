@@ -156,7 +156,7 @@ namespace OutlookAI.Core.Services
             query.ExcludedStorePrefixes = ground.ExcludedStorePrefixes;
             query.FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths;
             GivenByOutlook? given = walk == null ? null : new GivenByOutlook(
-                walk.StoreEntryId, (mailbox, judgedBy, newMail) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy, newMail));
+                walk.StoreEntryId, (mailbox, judgedBy) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy));
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
                 () => CheckNewMail(
@@ -288,9 +288,9 @@ namespace OutlookAI.Core.Services
         /// or the whole mailbox when Outlook did not give all of it.
         /// </summary>
         private IReadOnlyList<MailboxStanding> WhatOutlookDidNotGive(
-            MailboxStanding mailbox, ComConversation walk, string conversationId, SearchCheckScope judgedBy, NewMailCheck? newMail)
+            MailboxStanding mailbox, ComConversation walk, string conversationId, SearchCheckScope judgedBy)
         {
-            if (!OutlookGaveAllOf(mailbox, walk, conversationId, newMail))
+            if (!OutlookGaveAllOf(mailbox, walk, conversationId))
             {
                 return new[] { mailbox };
             }
@@ -310,11 +310,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether Outlook's own conversation, with the new mail, is all of it in this mailbox, <see cref="ComConversation.FoldersApart"/>
-        /// aside. What keeps a mailbox from being whole on this PC, such as a period of mail that is not downloaded, is no
-        /// matter here: those folders are judged with the same obstacle and refuse by it.
+        /// Whether Outlook's own conversation is all of it in this mailbox, <see cref="ComConversation.FoldersApart"/> aside. What
+        /// keeps a mailbox from being whole on this PC, such as a period of mail that is not downloaded, is no matter here: those
+        /// folders are judged with the same obstacle and refuse by it.
         /// </summary>
-        private bool OutlookGaveAllOf(MailboxStanding standing, ComConversation walk, string conversationId, NewMailCheck? newMail)
+        private bool OutlookGaveAllOf(MailboxStanding standing, ComConversation walk, string conversationId)
         {
             // Of a shared mailbox the index holds nothing of, Outlook does not say whether it keeps all of it here.
             MailboxToJudge mailbox = standing.Compared.Mailbox;
@@ -328,19 +328,19 @@ namespace OutlookAI.Core.Services
                 return true;
             }
 
-            // A member the index holds and Outlook lacks shows that Outlook's conversation is not all there is.
+            // A member the index holds and Outlook lacks shows that Outlook's conversation is not all there is, also where the check of new
+            // mail has read it: another can lack in a folder that check does not look in.
             IndexSearchResult held = OrRefuse(
                 "the index's answer to the search",
                 () => _index.Value.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits);
             DateTime? oldest = walk.More ? walk.Members.Min(m => ToUtc(m.ReceivedTime)) : null;
-            List<ComMailBrief> members = walk.Members.Concat(newMail?.Matching ?? Enumerable.Empty<ComMailBrief>()).ToList();
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits
                 .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
-                    || members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
+                    || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
         }
 
         /// <summary>Whether the index has to hold this member: a contact or an appointment it may leave out, and a mail in "Not searchable" it cannot read.</summary>
