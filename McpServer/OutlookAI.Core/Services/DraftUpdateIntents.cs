@@ -171,6 +171,7 @@ namespace OutlookAI.Core.Services
             canonical.Append("entry=").Append(entryId.Trim()).Append('\n');
             canonical.Append("bodyKind=").Append(body == null ? "none" : body.IsHtml ? "html" : "text").Append('\n');
             Append(canonical, "body", body == null ? null : body.IsHtml ? body.Html : body.Text);
+            AppendList(canonical, "removeObjects", body?.Options.Remove);
             Append(canonical, "subject", subject);
             AppendList(canonical, "to", to);
             AppendList(canonical, "cc", cc);

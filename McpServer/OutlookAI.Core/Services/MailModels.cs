@@ -2764,6 +2764,19 @@ namespace OutlookAI.Core.Services
         /// <summary>For signature="none": true when the draft's signature was removed, false when it had none to remove.</summary>
         public bool? SignatureRemoved { get; set; }
 
+        /// <summary>
+        /// The pictures, tables, charts and Office objects the draft held before this call and still holds, each as its marker
+        /// (<c>[[picture:1]]</c>, a table's with its text), numbered as the draft now stands. What came with the new body is
+        /// not among them.
+        /// </summary>
+        public IReadOnlyList<string>? ObjectsKept { get; set; }
+
+        /// <summary>The ones this call took out, numbered as the draft stood before it.</summary>
+        public IReadOnlyList<string>? ObjectsRemoved { get; set; }
+
+        /// <summary>What to do about <see cref="ObjectsKept"/>, and what the body's own markers did not do.</summary>
+        public string? ObjectsAdvice { get; set; }
+
         /// <summary>File names this call added.</summary>
         public IReadOnlyList<string>? AttachmentsAdded { get; set; }
 

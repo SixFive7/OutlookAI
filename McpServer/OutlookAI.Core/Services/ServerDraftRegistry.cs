@@ -34,6 +34,8 @@ namespace OutlookAI.Core.Services
         private readonly Dictionary<string, LinkedListNode<string>> _index =
             new Dictionary<string, LinkedListNode<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly LinkedList<string> _order = new LinkedList<string>();
+        private readonly Dictionary<string, IReadOnlyList<string>> _tables =
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Number of drafts currently remembered (test/diagnostic aid).</summary>
         public int Count
@@ -80,6 +82,7 @@ namespace OutlookAI.Core.Services
 
                     _order.Remove(oldest);
                     _index.Remove(oldest.Value);
+                    _tables.Remove(oldest.Value);
                 }
             }
         }
@@ -94,10 +97,51 @@ namespace OutlookAI.Core.Services
             if (!string.IsNullOrWhiteSpace(oldEntryId)
                 && !string.Equals(oldEntryId, newEntryId, StringComparison.OrdinalIgnoreCase))
             {
+                IReadOnlyList<string> tables = TablesOf(oldEntryId);
                 Forget(oldEntryId);
+                Register(newEntryId);
+                RememberTables(newEntryId, tables);
+                return;
             }
 
             Register(newEntryId);
+        }
+
+        /// <summary>
+        /// Remembers which tables of a registered draft came from this server's own HTML body, as
+        /// <see cref="AddIn.TableContent"/> knows them, in place of what was remembered before: the next body replaces
+        /// those, and every other table in the draft is somebody else's and stays.
+        /// </summary>
+        public void RememberTables(string? entryId, IReadOnlyList<string> tables)
+        {
+            if (string.IsNullOrWhiteSpace(entryId))
+            {
+                return;
+            }
+
+            string key = entryId!.Trim();
+            lock (_lock)
+            {
+                _tables.Remove(key);
+                if (tables.Count > 0 && _index.ContainsKey(key))
+                {
+                    _tables[key] = tables;
+                }
+            }
+        }
+
+        /// <summary>The tables <see cref="RememberTables"/> holds for a draft; none for one this session did not write one into.</summary>
+        public IReadOnlyList<string> TablesOf(string? entryId)
+        {
+            if (string.IsNullOrWhiteSpace(entryId))
+            {
+                return Array.Empty<string>();
+            }
+
+            lock (_lock)
+            {
+                return _tables.TryGetValue(entryId!.Trim(), out IReadOnlyList<string>? tables) ? tables : Array.Empty<string>();
+            }
         }
 
         /// <summary>True when this server process created or last updated that draft.</summary>
@@ -128,6 +172,7 @@ namespace OutlookAI.Core.Services
                 {
                     _order.Remove(node);
                     _index.Remove(node.Value);
+                    _tables.Remove(node.Value);
                 }
             }
         }

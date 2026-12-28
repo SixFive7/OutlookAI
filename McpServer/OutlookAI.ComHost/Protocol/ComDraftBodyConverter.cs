@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Protocol
@@ -29,6 +30,9 @@ namespace OutlookAI.ComHost.Protocol
             bool isHtml = false;
             string text = string.Empty;
             string html = string.Empty;
+            bool leavesText = false;
+            IReadOnlyList<string> remove = Array.Empty<string>();
+            IReadOnlyList<string> ownTables = Array.Empty<string>();
 
             if (reader.TokenType != JsonTokenType.StartObject)
             {
@@ -67,6 +71,15 @@ namespace OutlookAI.ComHost.Protocol
                     case "Html":
                         html = reader.GetString() ?? string.Empty;
                         break;
+                    case "leavesText":
+                        leavesText = reader.TokenType == JsonTokenType.True;
+                        break;
+                    case "remove":
+                        remove = JsonSerializer.Deserialize<string[]>(ref reader, options) ?? Array.Empty<string>();
+                        break;
+                    case "ownTables":
+                        ownTables = JsonSerializer.Deserialize<string[]>(ref reader, options) ?? Array.Empty<string>();
+                        break;
                     default:
                         reader.Skip();
                         break;
@@ -75,7 +88,8 @@ namespace OutlookAI.ComHost.Protocol
 
             // Rebuild through the factories so the type's own invariant - exactly one of
             // Text/Html populated - is restored by its own code rather than asserted here.
-            return isHtml ? ComDraftBody.FromHtml(html) : ComDraftBody.FromText(text);
+            DraftWriteOptions write = new(remove, ownTables);
+            return leavesText ? ComDraftBody.NoText(write) : (isHtml ? ComDraftBody.FromHtml(html) : ComDraftBody.FromText(text)).With(write);
         }
 
         public override void Write(Utf8JsonWriter writer, ComDraftBody value, JsonSerializerOptions options)
@@ -84,6 +98,11 @@ namespace OutlookAI.ComHost.Protocol
             writer.WriteBoolean("isHtml", value.IsHtml);
             writer.WriteString("text", value.Text);
             writer.WriteString("html", value.Html);
+            writer.WriteBoolean("leavesText", value.LeavesText);
+            writer.WritePropertyName("remove");
+            JsonSerializer.Serialize(writer, value.Options.Remove, options);
+            writer.WritePropertyName("ownTables");
+            JsonSerializer.Serialize(writer, value.Options.OwnTables, options);
             writer.WriteEndObject();
         }
     }

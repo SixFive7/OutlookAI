@@ -3159,16 +3159,18 @@ published under the MIT License and stay under it.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
   of them as a marker such as `[[picture:1]]`, a table with the text of its cells in it, and its
   answer can put text above and below a marker. A thing the answer leaves out stays, and one it
-  names in another order stays where it was. `update_draft` with `body_html` still replaces a table,
-  because HTML brings tables of its own. A draft with a drawing that floats beside the text is not
-  rewritten, and the message says why; `update_draft` then says that the call changed nothing,
-  where any failed edit used to be reported as "whether it was applied is unknown", also one that
-  ended before anything was saved. The kinds are counted again after the write, and a write that
-  lost one is reported as failed. The advice `update_draft` gives about a lost picture no longer
-  says that only an old signature picture can be one. Bold, lists and links are still lost. The
-  split has unit tests; it has not run in Outlook yet. A new live test,
-  `LiveDraftObjectProbeTests`, writes down what each of these things is to Word in Outlook's
-  compose window, what one undo brings back, and what is left after the mail is saved.
+  names in another order stays where it was. `update_draft` lists what stayed, in
+  `objectsKept`, and takes one out only when the new `remove_objects` names it. A table that an
+  earlier `body_html` brought goes with that body, unless somebody has changed it since; after a
+  restart of the server such a table counts as yours, and stays. A draft with a drawing that floats
+  beside the text is not rewritten, nor is one whose last table touches the quoted mail, and the
+  message says why. `update_draft` then says that the call changed nothing, where any failed edit
+  used to be reported as "whether it was applied is unknown", also one that ended before anything
+  was saved. When Outlook does not say what the draft holds, nothing is written. The kinds are
+  counted again after the write, and a write that lost one is taken back. The advice `update_draft`
+  gives about a lost picture no longer says that only an old signature picture can be one. Bold,
+  lists and links are still lost. The live tests `LiveDraftObjectProbeTests` and `LiveDraftEditTests`
+  hold all of this to Outlook's own compose window.
 
 - 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
   An edit in the pane was a row of small steps to Outlook: 11 on the test machine, for a draft with

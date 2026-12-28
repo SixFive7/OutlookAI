@@ -955,8 +955,10 @@ public static partial class OutlookTools
         + "not pass is left untouched.\n\n"
         + "ATTACHMENTS ARE ADDED: attachments adds files; remove_attachments removes them by file name. Both in one call "
         + "replaces the old copy.\n\n"
-        + "PICTURES, CHARTS AND OFFICE OBJECTS pasted into the draft stay where they are: the new text goes above the first "
-        + "one. A table stays too when you pass body; body_html replaces it, so put the table in your HTML.\n\n"
+        + "PICTURES, TABLES, CHARTS AND OFFICE OBJECTS somebody put in the draft STAY, whatever body you pass: the new text "
+        + "goes above the first one, and a table you put in with an earlier body_html goes with that body. The result lists what "
+        + "stayed in objectsKept, each as a marker such as [[picture:1]] or [[table:2 holding: Item | Cost]]. Put a marker in body "
+        + "(not in body_html) to say which text goes above and which below it. To take one out, name it in remove_objects.\n\n"
         + "SIGNATURE IMAGES survive a revision when they are embedded in the draft. One that is still LINKED to a file on "
         + "disk, as in a draft composed by an older version of this server, does not. That is never silent: the result "
         + "reports inlineImagesDropped with advice, and passing signature restores the signature and its images in embedded form.\n\n"
@@ -996,6 +998,12 @@ public static partial class OutlookTools
             + "goes on first and the old copy is deleted after, so an interruption leaves a duplicate rather than losing "
             + "the file. Names that match nothing come back in attachmentsNotFound instead of failing.")]
         string[]? remove_attachments = null,
+        [Description("Pictures, tables, charts or Office objects to TAKE OUT of the draft, each by the marker objectsKept gave "
+            + "for it, such as \"[[table:2 holding: Item | Cost]]\", or its short form \"table:2\". Works with a new body or on its "
+            + "own, which leaves the text as it is. Only when the user wants it gone, or your body takes its place. The numbers are "
+            + "those of the draft as it stands now, so take them from the latest result. A name that fits nothing changes nothing "
+            + "and the error lists what the draft holds.")]
+        string[]? remove_objects = null,
         [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
             + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]
         bool display = true,
@@ -1006,7 +1014,7 @@ public static partial class OutlookTools
         // rules about wording would be a rejection with nothing to act on.
         return await WritingDraftAsync(body, body_html, cancellationToken, () => ServerRuntime.Service.UpdateDraft(
             id, body, body_html, subject, to, cc, bcc, importance, request_read_receipt, signature,
-            attachments, remove_attachments, display));
+            attachments, remove_attachments, display, remove_objects));
     }
 
     [McpServerTool(Name = "discard_draft")]

@@ -6691,6 +6691,7 @@ namespace OutlookAI.Core.Com
                     bool bodyReplaced = false;
                     bool wordPlaced = false;
                     bool overrideApplied = false;
+                    DraftWriteReport objects = DraftWriteReport.Nothing;
 
                     // ⚠ THE ORDERING HERE COST TWO LIVE RUNS TO GET RIGHT, and neither of
                     // the two obvious shapes works on an ALREADY-SAVED item:
@@ -6750,7 +6751,8 @@ namespace OutlookAI.Core.Com
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), out bool saveStarted);
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), out bool saveStarted,
+                            out objects);
                         if (!ok)
                         {
                             capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
@@ -6758,11 +6760,16 @@ namespace OutlookAI.Core.Com
                         }
 
                         wordPlaced = true;
-                        bodyReplaced = body != null;
+                        bodyReplaced = body is { LeavesText: false };
                         overrideApplied = toInsert != null;
-                        if (body != null)
+                        if (bodyReplaced)
                         {
                             changed.Add("body");
+                        }
+
+                        if (objects.Removed.Count > 0)
+                        {
+                            changed.Add("objectsRemoved");
                         }
 
                         if (toInsert != null || signatureRemoved)
@@ -6918,7 +6925,10 @@ namespace OutlookAI.Core.Com
                     {
                         int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
                             TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
-                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter);
+
+
+                        // What was asked to go did not get lost.
+                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
                     }
 
                     ComDraftInfo info = SnapshotDraft(fresh!);
@@ -6938,7 +6948,8 @@ namespace OutlookAI.Core.Com
                         null,
                         topicPreserved,
                         imagesDropped,
-                        signatureOutcome);
+                        signatureOutcome,
+                        body == null ? null : objects);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -7244,9 +7255,11 @@ namespace OutlookAI.Core.Com
             out bool signatureRemoved,
             out bool promotedWindowless,
             DraftEditorGate editorGate,
-            out bool saveStarted)
+            out bool saveStarted,
+            out DraftWriteReport objects)
         {
             saveStarted = false;
+            objects = DraftWriteReport.Nothing;
             textBeforeTouch = 0;
             textAfterTouch = 0;
             accountDefaultApplied = false;
@@ -7354,9 +7367,12 @@ namespace OutlookAI.Core.Com
                     // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
                     // body even when the draft carries neither a signature nor a quoted
                     // original to bound the region.
-                    (bool bodyOk, string? bodyError) = body.IsHtml
-                        ? ComposeDocument.WriteDraftHtml(document!, body.Html, replaceToEndWhenNoBoundary: true)
-                        : ComposeDocument.WriteDraftText(document!, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
+                    (bool bodyOk, string? bodyError) = body.LeavesText
+                        ? ComposeDocument.TakeOutOfDraft(document!, body.Options, out objects)
+                        : body.IsHtml
+                        ? ComposeDocument.WriteDraftHtml(document!, body.Html, replaceToEndWhenNoBoundary: true, body.Options, out objects)
+                        : ComposeDocument.WriteDraftText(
+                            document!, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
                     error = bodyOk ? null : bodyError ?? "BodyInsertFailed";
                 }
 
@@ -8071,7 +8087,7 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), out bool _);
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), out bool _, out DraftWriteReport _);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
