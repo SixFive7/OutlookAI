@@ -28,7 +28,10 @@ namespace OutlookAI.ComHost.Host
     /// <item><c>throw:*</c> - fail with a COMException</item>
     /// <item><c>sessionthrow:folder:*</c> / <c>sessionthrow:com:*</c> - fail INSIDE the
     /// Outlook session, behind the routing proxy's reflective invoke</item>
+    /// <item><c>sessionanswer:2500:*</c> - answer after the given milliseconds, from a stand-in for
+    /// the Outlook session: nothing reaches Outlook, and a created draft exists only in the answer</item>
     /// </list>
+    /// Several specifications are separated by <c>;</c>, and the first that names an operation decides it.
     /// Unset - the overwhelmingly normal case - costs one null check per call.
     /// </para>
     /// <para>
@@ -50,6 +53,12 @@ namespace OutlookAI.ComHost.Host
     {
         /// <summary>The <c>sessionthrow</c> kind, which fails behind the routing proxy rather than in front of it.</summary>
         internal const string SessionThrowKind = "sessionthrow";
+
+        /// <summary>The kind that answers in the session's place, after a wait.</summary>
+        internal const string SessionAnswerKind = "sessionanswer";
+
+        /// <summary>The EntryID of the draft a <see cref="SessionAnswerKind"/> stand-in says it created.</summary>
+        internal const string AnsweredDraftEntryId = "00000000A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A501000000";
 
         /// <summary>
         /// The message the <c>folder</c> shape raises. Deliberately modelled on the real
@@ -86,6 +95,13 @@ namespace OutlookAI.ComHost.Host
         internal const int MaxExitDelayMilliseconds = 30_000;
 
         private static readonly string? Spec = Environment.GetEnvironmentVariable(Variable);
+
+        /// <summary>The specifications in <see cref="Spec"/>, each split at its colons; one with no target is dropped.</summary>
+        private static readonly string[][] Specs = (Spec ?? string.Empty)
+            .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(one => one.Split(':', StringSplitOptions.TrimEntries))
+            .Where(parts => parts.Length >= 2)
+            .ToArray();
 
         private static readonly string? ExitDelaySpec = Environment.GetEnvironmentVariable(ExitDelayVariable);
 
@@ -134,23 +150,13 @@ namespace OutlookAI.ComHost.Host
         /// <summary>Applies any configured fault for <paramref name="operation"/>.</summary>
         internal static void Apply(string operation)
         {
-            if (string.IsNullOrWhiteSpace(Spec))
-            {
-                return;
-            }
-
-            string[] parts = Spec!.Split(':', StringSplitOptions.TrimEntries);
-            if (parts.Length < 2)
+            string[]? parts = For(operation);
+            if (parts == null)
             {
                 return;
             }
 
             string kind = parts[0];
-            string target = parts[^1];
-            if (!Matches(target, operation))
-            {
-                return;
-            }
 
             switch (kind.ToLowerInvariant())
             {
@@ -189,35 +195,39 @@ namespace OutlookAI.ComHost.Host
         internal static bool TrySessionFault(string operation, out IOutlookSession? session)
         {
             session = null;
-            if (string.IsNullOrWhiteSpace(Spec))
-            {
-                return false;
-            }
-
-            string[] parts = Spec!.Split(':', StringSplitOptions.TrimEntries);
+            string[]? parts = For(operation);
 
             // kind:shape:target - the shape is required, so a two-part spec is not this.
-            if (parts.Length < 3 || !string.Equals(parts[0], SessionThrowKind, StringComparison.OrdinalIgnoreCase))
+            if (parts == null || parts.Length < 3)
             {
                 return false;
             }
 
-            if (!Matches(parts[^1], operation))
+            if (string.Equals(parts[0], SessionThrowKind, StringComparison.OrdinalIgnoreCase))
             {
-                return false;
+                session = FaultingSession.Create(parts[1]);
+                return true;
             }
 
-            session = FaultingSession.Create(parts[1]);
-            return true;
+            if (string.Equals(parts[0], SessionAnswerKind, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int wait))
+            {
+                session = FaultingSession.Create(parts[1], wait);
+                return true;
+            }
+
+            return false;
         }
 
-        private static bool Matches(string target, string operation)
+        /// <summary>The first specification that names <paramref name="operation"/>, or null.</summary>
+        private static string[]? For(string operation)
         {
-            return target == "*" || string.Equals(target, operation, StringComparison.OrdinalIgnoreCase);
+            return Array.Find(
+                Specs, parts => parts[^1] == "*" || string.Equals(parts[^1], operation, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
-        /// Stands in for the real Outlook session and fails every call it is given.
+        /// Stands in for the real Outlook session and fails every call it is given, or answers it after a wait.
         /// <para>
         /// A <see cref="DispatchProxy"/> for two reasons. It satisfies all 26 contract
         /// members without 26 stubs that would need updating whenever the contract grows.
@@ -230,19 +240,50 @@ namespace OutlookAI.ComHost.Host
         internal class FaultingSession : DispatchProxy
         {
             private string _shape = string.Empty;
+            private int? _waitMilliseconds;
 
-            internal static IOutlookSession Create(string shape)
+            internal static IOutlookSession Create(string shape, int? waitMilliseconds = null)
             {
                 object proxy = Create<IOutlookSession, FaultingSession>()
                     ?? throw new InvalidOperationException("DispatchProxy.Create returned null.");
                 ((FaultingSession)proxy)._shape = shape;
+                ((FaultingSession)proxy)._waitMilliseconds = waitMilliseconds;
                 return (IOutlookSession)proxy;
             }
 
             /// <inheritdoc />
             protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
             {
+                if (_waitMilliseconds is int wait)
+                {
+                    Thread.Sleep(wait);
+                    return Answer(targetMethod!.Name);
+                }
+
                 throw Build(_shape);
+            }
+
+            /// <summary>A draft that exists nowhere for the two that create one, a name for the profile, no accounts, no stores; else null.</summary>
+            private static object? Answer(string operation)
+            {
+                switch (operation)
+                {
+                    case nameof(IOutlookSession.GetProfileName):
+                        return "InjectedProfile";
+                    case nameof(IOutlookSession.GetAccounts):
+                        return Array.Empty<ComAccountInfo>();
+                    case nameof(IOutlookSession.GetStoreDetails):
+                        return Array.Empty<ComStoreDetail>();
+                    case nameof(IOutlookSession.TryCreateNewDraft):
+                    case nameof(IOutlookSession.TryCreateDerivedDraft):
+                        return new ComDraftCreateResult(
+                            new ComDraftInfo(
+                                AnsweredDraftEntryId, "InjectedStore", null, "Drafts", null, "Injected draft", null, null, null,
+                                []),
+                            accountResolved: true, signatureInjected: false, 0, 0, movedToDrafts: false, null, displayed: false);
+                    default:
+                        return null;
+                }
             }
 
             private static Exception Build(string shape)

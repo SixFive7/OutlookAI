@@ -10,8 +10,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// How OutlookAI reads RegisterAI and talks to it (Q246): the JSON reader the add-in and the server
 /// share (<see cref="JsonTree"/>), the command line it builds on .NET Framework, where there is no
 /// ArgumentList (<see cref="WindowsCommandLine"/>), and the schema-1 document reader
-/// (<see cref="RegisterAiDocument"/>) - against RegisterAI's own golden document as its repository
-/// publishes it, and against documents built the way RegisterAI writes them.
+/// (<see cref="RegisterAiDocument"/>) - against a document RegisterAI's own tests hold 1.0.1 to, and
+/// against documents built the way RegisterAI writes them.
 /// </summary>
 public sealed class RegisterAiReadingTests
 {
@@ -163,114 +163,196 @@ public sealed class RegisterAiReadingTests
 
     // ===== RegisterAiDocument =====
 
-    /// <summary>RegisterAI 0.3.0's own golden register document (tests/Golden/register.json in its repository), word for word.</summary>
-    private const string Golden = """
+    /// <summary>
+    /// The register document RegisterAI's tests hold 1.0.1 to (tests/RegisterAI.Tests/Golden/register.json), its Claude
+    /// Code result, with a version and paths of a profile where that file has marks for them.
+    /// </summary>
+    private const string Published = """
         {
           "tool": "registerai",
-          "version": "<version>",
+          "version": "1.0.1",
           "schema": 1,
           "verb": "register",
           "dryRun": false,
           "exitCode": 0,
           "error": null,
-          "server": { "name": "demo", "command": "<scratch>\\apps\\Demo\\demo-mcp.exe", "args": [ "--stdio" ], "env": [ "DEMO_HOME" ] },
+          "server": {
+            "name": "demo",
+            "command": "C:\\Apps\\Demo\\demo-mcp.exe",
+            "args": ["--stdio"],
+            "env": ["DEMO_HOME"]
+          },
           "results": [
             {
-              "client": "claude-code", "scope": "user", "project": null,
-              "clientPath": "<scratch>\\clients\\claude.exe", "config": "<scratch>\\profile\\.claude\\.claude.json",
-              "before": { "state": "absent", "command": null, "args": [], "env": [], "resolvesTo": null },
+              "harness": "claude-code",
+              "harnessName": "Claude Code",
+              "harnessPath": "C:\\Users\\<user>\\.local\\bin\\claude.exe",
+              "config": "C:\\Users\\<user>\\.claude.json",
+              "before": {
+                "state": "absent",
+                "command": null,
+                "args": [],
+                "env": [],
+                "resolvesTo": null,
+                "enabled": null,
+                "toolApproval": null,
+                "settings": null
+              },
               "action": "added",
-              "after": { "state": "ours", "command": "<scratch>\\apps\\Demo\\demo-mcp.exe", "args": [ "--stdio" ], "env": [ "DEMO_HOME" ], "resolvesTo": "<scratch>\\apps\\Demo\\demo-mcp.exe" },
-              "ran": [ { "argv": [ "<scratch>\\clients\\claude.exe", "mcp", "add", "demo", "--scope", "user", "--env", "DEMO_HOME=<redacted>", "--", "<scratch>\\apps\\Demo\\demo-mcp.exe", "--stdio" ], "exitCode": 0, "timedOut": false } ],
-              "said": "Added stdio MCP server demo with command: <scratch>\\apps\\Demo\\demo-mcp.exe --stdio to user config\nFile modified: <scratch>\\profile\\.claude\\.claude.json",
-              "advice": [ { "code": "claude-restart-session", "text": "Claude Code reads its MCP configuration when a session starts. Sessions already open do not see this change until they are restarted.", "command": null } ],
-              "manual": "claude mcp add demo --scope user --env 'DEMO_HOME=<value>' -- '<scratch>\\apps\\Demo\\demo-mcp.exe' --stdio",
-              "error": null
-            },
-            {
-              "client": "codex", "scope": "user", "project": null,
-              "clientPath": "<scratch>\\clients\\codex.exe", "config": "<scratch>\\profile\\.codex\\config.toml",
-              "before": { "state": "absent", "command": null, "args": [], "env": [], "resolvesTo": null },
-              "action": "added",
-              "after": { "state": "ours", "command": "<scratch>\\apps\\Demo\\demo-mcp.exe", "args": [ "--stdio" ], "env": [ "DEMO_HOME" ], "resolvesTo": "<scratch>\\apps\\Demo\\demo-mcp.exe" },
-              "ran": [],
-              "said": "Added global MCP server 'demo'.",
-              "advice": [ { "code": "codex-new-thread", "text": "Codex does not pick up this change in a thread that is already open. Start a new thread to use it.", "command": null } ],
-              "manual": "codex mcp add demo --env 'DEMO_HOME=<value>' -- '<scratch>\\apps\\Demo\\demo-mcp.exe' --stdio",
+              "after": {
+                "state": "ours",
+                "command": "C:\\Apps\\Demo\\demo-mcp.exe",
+                "args": ["--stdio"],
+                "env": ["DEMO_HOME"],
+                "resolvesTo": "C:\\Apps\\Demo\\demo-mcp.exe",
+                "enabled": null,
+                "toolApproval": "approve",
+                "settings": null
+              },
+              "ran": [
+                {
+                  "argv": [
+                    "C:\\Users\\<user>\\.local\\bin\\claude.exe",
+                    "mcp", "add", "demo", "--scope", "user",
+                    "--env", "DEMO_HOME=<redacted>",
+                    "--", "C:\\Apps\\Demo\\demo-mcp.exe", "--stdio"
+                  ],
+                  "exitCode": 0,
+                  "timedOut": false
+                }
+              ],
+              "said": "Added stdio MCP server demo with command: C:\\Apps\\Demo\\demo-mcp.exe --stdio to user config\nFile modified: C:\\Users\\<user>\\.claude.json",
+              "advice": [
+                {
+                  "code": "restart-session",
+                  "text": "Start a new Claude Code session to use the change."
+                }
+              ],
+              "manual": "claude mcp add demo --scope user --env 'DEMO_HOME=<value>' '--' 'C:\\Apps\\Demo\\demo-mcp.exe' --stdio",
               "error": null
             }
-          ],
-          "path": null
+          ]
         }
         """;
 
     [Fact]
-    public void RegisterAisOwnGoldenDocumentIsRead_EveryFieldOutlookAIUses()
+    public void TheDocumentRegisterAisContractShowsIsRead_EveryFieldOutlookAIUses()
     {
-        Assert.True(RegisterAiDocument.TryRead(new RegisterAiRun(0, Golden, "", false, null), out RegisterAiDocument? document, out string problem), problem);
+        Assert.True(RegisterAiDocument.TryRead(new RegisterAiRun(0, Published, "", false, null), out RegisterAiDocument? document, out RegisterAiProblem? problem), problem?.Log);
 
-        Assert.Equal("register", document!.Verb);
-        Assert.Equal(0, document.ExitCode);
-        RegisterAiResult codex = document.For("codex")!;
-        Assert.Equal(@"<scratch>\clients\codex.exe", codex.ClientPath);
-        Assert.Equal(@"<scratch>\profile\.codex\config.toml", codex.Config);
-        Assert.Equal("absent", codex.Before.State);
-        Assert.Null(codex.Before.Command);
-        Assert.Equal("added", codex.Action);
-        Assert.Equal("ours", codex.After.State);
-        Assert.Equal(@"<scratch>\apps\Demo\demo-mcp.exe", codex.After.Command);
-        Assert.Equal("Added global MCP server 'demo'.", codex.Said);
-        Assert.Equal("codex-new-thread", Assert.Single(codex.Advice).Code);
-        Assert.StartsWith("codex mcp add demo", codex.Manual, StringComparison.Ordinal);
-        Assert.Null(codex.Error);
-        Assert.Equal("claude-restart-session", Assert.Single(document.For("claude-code")!.Advice).Code);
+        Assert.Null(problem);
+        Assert.Equal(0, document!.ExitCode);
+        Assert.Equal("1.0.1", document.Version);
+        Assert.Equal(Published, document.Text);
+        RegisterAiResult claude = document.For("claude-code")!;
+        Assert.Equal("Claude Code", claude.Name);
+        Assert.Equal(@"C:\Users\<user>\.local\bin\claude.exe", claude.Path);
+        Assert.Equal(@"C:\Users\<user>\.claude.json", claude.Config);
+        Assert.Equal("absent", claude.Before.State);
+        Assert.Null(claude.Before.Command);
+        Assert.Equal("added", claude.Action);
+        Assert.Equal(("ours", "approve"), (claude.After.State, claude.After.ToolApproval));
+        Assert.Null(claude.After.Settings);
+        Assert.True(claude.After.HasMore);
+        Assert.False(claude.Before.HasMore);
+        Assert.Equal(@"C:\Apps\Demo\demo-mcp.exe", claude.After.Command);
+        Assert.StartsWith("Added stdio MCP server demo", claude.Said, StringComparison.Ordinal);
+        Assert.Equal("restart-session", Assert.Single(claude.Advice).Code);
+        Assert.StartsWith("claude mcp add demo", claude.Manual, StringComparison.Ordinal);
+        Assert.Null(claude.Error);
     }
 
     [Fact]
     public void AStatusDocumentCarriesTheEntryAtTheResultsOwnLevel_BeforeAndAfterAlike()
     {
-        string status = RegisterAiDocuments.Status(RegisterAiDocuments.Entry("absent"), RegisterAiDocuments.Entry("ours", RegisterAiDocuments.Server));
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = RegisterAiDocuments.Server;
+        tool.Codex.StartupTimeout = 60.5;
 
-        Assert.True(RegisterAiDocument.TryRead(RegisterAiDocuments.Ran(status), out RegisterAiDocument? document, out string problem), problem);
-        RegisterAiResult codex = document!.For("codex")!;
+        RegisterAiDocument document = McpClientRegistrar.ReadStatus(RegisterAiDocuments.InstallDir, tool).Document!;
+
+        RegisterAiResult codex = document.For("codex")!;
         Assert.Equal("ours", codex.Before.State);
         Assert.Same(codex.Before, codex.After);
         Assert.Null(codex.Action);
         Assert.Equal(RegisterAiDocuments.Server, codex.Before.Command);
+        // An app takes a fraction of a second too, and a hand-written one is read as it is.
+        Assert.Equal((60.5, null), (codex.Before.Settings!.StartupTimeout!.Value, codex.Before.Settings.ToolTimeout));
         Assert.Equal("absent", document.For("claude-code")!.Before.State);
+    }
+
+    /// <summary>What a later RegisterAI adds is taken as it stands, and an app without a name is called by its id.</summary>
+    [Fact]
+    public void AWordNobodyHereKnowsIsRead_AndAnAppWithoutANameHasItsId()
+    {
+        RegisterAiDocument document = RegisterAiDocuments.Read(RegisterAiDocuments.Document("register", 9, new object[]
+        {
+            new { harness = "lumen-9", action = "postponed", after = new { state = "half-there", mood = "good" }, advice = new object[] { new { code = "new-code", text = "Wait." }, "not even an object" } },
+        }));
+
+        RegisterAiResult result = Assert.Single(document.Results);
+        Assert.Equal(("lumen-9", "postponed", "half-there"), (result.Name, result.Action, result.After.State));
+        Assert.Equal(new[] { "Wait.", "" }, result.Advice.Select(a => a.Text));
     }
 
     [Fact]
     public void ARunThatGaveNoDocumentIsAnAnswerSayingWhy_NeverAnException()
     {
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "", "", false, "'X' is not there"), out _, out string notThere));
-        Assert.Equal("it could not be started: 'X' is not there", notThere);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "", "", false, "'X' is not there"), out _, out RegisterAiProblem? notThere));
+        Assert.Equal("it could not be started: 'X' is not there", notThere!.Text);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "{\"tool\":", "", true, null), out _, out string late));
-        Assert.Contains("did not answer in time", late, StringComparison.Ordinal);
-        Assert.Contains("left to finish on its own", late, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(null, "{\"tool\":", "", true, null), out _, out RegisterAiProblem? late));
+        Assert.Contains("did not answer in time", late!.Text, StringComparison.Ordinal);
+        Assert.Contains("left to finish on its own", late.Text, StringComparison.Ordinal);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(1, "not json", "boom", false, null), out _, out string garbage));
-        Assert.Contains("exited 1 and printed no document", garbage, StringComparison.Ordinal);
-        Assert.Contains("not json | boom", garbage, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(1, "not json", "boom", false, null), out _, out RegisterAiProblem? garbage));
+        Assert.Contains("exited 1, and it printed no document", garbage!.Text, StringComparison.Ordinal);
+        Assert.Contains("not json | boom", garbage.Text, StringComparison.Ordinal);
+        Assert.All(new[] { notThere, late, garbage }, problem => Assert.Equal(problem.Text, problem.Log));
     }
 
     [Fact]
     public void ADocumentOfAnotherToolOrAnotherSchemaIsRefused()
     {
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"other\",\"schema\":1,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out string other));
-        Assert.Contains("not a RegisterAI document", other, StringComparison.Ordinal);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"other\",\"schema\":1,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out RegisterAiProblem? other));
+        Assert.Contains("not a RegisterAI document", other!.Text, StringComparison.Ordinal);
 
-        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out string schema));
-        Assert.Equal("it writes schema 2, and this OutlookAI reads schema 1", schema);
+        Assert.False(RegisterAiDocument.TryRead(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"exitCode\":0,\"results\":[]}", "", false, null), out _, out RegisterAiProblem? schema));
+        Assert.Equal("it exited 0, and it writes schema 2, and this OutlookAI reads schema 1", schema!.Text);
     }
 
     [Fact]
-    public void AUsageErrorIsNoAnswer_BecauseOutlookAIGaveRegisterAIACommandLineItDidNotUnderstand()
+    public void ARunThatStoppedOrWasNotUnderstoodIsNoAnswer()
     {
-        string usage = RegisterAiDocuments.Document("register", 2, Array.Empty<object>(), "--client: 'codx' is not a client.");
+        static RegisterAiProblem Read(string text) => RegisterAiDocument.TryRead(RegisterAiDocuments.Ran(text), out _, out RegisterAiProblem? problem) ? new RegisterAiProblem("") : problem!;
+        static string Problem(string text) => Read(text).Text;
 
-        Assert.False(RegisterAiDocument.TryRead(RegisterAiDocuments.Ran(usage), out _, out string problem));
-        Assert.Equal("it did not understand the command line OutlookAI gave it: --client: 'codx' is not a client.", problem);
+        // Its words are options, so they are for the log; a person reads what to do.
+        RegisterAiProblem usage = Read(RegisterAiDocuments.Document("register", 2, Array.Empty<object>(), "--client is not an option of register."));
+        Assert.Equal("it exited 2, and it did not understand the command line OutlookAI gave it: --client is not an option of register.", usage.Log);
+        Assert.StartsWith("it did not understand what this OutlookAI asked, so the two do not belong together. ", usage.Text, StringComparison.Ordinal);
+        Assert.Equal("it exited 1, and it stopped: Windows gave no profile folder.",
+            Problem(RegisterAiDocuments.Document("register", 1, Array.Empty<object>(), "Windows gave no profile folder.")));
+        Assert.Contains("about no app at all", Problem(RegisterAiDocuments.Document("status", 0, Array.Empty<object>())), StringComparison.Ordinal);
+        Assert.Contains("it is version 0.4.0, and this OutlookAI needs 1.0.0 or later",
+            Problem(RegisterAiDocuments.Document("status", 0, new object[] { new { client = "codex", state = "ours" } }, version: "0.4.0")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatDescribePrintsGivesTheIdsOfTheAppsThisRegisterAiKnows()
+    {
+        Assert.True(RegisterAiDocument.TryReadHarnesses(RegisterAiDocuments.Described(new[] { ("claude-code", "Claude Code"), ("lumen-9", "Lumen Nine") }), out IReadOnlyList<string>? known, out _));
+        Assert.Equal(new[] { "claude-code", "lumen-9" }, known);
+
+        static string Problem(RegisterAiRun run) => RegisterAiDocument.TryReadHarnesses(run, out _, out RegisterAiProblem? problem) ? "" : problem!.Log;
+        RegisterAiRun older = RegisterAiDocuments.Described(Array.Empty<(string, string)>());
+        Assert.Contains("does not say which apps it knows: {", Problem(older), StringComparison.Ordinal);
+        // An older RegisterAI answers describe with a contract that has no such list: that text is for the log.
+        Assert.False(RegisterAiDocument.TryReadHarnesses(older, out _, out RegisterAiProblem? shown));
+        Assert.StartsWith("it did not understand what this OutlookAI asked, so the two do not belong together. ", shown!.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("{", shown.Text, StringComparison.Ordinal);
+        Assert.Contains("'describe' is not a command.", Problem(RegisterAiDocuments.Ran(RegisterAiDocuments.Document("", 2, Array.Empty<object>(), "'describe' is not a command."))), StringComparison.Ordinal);
+        Assert.Contains("did not answer in time", Problem(new RegisterAiRun(null, "", "", true, null)), StringComparison.Ordinal);
+        Assert.Contains("writes schema 2", Problem(new RegisterAiRun(0, "{\"tool\":\"registerai\",\"schema\":2,\"harnesses\":[{\"id\":\"codex\"}]}", "", false, null)), StringComparison.Ordinal);
     }
 }

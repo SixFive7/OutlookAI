@@ -310,4 +310,18 @@ public sealed class ComHostPolicyTests
         Assert.True(ComHostPolicy.StartBackoffMilliseconds > 0);
         Assert.True(ComHostPolicy.StartFailureBackoffThreshold > 0);
     }
+
+    // ---------------------------------------------------------------- PatienceAfterQueue
+
+    [Theory]
+    [InlineData(true, 5_000, 0, 5_000)]        // no wait for the turn: the whole budget
+    [InlineData(true, 500, 0, 500)]            // also a budget under the dispatch floor
+    [InlineData(true, 5_000, 2_000, 3_000)]    // the wait counts
+    [InlineData(true, 5_000, 2_400, 3_000)]    // in whole seconds, rounded up, as every budget here
+    [InlineData(true, 5_000, 4_500, 0)]        // under a second left: not sent at all
+    [InlineData(false, 5_000, 4_500, 5_000)]   // one that changes something is waited for once it is sent
+    public void Patience_CountsTheWaitForTheTurn_OnlyForARead(bool readsOnly, long deadline, long queued, long expected)
+    {
+        Assert.Equal(expected, ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, queued));
+    }
 }

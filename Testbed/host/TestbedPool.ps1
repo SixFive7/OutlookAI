@@ -48,6 +48,8 @@
         that VM (Get-TestbedQueueTurn): one run at a time tries each VM, first come first served,
         and every other run waits on the queue's files only. A run of a checkout from before the
         queue takes no ticket and takes a free VM as it always did;
+      - lets a run that queued before it, whatever machine that one wants, have its share of the test
+        VMs' processor budget first (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
       - asks whether a VM is free of FILES only - a build VM's lock, a lease, the queue - and the
         host's memory of GlobalMemoryStatusEx; what Hyper-V must tell it - whether its VMs exist,
         their ids, their startup memory - it asks once, before it starts waiting;
@@ -362,6 +364,14 @@ function Read-TestbedLiveRecords {
     return $live
 }
 
+# The runs that queued before $Ticket's and still live, in their order: Name, Run and the Candidates each
+# can use. None for no ticket.
+function Get-TestbedQueueBefore {
+    param([object] $Ticket)
+    if ($null -eq $Ticket) { return @() }
+    return @(Read-TestbedLiveRecords -Paths @(Get-TestbedStateFiles (Get-TestbedQueueDirectory)) -Until $Ticket.Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Run = [string]$_.Record.run; Candidates = @($_.Record.candidates) } })
+}
+
 # This run's turn in the queue: the tickets ahead of its own are read, those of runs that have ended -
 # stopped while they waited - deleted, and Select-TestbedQueueTurn says which of $Candidates it may
 # not try yet. A ticket of its own that has gone is written again under its name, so the run keeps
@@ -372,9 +382,8 @@ function Read-TestbedLiveRecords {
 # only.
 function Get-TestbedQueueTurn {
     param([object] $Ticket, [string] $Run, [string[]] $Candidates)
-    $dir = Get-TestbedQueueDirectory
     try { if (-not [System.IO.File]::Exists($Ticket.Path)) { [System.IO.File]::WriteAllText($Ticket.Path, $Ticket.Json, (New-Object System.Text.UTF8Encoding($false))) } } catch { }
-    $live = @(Read-TestbedLiveRecords -Paths @(Get-TestbedStateFiles $dir) -Until $Ticket.Name | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Run = [string]$_.Record.run; Candidates = @($_.Record.candidates) } })
+    $live = @(Get-TestbedQueueBefore $Ticket)
     $live += [pscustomobject]@{ Name = $Ticket.Name; Run = $Run; Candidates = @($Candidates) }
     return (Select-TestbedQueueTurn -Tickets $live -Mine $Ticket.Name -Candidates $Candidates)
 }

@@ -37,7 +37,7 @@ internal sealed class DirectGateway : IComGateway
 
     public bool? QuitSinkActive => null;
 
-    public bool ProbeConnected() => _connected && !Down;
+    public bool? ProbeConnected() => _connected && !Down;
 
     public T Run<T>(Func<IOutlookSession, T> operation) => Invoke(operation);
 
