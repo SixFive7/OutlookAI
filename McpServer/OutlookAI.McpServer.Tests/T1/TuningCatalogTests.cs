@@ -83,7 +83,7 @@ public sealed class TuningCatalogTests
     }
 
     [Theory]
-    [InlineData(@"Outlook\Search", "DisableServerAssistedSearch", "search.DisableServerAssistedSearch")]
+    [InlineData(@"Outlook\Search", AddInServerContract.DisableServerAssistedSearchValueName, "search.DisableServerAssistedSearch")]
     [InlineData(@"Outlook\Search", "DefaultSearchScope", "search.DefaultSearchScope")]
     [InlineData(@"Outlook\Cached Mode", "DownloadSharedFolders", "caching.user.DownloadSharedFolders")]
     [InlineData(@"Outlook\PST", "MaxLargeFileSize", "ost.MaxLargeFileSize")]

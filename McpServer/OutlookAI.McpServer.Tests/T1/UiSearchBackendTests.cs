@@ -40,7 +40,7 @@ public sealed class UiSearchBackendTests
         {
             if (value.HasValue)
             {
-                store.Set(key, "DisableServerAssistedSearch", value.Value);
+                store.Set(key, HealthReporting.DisableServerAssistedSearchValueName, value.Value);
             }
         }
 
