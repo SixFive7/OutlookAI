@@ -54,7 +54,9 @@ public sealed class LivePlainTextDraftTests
     [Trait("Requires", "LocalSignatures")]
     public void ADerivedDraft_KeepsTheQuotedMail_WhateverIsWrittenInIt(int format, string folder)
     {
-        using TestSignature signature = TestSignature.Create(Marker, withPicture: false);
+        // One with a picture, as a person's often is, and one without: plain text keeps nothing of the picture, and rich text
+        // may have words of Outlook's in its place.
+        using TestSignature signature = TestSignature.Create(Marker);
         using TestSignature other = TestSignature.Create(Marker, "B", withPicture: false);
         string subject = _fixture.TaggedSubject("format" + format.ToString(CultureInfo.InvariantCulture));
         List<string> drafts = new();

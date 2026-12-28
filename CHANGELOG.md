@@ -3280,8 +3280,8 @@ published under the MIT License and stay under it.
   The draft held the new text and the signature and nothing after them, 4 of 4 measured on
   2026-12-26. Outlook marks where a signature and a quoted mail begin, and OutlookAI writes above
   those marks; but it puts none in a reply to a plain-text mail, and a plain-text draft cannot store
-  any, so the new text took the place of everything. A change to such a draft
-  took its signature with it as well, and then added it anew. OutlookAI now finds both by what they
+  any, so the new text took the place of everything. A change to such a draft took its signature as
+  well: 3 of 3 left Outlook with the new text alone on 2026-12-28. OutlookAI now finds both by what they
   say, the signature by the words of the signatures you have and the quoted mail by the line and the
   headers Outlook puts above it, and marks them in the open draft before it writes. The AI pane finds
   the quoted mail of such a draft in the same way. And where the mark of a signature came along with

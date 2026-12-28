@@ -167,6 +167,25 @@ public sealed class UnmarkedQuoteTests
         Assert.Null(UnmarkedSignature.Find("J. Voorbeeld", 12, Array.Empty<string>()));
     }
 
+    /// <summary>
+    /// A signature with a picture, and a draft with it as its mail left Outlook on 2026-12-28 (mail 47 of run
+    /// 20261228-083605-indexed-50bc5e0d3bf8): in plain text empty lines are all that is left of the picture. An update that
+    /// did not know it for a signature replaced it, 3 of 3.
+    /// </summary>
+    [Fact]
+    public void ASignatureWithAPicture_IsKnownInPlainText_WhereThePictureIsGone()
+    {
+        string known = DraftCharacters.OfHtml(
+            "<html><body><p>Met vriendelijke groet,</p><p>J. Voorbeeld</p>"
+            + "<p><img width=\"1\" height=\"1\" src=\"J_files/logo.png\" alt=\"logo\"></p></body></html>");
+        PlainDocument document = new("Line one.\rLine two.\r\rMet vriendelijke groet,\rJ. Voorbeeld\r\r\r");
+
+        Assert.True(UnmarkedSignature.Mark(document, new[] { known }));
+        Assert.True(ComposeDocument.WriteDraftText(document, "The second.", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true).Inserted);
+
+        Assert.StartsWith("The second.\r\rMet vriendelijke groet,\rJ. Voorbeeld\r", document.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ASavedReplyWithASignature_KeepsItAndTheQuote_WhenItsTextIsReplaced()
     {
