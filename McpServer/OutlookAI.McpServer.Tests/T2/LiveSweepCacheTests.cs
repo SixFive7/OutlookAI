@@ -53,6 +53,10 @@ public sealed class LiveSweepCacheTests
             SnippetChars = 0,
         };
 
+        // What an earlier test changed is in the index before the pairs begin: a search asked again on a refusal
+        // could be served from the cache of its own first ask.
+        _ = service.SearchWhenReady(MakeRequest());
+
         bool proven = false;
         for (int attempt = 0; attempt < 3 && !proven; attempt++)
         {
@@ -63,7 +67,7 @@ public sealed class LiveSweepCacheTests
             first.Stop();
 
             Assert.NotNull(one.Sweep);
-            Assert.True(one.Sweep!.Performed, "first sweep must run live (error: " + (one.Sweep.Error ?? "-") + ")");
+            Assert.True(one.Sweep!.Performed, "first sweep must run live");
             Assert.Null(one.Sweep.Cached);
 
             Stopwatch second = Stopwatch.StartNew();

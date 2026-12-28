@@ -1,0 +1,143 @@
+using System.Text.Json;
+using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
+using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tests.T3;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T2;
+
+/// <summary>
+/// How a live test asks search and thread (question 260). Windows Search takes a mail into the index some time after
+/// Outlook filed, moved or deleted it, and until then a search that could miss it is refused with the number of seconds
+/// after which it is worth asking again. A live run changes mail all the time, so a test asks again as the refusal says, a
+/// few times, and fails with the words of the last refusal. A refusal without a number is final: waiting does not end it.
+/// </summary>
+internal static class LiveSearches
+{
+    /// <summary>
+    /// How often one question is asked. Refused for mail that has just changed, a search comes back every 20 seconds or
+    /// sooner, and after 40 seconds in which Windows Search had nothing to do the refusal is final.
+    /// </summary>
+    internal const int MostAsks = 6;
+
+    /// <summary>Longest wait between two asks: five minutes, which a refusal may name for an index that is being built, are not spent on one test.</summary>
+    internal const int LongestWaitSeconds = 60;
+
+    /// <summary>What a refusal calls it: Windows Search says that Outlook is outside what it indexes, or only that it holds nothing of the mailbox.</summary>
+    private static readonly string[] ReasonsWithoutAnIndex = { "notInTheIndex", "leftOutOfWindowsSearch" };
+
+    /// <summary><see cref="MailService.Search"/>, asked again while the index takes in what has just changed.</summary>
+    internal static SearchOutcome SearchWhenReady(this MailService service, SearchRequest request)
+    {
+        return WhenReady(() => service.Search(request), Thread.Sleep);
+    }
+
+    /// <summary>What <paramref name="ask"/> answers, asked again while it is refused with a time to ask again.</summary>
+    internal static T WhenReady<T>(Func<T> ask, Action<TimeSpan> wait)
+    {
+        for (int asked = 1; ; asked++)
+        {
+            try
+            {
+                return ask();
+            }
+            catch (SearchRefusedException refused)
+            {
+                wait(WaitOrFail(asked, refused.Refusal.AskAgainInSeconds, refused.Message, refused.Refusal.Mails?.Select(m => m.Subject)));
+            }
+        }
+    }
+
+    /// <summary>The same for a tool of the real server. Any answer but a refusal of this kind comes back as it is, an error too.</summary>
+    internal static async Task<JsonElement> CallWhenReadyAsync(this McpStdioClient client, string tool, object arguments)
+    {
+        for (int asked = 1; ; asked++)
+        {
+            JsonElement answer = await client.CallToolAsync(tool, arguments);
+            if (!answer.TryGetProperty("refused", out JsonElement refused))
+            {
+                return answer;
+            }
+
+            int? again = refused.TryGetProperty("askAgainInSeconds", out JsonElement seconds) ? seconds.GetInt32() : null;
+            IEnumerable<string?>? subjects = refused.TryGetProperty("mails", out JsonElement mails)
+                ? mails.EnumerateArray().Select(m => m.TryGetProperty("subject", out JsonElement subject) ? subject.GetString() : null)
+                : null;
+            await Task.Delay(WaitOrFail(asked, again, answer.GetProperty("error").GetProperty("message").GetString()!, subjects));
+        }
+    }
+
+    /// <summary>
+    /// The id by which the server's tools take <paramref name="arrived"/>, a mail of this run that has come into the hub's
+    /// Inbox: the hit a search over stdio gives, at once and without polling, because a search that could miss it is refused.
+    /// On the guest without an index the search is refused, which is asserted, and the id is the one Outlook gives.
+    /// </summary>
+    internal static async Task<string> IdOfArrivedMailAsync(this McpStdioClient client, LiveTestSettings settings, string marker, ComMailBrief arrived)
+    {
+        string hub = settings.TestHubStoreDisplayName;
+        var question = new { query = marker, store_id = WireIds.StoreId(hub), include_attachment_hits = false, top = 25 };
+        if (!IndexHoldsTheHub(settings))
+        {
+            JsonElement refused = (await client.CallToolAsync("search", question)).GetProperty("refused");
+            Assert.Contains(refused.GetProperty("reason").GetString(), ReasonsWithoutAnIndex);
+            Assert.Equal(hub, refused.GetProperty("store").GetString(), ignoreCase: true);
+            return arrived.EntryId;
+        }
+
+        List<JsonElement> hits = (await client.CallWhenReadyAsync("search", question)).GetProperty("hits").EnumerateArray().ToList();
+        JsonElement hit = hits.FirstOrDefault(h => h.TryGetProperty("subject", out JsonElement subject) && subject.GetString() == arrived.Subject && IsInTheInbox(h));
+        Assert.True(hit.ValueKind == JsonValueKind.Object, $"the mail is in the hub's Inbox, and the search that was answered lacks it: {hits.Count} hit(s)");
+        return hit.GetProperty("id").GetString()!;
+    }
+
+    /// <summary>
+    /// Whether a hit is the copy that arrived. A mail one sends oneself is a draft first, then in the Outbox, then in Sent
+    /// Items, and the index can hold any of those; only the one in the Inbox stays where it is.
+    /// </summary>
+    private static bool IsInTheInbox(JsonElement hit)
+    {
+        if (hit.TryGetProperty("folderKind", out JsonElement kind))
+        {
+            return kind.GetString() == "inbox";
+        }
+
+        string? leaf = hit.TryGetProperty("folder", out JsonElement folder) ? folder.GetString()?.Split('/')[^1] : null;
+        return string.Equals(leaf, "Inbox", StringComparison.OrdinalIgnoreCase) || string.Equals(leaf, "Postvak IN", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether this machine's index holds the test hub, by the live-test settings.</summary>
+    internal static bool IndexHoldsTheHub(LiveTestSettings settings)
+    {
+        return settings.IndexedStores.Contains(settings.TestHubStoreDisplayName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// That <paramref name="ask"/> is refused because the index holds nothing of <paramref name="store"/>: what every search
+    /// over a mailbox with mail gives on the guest without an index.
+    /// </summary>
+    internal static SearchRefusal AssertRefusedWithoutAnIndex(Func<object> ask, string store)
+    {
+        SearchRefusedException refused = Assert.Throws<SearchRefusedException>(() => _ = ask());
+        Assert.Contains(refused.Refusal.Reason, ReasonsWithoutAnIndex);
+        Assert.Equal(store, refused.Refusal.Store, ignoreCase: true);
+        Assert.StartsWith(SearchRefusalTexts.Opening, refused.Message, StringComparison.Ordinal);
+        return refused.Refusal;
+    }
+
+    private static TimeSpan WaitOrFail(int asked, int? againInSeconds, string refusal, IEnumerable<string?>? subjects)
+    {
+        if (againInSeconds == null || asked >= MostAsks)
+        {
+            // A refusal names mails, and no test may print the subject of a mail that is not its own.
+            foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
+            {
+                refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
+            }
+
+            Assert.Fail($"asked {asked} time(s) and refused, the last time with: {refusal}");
+        }
+
+        return TimeSpan.FromSeconds(Math.Min(againInSeconds.Value, LongestWaitSeconds));
+    }
+}
