@@ -670,8 +670,9 @@ namespace OutlookAI.Core.IndexSearch
 
             /// <summary>
             /// Whether what stands at <paramref name="at"/> is the rest of a word with an apostrophe between two letters. No word begins
-            /// there in the index: <c>Brien</c> finds no mail with <c>O'Brien</c>, straight or curly, in any of seven languages
-            /// (question 260, Q8), nor does Outlook's box. Measured in mails that name no language.
+            /// there in the index: <c>O</c> and <c>Brien</c> asked by themselves found no mail with <c>O'Brien</c>, straight or curly, in
+            /// any of seven languages (question 260, Q8). Measured in mails that name no language; whether Windows cuts there in French
+            /// or German text is not.
             /// </summary>
             private static bool FollowsAnApostrophe(string field, int at) => SearchWords.IsBetweenLetters(field, at - 1, SearchWords.Apostrophes);
 
