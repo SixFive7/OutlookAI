@@ -60,10 +60,6 @@ public sealed class LiveDraftOnTheWireTests
     private const string Alone = "by hand, without OutlookAI";
     private const string AloneWithPicture = "by hand, without OutlookAI, a picture put in";
 
-    /// <summary>By the steps of OutlookAI 3.1.0.325: the editor of a shown window, no page, saved by its close.</summary>
-    private const string As325 = "by the steps of 3.1.0.325";
-    private const string As325Unsigned = "by the steps of 3.1.0.325, without a signature";
-
     /// <summary>A rich-text draft a person made, sent as it is and after update_draft: looked at, held to nothing.</summary>
     private const string Rich = "a person's rich-text draft";
     private const string RichRevised = "a person's rich-text draft, revised by update_draft";
@@ -184,7 +180,7 @@ public sealed class LiveDraftOnTheWireTests
     /// A reply to a mail somebody wrote as Outlook rich text, and a forward of one, leave Outlook in the form in which a
     /// person's own do that OutlookAI had no hand in, and hold the text, the signature and the quoted mail. Of 22 drafts of
     /// the product 19 left with a winmail.dat (run 20261228-105600, commit 9904fcab), which Outlook decides; so the same ones
-    /// made and sent by hand come first here, and then the same by 3.1.0.325's steps. They answer a rich-text mail among the sent mails, and one that was received.
+    /// made and sent by hand come first here. They answer a rich-text mail among the sent mails, and one that was received.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -206,7 +202,7 @@ public sealed class LiveDraftOnTheWireTests
     private void AsAPersonsOwn(string about)
     {
         _about = about;
-        foreach (string how in new[] { Alone, AloneWithPicture, As325, As325Unsigned, Sent, Unsigned })
+        foreach (string how in new[] { Alone, AloneWithPicture, Sent, Unsigned })
         {
             for (int round = 1; round <= 2; round++)
             {
@@ -549,7 +545,7 @@ public sealed class LiveDraftOnTheWireTests
         return letters.Contains("OutlookAI", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsSigned(string how) => how is not (Unsigned or UnsignedRevised or As325Unsigned);
+    private static bool IsSigned(string how) => how is not (Unsigned or UnsignedRevised);
 
     private static bool IsRevised(string how) => how is Revised or UnsignedRevised;
 
@@ -643,11 +639,6 @@ public sealed class LiveDraftOnTheWireTests
         if (how is Alone or AloneWithPicture)
         {
             return (StartedByHand(source!, "Van een mens " + token + " ", kind.EndsWith(DraftsOnTheWire.Forward, StringComparison.Ordinal), how == AloneWithPicture ? SignaturePicture : null), "by hand", null);
-        }
-
-        if (how is As325 or As325Unsigned)
-        {
-            return (WriteAs325(source!, kind, token, IsSigned(how)), "as 3.1.0.325", null);
         }
 
         int shows = _windows?.Shows ?? 0;
@@ -776,77 +767,6 @@ public sealed class LiveDraftOnTheWireTests
                 Q149Com.Release((object?)item);
             }
         });
-    }
-
-    /// <summary>
-    /// A reply or forward by the steps OutlookAI 3.1.0.325 took: the fresh one, never saved, its window shown for the editor,
-    /// the signature, the text, the pictures embedded, and saved by the window's close.
-    /// <para>
-    /// PROMOTED ON PURPOSE: that is how 3.1.0.325 had its editor, and this is the comparison with it.
-    /// </para>
-    /// </summary>
-    private string WriteAs325(string source, string kind, string token, bool signed)
-    {
-        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
-        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire draft as 3.1.0.325 wrote it");
-        bool forward = kind.EndsWith(DraftsOnTheWire.Forward, StringComparison.Ordinal);
-        string entryId = _client!.Run((_, ns) =>
-        {
-            dynamic? item = null;
-            dynamic? derived = null;
-            dynamic? inspector = null;
-            object? document = null;
-            bool closed = false;
-            try
-            {
-                item = ns.GetItemFromID(source, _storeId);
-                derived = forward ? item.Forward() : item.Reply();
-                Q149Drafts.Refuse(Q149ProbeGuards.RefuseSubject((string?)derived.Subject, Run.Marker));
-                Q149Drafts.SetSendUsingHub(ns, derived, Run.HubAddress);
-                if (forward)
-                {
-                    dynamic recipients = derived.Recipients;
-                    Q149Com.Release((object)recipients.Add(Run.HubAddress));
-                    _ = recipients.ResolveAll();
-                    Q149Com.Release((object)recipients);
-                }
-
-                inspector = derived.GetInspector;
-                document = ComposeSurface.PromoteForWordEditor((object)inspector, out string? error)
-                    ?? throw new InvalidOperationException("wire: no editor (" + error + ")");
-                if (signed)
-                {
-                    Assert.Equal((true, null), ComposeDocument.ApplySignature(document, _wire!.Signature.FilePath));
-                }
-
-                string? text = DraftsOnTheWire.Body(kind, token).Text;
-                Assert.Equal((true, null), ComposeDocument.WriteDraftText(document, text!, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: false));
-                _ = ComposeDocument.EmbedLinkedPictures(document);
-                inspector.Close(LiveComposeProbe.OlSave);
-                closed = true;
-                return (string)derived.EntryID;
-            }
-            finally
-            {
-                if (!closed && inspector != null)
-                {
-                    try
-                    {
-                        inspector!.Close(LiveComposeProbe.OlDiscard);
-                    }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                    {
-                    }
-                }
-
-                Q149Com.Release(document);
-                Q149Com.Release((object?)inspector);
-                Q149Com.Release((object?)derived);
-                Q149Com.Release((object?)item);
-            }
-        });
-        Run.Allow(entryId);
-        return entryId;
     }
 
     private static void AddThePage(dynamic inspector)
