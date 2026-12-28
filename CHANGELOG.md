@@ -112,7 +112,7 @@ published under the MIT License and stay under it.
   table above the signature, the first press now only changes the button to "Replace the draft?
   Press again" for 5 seconds. An empty draft starts at once, as before.
 
-- 🔒 **The AI apps run every OutlookAI tool without asking, sending mail included.**
+- 🔒 **AI apps run OutlookAI's tools without a prompt, `send` too; the AI is told to ask before it sends.**
   The maintainer's answers of 2026-12-21 to BrowserAI's questions 231 and 232, in his words: "again,
   for every tool from every mcp on every harness for every llm registerd by RegisterAI." OutlookAI's
   own instructions still tell the AI to show a mail and ask before it sends it. One box on the AI
@@ -127,54 +127,55 @@ published under the MIT License and stay under it.
   before `send`, and a `disabled_tools` list. `outlook_health` reports the switch and each app's
   word.
 
-- ✨ **OutlookAI keeps itself registered in every AI app on the PC, as OutlookAI Settings say.**
+- ✨ **OutlookAI registers itself in Claude Code, Codex and DeepSeek Harness, with a switch for each.**
   Decided by the maintainer on 2026-12-15 (Q246), in his words: "do it the same as browserai"; the
   same evening (Q250, Q252): "I want registration (if enabled in the browserai settings and by
   default it is) to make sure the registration is re-done if need be on every install, update and
   launch so that it follows the settings as set in browserai. Communicate to outlookai that I want
   it to function there the same way."; and on 2026-12-26: "I'd rather have outlookai and browserai
-  not specify any speccific harness and just call registerai. Registerai then registers everything it
-  supports and reports it if there is any issue." So setup at every install and update, the add-in at
-  every Outlook start, off Outlook's own thread, and Settings when a switch changes make one call to
-  RegisterAI, the maintainer's own registrar, which ships with OutlookAI, and that call names no app.
-  RegisterAI 1.0.1 knows Claude Code, Codex, which the ChatGPT app runs, and DeepSeek Harness; an app
-  a later one learns gets OutlookAI without a change here. It writes only where an app's entry
-  differs, so a machine already as the settings say is not written to. It uses the app's own command,
-  `claude mcp add` or `codex mcp add`, writes the one line itself in DeepSeek Harness'
+  not specify any speccific harness and just call registerai. Registerai then registers everything
+  it supports and reports it if there is any issue." So setup at every install and update, the
+  add-in at every Outlook start, off Outlook's own thread, and Settings when a switch changes make
+  one call to RegisterAI, the maintainer's own registrar, which ships with OutlookAI, and that call
+  names no app. RegisterAI 1.0.1 knows Claude Code, Codex, which the ChatGPT app runs, and DeepSeek
+  Harness; an app a later one learns gets OutlookAI without a change here. It writes only where an
+  app's entry differs, so a machine already as the settings say is not written to. It uses the app's
+  own command, `claude mcp add` or `codex mcp add`, writes the one line itself in DeepSeek Harness'
   `cordis.patch.yml`, which has no command for it, and reads every change back. An `outlookai` entry
   OutlookAI did not write is never touched, whatever the settings say. The `${LOCALAPPDATA}/...`
-  entry earlier versions wrote in Claude Code is replaced once by the server's full path.
-  The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in Claude
-  Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI adds
-  has one by itself. Every switch is on by default, and only what is off is kept. Where Windows does
-  not let OutlookAI read them, it changes nothing in any app and says so; where Windows does not let
-  it store one, the box goes back and the tab says that nothing was changed. A switch turned off
-  removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that app
-  out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice of
-  2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and again
-  at every start while a removal failed or left the app's approval behind. A "no" to the question
-  earlier versions asked about Claude Code still keeps it off, until its switch is turned on.
-  The uninstaller removes OutlookAI's entries from every app,
-  except from one that does not answer, whose entry stays. An app that is not installed is left
-  alone, and gets its entry at the first Outlook start after it is installed. Registering needs the
-  server and its .NET runtime; removing needs neither.
+  entry earlier versions wrote in Claude Code is replaced once by one with the server's full path;
+  what a person had added to that old entry, an argument, a variable or a time limit, is not carried
+  over. The AI apps tab has a switch for each app RegisterAI reports, "Keep OutlookAI registered in
+  Claude Code" for one, in RegisterAI's order and by the name it gives, so an app a later RegisterAI
+  adds has one by itself. Every switch is on by default, and only what is off is kept. Where Windows
+  does not let OutlookAI read them, it changes nothing in any app and says so; where Windows does
+  not let it store one, the box goes back and the tab says that nothing was changed. A switch turned
+  off removes OutlookAI's entry, and it stays out at every update and start. RegisterAI leaves that
+  app out of the call, `--except-harness`, and removes nothing by itself, by the maintainer's choice
+  of 2026-12-27; so OutlookAI takes its own entry out, once at the click whatever is there, and
+  again at every start while a removal failed or left the app's approval behind. A "no" to the
+  question earlier versions asked about Claude Code still keeps it off, until its switch is turned
+  on. The uninstaller removes OutlookAI's entries from every app, except from one that does not
+  answer, whose entry stays. An app that is not installed is left alone, and gets its entry at the
+  first Outlook start after it is installed. Registering needs the server and its .NET runtime;
+  removing needs neither.
   Under each switch stands one line: what the app holds, or what the last check met while that is
   still so, with RegisterAI's own error and advice. The tab also has the time of the last check, and
   Check again, which keeps the keyboard focus while a check runs: the next control is the box that
-  lets every app run every tool. An argument a person added to the entry stays, and the line says so. The PowerShell
-  line to make a failed change by hand stands there only where the app has no entry, because over an
-  old one it would lose what a person set in it. A call RegisterAI does not understand is told in
-  plain words, and in RegisterAI's own, which name options, in setup's log and `outlook_health`.
-  Setup's log has a line per app too.
+  lets every app run every tool. An argument a person adds to the entry OutlookAI writes now stays,
+  and the line says so. The PowerShell line to make a failed change by hand stands there only where
+  the app has no entry, because over an old one it would lose what a person set in it. A call
+  RegisterAI does not understand is told in plain words, and in RegisterAI's own, which name
+  options, in setup's log and `outlook_health`. Setup's log has a line per app too.
   `outlook_health` reports them in `registration.registerAi`, and never runs RegisterAI itself: it
   shows the last reading every process of the user shares when that is at most 10 minutes old, and
   otherwise starts one in the background for the next call. An app that has the entry as asked but
   not its approval or a time limit, RegisterAI's exit code 6, reads `settings_not_set`. OutlookAI
   passes no time limit, "all harnesses no specific timeouts" in the maintainer's words of the same
   day, so each app's own applies. Builds from this repository, never a release, wrote 60 and 700
-  seconds on Codex's entry from 2026-12-21 to 2026-12-26; a Codex entry that still holds exactly
-  one of those gets it taken off, and any other limit, there or in another app, stays as a person
-  set it.
+  seconds on Codex's entry from 2026-12-21 to 2026-12-26; a Codex entry that still holds exactly one
+  of those gets it taken off, and any other limit, there or in another app, stays as a person set
+  it.
   The add-in and setup's helper never end RegisterAI, two reconciles never run at once, and only a
   file named `RegisterAI.exe` is ever started; an update ends one still running from the install
   folder, through Windows' Restart Manager, before it replaces the file (measured on 2026-12-21).
@@ -1598,11 +1599,12 @@ published under the MIT License and stay under it.
 ### Changed
 
 - 📝 **`list_folders` asks the agent to name one mailbox.**
-  The tool lists every mailbox of the profile when none is named, and Outlook walks each folder tree to
-  do it. In this PC's logs of v3.1.0.325 all 9 calls without a mailbox took 17 to 37 seconds. With one
-  named, 27 of 38 took half a second to 2 seconds and the longest 19. The description now says so and
-  asks for `store_id`, and its argument says to leave it out only when every mailbox's tree is needed.
-  `find_folder` walks the same trees, and its `store_id` now says that naming one is quicker.
+  The tool lists every mailbox of the profile when none is named, and Outlook walks each folder tree
+  to do it. In one PC's logs of v3.1.0.325 all 9 calls without a mailbox took 17 to 37 seconds. With
+  one named, 27 of 38 took half a second to 2 seconds and the longest 19. The description now says
+  so and asks for `store_id`, and its argument says to leave it out only when every mailbox's tree
+  is needed. `find_folder` walks the same trees, and its `store_id` now says that naming one is
+  quicker.
 
 - 🔧 **AI pane requests ask for the newest Opus at the highest effort.**
   The maintainer's words of 2026-12-26: "outlookai should run under the latest opus with the max
@@ -1678,17 +1680,17 @@ published under the MIT License and stay under it.
   without the MIT text on 2026-12-21 (Q249 (a)).
 
 - 🔧 **Claude Code is registered by default, through its own command line, and Outlook asks nothing.**
-  Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in a
-  window Outlook put up at start. The maintainer's answer to Q250 and Q252 on 2026-12-15 ends that:
-  the Claude Code switch in OutlookAI Settings is on by default, and RegisterAI writes the entry with
-  `claude mcp add --scope user`, by the server's full path, in the file Claude Code itself uses -
-  `.config.json` in its configuration folder when that exists. The question, its window and the
-  add-in's own writer are gone. A "no" given to the old question carries over, so that user's switch
-  starts off. An entry an earlier version wrote, `${LOCALAPPDATA}/...`, gets the server's full path in
-  its place, once. A build you
-  registered yourself under the name is someone else's entry to OutlookAI and is not touched, where
-  the old tick box took the name over; Settings say what to run to replace it. The
-  button that adds the server to one project's `.mcp.json` works as before.
+  Until now the add-in wrote OutlookAI's entry into `~/.claude.json` itself, opt-in, after asking in
+  a window Outlook put up at start. The maintainer's answer to Q250 and Q252 on 2026-12-15 ends
+  that: the Claude Code switch in OutlookAI Settings is on by default, and RegisterAI writes the
+  entry with `claude mcp add --scope user`, by the server's full path, in the file Claude Code
+  itself uses - `.config.json` in its configuration folder when that exists. The question, its
+  window and the add-in's own writer are gone. A "no" given to the old question carries over, so
+  that user's switch starts off. An entry an earlier version wrote, `${LOCALAPPDATA}/...`, is
+  replaced once by one with the server's full path. A build you registered yourself under the name
+  is someone else's entry to OutlookAI and is not touched, where the old tick box took the name
+  over; Settings say so, and that it has to be taken out of Claude Code first. The button that adds
+  the server to one project's `.mcp.json` works as before.
 
 - 🔧 **A hit found through Outlook names its folder by its whole path, as an index hit does.**
   Hits found by the check of recent mail and by a conversation walk (`thread`) showed only the
@@ -1719,23 +1721,20 @@ published under the MIT License and stay under it.
   every silent update it downloads Microsoft's runtime package, about 40 MB, checks its length and
   SHA-512 against what Microsoft publishes, and unpacks it into `%LOCALAPPDATA%\OutlookAI\dotnet`;
   once the runtime is there, it downloads nothing. Where it could not be fetched, because the PC had
-  no network just after Outlook closed, say, the add-in fetches it at every Outlook start until it is
-  there, and then registers the server; OutlookAI Settings and `outlook_health` say what is missing
-  meanwhile. It is .NET 11.0.1, Microsoft's security release
-  of 8 December 2026. A silent update used to skip the runtime,
-  because installing it for the whole machine needed an administrator's answer. The installer stays
-  under the updater's 50 MB limit, since the runtime is never inside it. On a machine without
-  internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer is used instead,
-  checked the same way. A download that goes two minutes without a byte is given up, and one that
-  takes longer than 20 minutes too: until 2026-12-28 neither limit held once bytes had begun to
-  arrive, because the .NET Framework, which the helper runs on, does not end a read under way, and
-  setup then waited for ever while the add-in started nothing. The server looks for its own copy first and then for a .NET 11 installed
-  for the whole machine, and uninstalling removes its copy. If setup could not put the runtime in
-  place, OutlookAI Settings says so and what to do. On a test machine whose only .NET is 10, a fresh
-  install and a silent update from v3.1.0.325 each left a mail server that answered on its own
-  runtime, with no administrator rights and nothing installed for the whole machine. Uninstalled
-  there as Settings runs it, both of the uninstaller's phases ran, its own runtime went, and the
-  machine-wide .NET stayed as it was.
+  no network just after Outlook closed, say, the add-in fetches it at every Outlook start until it
+  is there, and then registers the server; OutlookAI Settings and `outlook_health` say what is
+  missing meanwhile. It is .NET 11.0.1, Microsoft's security release of 8 December 2026. A silent
+  update used to skip the runtime, because installing it for the whole machine needed an
+  administrator's answer. The installer stays under the updater's 50 MB limit, since the runtime is
+  never inside it. On a machine without internet, Microsoft's `dotnet-runtime-11.0.1-win-x64.zip`
+  beside the installer is used instead, checked the same way. A download that goes two minutes
+  without a byte is given up, and one that takes longer than 20 minutes too. The server looks for
+  its own copy first and then for a .NET 11 installed for the whole machine, and uninstalling
+  removes its copy. If setup could not put the runtime in place, OutlookAI Settings says so and what
+  to do. On a test machine whose only .NET is 10, a fresh install and a silent update from
+  v3.1.0.325 each left a mail server that answered on its own runtime, with no administrator rights
+  and nothing installed for the whole machine. Uninstalled there as Settings runs it, both of the
+  uninstaller's phases ran, its own runtime went, and the machine-wide .NET stayed as it was.
 
 - 🔧 **OutlookAI opens no mailbox in a newly started Outlook until it has settled.**
   Settled means at least 20 seconds old, the OutlookAI add-in finished starting inside it, and its
@@ -1980,19 +1979,19 @@ published under the MIT License and stay under it.
   is done, failed or not, and the script's contract checks name the lines that now write and run it.
 
 - ♻️ **Claude Code's configuration and RegisterAI's answers are read by one JSON grammar.**
-  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which validates and walks
-  `~/.claude.json` before it splices a byte of it, carried a strict scanner of its own, and the
-  registration in the AI apps (Q246) added `JsonTree`, a reader for RegisterAI's documents with
-  the same string, number and literal rules. `JsonTree` now holds the grammar once, read into values
-  or only walked, and the editor's validator, its member walk, its string reading and its value skip
-  all use it; about 260 lines of the editor's own scanning are gone. The validator accepts and
-  refuses what it did but for one shape: white space between tokens is still whatever
-  `char.IsWhiteSpace` says and its four refusal sentences are the same, and nesting is bounded at
-  200 objects and arrays inside one another, where the editor's scanner, which counted the top
-  object as 0, let an empty 201st through. The walk is now as strict as the validator: in a text
-  that is not JSON, with a `\u` escape that lacks four hexadecimal digits for one,
-  `McpConfigEditor.TryReadServerCommand` finds no command, where the editor's own walk read past
-  the escape. No product path reads such a text, since every caller validates first.
+  Q154, by the coordinator on 2026-12-15: `McpConfigEditor`, which reads `~/.claude.json` and
+  changes a project's `.mcp.json` in place, and checks and walks either file first, carried a strict
+  scanner of its own, and the registration in the AI apps (Q246) added `JsonTree`, a reader for
+  RegisterAI's documents with the same string, number and literal rules. `JsonTree` now holds the
+  grammar once, read into values or only walked, and the editor's validator, its member walk, its
+  string reading and its value skip all use it; about 260 lines of the editor's own scanning are
+  gone. The validator accepts and refuses what it did but for one shape: white space between tokens
+  is still whatever `char.IsWhiteSpace` says and its four refusal sentences are the same, and
+  nesting is bounded at 200 objects and arrays inside one another, where the editor's scanner, which
+  counted the top object as 0, let an empty 201st through. The walk is now as strict as the
+  validator: in a text that is not JSON, with a `\u` escape that lacks four hexadecimal digits for
+  one, `McpConfigEditor.TryReadServerCommand` finds no command, where the editor's own walk read
+  past the escape. No product path reads such a text, since every caller validates first.
   `T1/McpConfigEditorTests` holds the editor to all of this but the bound, and
   `T1/RegisterAiReadingTests` holds the grammar to the bound and its two entry points.
 
@@ -3195,8 +3194,8 @@ published under the MIT License and stay under it.
   `registration.addInStatus`, `addInHealed`, `addInLastReconcileUtc` and `addInResolvedServerPath`
   came from the add-in's writer for `~/.claude.json`, which is gone (Q250, Q252). The apps a person
   switched off, and each app's last check, are in `registration.registerAi.switchedOff` and
-  `registration.registerAi.lastPasses`, which also takes the place of `codexLastPass`; and
-  `registration.registeredCommand` now reads the file RegisterAI writes.
+  `registration.registerAi.lastPasses`; and `registration.registeredCommand` reads the file Claude
+  Code itself uses, which is `.config.json` in its configuration folder when that exists.
 
 - 🗑️ **The add-in no longer starts Claude Code to warm up, at Outlook's start or after an action.**
   Its warm-up ran `claude -p` from inside OUTLOOK.EXE at each Outlook start, the starts OutlookAI's
