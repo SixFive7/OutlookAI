@@ -494,8 +494,7 @@ namespace OutlookAI.Core.Audit
         /// </summary>
         internal static string WriterMutexName(string path)
         {
-            string full = Path.GetFullPath(path).ToUpperInvariant();
-            return @"Global\OutlookAI.AuditLog." + Hex.Sha256Upper(Encoding.UTF8.GetBytes(full));
+            return ProcessClaim.NameFor("AuditLog", path);
         }
 
         /// <summary>

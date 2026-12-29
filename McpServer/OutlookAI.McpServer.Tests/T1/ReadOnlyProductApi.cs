@@ -137,9 +137,11 @@ internal static class ReadOnlyProductApi
         // How many items a folder has, in Outlook and on its server, as the search check counts them.
         ["OutlookAI.Core.Com.ComFolderCounts"] = Data,
         ["OutlookAI.Core.Com.ComFolderCount"] = Data,
-        ["OutlookAI.Core.Com.ComServerQuestion"] = Data,
+        ["OutlookAI.Core.Com.ComMailboxToCount"] = Data,
         ["OutlookAI.Core.Com.ComServerFolders"] = Data,
         ["OutlookAI.Core.Com.ComServerFolder"] = Data,
+        ["OutlookAI.Core.Mapi.MapiRows"] = "reads the rows of a MAPI table and the properties of a MAPI object, and frees what MAPI gave",
+        ["OutlookAI.Core.Mapi.MapiSpecialFolderStore"] = "the resolver's view of one store opened through MAPI: reads its folder ids",
 
         // The corpus freshness check the Phase-1 fixture runs (LiveCorpusFreshness): parses a manifest
         // file and plans against it. Planning only - the corpus tool's write commands live elsewhere.
@@ -190,6 +192,12 @@ internal static class ReadOnlyProductApi
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
             + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
         ["OutlookAI.Core.Com.IOutlookSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
+        ["OutlookAI.Core.Com.IOutlookSession.CountMailboxes"] = "reads the table of each mailbox's folders, over a MAPI session of its own",
+        ["OutlookAI.Core.Com.IOutlookSession.GetProfileName"] = "reads the name of the profile Outlook runs with",
+        ["OutlookAI.Core.Mapi.MapiQuestions.Ask"] =
+            "opens mailboxes in a MAPI session of its own and asks what the caller hands it; what that calls is judged by itself",
+        ["OutlookAI.Core.Mapi.IMapiStore.OpenEntry"] = "opens a folder of a mailbox by its id; what is done with it is judged by itself",
+        ["OutlookAI.Core.Mapi.IMapiFolder.GetHierarchyTable"] = "reads the table of the folders below one",
         ["OutlookAI.Core.Com.IOutlookSession.CountFoldersOnServer"] =
             "asks a mailbox's server for its folders and their numbers of items, over a MAPI session of its own; it opens no mail",
         ["OutlookAI.ComHost.Client.RemoteComGateway..ctor"] = "builds the gateway to the helper process, which starts when an operation runs",
