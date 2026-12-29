@@ -6812,6 +6812,23 @@ page, and its layout walked, and the plain leg's inspector with Word's editor le
 Outlook gives everything back when it ends: when the user exits it, when Windows restarts, and, without a window,
 when the last OutlookAI session ends and closes the product's pin (Q118 (a)).
 
+**What a draft with the AI pane leaves of Outlook's window objects** (2026-12-29, `TwoHundredDraftsShownAndClosed`).
+Windows allows a program 10,000 GDI and 10,000 USER objects. 200 drafts, each shown for two seconds and closed, in one
+Outlook on an unindexed guest, commit `acece15d`:
+
+| 200 drafts | GDI | USER | Ten idle minutes later | Windows, hidden ones and children included |
+|---|---|---|---|---|
+| With the add-in, its pane in all 200 (`20261229-032749-unindexed-acece15d5499`) | 371 to 812 | 354 to 409 | GDI 812, USER 397 | 235 to 289 |
+| Without the add-in (`20261229-033241-unindexed-acece15d5499`) | 362 to 365 | 348 to 347 | GDI 365, USER 333 | 230 to 230 |
+
+Without the add-in Outlook's GDI count climbs by one a draft and drops back after some 60 drafts, so the 20 drafts of
+2026-12-21, which left 6.7 GDI and 21.8 USER objects each, were too few to judge by. With it about 2.2 GDI and 0.3 USER
+objects a draft stay. The windows among them are three sets of a compose window's own, all of Outlook's classes; none is
+the pane's. What the GDI objects are was not measured. At that rate, if it holds, one run of Outlook reaches the limit
+after some 4,400 drafts shown, and nobody comes near that, so nothing was repaired. Disposing the pane's control in
+`ThisAddIn.RemovePaneForWindow` was looked at and left out: `Control.Dispose` of the .NET Framework does not free a
+control's font, which waits for a garbage collection (read in its code, not measured).
+
 **What OutlookAI could do**, each with its price. Chosen on the maintainer's behalf on 2026-12-28: leave it. One
 run of Outlook would need some 4,500 drafts before a draft takes half a second longer, and Outlook gives everything
 back when it ends:

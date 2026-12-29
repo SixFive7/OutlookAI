@@ -100,14 +100,6 @@
   the PC when the policy goes; it refuses until the item on the account's own period, below, is done. His word then
   adds the button or the start-up step that calls it.
 
-- [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
-  and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
-  than today's), still there a minute later. Windows allows a program 10,000 of each, so after some 450 drafts Outlook
-  could no longer open windows, if they are never given back. Measure on an Outlook guest with the tested commit's
-  add-in (`-WithAddIn`): 200 drafts shown and closed, the counts read at once and an hour later, with and without the
-  add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
-  measure again.
-
 - [ ] **Let OutlookAI Settings set the offline period of accounts that already exist (Q145 (a)).** Today the setting
   reaches only accounts added later, and the window tells the user how to change the others in Outlook. The writer is
   built and measured (`AccountOfflinePeriodWriter`); it has to move into `OutlookAI.Core.AddIn`, the part of Core the

@@ -751,8 +751,11 @@ published under the MIT License and stay under it.
   with a window and in one without - and ending the server gave back none. The calls that leave
   them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
   write that leaves none does not. So nothing in OutlookAI changed, and it stays so (decided on the
-  maintainer's behalf, 2026-12-28). Runbook section 4.18 has the numbers, the runs and what else
-  could be done.
+  maintainer's behalf, 2026-12-28). The AI pane was measured on its own, with 200 drafts shown and
+  closed, because Windows allows a program 10,000 window objects of each kind. A draft with the pane
+  leaves about 2.2 of the one kind and 0.3 of the other; without the add-in Outlook gives them all
+  back. At that rate one run of Outlook reaches the limit after some 4,400 drafts, so that stays as it
+  is too. Runbook section 4.18 has the numbers, the runs and what else could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
