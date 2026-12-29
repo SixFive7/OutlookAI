@@ -431,7 +431,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// The text with what is hidden in it, one character for each position; of a field its code, and not what it shows.
         /// </summary>
-        private static string TextWithCodes(object document, int start, int end)
+        internal static string TextWithCodes(object document, int start, int end)
         {
             dynamic doc = document;
             object? range = null;

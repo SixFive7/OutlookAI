@@ -21,8 +21,11 @@ namespace OutlookAI.Core.Com
             "OutlookAI cannot reach Outlook when only one of the two, Outlook or the AI app, was started as administrator: the user closes "
             + "that one and starts it the normal way.";
 
-        /// <summary>Windows did not connect OutlookAI to Outlook, whether that runs or was to be started.</summary>
-        public const string LetItConnect = NotAsAdministrator + " If Outlook is closed: " + StartIt;
+        /// <summary>
+        /// Windows did not connect OutlookAI to Outlook, whether that runs or was to be started. It says so too while an Outlook that starts
+        /// waits for an answer to a window of its own (seen in the practice of an update, 2026-12-29).
+        /// </summary>
+        public const string LetItConnect = LookAtIt + " If Outlook is closed: " + StartIt;
 
         /// <summary>Outlook runs and gave no answer.</summary>
         public const string LookAtIt =

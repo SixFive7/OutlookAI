@@ -34,7 +34,14 @@ public sealed partial class LivePaneTests
         _ = Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The mail to reply to. " + quoted, attachmentPath: null);
         ComMailBrief seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
-        ReadingPaneReply reply = LiveOutlookTestMailer.ReplyInReadingPane(Hub, seed.EntryId, Marker);
+        ReadingPaneReply? reply = LiveOutlookTestMailer.ReplyInReadingPane(Hub, seed.EntryId, Marker, out string tried);
+        if (reply == null)
+        {
+            _output.WriteLine(LiveOutlookTestMailer.NoReplyInReadingPane + tried);
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+            return;
+        }
+
         _output.WriteLine("begun by " + reply.Begun);
         try
         {

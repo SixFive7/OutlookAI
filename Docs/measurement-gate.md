@@ -517,7 +517,7 @@ adding a metric means editing this section.
 | Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
 | --- | --- | --- | --- | --- |
 | `census.elapsedMs.maxStore` | ms | both | default | slowest single store. This is what the 3-minute STA join in LiveOutlookTestMailer actually bounds, and the number a live run refuses to start on. |
-| `census.elapsedMs.total` | ms | both | default | whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / 160 folders / 2,000 items; before it, one store alone exceeded the 3-minute STA budget. |
+| `census.elapsedMs.total` | ms | both | default | whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / about 160 folders / about 2,000 items; before it, one store alone exceeded the 3-minute STA budget. |
 | `census.foldersDegradedToCount` | folders | noIncrease | n/a | folders the plan chose to walk and could not, so identity was lost for them. A table missing its columns on every folder would disable half the tripwire, and it must not do that quietly. |
 | `census.foldersWalked` | folders | coverage | n/a | folders the census reached. |
 | `census.itemsWalked` | items | coverage | n/a | items the census identified. The denominator of census.elapsedMs.total. |

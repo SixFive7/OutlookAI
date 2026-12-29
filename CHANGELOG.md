@@ -249,7 +249,10 @@ published under the MIT License and stay under it.
   mail, under the name the draft's text has for it, and every attachment, those of a forwarded mail
   too: pictures, PDFs as they are, and the text of Word, Excel, PowerPoint and text files. Of
   anything else, an attached mail and a file with a password among them, Claude gets the name and
-  the size. The pictures of your own signature and 1x1 tracking pictures stay out. Each picture is
+  the size. The pictures of your own signature and 1x1 tracking pictures stay out. A picture on the
+  web that Outlook did not download goes by name, and none is fetched for Claude: in a reply or a
+  forward Outlook itself puts a white picture in its place, with "Image removed by sender", and
+  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Each picture is
   drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
   away, where a photo was taken and with which camera never leave it. The pane says what goes along -
   "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
@@ -287,7 +290,9 @@ published under the MIT License and stay under it.
   closes, and in the reading pane when its reply closes or the next one opens, so a late answer no
   longer reaches the wrong mail. The pane then says so: in the window the reply was popped out into,
   else when a reply is in the reading pane again. Windows ends a request too when Outlook closes or
-  crashes. None of that ended one before.
+  crashes. None of that ended one before. Stop takes no press in the first half second, or the time
+  set in Windows for a double-click: a double-click on the button that begins a request could land
+  its second click there, and end what the first had begun.
 
 - ✨ **"Draft new email" asks before it replaces a draft that holds something.**
   It starts over from your instruction and sends Claude neither the draft nor the earlier turns,
@@ -622,7 +627,8 @@ published under the MIT License and stay under it.
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
   Closing the window with changes you did not apply asks you first. When Outlook or Windows closes it,
-  the changes are saved.
+  the changes are saved. A click in a prompt that the window's edge cuts off puts the cursor there and
+  selects nothing.
   The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
   the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
   was being built, Windows could remember a distance from before Outlook had given the sidebar its
@@ -675,6 +681,15 @@ published under the MIT License and stay under it.
   the moment it happens, where the sidebar used to look once a second.
   Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
   shows when you point at the version.
+
+- ✅ **A live test reads the text of a report that a mail was not delivered.**
+  A report from an Exchange server is an item of its own kind in Outlook, and Outlook is said to
+  garble the text of one. So the test sends two such reports to the test mailbox, one with plain
+  text and one with HTML, and reads each as it came and once more after it was given the class of a
+  report. `read` and the check of new mail gave the right text every time, letters with an accent
+  included, so the reading of them is as it was. Reports that come in over POP3 turned out to be
+  ordinary mails in Outlook. One that an Exchange server made has not been read: the tests may write
+  to nobody but the test account, so none can be asked for.
 
 - ✅ **An update is practised with an AI chat open, a full disk, a busy Outlook and two setups at once.**
   Four more cases of `Testbed/host/Invoke-ReleaseRehearsal.ps1`, run when they are named. The real
@@ -2575,12 +2590,13 @@ published under the MIT License and stay under it.
 - ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
   The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
   itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second
-  once it is two minutes old, by a search too, which refuses then; before that it counts as starting. When Windows sees nothing wrong and two requests in a row
-  still got no answer from Outlook in their time, the server answers straight away too, instead of
-  letting every request wait that long again. A search or a check for new mail that uses up the time
-  it was given does not count as such a failure: that says the mailbox is large, not that Outlook is
-  stuck. The first request half a minute later has it ask Outlook once more, so it recovers on its
-  own when Outlook responds again.
+  once it is two minutes old, by a search too, which refuses then; before that it counts as
+  starting. When Windows sees nothing wrong and two requests in a row still got no answer from
+  Outlook in their time, the server answers straight away too, instead of letting every request wait
+  that long again. A search or a check for new mail that uses up the time it was given does not
+  count as such a failure: that says the mailbox is large, not that Outlook is stuck. The first
+  request half a minute later has it ask Outlook once more, so it recovers on its own when Outlook
+  responds again.
 
 - ⚡ **A mail tool waits for Outlook by itself while Outlook starts up.**
   If Outlook is closed or still starting, a mail tool starts it, waits until it is ready and then does
@@ -2590,7 +2606,8 @@ published under the MIT License and stay under it.
   started, or hangs while it starts, the answer says why and what has to happen first, and that
   nothing was changed, for a draft, a send and each mail of a batch of moves alike. That holds also
   when Windows does not connect OutlookAI to Outlook, as when only one of the two runs as
-  administrator, and then the answer says that this is what to look at.
+  administrator, or when an Outlook that is starting waits for an answer to a window of its own. The
+  answer then says that these two are what to look at.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
@@ -2616,13 +2633,13 @@ published under the MIT License and stay under it.
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
   back as somebody new to the project would, with the code beside them, and once more after the last large changes to
   the mail server had landed. What was false or gone was corrected or taken out, what stood twice stands once, and how
-  a thing came to be is left to the history. The README of the mail server went from 34,400 words to under 24,000 with
+  a thing came to be is left to the history. The README of the mail server went from 34,400 words to some 24,300 with
   every tool in it, the document on the COM host from 6,200 to 4,400, and the table of numbers from 180 KB to 77. Among
   what was false: when Outlook counts as stuck, which paths of a file are refused, which failed changes go without a
   line in the audit log, what ends the pause after two timeouts, and that every refused change of a draft had changed
   nothing. New in the README are the rules for whoever changes the code or writes a live test, how a draft is composed,
-  how contacts and slow calls work, and what every block of `outlook_health` says. Some 20 comments in the code that
-  said something of before are corrected too.
+  what the pane gives Claude of one, how contacts and slow calls work, and what every block of `outlook_health` says.
+  Some 20 comments in the code that said something of before are corrected too.
 
 - 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
   Every one of its 67 items was held against the code, the decision log and the open branches. 34 of
@@ -3575,7 +3592,10 @@ published under the MIT License and stay under it.
   Exchange VM's mailbox". The Exchange VM's runbook section, `Testbed/README.md` and
   `Testbed/testbed.json` call its real mailbox `bystander@exchange-vm.invalid`, the name its live
   tests use for it. `Testbed/MEDIA.md` and the runbook call the Office configuration the workstation
-  was built from `Workstation.xml`.
+  was built from `Workstation.xml`. On 2026-12-29 the counts that were still exact were rounded to
+  two digits as well: in the documents, in remarks in the code, and in what four test classes of the
+  mailbox count check put into a folder. The same day two senders' names that a measurement had
+  searched for, the kind of alert mail one mailbox gets and that mailbox's own name went out too.
 
 - ✅ **Tests use placeholder stores, names and addresses instead of real ones.**
   Twelve tests named their example stores (Q189) after the maintainer's own Outlook profile: his
@@ -3845,6 +3865,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A web picture in the mail you answer or forward stays the link it was.**
+  The mail server puts linked pictures into a draft as pictures, because a signature's picture would
+  otherwise stay a link to a file on your PC. It did that in the whole mail, so where Outlook shows
+  web pictures, those of the quoted mail became part of your mail too, and it grew with each of them.
+  Now only what stands above the quoted mail is put in. v3.1.0.325 has the same fault, read in its code.
+  Fetching a web picture tells its sender that his mail was opened, so on a test machine the requests
+  to a web server of its own were counted, on 2026-12-29. With Outlook as it comes, which does not
+  fetch such pictures, OutlookAI's replies, forwards and changes to them fetched none, and neither did
+  "Edit draft" when it gave Claude the draft's pictures. With Outlook set to fetch them, it does so
+  itself each time a reply is made or opened, also one that OutlookAI makes, and nothing OutlookAI does
+  with the pictures adds a request. A web picture in your signature, or in your own text in a draft
+  that the mail server changes, is fetched and put into the mail, so that who gets it sees it.
+
 - 🐛 **An AI reads the text of a mail as it was typed, and not as codes.**
   Every tool wrote an apostrophe, a quote, `<`, `>`, `&`, `+`, a letter with an accent and an emoji
   as a code: `caf\u00E9` for café, `\u002B31` for the start of a phone number. That is meant for
@@ -3987,7 +4020,17 @@ published under the MIT License and stay under it.
   answers for the pane that such a click is to be dropped, and the pane now lets it through. It is
   the same for a click in the box for your instruction, after which what you typed would have gone
   into the mail. Measured on a test machine on 2026-12-29: of 24 clicks the 4 that came from another
-  program were lost, and one more in a mail that had just opened. v3.1.0.325 has the same fault.
+  program were lost, and one more in a mail that had just opened. With the repair 12 of 12 such clicks
+  counted. v3.1.0.325 has the same fault.
+
+- 🐛 **A click on a button of the AI pane counts in a low window too.**
+  When the mail's window is too low for the whole pane, the pane scrolled to the button you pressed
+  while you held the mouse down. The button then no longer stood under the pointer when you let go, so
+  nothing happened, and nothing said so. Measured on 2026-12-29: v3.1.0.325 loses a click on the middle
+  of "Edit current draft" where the pane is 290 to 305 pixels high, and the buttons above and below it
+  have heights of their own. The pane now stays as it is while you hold the mouse down, and no click is
+  lost at any height from 200 to 440 pixels. What the pane says stands under the buttons, which in such
+  a window was out of sight as well; the pane now scrolls to it.
 
 - 🐛 **A screen reader says what the AI pane says.**
   The line under the buttons says when an answer is in, what went wrong and what to do, and a screen
@@ -4030,7 +4073,8 @@ published under the MIT License and stay under it.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
   of them as a marker such as `[[picture:1 320x200]]`, with its size in pixels, a table or an
   equation with its text, and its answer can put text above and below a marker, also above a table
-  the draft starts with. A thing the answer leaves out stays, and one it names in another order
+  the draft starts with and between two tables that touch, where Word has a hidden line that would
+  hide it. A thing the answer leaves out stays, and one it names in another order
   stays where it was, which the pane then says. The pane's AI is told what the markers are, and takes
   one out only by saying so; the pane then names what went, and its status line grows with what it
   has to say instead of ending in three dots. `update_draft` lists what stayed, in `objectsKept`, and
@@ -5160,7 +5204,7 @@ published under the MIT License and stay under it.
   every folder as looked in, and nothing said that new mail could be missing. When the day is lower
   than the month it read months too far back and kept any 200 mails of a folder, so the newest could
   be missing there too. The full scan (`exhaustive`), which is gone now, returned mail of other
-  dates: asked for 1-5 August it gave 160 mails received between January and June and not one from
+  dates: asked for 1-5 August it gave some 160 mails received between January and June and not one from
   August, while 13-15 August was right. Dates are now written year first, which no regional setting
   can misread, and the same limits return exactly the mail inside them.
 

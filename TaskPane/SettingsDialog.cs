@@ -800,7 +800,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private static Panel NewScroller(string name, Control content)
         {
-            var page = new Panel
+            var page = new Scroller
             {
                 Name = name,
                 Dock = DockStyle.Fill,
@@ -809,6 +809,15 @@ namespace OutlookAI.TaskPane
             };
             page.Controls.Add(content);
             return page;
+        }
+
+        private sealed class Scroller : Panel
+        {
+            /// <summary>It stays as it is while a button of the mouse is down, as the AI pane does and for the same reason.</summary>
+            protected override Point ScrollToControl(Control activeControl)
+            {
+                return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
+            }
         }
 
         /// <summary>

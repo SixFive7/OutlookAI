@@ -24,6 +24,16 @@ namespace OutlookAI.Core.AddIn
         internal const string TooMuchText = "too much text";
         internal const string Empty = "empty";
         internal const string Unreadable = "it could not be read";
+        internal const string OnTheWeb = "on the web, not fetched by Outlook";
+
+        /// <summary>
+        /// The size and the SHA-256 of the white square that Outlook puts in a reply or a forward in the place of each picture
+        /// on the web that it did not fetch, called ~WRD0000.jpg (read on Office LTSC 2024, 2026-12-29). Mail archives hold a
+        /// file of that name and size from 2011 on. Where another Office has another one, Claude gets a white picture.
+        /// </summary>
+        private const int NotFetchedSize = 823;
+
+        private const string NotFetchedHash = "cb0628092ddea96bb040221b5c793dbbb792a67d0621bdfba170c07374d85801";
 
         /// <summary>Enough to see whether a file is text, and what kind of file it is.</summary>
         private const int Look = 64 * 1024;
@@ -52,10 +62,19 @@ namespace OutlookAI.Core.AddIn
         /// <param name="view">How the draft shows it.</param>
         public DraftFile Object(string name, string what, ContentSource picture, PictureView view)
         {
+            if (IsNotFetched(picture))
+                return NameOnly(name, true, 0, what, OnTheWeb);
+
             // The word for it is in what was made, and a drawing beside a picture can look the same as that picture.
             return Made(name, what, true, "object " + what + " " + view.Key, picture, () =>
                 Drawn(name, true, picture, view, what)
                 ?? DraftFile.ByName(name, true, picture.Length, picture.Hash(), what, OtherPicture));
+        }
+
+        /// <summary>Whether this is what Outlook puts in the place of a picture on the web that it did not fetch.</summary>
+        internal static bool IsNotFetched(ContentSource picture)
+        {
+            return picture.Length == NotFetchedSize && picture.Hash() == NotFetchedHash;
         }
 
         /// <summary>An attachment.</summary>

@@ -52,6 +52,9 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private Control _pressed;
 
+        /// <summary>Since that action began.</summary>
+        private readonly Stopwatch _sincePressed = new Stopwatch();
+
         /// <summary>Whether the last request ended because the person pressed Stop.</summary>
         private bool _stoppedByPerson;
 
@@ -1362,6 +1365,7 @@ namespace OutlookAI.TaskPane
             object preAsyncDoc = null;
             bool applied = false;
             _pressed = ContainsFocus ? ActiveControl : null;
+            _sincePressed.Restart();
             try
             {
                 SetUIEnabled(false);
@@ -1416,6 +1420,7 @@ namespace OutlookAI.TaskPane
                 {
                     SetUIEnabled(true);
                     _pressed?.Focus();
+                    ScrollControlIntoView(lblStatus);
                 }
                 _pressed = null;
             }
@@ -1523,6 +1528,10 @@ namespace OutlookAI.TaskPane
 
         private void btnStop_Click(object sender, EventArgs e)
         {
+            // The second click of a double click on the button that began it: in a low window the pane scrolls to Stop, which
+            // can come to stand under the pointer.
+            if (_sincePressed.ElapsedMilliseconds < SystemInformation.DoubleClickTime)
+                return;
             btnStop.Enabled = false;
             _stoppedByPerson = true;
             _requestTimer.Stop();
@@ -1767,6 +1776,7 @@ namespace OutlookAI.TaskPane
                 LayoutPane();
             if (spoken && lblStatus.IsHandleCreated)
             {
+                ScrollControlIntoView(lblStatus);
                 lblStatus.LiveSetting = AutomationLiveSetting.Polite;
                 lblStatus.AccessibilityObject.RaiseLiveRegionChanged();
             }
@@ -1802,6 +1812,16 @@ namespace OutlookAI.TaskPane
             base.WndProc(ref m);
             if (m.Msg == WM_MOUSEACTIVATE && m.Result == MA_ACTIVATEANDEAT)
                 m.Result = MA_ACTIVATE;
+        }
+
+        /// <summary>
+        /// The pane stays as it is while a button of the mouse is down. Windows Forms scrolls to what gets the keyboard, with
+        /// room to spare around it, so in a low window the press took the button from under the pointer, and the click with it
+        /// (measured 2026-12-29).
+        /// </summary>
+        protected override Point ScrollToControl(Control activeControl)
+        {
+            return MouseButtons == MouseButtons.None ? base.ScrollToControl(activeControl) : DisplayRectangle.Location;
         }
 
         private void SetInputEnabled(Control parent, bool enabled)

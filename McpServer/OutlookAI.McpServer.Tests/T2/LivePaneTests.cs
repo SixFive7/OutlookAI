@@ -362,9 +362,12 @@ public sealed partial class LivePaneTests
             Select(draft, "two");
             _output.WriteLine("before:    " + before);
 
+            // In a window as low as a test machine's, the pane once moved the button from under the pointer at the press.
             PaneControls.SetText(prompt, "Say how many. " + Marker);
-            PaneControls.Click(selection);
+            PaneControls.ClickWithTheMouse(selection);
+            PaneControls.ParkPointer();
             WaitForThePanesWord(opened.Window, standIn, "Done!");
+            Assert.True(PaneControls.IsOnTop(PaneControls.Find(opened.Window, "WindowsForms10.STATIC", "Done!")), "what the pane says must be in view");
             string after = string.Empty;
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("selection: " + after);
@@ -702,11 +705,12 @@ public sealed partial class LivePaneTests
             IntPtr edit = WaitForWindow("the pane's Edit current draft button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Edit current draft"));
             PaneControls.SetText(prompt, "Rewrite this mail. " + Marker);
 
-            // 1. A request that takes its time: the pane counts, Stop has the keyboard, and Stop ends it and what it started.
+            // 1. A request that takes its time, begun with a double click, whose second click must not land on Stop: the pane
+            // counts, Stop has the keyboard, and Stop ends it and what it started.
             // A screen reader hears what the pane says, and not every second how long it has been.
             using ScreenReaderEar ear = new(PaneControls.PaneOf(edit));
             standIn.Behave(StandInBehaviour.Silent);
-            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.ClickWithTheMouse);
+            string counted = WaitForAWorkingRequest(standIn, opened.Window, edit, PaneControls.DoubleClickWithTheMouse);
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
             WaitForTheKeyboardOn(stop);
             PaneControls.ParkPointer();
@@ -1437,6 +1441,9 @@ public sealed partial class LivePaneTests
     /// <summary>The last read of the open draft that failed while the pane wrote it, for a timeout to name.</summary>
     private string? _lastOpenDraftReadError;
 
+    /// <summary>How often the open draft is read for two readings that are the same.</summary>
+    private const int MostReadings = 5;
+
     /// <summary>
     /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
     /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
@@ -1448,7 +1455,22 @@ public sealed partial class LivePaneTests
     {
         try
         {
-            return LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+            // Each reading asks Outlook several things, and the pane can write between two of them: the pictures of before
+            // then stand beside the text of after (2026-12-29). Two readings that are the same are one moment's.
+            OpenDraftReading? last = null;
+            for (int i = 0; i < MostReadings; i++)
+            {
+                OpenDraftReading? now = LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+                if (now == null || now == last)
+                {
+                    return now;
+                }
+
+                last = now;
+            }
+
+            _lastOpenDraftReadError = "the draft was another one at each of " + MostReadings + " readings";
+            return null;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is COMException com)
         {
@@ -1563,6 +1585,14 @@ public sealed partial class LivePaneTests
             Thread.Sleep(500);
             Assert.True(IsOnTop(button), "another window lies over the button");
             PressTheMouse(button);
+        }
+
+        /// <summary>Two such clicks on one place, whatever stands there at the second.</summary>
+        public static void DoubleClickWithTheMouse(IntPtr button)
+        {
+            NativeWindows.POINT middle = MiddleOf(button);
+            ClickWithTheMouse(button);
+            Assert.True(TestInput.Click(middle.X, middle.Y), "Windows did not take the second click");
         }
 
         /// <summary>The click alone, wherever the button's window stands.</summary>

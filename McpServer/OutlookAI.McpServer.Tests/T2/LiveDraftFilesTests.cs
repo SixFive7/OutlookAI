@@ -139,6 +139,49 @@ public sealed class LiveDraftFilesTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
+    /// <summary>
+    /// Outlook puts a white square of its own in a reply for a picture on the web that it did not fetch, and Claude gets that by
+    /// name. It is known by its hash, read on Office LTSC 2024, so this fails on an Office that has another one.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "Transport")]
+    public void APictureThatOutlookDidNotFetch_GoesByName()
+    {
+        string subject = _fixture.TaggedSubject("draft-files-web");
+        DateTime sentUtc = LiveOutlookTestMailer.SendSelfMailWithAttachments(
+            Hub, subject, "<html><body><p>The mail to reply to. " + Marker + "</p><p><img width=240 height=160 alt=\"photo\" src=\"http://outlookai.invalid/photo.png\"></p></body></html>",
+            attachmentPaths: null, html: true);
+        string seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc).EntryId;
+        DraftOutcome? reply = null;
+        try
+        {
+            reply = _fixture.Service.ReplyDraft(seed, "Agreed.", replyAll: false, display: true, signature: "none");
+            OnTheDraft(reply, (item, document) =>
+            {
+                var reader = new DraftFileReader(PictureDrawing.Draw);
+                DraftFile[] files = new DraftFileScan(PictureDrawing.Draw).Read(document, item).Select(source => source.Make(reader)).ToArray();
+                foreach (DraftFile file in files)
+                {
+                    _output.WriteLine($"{file.Name}: {file.What}, {file.Size} bytes, {file.OnlyName ?? "goes"}");
+                }
+
+                Assert.Equal(DraftFileReader.OnTheWeb, Assert.Single(files).OnlyName);
+            });
+        }
+        finally
+        {
+            if (reply != null)
+            {
+                LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, reply.EntryId, Marker);
+            }
+
+            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
     private static void TitleTheChart(object document, int index)
     {
         object? shapes = null;

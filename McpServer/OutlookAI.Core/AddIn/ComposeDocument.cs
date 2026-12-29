@@ -213,7 +213,7 @@ namespace OutlookAI.Core.AddIn
                 dynamic draft = (dynamic)range!;
                 return new DraftContent(
                     (string?)draft.Text,
-                    CountOf((object)draft.InlineShapes) + CountOf((object)draft.ShapeRange),
+                    CountOf((object)draft.InlineShapes) + DraftObjectScan.EachFloating(document, 0, draftEnd),
                     CountOf((object)draft.Tables));
             }
             finally
@@ -1384,20 +1384,58 @@ namespace OutlookAI.Core.AddIn
                 return;
             }
 
+            PutText(document, start, end, text);
+        }
+
+        /// <summary>
+        /// Puts <paramref name="text"/> in the place of <c>[start, end)</c>, to be seen. Two tables that touch in a mail's HTML
+        /// Word keeps apart with a paragraph that is hidden, and what is put in that is hidden with it (measured 2026-12-29).
+        /// </summary>
+        internal static void PutText(object document, int start, int end, string text)
+        {
             dynamic doc = document;
             object? range = null;
             try
             {
                 range = doc.Range(start, end);
                 ((dynamic)range!).Text = text;
+                if (text.Length > 0 && Show(range!) && IsParagraphMark(document, start + text.Length))
+                {
+                    ComObjects.Release(range);
+                    range = doc.Range(start + text.Length, start + text.Length + 1);
+                    _ = Show(range!);
+                }
             }
             finally
             {
                 ComObjects.Release(range);
             }
+
+            static bool Show(object written)
+            {
+                object? font = null;
+                try
+                {
+                    font = ((dynamic)written).Font;
+                    bool hidden = (int)((dynamic)font!).Hidden != 0;
+                    if (hidden)
+                    {
+                        ((dynamic)font).Hidden = 0;
+                    }
+
+                    return hidden;
+                }
+                finally
+                {
+                    ComObjects.Release(font);
+                }
+            }
         }
 
-        internal static bool IsParagraphMark(object document, int position) => RangeText(document, position, position + 1) == "\r";
+        /// <summary>Whether a paragraph ends at <paramref name="position"/>, one that is hidden too.</summary>
+        internal static bool IsParagraphMark(object document, int position) =>
+            RangeText(document, position, position + 1) is var shown
+                && (shown == "\r" || (shown.Length == 0 && DraftRegion.TextWithCodes(document, position, position + 1) == "\r"));
 
         /// <summary>
         /// Places an already-normalized HTML fragment into the draft region and returns the document

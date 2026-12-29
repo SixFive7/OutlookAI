@@ -23,7 +23,7 @@ public sealed class PaneAccessTests
         // Windows Forms itself has a label's new text said while its live setting is on, so it is off while the text changes.
         string show = SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneFile));
         Assert.Matches(
-            @"LiveSetting = AutomationLiveSetting\.Off;\s*lblStatus\.Text = message;[\s\S]*if \(spoken && lblStatus\.IsHandleCreated\)\s*\{\s*lblStatus\.LiveSetting = AutomationLiveSetting\.Polite;\s*lblStatus\.AccessibilityObject\.RaiseLiveRegionChanged\(\);",
+            @"LiveSetting = AutomationLiveSetting\.Off;\s*lblStatus\.Text = message;[\s\S]*if \(spoken && lblStatus\.IsHandleCreated\)\s*\{[\s\S]*lblStatus\.LiveSetting = AutomationLiveSetting\.Polite;\s*lblStatus\.AccessibilityObject\.RaiseLiveRegionChanged\(\);",
             show);
         Assert.Single(Regex.Matches(code, @"lblStatus\.Text = "));
     }
@@ -56,6 +56,47 @@ public sealed class PaneAccessTests
         Assert.Matches(
             @"base\.WndProc\(ref m\);\s*if \(m\.Msg == WM_MOUSEACTIVATE && m\.Result == MA_ACTIVATEANDEAT\)\s*m\.Result = MA_ACTIVATE;",
             SourceText.CodeOnly(SourceText.MemberBody(Pane, "protected override void WndProc(", "        ", PaneFile)));
+    }
+
+    /// <summary>
+    /// Windows Forms scrolls to what gets the keyboard. At a press of the mouse that would take a button from under the
+    /// pointer, and the click with it, or select the text between two places; the Tab key still needs it.
+    /// </summary>
+    [Fact]
+    public void NothingScrolls_WhileAButtonOfTheMouseIsDown()
+    {
+        string stays = @"override Point ScrollToControl\(Control activeControl\)\s*\{\s*"
+            + @"return MouseButtons == MouseButtons\.None \? base\.ScrollToControl\(activeControl\) : DisplayRectangle\.Location;";
+        Assert.Matches(stays, string.Join("\n", Pane));
+
+        // Every page of OutlookAI Settings that scrolls is made in one place.
+        string[] dialog = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "TaskPane"), "SettingsDialog*.cs").Select(File.ReadAllText).ToArray();
+        string settings = string.Join("\n", dialog);
+        Assert.Matches(@"class Scroller : Panel\s*\{[\s\S]{0,300}" + stays, settings);
+        Assert.Single(Regex.Matches(settings, "AutoScroll = true"));
+        Assert.Matches(@"new Scroller\s*\{[^}]*AutoScroll = true", settings);
+    }
+
+    /// <summary>What the pane says is under its buttons, out of sight in a low window until the pane scrolls to it.</summary>
+    [Fact]
+    public void WhatThePaneSays_ComesIntoView_AndStaysThereWhenTheKeyboardGoesBack()
+    {
+        Assert.Matches(
+            @"if \(spoken && lblStatus\.IsHandleCreated\)\s*\{\s*ScrollControlIntoView\(lblStatus\);",
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void ShowStatus(", "        ", PaneFile)));
+        Assert.Matches(
+            @"_pressed\?\.Focus\(\);\s*ScrollControlIntoView\(lblStatus\);",
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile)));
+    }
+
+    /// <summary>The second click of a double click on the button that begins a request must not end it.</summary>
+    [Fact]
+    public void Stop_TakesNoPressWithinADoubleClickOfTheOneThatBegan()
+    {
+        Assert.Contains("_sincePressed.Restart();", SourceText.MemberBody(Pane, "private async Task<bool> RunDocumentActionAsync(", "        ", PaneFile), StringComparison.Ordinal);
+        Assert.Matches(
+            @"^\s*if \(_sincePressed\.ElapsedMilliseconds < SystemInformation\.DoubleClickTime\)\s*return;",
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "private void btnStop_Click(", "        ", PaneFile)));
     }
 
     /// <summary>

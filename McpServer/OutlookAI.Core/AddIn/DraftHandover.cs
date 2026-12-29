@@ -328,10 +328,23 @@ namespace OutlookAI.Core.AddIn
             return names.Length == 0 ? "" : "Claude got only the name of " + names + ".";
         }
 
+        /// <summary>
+        /// "groot.pdf (30.0 MB, over the 18 MB ...), 12 pictures (on the web, not fetched by Outlook)": each attachment by its
+        /// name, and what stands in the text counted by kind and reason, because a newsletter has dozens of them.
+        /// </summary>
         private string NamesWithReasons()
         {
-            return List(_news.Where(item => item.File.OnlyName != null).SelectMany(item => item.Names.Select(
-                name => name + " (" + (item.File.Size > 0 ? ByteSize.Text(item.File.Size) + ", " : "") + item.File.OnlyName + ")")));
+            return List(_news.Where(item => item.File.OnlyName != null)
+                .SelectMany(item => item.Names.Select(name => new KeyValuePair<string, DraftFile>(name, item.File)))
+                .GroupBy(one => one.Value.InText ? one.Value.What + "\n" + one.Value.OnlyName : "\n" + one.Key, StringComparer.Ordinal)
+                .Select(same =>
+                {
+                    DraftFile file = same.First().Value;
+                    int count = same.Count();
+                    return count > 1
+                        ? Number(count) + " " + file.What + "s (" + file.OnlyName + ")"
+                        : same.First().Key + " (" + (file.Size > 0 ? ByteSize.Text(file.Size) + ", " : "") + file.OnlyName + ")";
+                }));
         }
 
         /// <summary>"offerte.pdf (attachment, PDF of 3 pages, 1.2 MB)"; "picture:1 and picture:4 (the same)"; "picture:2".</summary>

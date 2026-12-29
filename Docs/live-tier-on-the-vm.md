@@ -3685,7 +3685,7 @@ of the worktree that built it.
    scratch helpers, then as the committed `host/Invoke-ExchangeSignIn.ps1` from `CP-02` again: 2 min
    51 s, `SIGNED-IN` - profile `Outlook`, account type Exchange, `ExchangeConnectionMode` 700, the
    store `IsCachedExchange` and `IsInstantSearchEnabled`. `dsregcmd`: AzureAdJoined NO, WorkplaceJoined NO.
-5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
+5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, about 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
    The mailbox is small: 25 mail folders, 5 mail items (Inbox 1, Sent Items 2, Deleted Items 2).
    `CP-03-EXCHANGE-SIGNED-IN`.
 6. The suite staged from the branch's commit (`Install-DotnetSdk.ps1 -Execute`: `TEST-READY`), the
@@ -7014,6 +7014,7 @@ installed Codex has, and the guest has a copy of its program.
 | `20261229-111557` | `71287042`, v3.2.0.2767; `AbortedUpdate`, after which the run was ended | the refused update's message, which nobody answers, ended by itself after 301 s. The rest says nothing: the practice's click on a message did nothing, so it stood there, and the phases after it had an Outlook or a setup in their way. A click that does nothing is noted since |
 | `20261229-142422` | `4cecbffb`, v3.2.0.2874, with an open Outlook no longer taken for what keeps an update out; all five cases | four cases, and `AbortedUpdate` but for one thing: beside a mail server that runs as administrator the uninstaller set aside the 45 files that one ran, and left OutlookAI's folder, empty. Inno Setup's `DelTree` looks into no folder when it may not delete files. Repaired the same day |
 | `20261229-173515` | `92f9d5ab`, v3.2.0.2943, with that repaired; `AbortedUpdate` alone | that uninstall leaves nothing in its place and says that Windows deletes the 71 files it set aside, and the command it left for that leaves nothing. From Office's loader until OutlookAI had started took 1.3 s again. Not: the message that ends by itself, because the practice clicked it away. A second setup asked under it, and its Cancel lay under the first one's; since then a window that is covered comes to the top before it is clicked |
+| `20261229-190918` | the same candidate, with that click repaired | every check but one: the message ended by itself after five minutes, and a second setup said why it waited; 0.7 s from Office's loader until OutlookAI had started. The one was the practice's own: it wanted the administrator's mail server to run on after the uninstall, and that one had ended. It was still starting (59 of its files in use, 71 in the run before), and the ones it had yet to load were gone. The practice no longer asks for that |
 | `20261229-142652` | `d65d6abb`, `4cecbffb` with the practice's repairs, v3.2.0.2885, and the same commit as v3.3.0.2885; `NextUpdate`, `BusyPc` and `OtherPc` | what the first practice run had not shown, but for a disk that stops a write. Ten checks failed, none by OutlookAI's fault: three wanted mail in a chat 1 to 15 s after setup had ended, where Claude Code does not try again or was still starting the server, and seven wanted a full disk where Windows went on writing. The checks say now what may happen there. No Outlook of the version before stood open in this run, because the update had already come through the "full" disk; the run before had shown that |
 
 **What was found.**
@@ -7253,7 +7254,7 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
    mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
-   The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
+   The run takes the seven `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.

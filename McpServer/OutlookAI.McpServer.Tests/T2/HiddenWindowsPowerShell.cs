@@ -15,7 +15,10 @@ internal static class HiddenWindowsPowerShell
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(script);
         ProcessStartInfo start = new("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
+
+        // Without it a first start on a machine writes "Preparing modules for first use." to the error stream.
+        string quietly = "$ProgressPreference = 'SilentlyContinue'\n" + script;
+        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(quietly)) })
         {
             start.ArgumentList.Add(argument);
         }
