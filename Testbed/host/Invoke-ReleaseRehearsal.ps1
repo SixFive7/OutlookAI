@@ -67,7 +67,7 @@
                        one that finds a mail server that runs as administrator; a setup that is cancelled while it
                        writes its files, and one that is ended by force and run again; a message that nobody
                        answers; an Outlook opened while the files are not there; and an uninstall while Outlook is
-                       open
+                       open, and one beside such a mail server
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
       PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes

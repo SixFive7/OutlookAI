@@ -4152,14 +4152,16 @@ published under the MIT License and stay under it.
 - 🐛 **Setup, the uninstaller, a mail server and Outlook no longer get in each other's way.**
   Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
   and stops, and an update does not start beside an uninstall. The two together could have deleted
-  your settings. An Outlook that you open again within two seconds of closing it is no longer closed
-  by the update that waited for it; the update then installs the next time you close Outlook. An
+  your settings. An update that waited for Outlook to close does not start when you have opened Outlook
+  again within two seconds; it then installs the next time you close Outlook. An
   update by itself that finds another setup at work ends quietly, and a setup you start by hand says
   that OutlookAI is being installed already. Before, both showed "Setup has detected that Setup is
   currently running", and the update waited for an answer to that without end. With an AI chat open,
   a setup you start by hand no longer stops at a page that names OutlookAI.McpServer and
-  OutlookAI.ComHost and asks whether to close them: it closes those by itself, as it always did, and
-  asks you to close Outlook when that is open. While setup replaces the mail server's files, no AI
+  OutlookAI.ComHost and asks whether to close them: it closes those by itself, as it always did.
+  Outlook can stay open, and goes on with the version it had until you close it. Nothing said so; the
+  page before the Install button does now when Outlook is open, and so does the uninstaller's last
+  message. While setup replaces the mail server's files, no AI
   app can start that server, so an update cannot end in a mix of two versions. An uninstall also
   stops the servers that still run, and the download of the .NET runtime. An Outlook that starts
   during an uninstall no longer puts the mail server back in your AI apps. All of this comes from
@@ -4183,25 +4185,32 @@ published under the MIT License and stay under it.
   installs by itself ask what to do, and wait for the answer without end. v3.1.0.325 has the same
   faults.
 
-- 🐛 **An update that a program keeps from installing says which one, the second time.**
+- 🐛 **An update that waited for Outlook to close no longer goes over a newer version.**
+  An update is downloaded while Outlook runs and installs itself when Outlook closes, which can be days
+  later. It did not look at what was installed by then. When you had installed a newer version yourself
+  meanwhile, the older one went over it, until the next Outlook found the newer one again; and when you
+  had installed the same version, it was installed once more. It now starts only when it brings a
+  newer version than the one that is there. v3.1.0.325 has the same fault, so an update that it has
+  waiting can still do this. Found in the practice updates of 2026-12-29.
+
+- 🐛 **An update that a program keeps from installing says so the second time, and what to close.**
   Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows
   that before it has changed anything. An update that installs by itself then ends without a message,
   and is tried again after the next Outlook. When that one is refused too, it says what is in the way
   and waits for Retry or Cancel, as a setup you run yourself does at once. With no answer in five
   minutes it ends as with Cancel, because until then OutlookAI opens no Outlook for an AI app. What is
   in the way can be an AI app that runs as administrator: Windows does not let setup stop the mail
-  server of such an app, and setup then says that it is one. A refused update leaves its installer
+  server of such an app, and setup then says that it is one. Otherwise setup names OutlookAI's folder,
+  because a window that shows a folder in it is enough to keep an update out. An open Outlook is not:
+  it runs copies of OutlookAI's files from elsewhere. A refused update leaves its installer
   beside OutlookAI's folder, so the next one does not download the same 48 MB again; v3.1.0.325 still
   does.
 
-- 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
-  While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
-  else, said that some elements could not be removed, and left them. It now looks before its first
-  step, says that Outlook is open, and waits: Retry goes on once Outlook is closed, Cancel ends the
-  uninstall with nothing changed. It never closes Outlook itself. An uninstall without windows
-  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds, or the mail server of an AI app
-  that runs as administrator, goes into a folder beside OutlookAI's, and Windows deletes that the next
-  time you sign in, without an administrator. v3.1.0.325 has the same fault.
+- 🐛 **What an uninstall finds in use goes the next time you sign in to Windows.**
+  Windows does not delete a program that runs, and the uninstaller may not stop the mail server of an
+  AI app that runs as administrator. It said that some elements could not be removed, and left them
+  for good. They now go into a folder beside OutlookAI's, and Windows deletes that the next time you
+  sign in, without an administrator. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was

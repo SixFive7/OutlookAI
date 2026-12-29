@@ -1099,6 +1099,10 @@ installer at `{app}.update.exe`, from which the updater makes the next attempt
 (`UpdateInstaller.RefusedCopy`). From the second time on a message says so. It closes by itself after five
 minutes, because no server starts Outlook while setup runs (`InstallerRunning`).
 
+An open Outlook does not stand in the way. Office's runtime copies an add-in's files to
+`%LOCALAPPDATA%\assembly\dl3` and Outlook runs those (measured 2026-12-29). It goes on with the version it
+has loaded until it is closed, so the updater still waits for that (`UpdateInstaller.Script`).
+
 An uninstall ends the servers too, and deletes their program before the other files (`TakeMailServerAway`).
 
 **What a session loses** is what its server had in memory. Hit ids (`h1`, `h2`) are gone, and the error says
