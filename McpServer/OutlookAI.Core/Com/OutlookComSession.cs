@@ -6682,6 +6682,7 @@ namespace OutlookAI.Core.Com
                 dynamic ns = _namespace!;
                 object? item = null;
                 object? fresh = null;
+                object? mainWindow = null;
                 try
                 {
                     try
@@ -6708,7 +6709,8 @@ namespace OutlookAI.Core.Com
                     }
 
                     // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
-                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow);
+                    // It is a window of the draft's own, or the main one with the draft in its reading pane.
+                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
                     if (inWindow != null)
                     {
                         Release(item);
@@ -6791,7 +6793,7 @@ namespace OutlookAI.Core.Com
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
                             removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
-                            before, out opened, out bool saveStarted, out objects);
+                            before, mainWindow, out opened, out bool saveStarted, out objects);
                         if (!ok)
                         {
                             capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
@@ -6985,7 +6987,9 @@ namespace OutlookAI.Core.Com
                                     _ = NativeWindows.ShowWindow(openWindow, NativeWindows.SW_RESTORE);
                                 }
 
-                                OpenedWindows.Raise(() => ((dynamic)draftToShow).Display());
+                                // Shown by itself, a reply in the reading pane would leave it for a window of its own.
+                                object? main = mainWindow;
+                                OpenedWindows.Raise(main == null ? () => ((dynamic)draftToShow).Display() : () => ((dynamic)main).Activate());
                             }
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
@@ -7001,7 +7005,6 @@ namespace OutlookAI.Core.Com
                     {
                         int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
                             TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
-
 
                         // What was asked to go did not get lost.
                         imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
@@ -7036,6 +7039,7 @@ namespace OutlookAI.Core.Com
                 {
                     Release(fresh);
                     Release(item);
+                    Release(mainWindow);
                 }
             });
 
@@ -7334,7 +7338,8 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// The one inspector that is never closed is the window a person has the draft open in: the edit is one step that his
         /// Ctrl+Z takes back, the mail in the window is saved, and the window stays. After a failure that step is taken back
-        /// here, because what he typed since the draft was last saved is nowhere else.
+        /// here, because what he typed since the draft was last saved is nowhere else. The same goes for a reply in the reading
+        /// pane of <paramref name="mainWindow"/>, which has no inspector at all (<see cref="OpenDraftWindow.InReadingPane"/>).
         /// </para>
         /// <para>
         /// <b>That guarantee holds only while this process lives.</b> It is a
@@ -7360,6 +7365,7 @@ namespace OutlookAI.Core.Com
             DraftEditorGate editorGate,
             bool justDerived,
             DraftBefore? stored,
+            object? mainWindow,
             out DraftAsOpened? opened,
             out bool saveStarted,
             out DraftWriteReport objects)
@@ -7415,7 +7421,7 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    inspector = draft.GetInspector;
+                    inspector = mainWindow == null ? draft.GetInspector : OpenDraftWindow.InReadingPane(mainWindow);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -7428,7 +7434,7 @@ namespace OutlookAI.Core.Com
 
                 // The window the person has the draft open in, when there is one (OpenDraftWindow). Only an update can meet
                 // one: nobody has seen a draft its creator is still writing.
-                openOnScreen = stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector));
+                openOnScreen = mainWindow != null || (stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector)));
 
                 if (measureSignatureInjection)
                 {
@@ -7622,10 +7628,7 @@ namespace OutlookAI.Core.Com
             OneUndoStep.Outcome step = OneUndoStep.Run(document, "OutlookAI", () =>
             {
                 written = write();
-                if (written.Error != null)
-                {
-                    throw new DraftWriteException(written.Error);
-                }
+                return written.Error;
             });
             takenBack = step.Error != null && !step.PartlyChanged;
             return (step.Error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
@@ -8386,7 +8389,7 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null,
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null, mainWindow: null,
                 out DraftAsOpened? _, out bool _, out DraftWriteReport _);
             if (!placed)
             {

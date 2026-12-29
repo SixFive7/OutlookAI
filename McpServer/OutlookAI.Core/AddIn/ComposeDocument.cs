@@ -412,10 +412,11 @@ namespace OutlookAI.Core.AddIn
                     (bool ok, string? error) = ApplySignature(document, signatureFilePath);
                     if (!ok)
                     {
-                        throw new DraftWriteException(error ?? "SignatureInsertFailed");
+                        return error ?? "SignatureInsertFailed";
                     }
 
                     _ = EmbedLinkedPictures(document);
+                    return null;
                 });
                 applied = outcome.Error == null;
                 partlyChanged = outcome.PartlyChanged;

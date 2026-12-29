@@ -107,14 +107,11 @@ public sealed class OneUndoStepTests
         Assert.True(WriteAnswer(draft).Inserted);
         Assert.Equal(1, draft.UndoSteps);
 
-        void Both(string? failure)
+        string? Both(string? failure)
         {
             Assert.True(ComposeDocument.RemoveSignature(draft).Removed);
             Assert.True(WriteAnswer(draft).Inserted);
-            if (failure != null)
-            {
-                throw new DraftWriteException(failure);
-            }
+            return failure;
         }
     }
 

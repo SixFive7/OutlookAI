@@ -59,6 +59,19 @@ namespace OutlookAI.Core.AddIn
         public static Outcome Run(object document, string name, Action change) => Run(document, name, _ => change());
 
         /// <summary>
+        /// As the first, for a change that ends by saying why: what <paramref name="change"/> returns, when it is not null, is
+        /// the failure, and what it had done by then is taken back.
+        /// </summary>
+        public static Outcome Run(object document, string name, Func<string?> change) => Run(document, name, _ =>
+        {
+            string? failure = change();
+            if (failure != null)
+            {
+                throw new DraftWriteException(failure);
+            }
+        });
+
+        /// <summary>
         /// As the other, for a change of format as well: <paramref name="change"/> calls what it is given after each step that
         /// the document's text does not show, because from the text alone there would then seem to be nothing to take back.
         /// </summary>

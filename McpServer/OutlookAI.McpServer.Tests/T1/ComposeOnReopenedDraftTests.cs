@@ -239,7 +239,7 @@ public sealed class ComposeOnReopenedDraftTests
     public void ADraftThePersonHasOpen_IsChangedThroughTheMailInHisWindow()
     {
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
-        int found = update.IndexOf("OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow)", StringComparison.Ordinal);
+        int found = update.IndexOf("OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow)", StringComparison.Ordinal);
         int revise = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
         int kept = update.IndexOf("fresh = item;", StringComparison.Ordinal);
         int beside = update.IndexOf("fresh = OpenItem(entryIdHex, storeId);", StringComparison.Ordinal);

@@ -3542,9 +3542,11 @@ published under the MIT License and stay under it.
   ended with it, and the answer still said that the draft was shown: 5 of 5 on Office LTSC 2024. Now
   the change goes into your window and is saved, and the window stays open and shows it, whether the
   assistant asks to show the draft or not. The recipients, the subject and the attachments change
-  there too. `displayed` is true only when a window of the draft is there afterwards. A minimized
-  window comes up only when the draft is to be shown. When a change fails, it is taken back in your
-  window as Ctrl+Z would do it, so what you had typed there since the last save is still there.
+  there too. The same goes for a reply you are writing in the reading pane, which Outlook puts in
+  Drafts by itself: it is changed where it stands and stays there. `displayed` is true only when the
+  draft is on the screen afterwards. A minimized window comes up only when the draft is to be shown.
+  When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
+  there since the last save is still there.
   Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
   the error says that your window shows a part of the change and that none of it is saved.
 

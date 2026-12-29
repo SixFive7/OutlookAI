@@ -7173,7 +7173,8 @@ was not saved yet (4 of 4), which is what a failed update does.
 
 **T1.** `UnmarkedQuoteTests`, `UnmarkedSignatureTests`, `RefusedDraftWriteTests`, `DraftAsOpenedTests` and
 `DraftReadBackTests` hold the repairs and the comparison to made-up drafts; `DraftEditTests` holds the loading of Word to
-stand-ins for Outlook's objects, and the page to the one place that has it; `ComposeOnReopenedDraftTests` holds the order
+stand-ins for Outlook's objects, and the page to the one place that has it; `OpenDraftWindowTests` where an open draft is
+found; `ComposeOnReopenedDraftTests` holds the order
 of the steps in the source. Two things T1 alone holds: a draft whose editor does not show where its quoted mail or
 signature begins, though the stored draft has it, is refused before anything is written (`PartNotInEditor`), which no
 Outlook did in a measurement; and `update_draft`'s answer for a draft that reads back differently.
@@ -7196,6 +7197,9 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     program, whose quoted mail Word does not show - leaves that window open with what was typed there, and the next one
     that is not refused saves it. (Protecting the document, to have Word refuse every change, is not possible: in a mail
     Word answers "This command is not available", on Office LTSC 2021 and 2024.)
+  * A reply begun in the reading pane with the ribbon's own Reply, with a line typed in it and saved as Outlook saves it by
+    itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
+    leaves it in the pane too. Closed without saving, the stored draft has both changes.
   * A mail written in Outlook has Outlook's marks in it, over its sender's signature and over what he quoted: replies to
     one and forwards of one, with a signature and without, updated and given another, keep all of it.
   * A reply with another program's mark on the quoted mail keeps that mail: a new text is refused.
@@ -7211,8 +7215,8 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
 
 **What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
 program has that program's mark on the quoted mail and not Outlook's, so a new text is refused there; a draft whose
-quoted mail has neither still loses it. A draft the person writes in the reading pane, with no window of its own, is not
-found as open. The read-back opens the saved draft in Outlook and says nothing about the form in which the mail leaves it.
+quoted mail has neither still loses it. The read-back opens the saved draft in Outlook and says nothing about the form in
+which the mail leaves it.
 
 ## 5. Which tests are in which bucket, and how to find out
 
