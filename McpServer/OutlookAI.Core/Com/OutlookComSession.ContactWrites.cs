@@ -153,23 +153,28 @@ namespace OutlookAI.Core.Com
                 return ReadBack(entryId, storeId, out error);
             }
 
-            /// <summary>Moves the contact with this id to a contacts folder, or to the Deleted Items of its own mailbox.</summary>
-            internal ComContact? Move(string entryId, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+            /// <summary>Moves the contact with this id to a contacts folder, or deletes it.</summary>
+            internal ComContact? Move(
+                string entryId, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
             {
+                savedEntryId = null;
                 object? item = null;
                 object? folder = null;
                 object? target = null;
                 try
                 {
-                    error = OpenToWrite(entryId, storeId, expectedModifiedUtc, out item, out _, out folder);
+                    error = OpenToWrite(entryId, storeId, expectedModifiedUtc, out item, out bool isGroup, out folder);
                     if (error != null)
                     {
                         return null;
                     }
 
-                    target = targetFolderEntryId == null
-                        ? OpenDeletedItemsOf(folder!, out error)
-                        : OpenFolderToWrite(targetFolderEntryId, out error);
+                    if (targetFolderEntryId == null)
+                    {
+                        return Delete(item!, isGroup, folder!, out savedEntryId, out error);
+                    }
+
+                    target = OpenFolderToWrite(targetFolderEntryId, out error);
                     if (target == null)
                     {
                         return null;
@@ -181,7 +186,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    return MoveInto(item!, target, out error);
+                    return MoveInto(item!, target, out savedEntryId, out error);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -197,8 +202,9 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>Makes a contact again in the folder with this id from Outlook's own file of it.</summary>
-            internal ComContact? Restore(string messageFile, string folderEntryId, out string? error)
+            internal ComContact? Restore(string messageFile, string folderEntryId, out string? savedEntryId, out string? error)
             {
+                savedEntryId = null;
                 if (!ContactCopyFiles.IsOfCopy(messageFile, ContactCopyFiles.MessageEnding))
                 {
                     throw new ArgumentException("A contact is made again only from a file of its copy.", nameof(messageFile));
@@ -206,6 +212,8 @@ namespace OutlookAI.Core.Com
 
                 object? folder = null;
                 object? item = null;
+                string? storeId;
+                WriteStage stage = WriteStage.Before;
                 try
                 {
                     folder = OpenFolderToWrite(folderEntryId, out error);
@@ -214,18 +222,28 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    item = ((dynamic)_session).OpenSharedItem(messageFile);
-                    if (!IsContact(item!, out _))
+                    // As a template: Outlook opens such a file too, but does not move or save what it opened (measured 2026-12-29).
+                    storeId = StoreIdOf(folder);
+                    item = ((dynamic)_application).CreateItemFromTemplate(messageFile, folder);
+                    object contact = item!;
+                    if (!IsContact(contact, out bool isGroup))
                     {
                         error = ContactErrorTokens.NotAContact;
                         return null;
                     }
 
-                    return MoveInto(item!, folder, out error);
+                    Dictionary<string, object> shownNames = isGroup
+                        ? new Dictionary<string, object>()
+                        : EmailAddresses.ToDictionary(e => e.ShownName, e => InvokeByName(contact, e.ShownName, BindingFlags.GetProperty) ?? string.Empty);
+                    stage = WriteStage.Under;
+                    ((dynamic)contact).Save();
+                    stage = WriteStage.Done;
+                    savedEntryId = (string)((dynamic)contact).EntryID;
+                    KeepShownNames(contact, shownNames);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    error = Failure(WriteStage.Before, ex);
+                    error = Failure(stage, ex);
                     return null;
                 }
                 finally
@@ -233,13 +251,83 @@ namespace OutlookAI.Core.Com
                     Release(item);
                     Release(folder);
                 }
+
+                return ReadBack(savedEntryId, storeId, out error);
+            }
+
+            /// <summary>
+            /// Deletes an item that is open as a person does in Outlook, and reads it back where that put it. Not with a move:
+            /// Outlook makes a mail of a contact that is moved to a folder for mail, as Deleted Items is.
+            /// </summary>
+            private ComContact? Delete(object item, bool isGroup, object folder, out string? savedEntryId, out string? error)
+            {
+                savedEntryId = null;
+                object? store = null;
+                object? ownStore = null;
+                object? deletedItems = null;
+                object? ownDeletedItems = null;
+                List<(string EntryId, string? StoreId)> there = new List<(string EntryId, string? StoreId)>();
+                WriteStage stage = WriteStage.Before;
+                try
+                {
+                    store = ((dynamic)folder).Store;
+                    deletedItems = OpenDeletedItems(store!, folder, out error);
+                    if (deletedItems == null)
+                    {
+                        return null;
+                    }
+
+                    // What is deleted in somebody else's mailbox Outlook can put in the user's own Deleted Items.
+                    ownStore = ((dynamic)_session).DefaultStore;
+                    ownDeletedItems = OpenDeletedItems(ownStore!, null, out _);
+                    List<object> places = new List<object> { deletedItems };
+                    if (ownDeletedItems != null && !SameId(TryReadFolderEntryId(ownDeletedItems), TryReadFolderEntryId(deletedItems)))
+                    {
+                        places.Add(ownDeletedItems);
+                    }
+
+                    string filter = "@SQL=(\"http://schemas.microsoft.com/mapi/proptag/0x001A001E\" like '" + (isGroup ? Groups : Contacts)[0] + "%')";
+                    HashSet<string> before = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    places.ForEach(place => ReadItemIds(place, before, filter));
+                    stage = WriteStage.Under;
+                    ((dynamic)item).Delete();
+                    stage = WriteStage.Done;
+                    foreach (object place in places)
+                    {
+                        HashSet<string> now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        ReadItemIds(place, now, filter);
+                        there.AddRange(now.Except(before, StringComparer.OrdinalIgnoreCase).Select(id => (id, StoreIdOf(place))));
+                    }
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    error = Failure(stage, ex);
+                    return null;
+                }
+                finally
+                {
+                    Release(ownDeletedItems);
+                    Release(deletedItems);
+                    Release(ownStore);
+                    Release(store);
+                }
+
+                if (there.Count == 1)
+                {
+                    savedEntryId = there[0].EntryId;
+                    return ReadBack(savedEntryId, there[0].StoreId, out error);
+                }
+
+                savedEntryId = null;
+                error = ComErrorTokens.With(ContactErrorTokens.WrittenUnreadable, "it cannot be told which one in Deleted Items it is");
+                return null;
             }
 
             /// <summary>Moves an item that is open into a folder, and reads it back there under its new id.</summary>
-            private ComContact? MoveInto(object item, object target, out string? error)
+            private ComContact? MoveInto(object item, object target, out string? savedEntryId, out string? error)
             {
+                savedEntryId = null;
                 object? moved = null;
-                string movedEntryId;
                 string? storeId;
                 WriteStage stage = WriteStage.Before;
                 try
@@ -248,7 +336,7 @@ namespace OutlookAI.Core.Com
                     stage = WriteStage.Under;
                     moved = ((dynamic)item).Move(target);
                     stage = WriteStage.Done;
-                    movedEntryId = (string)((dynamic)moved!).EntryID;
+                    savedEntryId = (string)((dynamic)moved!).EntryID;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -260,7 +348,7 @@ namespace OutlookAI.Core.Com
                     Release(moved);
                 }
 
-                return ReadBack(movedEntryId, storeId, out error);
+                return ReadBack(savedEntryId, storeId, out error);
             }
 
             /// <summary>Reads what was just written, under the id it has now. A contact that does not read back was written all the same.</summary>
@@ -370,32 +458,32 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// The Deleted Items of the mailbox a folder is in, the caller's to release. Null with why not: a mailbox without one gets
-            /// none made, and a contact there is not deleted, because that would be for good.
+            /// The Deleted Items of a mailbox, the caller's to release. Null with why nothing in <paramref name="folder"/> can be
+            /// deleted into it: a mailbox without one gets none made, and what is in it already would be deleted for good.
             /// </summary>
-            private object? OpenDeletedItemsOf(object folder, out string? error)
+            private object? OpenDeletedItems(object store, object? folder, out string? error)
             {
-                object? store = null;
-                try
+                string? storeId = StoreIdOf(store);
+                ComSpecialFolderStore special = new ComSpecialFolderStore(store, _session, storeId);
+                DefaultFolderResolution found = SpecialFolderGuards.DeletedItems(special, out string? entryId);
+                bool? inIt = found == DefaultFolderResolution.Resolved && folder != null
+                    ? SpecialFolderGuards.IsOrIsUnder(special, folder, null, entryId!)
+                    : false;
+                if (inIt == true)
                 {
-                    store = ((dynamic)folder).Store;
-                    string? storeId = StoreIdOf(folder);
-                    DefaultFolderResolution found =
-                        SpecialFolderGuards.DeletedItems(new ComSpecialFolderStore(store!, _session, storeId), out string? entryId);
-                    object? deletedItems = found == DefaultFolderResolution.Resolved ? OpenFolderByEntryId(_session, entryId!, storeId) : null;
-                    error = deletedItems != null ? null
-                        : found == DefaultFolderResolution.Absent ? ContactErrorTokens.NoDeletedItems
-                        : ContactErrorTokens.DeletedItemsUnreadable;
-                    return deletedItems;
+                    error = ContactErrorTokens.AlreadyInTargetFolder;
+                    return null;
                 }
-                finally
-                {
-                    Release(store);
-                }
+
+                object? deletedItems = found == DefaultFolderResolution.Resolved && inIt == false ? OpenFolderByEntryId(_session, entryId!, storeId) : null;
+                error = deletedItems != null ? null
+                    : found == DefaultFolderResolution.Absent ? ContactErrorTokens.NoDeletedItems
+                    : ContactErrorTokens.DeletedItemsUnreadable;
+                return deletedItems;
             }
 
-            /// <summary><c>Store.StoreID</c> of the mailbox a folder is in; null when it does not read.</summary>
-            private static string? StoreIdOf(object folder) => TryGetString(() => (string?)((dynamic)folder).StoreID);
+            /// <summary>The id of a mailbox, or of the one a folder is in; null when it does not read.</summary>
+            private static string? StoreIdOf(object storeOrFolder) => TryGetString(() => (string?)((dynamic)storeOrFolder).StoreID);
 
             // -------------------------------------------------------------- fields
 
@@ -494,7 +582,8 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException)
                     {
-                        return ComErrorTokens.With(ContactErrorTokens.FieldRefused, name + " (" + DescribeComFailure(ex) + ")");
+                        string field = name == ContactFields.NotesFile ? "Body" : name;
+                        return ComErrorTokens.With(ContactErrorTokens.FieldRefused, field + " (" + DescribeComFailure(ex) + ")");
                     }
                 }
 
@@ -509,7 +598,7 @@ namespace OutlookAI.Core.Com
                         SetPhoto(item, (string)value);
                         return;
                     case ContactFields.NotesFile:
-                        ((dynamic)item).RTFBody = ContactCopyFiles.ReadNotes((string)value);
+                        FormattedNotes.Set(item, ContactCopyFiles.ReadNotes((string)value));
                         return;
                     case ContactFields.Members:
                         SetMembers(item, (string[])value);
@@ -551,7 +640,7 @@ namespace OutlookAI.Core.Com
             /// </summary>
             private void SetMembers(object group, string[] wanted)
             {
-                HashSet<string> keep = new HashSet<string>(wanted.Select(KeyOf), StringComparer.OrdinalIgnoreCase);
+                HashSet<string> keep = new HashSet<string>(wanted.Select(m => ContactValues.MemberKey(m, out _)), StringComparer.OrdinalIgnoreCase);
                 List<string> present = MembersOf(group).Select(MemberKey).ToList();
                 for (int i = present.Count; i >= 1; i--)
                 {
@@ -571,7 +660,7 @@ namespace OutlookAI.Core.Com
                 }
 
                 HashSet<string> there = new HashSet<string>(present, StringComparer.OrdinalIgnoreCase);
-                foreach (string member in wanted.Where(m => there.Add(KeyOf(m))))
+                foreach (string member in wanted.Where(m => there.Add(ContactValues.MemberKey(m, out _))))
                 {
                     AddMember(group, member);
                 }
@@ -582,8 +671,8 @@ namespace OutlookAI.Core.Com
                 object? recipient = null;
                 try
                 {
-                    // Without an address Outlook would look the name up, and could take somebody else.
-                    if (KeyOf(member).IndexOf('@') < 1)
+                    ContactValues.MemberKey(member, out bool canBeAdded);
+                    if (!canBeAdded)
                     {
                         throw new ArgumentException("A new member needs an e-mail address.", nameof(member));
                     }
@@ -600,13 +689,6 @@ namespace OutlookAI.Core.Com
                 {
                     Release(recipient);
                 }
-            }
-
-            /// <summary>What a member given as text is known by, as <see cref="MemberKey"/> says it of one Outlook gives.</summary>
-            private static string KeyOf(string member)
-            {
-                int open = member.LastIndexOf('<');
-                return (open >= 0 && member.EndsWith(">", StringComparison.Ordinal) ? member.Substring(open + 1, member.Length - open - 2) : member).Trim();
             }
         }
     }

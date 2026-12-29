@@ -479,7 +479,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
 
     /// <inheritdoc/>
     public ComContact? TryMoveContact(
-        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+        string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
     {
         RefuseContact(entryIdHex, storeId, null, "move a contact");
         if (targetFolderEntryId != null)
@@ -487,15 +487,15 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
             RefuseFolderOutsideTheHub(targetFolderEntryId, ContactFolderRule);
         }
 
-        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out error);
+        return _inner.TryMoveContact(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out savedEntryId, out error);
     }
 
     /// <inheritdoc/>
-    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error)
+    public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error)
     {
         // The file is a copy this session made, and it copies this run's own contacts alone.
         RefuseFolderOutsideTheHub(folderEntryId, ContactFolderRule);
-        return _inner.TryRestoreContact(messageFile, folderEntryId, out error);
+        return _inner.TryRestoreContact(messageFile, folderEntryId, out savedEntryId, out error);
     }
 
     /// <inheritdoc/>

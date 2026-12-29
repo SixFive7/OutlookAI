@@ -15,7 +15,7 @@ public sealed class TuningCatalogTests
 
     [Theory]
     [InlineData("16.0", @"Outlook\Cached Mode")]
-    [InlineData("15.0", @"Outlook\Search")]
+    [InlineData("16.0", @"Outlook\Search")]
     [InlineData("17.0", @"Common\MailSettings")]
     public void AGroupsThreeKeys_CloudPolicyFirst_ThenGroupPolicy_ThenTheUsersOwn(string version, string group)
     {

@@ -104,6 +104,11 @@ namespace OutlookAI
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            // OutlookAI Settings can open while setup is at work, so these two do not wait for the start-up.
+            MakeUiMarshalControl();
+            // Outlook does not raise the add-in's Shutdown event when it closes, only this one.
+            ((Outlook.ApplicationEvents_11_Event)Application).Quit += SettingsDialog.CloseIfOpen;
+
             if (InstallerRunning.Now())
                 StartUpOnceSetupIsDone();
             else
@@ -141,7 +146,7 @@ namespace OutlookAI
             _setupWatch = null;
         }
 
-        private void StartUp()
+        private void MakeUiMarshalControl()
         {
             try
             {
@@ -153,7 +158,10 @@ namespace OutlookAI
                 System.Diagnostics.Debug.WriteLine("UI marshal control: " + ex.Message);
                 _uiMarshalControl = null;
             }
+        }
 
+        private void StartUp()
+        {
             // No Claude Code warm-up here any more (Q182 (a), decided by the maintainer 2026-11-18). Every
             // Outlook start - the ones OutlookAI's mail server makes for an agent included - ran a whole
             // Claude Code session from inside OUTLOOK.EXE, in system32 when Outlook was started over COM,

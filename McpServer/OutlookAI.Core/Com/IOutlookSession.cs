@@ -430,13 +430,15 @@ namespace OutlookAI.Core.Com
         /// the Deleted Items of its own mailbox when that is null, and reads it back there under its new entry id. Refused as
         /// <see cref="TryChangeContact"/> is. Nothing is ever deleted for good.
         /// </summary>
+        /// <param name="savedEntryId">The entry id it has since, as soon as that is known: also when it then does not read back.</param>
         ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error);
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error);
 
         /// <summary>
         /// Makes a contact again in the folder <paramref name="folderEntryId"/> from <see cref="ComContactCopy.MessageFile"/>, for
         /// the undo of a delete whose contact is no longer there.
         /// </summary>
-        ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error);
+        /// <param name="savedEntryId">The new contact's entry id as soon as it was saved, reported also when a later step fails.</param>
+        ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error);
     }
 }

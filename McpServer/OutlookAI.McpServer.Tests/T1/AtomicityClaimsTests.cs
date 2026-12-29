@@ -149,7 +149,7 @@ public sealed class AtomicityClaimsTests
         // guessing "unchanged" is exactly the habit the whole audit was about.
         string advice = OutlookTools.ComFailureAdvice(null);
 
-        Assert.Contains("NOT stated", advice, StringComparison.Ordinal);
+        Assert.Contains("whether anything was changed is not known", advice, StringComparison.Ordinal);
         Assert.DoesNotContain("CHANGES mail and it did not answer", advice, StringComparison.Ordinal);
     }
 
@@ -172,16 +172,16 @@ public sealed class AtomicityClaimsTests
     [Fact]
     public void AnAnswerTooLarge_StopsInvitingASecondMutation()
     {
-        // Row 3's tool-layer half. "Retrying the SAME request will refuse again" is right for
+        // Row 3's tool-layer half. "The SAME call will be refused again" is right for
         // a search and, over an operation that already ran and changed mail, is an
         // instruction to do it twice for nothing.
         string mutating = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.TryUpdateDraft));
 
-        Assert.DoesNotContain("Retrying the SAME request", mutating, StringComparison.Ordinal);
+        Assert.DoesNotContain("The SAME call will be refused again", mutating, StringComparison.Ordinal);
         Assert.Contains("SUCCEEDED", mutating, StringComparison.Ordinal);
 
         string reading = OutlookTools.ResponseTooLargeAdvice(nameof(IOutlookSession.SweepFoldersNewerThan));
-        Assert.Contains("Retrying the SAME request", reading, StringComparison.Ordinal);
+        Assert.Contains("The SAME call will be refused again", reading, StringComparison.Ordinal);
         Assert.Contains("ask for less", reading, StringComparison.Ordinal);
     }
 
@@ -289,7 +289,7 @@ public sealed class AtomicityClaimsTests
             () => service.MoveMail(new[] { ItemId }, TestFolders.FolderId("Work", "Deleted Items/foo")));
 
         Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
-        Assert.Contains("deletion semantics", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("cannot delete mail", failure.Message, StringComparison.Ordinal);
         Assert.Contains("Nothing was moved", failure.Message, StringComparison.Ordinal);
         Assert.Equal(0, session.MoveCalls);
     }
@@ -376,7 +376,7 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(reason, refusal.Reason);
         Assert.Contains(why, refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("does not live in a Drafts folder", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("does not stand in a Drafts folder", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
     }
 
@@ -1027,7 +1027,7 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
         Assert.DoesNotContain("could not be re-opened", failure.Message, StringComparison.Ordinal);
         Assert.Contains("Nothing was sent", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("send-account pin", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("may have CHANGED the account the draft is sent from", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1040,8 +1040,8 @@ public sealed class AtomicityClaimsTests
             () => SendWithToken("SendIdentityVerificationFailed"));
 
         Assert.Contains("Nothing was sent", refusal.Message, StringComparison.Ordinal);
-        Assert.Contains("WROTE the draft's send-account pin", refusal.Message, StringComparison.Ordinal);
-        Assert.Contains("did not restore it", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("may have CHANGED the account the draft is sent from", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("ask the user to check From", refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]
