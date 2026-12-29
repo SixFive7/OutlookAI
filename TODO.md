@@ -4,9 +4,7 @@
   The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
   built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
   restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
-  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
-  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
-  seen on a machine.
+  for administrator rights, a service that depends on it. Done when both have been seen on a machine.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.

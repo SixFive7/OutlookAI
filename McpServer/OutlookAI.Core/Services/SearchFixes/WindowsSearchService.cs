@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -108,7 +109,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             try
             {
-                using (Process? process = Process.Start(StartInfo(dependants)))
+                using (Process? process = Process.Start(StartInfo(dependants, before)))
                 {
                     if (process == null)
                     {
@@ -129,18 +130,21 @@ namespace OutlookAI.Core.Services.SearchFixes
         }
 
         /// <summary>
-        /// The program and what it does: stop the service with those that depend on it, start it, and start those that ran - each
-        /// step whatever became of the one before, so that no way it can go leaves out a start. A stop that fails ends the service's
-        /// program with the programs it started: while one that reads mail for it stands still, the service does not stop, and
-        /// net.exe gave it up within 102 s (measured 2026-12-29). A shutdown of the PC ends it the same way. /d keeps the user's own AutoRun
-        /// command out. The window is hidden from the start. It is the same for somebody who has administrator rights already: then
-        /// Windows does not ask.
+        /// The program and what it does: stop the service with those that depend on it, end its program where it still runs, start the
+        /// service, and start those that ran - each step whatever became of the one before, so that no way it can go leaves out a start.
+        /// While a program that reads mail for it stands still, the service does not stop, and net.exe gave it up within 102 s (measured
+        /// 2026-12-29). A shutdown of the PC ends it the same way. It is ended by its process, <paramref name="indexer"/>, and not by what
+        /// net.exe said of the stop: so a new one is never ended. First with the programs it started, and then alone, because taskkill leaves a
+        /// program running when one it started cannot be ended. /d keeps the user's own AutoRun command out. The window is hidden from the
+        /// start. It is the same for somebody who has administrator rights already: then Windows does not ask.
         /// </summary>
-        internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants)
+        internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants, int? indexer)
         {
             string net = Quoted("net.exe");
-            string end = Quoted("taskkill.exe") + "/f /t /im " + LiveWindowsSearch.IndexerProcessName + ".exe";
-            IEnumerable<string> steps = new[] { net + "stop " + ServiceName + " /y || " + end, net + "start " + ServiceName }
+            string end = Quoted("taskkill.exe") + "/f /fi \"PID eq " + indexer?.ToString(CultureInfo.InvariantCulture) + "\" /im " + LiveWindowsSearch.IndexerProcessName + ".exe";
+            IEnumerable<string> steps = new[] { net + "stop " + ServiceName + " /y" }
+                .Concat(indexer == null ? Array.Empty<string>() : new[] { end + " /t", end })
+                .Concat(new[] { net + "start " + ServiceName })
                 .Concat(dependants.Where(IsPlainName).Select(name => net + "start \"" + name + "\""));
             return new ProcessStartInfo
             {

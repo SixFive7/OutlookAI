@@ -710,14 +710,14 @@ public sealed partial class LiveSearchTruthMeasurementTests
 
 /// <summary>
 /// The questions that only read and search first, so that several can share one run; then 7 and 9, which freeze and end
-/// the indexer's readers; then the full disk; then the index thrown away.
+/// the indexer's readers; then the full disk; then a mailbox left out and taken in again; then the index thrown away.
 /// </summary>
 public sealed class SearchTruthOrder : ITestCaseOrderer
 {
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
         where TTestCase : ITestCase
     {
-        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" or "QM" => 2, "QD" => 3, "QR" => 4, _ => 1 })
+        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" or "QM" => 2, "QD" => 3, "QS" => 4, "QR" => 5, _ => 1 })
             .ThenBy(c => c.TestMethod.Method.Name, StringComparer.Ordinal);
     }
 }

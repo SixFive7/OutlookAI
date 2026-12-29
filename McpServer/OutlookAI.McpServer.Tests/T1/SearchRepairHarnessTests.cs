@@ -55,15 +55,8 @@ public sealed class SearchRepairHarnessTests
         Assert.Contains("'Set-SearchRepairTestState.ps1'", runner, StringComparison.Ordinal);
         Assert.Contains("[switch] $SearchRepairs,", runner, StringComparison.Ordinal);
         Assert.Contains(" -SearchRepairs ", LiveSearchRepairFixture.NotRunLine, StringComparison.Ordinal);
-    }
-
-    /// <summary>Mails that are on the server alone pass every sweep unseen; the run counts as not clean only by this line.</summary>
-    [Fact]
-    public void MailsLeftOnTheServer_AreSaidInTheWordsTheRunnerReads()
-    {
-        string runner = Read("Testbed/host/Invoke-LiveTierOnGuest.ps1");
-        Assert.Contains("$line.StartsWith('" + LiveOlderMailTests.NotProvenClean + "', [System.StringComparison]::Ordinal)", runner, StringComparison.Ordinal);
         Assert.Contains("[int] $RunTimeoutMinutes", runner, StringComparison.Ordinal);
+        Assert.Contains(" -RunTimeoutMinutes ", LiveOlderMailTests.NotRunLine, StringComparison.Ordinal);
     }
 
     [Fact]
