@@ -142,6 +142,9 @@ public sealed class MoveUnreadableMailTests
     {
         const string Warning = "the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them";
         SearchWorld world = WithUnreadable(out Folder inbox, Enumerable.Range(1, 11).Select(i => "Mail " + i).ToArray());
+
+        // With most of a mailbox missing it is the index that lost it, and no move is offered at all (ReadAgainTests).
+        inbox.Mailbox.Holding(world, "Filed", 20);
         using MailService service = Refusing(world);
         SearchRefusedException refused = Refused(service);
         Assert.Equal((10, 11), (refused.Refusal.Mails!.Count, refused.Refusal.MailsInAll));
@@ -628,6 +631,7 @@ public sealed class MoveUnreadableMailTests
         Mailbox sales = world.Shared("Sales", "AA20", account);
         Folder first = sales.Holding(world, "Inbox/Offers", 3);
         Folder second = sales.Holding(world, "Old/Offers", 3);
+        sales.Holding(world, "Filed", 20);
         for (int i = 1; i <= 6; i++)
         {
             world.Put(first, "Damaged offer " + i, Noon.AddDays(-9));
