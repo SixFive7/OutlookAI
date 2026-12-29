@@ -119,7 +119,7 @@ public sealed class SearchFixToolTests
     [InlineData("Never from the Outbox or Drafts.")]
     [InlineData("Windows may ask the person at the PC for administrator rights.")]
     [InlineData("Works after the user restarts Outlook")]
-    [InlineData("which then fetches the older mail; that can take hours and disk space.")]
+    [InlineData("and Outlook does not always start on it by itself.")]
     [InlineData("It does not promise a cure: search again to see.")]
     public void TheTool_SaysTheRuleItself(string rule)
     {

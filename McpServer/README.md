@@ -733,8 +733,9 @@ was whole is not compared again for a day, because its next mail is on the serve
 answer is left alone for five minutes, and the answer says that this was not checked.
 
 **The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail
-once it is restarted, and not before (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: 12 mails of 10 to 300
-days old, a third of them with 2 MB, were all here within 3 minutes of the restart). That mail comes in while both
+only after a restart, and not always then (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: of 12 mails of 10
+to 300 days old all were here 155 seconds after the restart in one run, and none after 45 minutes in the next, with
+Outlook connected; the server's number said so all the time). That mail comes in while both
 sides agree on what is here, so no number shows that it is missing. `AddIn/OfflinePeriodHistory` keeps notes
 in the registry for that: which Outlook ran while the period was shorter. While that Outlook runs, searches
 refuse (`outlookNotRestarted`). For three days after a check first sees another Outlook, and for the first three

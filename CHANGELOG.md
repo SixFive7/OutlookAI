@@ -131,8 +131,9 @@ published under the MIT License and stay under it.
   move of more is held back once all the same, with the number, because so many can also mean that
   the index lost a part of the folder. A repair is not offered where it cannot help, such as for a
   Windows Search that somebody disabled or a period that a policy sets. Every repair is in the audit
-  log. None of them promises a cure: the next search shows it. Whether Outlook downloads the older
-  mail of an account that was set to keep all of it was not measured (question 260).
+  log. None of them promises a cure: the next search shows it. On a test machine Outlook had
+  downloaded the older mail of an account that was set to keep all of it 155 seconds after the
+  restart, and the next time not within 45 minutes (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -717,7 +718,8 @@ published under the MIT License and stay under it.
   the account to keep everything and restarts Outlook. It writes down how long the mails take to
   come and what the folder counts show meanwhile, here and on the server, then puts the old period
   back and removes its mails. Without a restart nothing came in two minutes. After it all twelve
-  were there within three minutes, and until then every search said how many mails it did not cover.
+  were there after 155 seconds in one run, and none of them after 45 minutes in the next, with
+  Outlook connected; the searches said meanwhile how many mails they did not cover.
 
 - ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
   `update_draft` promises that attaching a file and naming one of the same name in
