@@ -7,7 +7,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>
 /// The measurement behind Q145 (a), on the Exchange VM: what <see cref="AccountCachedMode"/> writes into an account's section of the
 /// profile while Outlook runs is what Outlook goes by after its next start, and what its own Account Settings then shows. The offline
-/// period was measured so on 2026-11-17; the box "Download shared folders" (bit 0x800 of 0x6601) was only read until this.
+/// period was measured so on 2026-11-17, and the box "Download shared folders" (bit 0x800 of 0x6601) by this class on 2026-12-29.
 /// <para>
 /// <b>The test account alone.</b> It writes through <see cref="AccountCachedMode"/> with that account's address, and never through
 /// <see cref="ExistingAccounts"/>, which sets every account of the profile and would reach the real mailbox beside it. That every
