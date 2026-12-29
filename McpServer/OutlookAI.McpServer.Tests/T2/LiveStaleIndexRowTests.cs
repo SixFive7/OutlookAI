@@ -63,7 +63,7 @@ public sealed class LiveStaleIndexRowTests
     internal const int NestedListingWaitSeconds = 300;
 
     /// <summary>
-    /// Between walks of the delegate tree. Each is a names-only walk of tens of folders (160 on the
+    /// Between walks of the delegate tree. Each is a names-only walk of tens of folders (some 160 on the
     /// profile the tripwire measured), so twenty of them in the five minutes is light; a shorter gap
     /// would only re-read the cache before Exchange has had a chance to change it.
     /// </summary>

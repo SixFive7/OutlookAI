@@ -125,7 +125,7 @@ namespace OutlookAI.Core.Services
     /// delegate URL - what this code used to do - addresses a folder that does not exist,
     /// so it returned 0 rows, silently, for every delegate subfolder (~3,900 items across
     /// 15 subfolders on this profile). The fix: scope to the delegate STORE ROOT and match
-    /// the flat leaf path (verified exact against COM: 590/590 and 140/140).
+    /// the flat leaf path (verified exact against COM: 590/590 and 140/140, rounded).
     /// </para>
     /// <para>
     /// Primary stores keep full nesting in both the URL and the display path, so they use

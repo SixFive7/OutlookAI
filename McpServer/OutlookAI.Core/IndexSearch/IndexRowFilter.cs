@@ -12,7 +12,7 @@ namespace OutlookAI.Core.IndexSearch
     /// carries the kind of the ATTACHMENT, so images index as <c>picture</c>, embedded
     /// <c>.msg</c>/<c>.eml</c> as <c>communication</c>, <c>.ics</c> invites as
     /// <c>calendar</c>, plus <c>music</c>/<c>video</c>. Measured across five stores,
-    /// <b>710 of 3,100 attachment rows (22.6%)</b> were structurally unmatchable: a term
+    /// <b>some 710 of 3,100 attachment rows (22.6%)</b> were structurally unmatchable: a term
     /// living only inside an image, an embedded message or an invite could never find its
     /// parent mail.
     /// </para>

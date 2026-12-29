@@ -17,7 +17,7 @@ namespace OutlookAI.Core.Com
     /// a day-first machine every date whose DAY is 12 or lower - roughly 40% of days - was
     /// read with day and month TRANSPOSED, and the query silently answered about a
     /// different window. Measured on this machine (nl-NL, short date <c>d-M-yyyy</c>),
-    /// 2026-08-18: a DASL restriction bounded to 1-5 August returned 160 items received
+    /// 2026-08-18: a DASL restriction bounded to 1-5 August returned some 160 items received
     /// between 8 January and 7 June and ZERO inside the requested window, because
     /// <c>08/01/2026</c> read as 8 January and <c>08/06/2026</c> as 8 June. The same query
     /// for 13-15 August was exact, because a day above 12 cannot be a month.
@@ -39,13 +39,13 @@ namespace OutlookAI.Core.Com
     /// MEASURED FORMAT MATRIX (read-only probe, this machine, <c>Folder.GetTable</c> AND
     /// <c>Items.Restrict</c> over one folder, ground truth from a full unfiltered table
     /// scan; ambiguous window 13 items, unambiguous window 22):
-    /// <c>MM/dd/yyyy HH:mm:ss</c> and <c>MM/dd/yyyy HH:mm</c> returned 120 wrong items and
+    /// <c>MM/dd/yyyy HH:mm:ss</c> and <c>MM/dd/yyyy HH:mm</c> returned about 120 wrong items and
     /// 0 right ones; <c>yyyy-MM-dd HH:mm:ss</c>, <c>yyyy-MM-dd HH:mm</c>,
     /// <c>yyyy/MM/dd HH:mm</c>, <c>dd-MM-yyyy HH:mm</c> and the current-culture form all
     /// returned exactly the ground truth. Both APIs agreed on every row, so this literal is
     /// safe for both. ISO 8601 with a <c>T</c> separator (<c>yyyy-MM-ddTHH:mm:ss</c>) is a
     /// TRAP and is deliberately not used: it does not throw, it returns the whole folder
-    /// (all but two of 370 rows) - an unparsed date literal fails silently in BOTH directions.
+    /// (all but two of some 370 rows) - an unparsed date literal fails silently in BOTH directions.
     /// </para>
     /// <para>
     /// Seconds are kept even though the same Microsoft page warns that Outlook "evaluates

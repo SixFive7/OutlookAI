@@ -577,8 +577,8 @@ public static class StoreCountTripwire
         ConfirmedRemovalIndex confirmed = new(confirmedRemovals);
 
         // MEASURED on this profile: a delegate/shared store's folder HIERARCHY is synced
-        // lazily - the same mailbox enumerated 160 folders in one census and six fewer minutes
-        // later, with a real 450-item subfolder simply absent from the second walk (and
+        // lazily - the same mailbox enumerated some 160 folders in one census and six fewer
+        // minutes later, with a real 450-item subfolder simply absent from the second walk (and
         // present again afterwards). A folder appearing or disappearing there is therefore
         // evidence about the hierarchy cache, not about deletion. Item loss inside a folder
         // seen in BOTH censuses stays a hard failure everywhere - that is the shape mass

@@ -800,7 +800,7 @@ was first found.
 - **Sixteen atomicity claims were false** - the product said nothing had changed when nobody could
   know. Fixed in `08ccc18`.
 - **The tripwire could not take a baseline at all** on the real profile; its census now reads a
-  table instead of opening every message - 5 stores, 160 folders, 2,000 items in 16.9 s.
+  table instead of opening every message - 5 stores, about 160 folders and 2,000 items in 16.9 s.
 - **`Category!=Live` read the real mailbox on every verification run** for the whole session.
 
 ---
@@ -945,7 +945,7 @@ magnitude wrong - the 180 s sweep budget exists BECAUSE of the 12/s figure and t
 said 5 s was ample. Delegate stores are indexed without folder nesting, which no local data file
 reproduces. And at least four of this session's findings came only from real data: the census
 timing out on a slow delegate store, the sweep budget needing a real store count, the frame
-high-water measured from real bodies, and H3 answered by counting 43,000 real items.
+high-water measured from real bodies, and H3 answered by counting some 43,000 real items.
 
 **The corpus must grow to match**: message-class diversity (NDRs, read receipts, meeting requests,
 sharing invitations, posts), items with no delivery time, very large bodies, deep folder trees, a
@@ -1026,7 +1026,7 @@ negation route that looked trivial is documented NOT to work - MAPI says a restr
 property that does not exist has *undefined* results, so `NOT (x >= floor)` negates an undefined
 value. So the fix was available. It was not taken, because the population it would rescue was
 measured at **zero**: a read-only probe over the maintainer's five stores and twenty arrival-path
-folders counted **43,000 items, none lacking a usable date**. The fix is not free either - an item
+folders counted **about 43,000 items, none lacking a usable date**. The fix is not free either - an item
 with no date never leaves the sweep window, so it would be re-selected on every sweep forever, 200
 items per folder per search. Paying a permanent cost to rescue an empty set is the wrong trade.
 **What this does not establish:** that profile is entirely Exchange-delivered mail and mounts no
@@ -1848,7 +1848,7 @@ it, not a current state.*
   probes, ~8 per folder for the tree walk, and 5 cross-process calls per item walked, so
   **~15,000 round trips at the 3,000-item budget - about 94% of the whole census**. AFTER: the
   item term becomes ~1 call per 200 rows plus ~25 fixed per identified folder, so **about 15 calls
-  for the same 3,000 items**, and the folder tree walk (~8 calls x up to 160 folders on a delegate
+  for the same 3,000 items**, and the folder tree walk (~8 calls x up to about 160 folders on a delegate
   store) becomes the largest remaining term at ~1,300 calls. The threshold that broke it: 12 ms
   per call, or ~60 ms per item opened, exceeds the 3-minute STA budget - which is ordinary for a
   shared Exchange mailbox that is not cached locally.
@@ -1910,7 +1910,7 @@ wraps the column add and the sort together, so `sortApplied: false` cannot say w
   everything below.
 - **What the census costs AFTER the table change has still never been timed** - the arithmetic
   says the item term drops from ~15,000 round trips per store to ~15 and that the folder tree
-  walk (~8 calls per folder, up to 160 folders on a delegate store) becomes the dominant term,
+  walk (~8 calls per folder, up to about 160 folders on a delegate store) becomes the dominant term,
   but no live run has happened. Every store now prints its own elapsed ms, so the next run is
   the measurement.
 - **Whether `Columns.Add` accepts `Size` and `ReceivedTime` on a real Exchange folder table.**
