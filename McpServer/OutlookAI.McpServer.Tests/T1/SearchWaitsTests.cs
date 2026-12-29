@@ -97,6 +97,18 @@ public sealed class SearchWaitsTests
         Assert.Single(world.Pauses);
     }
 
+    [Fact]
+    public void ANewMailInDoubtThatStaysOut_IsCalledUnreadableByTheOneCall()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "a very long newsletter", cut: true);
+        world.DuringAPause = () => { };
+        using MailService service = world.Service();
+
+        Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
+        Assert.Equal((UntilItIsUnreadable, 1), (world.Pauses.Sum(), world.ReadAgain.Count));
+    }
+
     // ================================================================ a mail that is read again, and a look at a large folder
 
     [Fact]
@@ -190,18 +202,38 @@ public sealed class SearchWaitsTests
         Assert.Equal(3, world.Pauses.Count);
     }
 
+    /// <summary>Beside other work a mail that is passed over looks like one that is still to come, until it has had its time.</summary>
     [Fact]
-    public void AFewMails_AreWaitedForAsLongAsAChangeTakes_AndThenTheRefusalSaysHowManyAreToCome()
+    public void AFewMails_AreWaitedForAsLongAsAChangeTakes_AndThenTheyAreReadAgainToo()
     {
         SearchWorld world = OneDataFile(out Folder inbox);
-        world.Put(inbox, "a mail it has not taken in", Noon.AddDays(-9));
+        Mail damaged = world.Put(inbox, "Damaged invoice", Noon.AddDays(-9));
+        world.Windows = Working();
+        world.DuringAPause = () =>
+        {
+            if (world.ReadAgain.Count > 0)
+            {
+                world.Index(inbox, damaged);
+            }
+        };
+        using MailService service = world.Service();
+
+        Assert.Equal(new[] { "Damaged invoice" }, Subjects(service.Search(Request())));
+        Assert.Equal((DifferenceWatch.AnnouncementTime.TotalSeconds + 5, 1), (world.Pauses.Sum(), world.ReadAgain.Count));
+    }
+
+    [Fact]
+    public void AMailThatStaysOutBesideOtherWork_IsWaitedForNoLongerThanItsReadingTakes()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
         world.Windows = Working();
         world.DuringAPause = () => { };
         using MailService service = world.Service();
 
         SearchRefusal refusal = Refused(service).Refusal;
-        Assert.Equal(("behind", "1 to take in"), (refusal.Reason, WaitsFor(refusal)));
-        Assert.Equal(DifferenceWatch.AnnouncementTime.TotalSeconds, world.Pauses.Sum());
+        Assert.Equal(("behind", "nothing, and time helps", null), (refusal.Reason, WaitsFor(refusal), refusal.Repair));
+        Assert.Equal((UntilItIsUnreadable, 1), (world.Pauses.Sum(), world.ReadAgain.Count));
     }
 
     // ================================================================ what does not come by itself

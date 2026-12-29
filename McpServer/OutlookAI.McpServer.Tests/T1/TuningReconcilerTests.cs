@@ -29,7 +29,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class TuningReconcilerTests
 {
-    private const string Office = "16.0";
     private const string SearchKey = @"Software\Microsoft\Office\16.0\Outlook\Search";
     private const string UserCachedModeKey = @"Software\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string GroupPolicyKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode";
@@ -42,7 +41,7 @@ public sealed class TuningReconcilerTests
     private static readonly string[] CachingIds = CachedModeSettings.ValueNames.Select(n => "caching.user." + n).ToArray();
     private static readonly string[] PeriodIds = { "caching.user.SyncWindowSetting", "caching.user.SyncWindowSettingDays" };
 
-    private static List<TuningEntry> Catalog() => TuningCatalog.Entries(Office);
+    private static List<TuningEntry> Catalog() => TuningCatalog.Entries();
 
     /// <summary>What a filtered token meets: HKCU\Software\Policies is ReadKey for the user.</summary>
     private static FakeTuningStore NotElevated()

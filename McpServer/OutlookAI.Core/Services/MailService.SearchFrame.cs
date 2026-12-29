@@ -133,13 +133,17 @@ namespace OutlookAI.Core.Services
             /// <summary>The hits among the mail read from Outlook.</summary>
             internal List<ComMailBrief> NewMail { get; set; } = new List<ComMailBrief>();
 
+            /// <summary>All mail that was read from Outlook: an entry of the index can be of one that is not among <see cref="NewMail"/>.</summary>
+            internal IReadOnlyList<ComMailBrief> ReadFromOutlook { get; set; } = Array.Empty<ComMailBrief>();
+
             /// <summary>How many of <see cref="NewMailCheck.WithAttachments"/> the index has not read.</summary>
             internal int NewMailWithAttachments { get; set; }
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
             /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, one for all others with
-            /// <see cref="MailboxToJudge.ServerDidNotSay"/>, and one for <see cref="MailboxToJudge.SyncIssues"/>.
+            /// <see cref="MailboxToJudge.ServerDidNotSay"/>, one for <see cref="MailboxToJudge.SyncIssues"/> and one for
+            /// <see cref="SearchJudgement.PublicFolders"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
@@ -252,7 +256,7 @@ namespace OutlookAI.Core.Services
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
                         || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
-                            || m.ReadAgainInSeconds != null)
+                            || m.ReadAgainInSeconds != null || m.UnreadableIn != null)
                         || cannot.All(m => m.Verdict == SearchVerdict.UnreadableMails))
                     {
                         throw SearchRefusalTexts.Of(standing);
@@ -275,8 +279,9 @@ namespace OutlookAI.Core.Services
 
                 newMail?.LeaveOut(SyncIssuesOf(asked));
                 DraftsSettled drafts = SettleDrafts(newMail, standing, leftOut);
-                HashSet<string> alsoInTheIndex = AlsoInTheIndex(newMail, asked);
-                RefuseWhatIsInDoubt(newMail, alsoInTheIndex, drafts, leftOut);
+                List<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex = new();
+                HashSet<string> alsoInTheIndex = AlsoInTheIndex(newMail, asked, notInTheIndex);
+                RefuseWhatIsInDoubt(newMail, alsoInTheIndex, notInTheIndex, drafts, leftOut, standing.Judgement);
                 if (query == null)
                 {
                     MailboxVerdict? held = standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
@@ -371,12 +376,17 @@ namespace OutlookAI.Core.Services
         {
             bool FromOutlook(ComMailBrief mail) => !leftOut.IsOut(mail.StoreId) && !drafts.Held.Contains(mail.EntryId);
             List<ComMailBrief> hits = newMail?.Matching.Where(FromOutlook).ToList() ?? new List<ComMailBrief>();
+
+            // The check read those in "Not searchable", and that did not say whether they match.
+            long SetAside(MailboxStanding m) => m.MissingSetAside
+                + (newMail?.Doubtful.Count(d => !alsoInTheIndex.Contains(d.EntryId) && StandsApart(m, d.FolderEntryId)) ?? 0);
             return new ProvenSearch
             {
                 Index = found,
                 Sweep = newMail?.Info,
                 ByTheIndex = standing,
                 NewMail = hits,
+                ReadFromOutlook = newMail?.Seen ?? new List<ComMailBrief>(),
                 AsTheyWere = drafts.AsTheyWere,
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
@@ -386,12 +396,13 @@ namespace OutlookAI.Core.Services
                 StandingApart = asked.Mailboxes
                     .SelectMany(m => new[]
                     {
-                        m.MissingSetAside > 0 ? SearchRefusalTexts.StandingApart(m.Compared.Mailbox.Name, m.MissingSetAside) : null,
+                        SetAside(m) > 0 ? SearchRefusalTexts.StandingApart(m.Compared.Mailbox.Name, SetAside(m)) : null,
                         m.Compared.Mailbox.StillComing,
                     })
                     .Append(SearchRefusalTexts.ServerDidNotSay(
                         asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList()))
                     .Append(SyncIssuesNotSearched(asked))
+                    .Append(SearchRefusalTexts.PublicFoldersNotCovered(asked.Judgement.PublicFolders, "searched"))
                     .OfType<string>()
                     .ToList(),
                 WithGaps = asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.Gaps.Count > 0).ToList(),
@@ -449,9 +460,8 @@ namespace OutlookAI.Core.Services
         /// there, and with the text of its attachments, which Outlook does not give. So a Drafts folder is gone over when it has a draft in
         /// doubt, or one whose attachment a word may stand in (<see cref="NewMailCheck.WithAttachments"/>). A draft in doubt that the
         /// index does not hold so is opened. What is left, a draft to more people than
-        /// are read among it, stays in doubt until Windows Search has been idle for longer than it takes to hear of a change. From
-        /// then on the index has them as well as it ever will: the search goes for these drafts by what it has and says so, and
-        /// refuses for one it has nothing of. Where Outlook did not give Drafts, all of them go by what the index has, and the answer says
+        /// are read among it, stays in doubt until its folder has stood for longer than Windows Search takes to hear of a change. From
+        /// then on the search goes for these drafts by what the index has and says so, and refuses for one it has nothing of. Where Outlook did not give Drafts, all of them go by what the index has, and the answer says
         /// so. A mail in the Outbox is never opened, because that can stop it from being sent, and never refused for: the answer says what
         /// of it was searched.
         /// </summary>
@@ -513,9 +523,8 @@ namespace OutlookAI.Core.Services
                     left = left.Where(m => !ids.Contains(m.EntryId)).Concat(sifted.Doubtful).ToList();
                 }
 
-                TimeSpan stood = StoodApart(
-                    "as they are\0" + LookKeyOf(mailbox.Compared.Mailbox, folder), mails.Count, held.Count,
-                    standing.Judgement.Reading, standing.Judgement.Windows, SearchCheckClock());
+                DateTime now = SearchCheckClock();
+                TimeSpan stood = StandsFor(standing.Judgement, "as they are\0" + LookKeyOf(mailbox.Compared.Mailbox, folder), mails.Count, held.Count, left.Count, now);
                 if (left.Count == 0 || stood < DifferenceWatch.AnnouncementTime)
                 {
                     continue;
@@ -528,11 +537,7 @@ namespace OutlookAI.Core.Services
                     Func<string, string?> address = AddressesIn(mailbox.Compared.Mailbox, folder.IndexPath, mails, pairs.Missing, entries);
                     string path = mailbox.Compared.Mailbox.PathOf(inFolder.Key!, folder.Path);
                     List<MissingMailView> passedOver = pairs.Missing.Select(m => DescribeMissing(m, inFolder.Key!, path, address(m.EntryId))).ToList();
-                    int? indexer = standing.Judgement.Reading.ProcessId;
-                    AskToReadAgain(passedOver, m => DateTime.MinValue, indexer, SearchCheckClock());
-                    int? readAgain = _readAgain.SecondsLeft(passedOver, indexer, SearchCheckClock());
-                    throw SearchRefusalTexts.Of(new SearchStanding(
-                        standing.Judgement, new[] { NotInTheIndex(mailbox, folder, passedOver, mails.Count, entries.Count, readAgain) }));
+                    throw NotInTheIndex(standing.Judgement, mailbox, folder, passedOver, stood, mailToSend: true, now);
                 }
 
                 var gone = new HashSet<string>(pairs.LeftoverEntries.Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
@@ -550,9 +555,12 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The new mail of which the index has an entry as well, by entry id: it was searched there, as far as Windows Search read it. An
         /// entry can lack the words of the mail or of an attachment, and nothing in it says so. Looked up for the folders with a mail that
-        /// matters for. Equal numbers do not say it, because a mail can have come in while another went.
+        /// matters for. Equal numbers do not say it, because a mail can have come in while another went. The others of those folders are put into
+        /// <paramref name="notInTheIndex"/>.
         /// </summary>
-        private HashSet<string> AlsoInTheIndex(NewMailCheck? newMail, SearchStanding standing)
+        private HashSet<string> AlsoInTheIndex(
+            NewMailCheck? newMail, SearchStanding standing,
+            List<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)>? notInTheIndex = null)
         {
             var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (newMail == null)
@@ -584,8 +592,15 @@ namespace OutlookAI.Core.Services
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the new mails in '" + folder.Path + "'",
                     () => EntriesOf(mailbox, folder, from));
+                IReadOnlyList<ComFolderRow> missing = MissingMails.Pair(mails, entries).Missing;
                 held.UnionWith(mails.Select(m => m.EntryId));
-                held.ExceptWith(MissingMails.Pair(mails, entries).Missing.Select(m => m.EntryId));
+                held.ExceptWith(missing.Select(m => m.EntryId));
+                if (notInTheIndex != null && missing.Count > 0)
+                {
+                    Func<string, string?> address = AddressesIn(mailbox.Compared.Mailbox, folder.IndexPath, mails, missing, entries);
+                    string path = mailbox.Compared.Mailbox.PathOf(inFolder.Key!, folder.Path);
+                    notInTheIndex.Add((mailbox, folder, missing.Select(m => DescribeMissing(m, inFolder.Key!, path, address(m.EntryId))).ToList()));
+                }
             }
 
             return held;
@@ -610,45 +625,89 @@ namespace OutlookAI.Core.Services
                 : mailbox.Compared.Searched.FirstOrDefault(f => f.FolderEntryIds.Contains(folderEntryId, StringComparer.OrdinalIgnoreCase));
         }
 
-        /// <summary>
-        /// A mailbox that cannot answer because the index has nothing of these drafts: not yet, while Windows Search reads them again.
-        /// </summary>
-        private static MailboxStanding NotInTheIndex(
-            MailboxStanding mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> drafts, int inOutlook, int inIndex, int? readAgain)
+        /// <summary>Whether what is new in this folder makes no search refuse: <see cref="MailboxVerdict.SetAside"/>.</summary>
+        private static bool StandsApart(MailboxStanding mailbox, string? folderEntryId)
         {
-            SearchVerdict verdict = readAgain == null ? SearchVerdict.UnreadableMails : SearchVerdict.Behind;
-            return new MailboxStanding(
+            return FolderWith(mailbox, folderEntryId) is FolderVerdict folder && mailbox.Compared.SetAside.Contains(folder);
+        }
+
+        /// <summary>
+        /// How long these two numbers have been what they are, while Windows Search was done, or while it came to what Outlook announced
+        /// (<see cref="ComesToThem"/>).
+        /// </summary>
+        private TimeSpan StandsFor(SearchJudgement judged, string what, long inOutlook, long inIndex, int mails, DateTime now)
+        {
+            return _differences.StoodFor(judged.Reading.ProcessId + "\0" + what, inOutlook, inIndex, ComesToThem(judged, mails), now);
+        }
+
+        /// <summary>
+        /// The refusal for mails of one folder that were read from Outlook and are not in the index, the last of them for
+        /// <paramref name="missingFor"/>: Windows Search is asked to read them again, and they are called unreadable when that did not help.
+        /// </summary>
+        private SearchRefusedException NotInTheIndex(
+            SearchJudgement judged, MailboxStanding mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> mails, TimeSpan missingFor, bool mailToSend, DateTime now)
+        {
+            AskToReadAgain(mails, m => DateTime.MinValue, judged, now);
+            SearchVerdict verdict = AfterReadingAgain(mails, missingFor, now, judged, now, out int? readAgain, out TimeSpan? unreadableIn);
+            MailboxStanding cannot = new MailboxStanding(
                 mailbox.Compared, verdict, folder,
                 new MissingMailsView
                 {
-                    Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = inOutlook, InIndex = inIndex, Missing = drafts,
+                    Folder = folder.Path, Store = mailbox.Compared.Mailbox.Name, InOutlook = (int)(folder.InOutlook ?? 0), InIndex = (int)folder.Held, Missing = mails,
                 },
-                SearchRemedies.For(verdict, null, WindowsSearchCondition.Done, mailToSend: true))
+                SearchRemedies.For(verdict, null, judged.Windows, mailToSend))
             {
-                MailsMissing = drafts.Count,
-                FolderMissing = drafts.Count,
+                MailsMissing = mails.Count,
+                FolderMissing = mails.Count,
                 FoldersNotComplete = folder.FolderEntryIds,
                 ReadAgainInSeconds = readAgain,
+                UnreadableIn = unreadableIn,
             };
+            return SearchRefusalTexts.Of(new SearchStanding(judged, new[] { cannot }));
         }
 
         /// <summary>
         /// Refuses for new mail that does not show whether the search is after it (<see cref="NewMailCheck.Doubtful"/>), unless the index
-        /// has searched it. Never for a mail that waits to be sent.
+        /// has searched it. Never for a mail that waits to be sent, nor for one in "Not searchable". One that the index still lacks after the time a change
+        /// takes goes the way of every mail Windows Search passed over: without that it would refuse for ever, and nothing would help.
         /// </summary>
-        private void RefuseWhatIsInDoubt(NewMailCheck? newMail, HashSet<string> alsoInTheIndex, DraftsSettled drafts, LeftOutHere leftOut)
+        private void RefuseWhatIsInDoubt(
+            NewMailCheck? newMail, HashSet<string> alsoInTheIndex,
+            IReadOnlyList<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex, DraftsSettled drafts,
+            LeftOutHere leftOut, SearchJudgement judged)
         {
             bool Searched(ComMailBrief mail) => alsoInTheIndex.Contains(mail.EntryId) || drafts.Held.Contains(mail.EntryId);
-            IGrouping<string, ComMailBrief>? folder = newMail?.Doubtful
-                .Where(m => !WaitsToBeSent(m) && !leftOut.IsOut(m.StoreId) && !Searched(m))
+            List<IGrouping<string, ComMailBrief>> folders = (newMail?.Doubtful ?? new List<ComMailBrief>())
+                .Where(m => !WaitsToBeSent(m) && !leftOut.IsOut(m.StoreId) && !Searched(m) && !notInTheIndex.Any(n => StandsApart(n.Mailbox, m.FolderEntryId)))
                 .GroupBy(m => m.FolderEntryId ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
-            if (folder != null)
+                .ToList();
+            DateTime now = SearchCheckClock();
+            foreach (IGrouping<string, ComMailBrief> inFolder in folders)
             {
-                ComMailBrief first = folder.First();
+                (MailboxStanding? mailbox, FolderVerdict folder, IReadOnlyList<MissingMailView> read) =
+                    notInTheIndex.FirstOrDefault(n => n.Folder.FolderEntryIds.Contains(inFolder.Key, StringComparer.OrdinalIgnoreCase));
+                var inDoubt = new HashSet<string>(inFolder.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+                List<MissingMailView> mails = mailbox == null ? new List<MissingMailView>() : read.Where(m => inDoubt.Contains(m.EntryId)).ToList();
+
+                // Each has its own time: mail goes on coming in beside it. One that was asked for before was missing long enough.
+                TimeSpan stood = mails.Count == 0
+                    ? TimeSpan.Zero
+                    : mails.Min(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) is DateTime asked
+                        ? now - asked + DifferenceWatch.AnnouncementTime
+                        : StandsFor(judged, "in doubt\0" + m.EntryId, 1, 0, mails.Count, now));
+                if (stood >= DifferenceWatch.AnnouncementTime && ComesToThem(judged, mails.Count))
+                {
+                    _lackedNewMail[inFolder.Key] = now - stood;
+                    throw NotInTheIndex(judged, mailbox!, folder, mails, stood, MayHoldMailToSend(folder), now);
+                }
+            }
+
+            if (folders.Count > 0)
+            {
+                ComMailBrief first = folders[0].First();
                 throw SearchRefusalTexts.NewMailNotRead(
                     first.StoreDisplayName, StoreIdForEntries(first.StoreId, null), first.FolderPath ?? first.FolderName,
-                    OutlookIds.FolderIdFromEntryId(first.FolderEntryId), folder.Count());
+                    OutlookIds.FolderIdFromEntryId(first.FolderEntryId), folders[0].Count());
             }
         }
 

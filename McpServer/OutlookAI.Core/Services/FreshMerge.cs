@@ -211,13 +211,17 @@ namespace OutlookAI.Core.Services
         /// Filters swept items down to the ones NOT already present among the index
         /// hits. <paramref name="duplicateCount"/> reports how many were dropped. A mail in the index stands for one mail
         /// and no more: a program that sends the same mail twice in a few seconds makes two, and when the index has one of
-        /// them the other is new. The two closest in time belong together.
+        /// them the other is new. The two closest in time belong together, and of those alike in that the two of one size.
+        /// <paramref name="alsoRead"/> is mail that was read beside them and is not known to be a hit: the index can have found one of it, by the text
+        /// of an attachment for one, and that hit then stands for no mail of <paramref name="sweptItems"/>. Where nothing tells the two apart the hit is
+        /// taken for that one, because a mail that is shown twice is better than one that is not shown.
         /// </summary>
         public static IReadOnlyList<ComMailBrief> SelectFreshOnly(
             IReadOnlyList<ComMailBrief> sweptItems,
             IReadOnlyList<IndexHit> indexHits,
             int toleranceSeconds,
-            out int duplicateCount)
+            out int duplicateCount,
+            IReadOnlyList<ComMailBrief>? alsoRead = null)
         {
             if (sweptItems == null)
             {
@@ -231,19 +235,22 @@ namespace OutlookAI.Core.Services
 
             HashSet<string> seenEntryIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<ComMailBrief> items = sweptItems.Where(item => seenEntryIds.Add(item.EntryId)).ToList();
+            List<ComMailBrief> others = (alsoRead ?? Array.Empty<ComMailBrief>()).Where(item => seenEntryIds.Add(item.EntryId)).ToList();
 
-            // The rows of a mail's attachments are that mail's.
-            var pairs = items
+            // The rows of a mail's attachments are that mail's, and have a size of their own. The order of equals stays.
+            var pairs = others.Concat(items)
                 .SelectMany(item => indexHits
                     .Where(hit => IsDuplicate(item, hit, toleranceSeconds))
                     .Select(hit => (
                         Item: item,
                         Mail: hit.ParentItemUrl ?? hit.ItemUrl,
-                        Apart: hit.DateReceivedUtc.HasValue ? HitLocator.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc.Value) ?? 0 : 0)))
-                .OrderBy(pair => pair.Apart);
+                        Apart: hit.DateReceivedUtc.HasValue ? HitLocator.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc.Value) ?? 0 : 0,
+                        OfOneSize: hit.ParentItemUrl == null && item.SizeBytes != null && item.SizeBytes == hit.SizeBytes)))
+                .OrderBy(pair => pair.Apart)
+                .ThenBy(pair => pair.OfOneSize ? 0 : 1);
             HashSet<ComMailBrief> indexed = new HashSet<ComMailBrief>();
             HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach ((ComMailBrief item, string mail, _) in pairs)
+            foreach ((ComMailBrief item, string mail, _, _) in pairs)
             {
                 if (!indexed.Contains(item) && taken.Add(mail))
                 {

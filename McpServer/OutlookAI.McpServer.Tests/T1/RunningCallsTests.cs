@@ -255,8 +255,8 @@ public sealed class RunningCallsTests
         work.Finish(Result("{\"status\":\"done\"}"));
 
         // Whoever sent it again is told so, however the result reaches it.
-        Assert.Equal(ItIsTheEarlierCall + "\"status\":\"done\"}", Text(await Ends(third)));
-        Assert.Equal(ItIsTheEarlierCall + "\"status\":\"done\"}", Text((await Ends(_calls.WaitAsync(its, default)))!));
+        Assert.Equal(ItIsTheEarlierCall("00:01:30", tool) + "\"status\":\"done\"}", Text(await Ends(third)));
+        Assert.Equal(ItIsTheEarlierCall("00:01:30", tool) + "\"status\":\"done\"}", Text((await Ends(_calls.WaitAsync(its, default)))!));
         Assert.Equal("{\"status\":\"done\"}", Text((await Ends(_calls.WaitAsync(value, default)))!));
         Assert.Equal(1, work.Runs);
         Assert.Equal((0, 0), _calls.Held);
@@ -302,7 +302,7 @@ public sealed class RunningCallsTests
         if (outlookHadIt)
         {
             first.Finish(Result("{\"id\":1}"));
-            Assert.Equal(ItIsTheEarlierCall + "\"id\":1}", Text(await Ends(repeat)));
+            Assert.Equal(ItIsTheEarlierCall("00:00:00", "new_draft") + "\"id\":1}", Text(await Ends(repeat)));
             Assert.Equal(0, second.Runs);
         }
         else
@@ -349,7 +349,9 @@ public sealed class RunningCallsTests
         work.Finish(result);
         await Until(() => _time.Counts(RunningCalls.KeptFor));
 
-        Assert.Equal(ItIsTheEarlierCall + "\"status\":\"done\",\"id\":\"1\"}", Text(await Ends(Ask(tool, work))));
+        // It is kept for an hour, so it says from when it is, and a search also that new mail is not in it.
+        _time.Advance(TimeSpan.FromMinutes(50));
+        Assert.Equal(ItIsTheEarlierCall("00:00:45", tool) + "\"status\":\"done\",\"id\":\"1\"}", Text(await Ends(Ask(tool, work))));
         Assert.Equal(1, work.Runs);
 
         // Given. A second identical draft may well be wanted now. The value is the first caller's, who may be another one.
@@ -399,14 +401,16 @@ public sealed class RunningCallsTests
                 IsError = true,
                 Content = [new TextContentBlock { Text = Failed }],
                 StructuredContent = JsonSerializer.Deserialize<JsonElement>(Failed),
-            });
+            },
+            ManualTime.Start,
+            isRead: true);
         Assert.True(failure.IsError);
-        Assert.Equal(ItIsTheEarlierCall + Failed[1..], Text(failure));
+        Assert.Equal(ItIsTheEarlierCall("00:00:00", "search") + Failed[1..], Text(failure));
         Assert.Equal(Text(failure), failure.StructuredContent!.Value.GetRawText());
-        Assert.Same(failure, OutlookTools.OfAnEarlierCall(failure));
+        Assert.Same(failure, OutlookTools.OfAnEarlierCall(failure, ManualTime.Start.AddHours(1), isRead: true));
 
         // No tool answers with anything but one JSON object. One that ever does is given the sentence before it.
-        CallToolResult plain = OutlookTools.OfAnEarlierCall(Result("[]"));
+        CallToolResult plain = OutlookTools.OfAnEarlierCall(Result("[]"), ManualTime.Start, isRead: true);
         Assert.Equal(2, plain.Content.Count);
         Assert.Equal("[]", ((TextContentBlock)plain.Content[1]).Text);
     }
@@ -448,7 +452,7 @@ public sealed class RunningCallsTests
         // Whatever the caller did meanwhile: nobody ever told it that this call was still at work.
         await Ends(Ask("list_accounts", Done(Result("others"))));
         string repeated = Text(await Ends(Ask("new_draft", work)));
-        Assert.Equal(ItIsTheEarlierCall + "\"status\":\"created\"}", repeated);
+        Assert.Equal(ItIsTheEarlierCall("00:00:00", "new_draft") + "\"status\":\"created\"}", repeated);
         Assert.Equal(1, work.Runs);
     }
 
@@ -644,9 +648,13 @@ public sealed class RunningCallsTests
         return JsonSerializer.SerializeToElement(arguments).EnumerateObject().ToDictionary(one => one.Name, one => one.Value);
     }
 
-    /// <summary>How the answer to a repeat begins, word for word what BrowserAI says too.</summary>
-    private const string ItIsTheEarlierCall =
-        "{\"earlierCall\":\"The same call was still running from before: this is its result, and nothing ran twice. Send it once more to run it anew.\",";
+    /// <summary>
+    /// How the answer to a repeat begins: word for word what BrowserAI says too, and then when the result was made, by the time since
+    /// <see cref="ManualTime.Start"/>.
+    /// </summary>
+    private static string ItIsTheEarlierCall(string madeAfter, string tool) =>
+        "{\"earlierCall\":\"The same call was still running from before: this is its result, and nothing ran twice. Send it once more to run it anew. "
+        + "It was made at 2026-07-01T" + madeAfter + "Z" + (tool == "search" ? ", and what came in or changed after that is not in it." : ".") + "\",";
 
     private static Work Done(CallToolResult result)
     {
@@ -717,7 +725,11 @@ public sealed class RunningCallsTests
         private readonly List<Timer> _timers = [];
         private long _now;
 
+        internal static DateTimeOffset Start { get; } = new(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
+
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => Start.AddTicks(GetTimestamp());
 
         public override long GetTimestamp() => Interlocked.Read(ref _now);
 

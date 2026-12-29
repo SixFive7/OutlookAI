@@ -166,24 +166,21 @@ if ($capMb -and $gateMb) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 4. Office versions.
-#    OfficeVersions.Supported == the Office majors Installer.iss writes resiliency exemptions
-#    for. A version the installer exempts but the add-in never probes (or the reverse) is a
-#    machine where half the product's Office integration silently does nothing.
+# 4. The Office version.
+#    OfficeSettingKeys.OfficeVersion == the one version Installer.iss writes a resiliency exemption
+#    for. An exemption under another version is one Outlook never reads.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$supportedRaw = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs' `
-    'Supported\s*=\s*\{([^}]*)\}' 'Office versions (OfficeVersions.cs)'
+$officeVersion = Get-Pinned 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs' `
+    'OfficeVersion\s*=\s*"([^"]+)"' 'Office version (OfficeSettingKeys.cs)'
 $issVersions = Get-PinnedAll 'Installer.iss' `
-    'Software\\Microsoft\\Office\\([0-9]+\.[0-9]+)\\Outlook\\Resiliency\\DoNotDisableAddinList' 'Office versions (Installer.iss)'
-if ($supportedRaw -and $issVersions) {
-    $csVersions = @([regex]::Matches($supportedRaw, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-    $left = ($csVersions | Sort-Object) -join ','
+    'Software\\Microsoft\\Office\\([0-9]+\.[0-9]+)\\Outlook\\Resiliency\\DoNotDisableAddinList' 'Office version (Installer.iss)'
+if ($officeVersion -and $issVersions) {
     $right = (@($issVersions) | Sort-Object -Unique) -join ','
-    if ($left -ne $right) {
-        Fail "supported Office versions" "OfficeVersions.Supported is {$left} but Installer.iss writes resiliency exemptions for {$right}. Every Office major the add-in supports needs the exemption, and exempting one the add-in never looks at is a claim the product does not honour."
+    if ($officeVersion -ne $right) {
+        Fail "Office version" "OfficeSettingKeys.OfficeVersion is $officeVersion but Installer.iss writes the resiliency exemption for {$right}. Outlook reads it under its own version alone."
     } else {
-        Pass "supported Office versions" $left
+        Pass "Office version" $officeVersion
     }
 }
 

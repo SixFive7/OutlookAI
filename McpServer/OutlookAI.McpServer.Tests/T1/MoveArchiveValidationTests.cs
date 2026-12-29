@@ -126,7 +126,8 @@ public sealed class MoveArchiveValidationTests
     {
         string text = MailService.DescribeArchiveResolutionFailure("S", "ArchiveFolderVerificationFailed:coreDefault");
         Assert.Contains("ArchiveFolderVerificationFailed:coreDefault", text, StringComparison.Ordinal);
-        Assert.Contains("refusing", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("did not pass the check", text, StringComparison.Ordinal);
+        Assert.Contains("nothing was moved", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public sealed class MoveArchiveValidationTests
     {
         Assert.Contains("newEntryId", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("fromFolder", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
-        Assert.Contains("re-run search", MailService.MoveEntryIdAdvice, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not the old one", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("move_mail", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
     }
 

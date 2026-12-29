@@ -34,27 +34,29 @@ public sealed class ReadOnlyLiveTestTests
     public void EveryWritesNothingTest_ReachesNoWrite_InItsBodyOrItsFixtures()
     {
         List<MethodInfo> carriers = WritesNothingTests().ToList();
-        List<string> problems = new();
+        List<WritePathFinding> found = new();
         int walked = 0;
         foreach (MethodInfo test in carriers)
         {
             WritePathWalk walk = WritePathAnalyzer.Analyze(test);
             walked += walk.MethodsWalked;
-            problems.AddRange(walk.Findings.Select(f => test.DeclaringType!.Name + "." + test.Name + ": " + f));
+            found.AddRange(walk.Findings);
         }
 
+        // Each thing once, with one way to it: a helper of the live tests that reaches it is used by many of them.
+        List<string> problems = found.GroupBy(f => f.Reason, StringComparer.Ordinal).Select(g => g.Count() + " time(s): " + g.First()).ToList();
         _output.WriteLine("Writes=Nothing tests: " + carriers.Count + ", method bodies walked: " + walked);
-        foreach (string problem in problems.Take(40))
+        foreach (string problem in problems)
         {
             _output.WriteLine("PROBLEM " + problem);
         }
 
         Assert.True(
             problems.Count == 0,
-            problems.Count + " way(s) a Writes=Nothing test can reach a write. Either the test writes - take the trait "
+            found.Count + " way(s) a Writes=Nothing test can reach a write, to " + problems.Count + " thing(s). Either the test writes - take the trait "
             + "off, it cannot run on a read-only machine - or it calls a product member nobody has listed as a "
             + "read: list it in ReadOnlyProductApi with its reason, and the in-product walk will check the claim.\n"
-            + string.Join("\n", problems.Take(20)));
+            + string.Join("\n", problems));
 
         // The seven Exchange-only tests and the PST half of the short-id check carry it at the least; a
         // scan that found fewer is scanning the wrong thing, and the walk must have read real code.
@@ -310,6 +312,7 @@ public sealed class ReadOnlyLiveTestTests
             {
                 typeof(MailService).Assembly,
                 typeof(OutlookAI.McpServer.Tools.OutlookTools).Assembly,
+                typeof(OutlookAI.ComHost.Client.RemoteComGateway).Assembly,
                 typeof(OutlookAI.RemediationTools.CorpusPlan).Assembly,
             }
             .SelectMany(a => a.GetTypes())

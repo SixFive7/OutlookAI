@@ -679,7 +679,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ComMailBrief> freshOnly = FreshMerge.SelectFreshOnly(
-                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates);
+                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates, proven.ReadFromOutlook);
             foreach (ComMailBrief item in freshOnly)
             {
                 summaries.Add(RegisterLiveHit(item, snippetChars));
@@ -2064,8 +2064,8 @@ namespace OutlookAI.Core.Services
             if (!normalized.HasVisibleContent)
             {
                 throw new ArgumentException(
-                    "body_html contained no usable content after normalization (only unsupported or removed markup). "
-                    + "Send visible HTML, or use body for plain text.",
+                    "body_html holds no usable content: no text, only markup that is taken out. Send HTML with text in it, or use body "
+                    + "for plain text.",
                     nameof(bodyHtml));
             }
 
@@ -3273,8 +3273,11 @@ namespace OutlookAI.Core.Services
                         + "goes through.");
                 case "NotInDraftsFolder":
                     return RefuseDraft("not_in_drafts_folder", operation, entryId,
-                        "That item does not stand in a Drafts folder, so it is not a draft this server may touch. If it really is an "
-                        + "unfinished message, move it to the Drafts folder of its mailbox first, with move_mail.");
+                        "That item does not stand in a Drafts folder, so it is not a draft this server may touch. "
+                        + (operation == "discard_draft"
+                            ? "Ask the user to delete it in Outlook."
+                            : "If it really is an unfinished message, move it to the Drafts folder of its mailbox first, with "
+                            + "move_mail, and go on with its newEntryId."));
                 case SpecialFolderGuards.ItemFolderUnreadable:
                     return RefuseDraft("item_folder_unreadable", operation, entryId,
                         "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook did not give the "
@@ -3323,12 +3326,9 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft(ComFailureRefusal, operation, entryId,
                         operation == "discard_draft"
                             ? "Outlook failed while discarding the draft (" + (comError ?? "unknown")
-                                + "). WHETHER THE DRAFT WAS DELETED IS UNKNOWN: the delete is a single call with no "
-                                + "answer, and the disconnect family it can fail with documents a call as MAY OR MAY "
-                                + "NOT have executed on the server. LOOK IN DELETED ITEMS for the draft before doing "
-                                + "anything else - it is a soft delete, so if it is there it can be put back with "
-                                + "move_mail. Check outlook_health too."
-                            : "Outlook failed part-way through the revision (" + (comError ?? "unknown")
+                                + "). WHETHER THE DRAFT WAS DELETED IS UNKNOWN. LOOK IN DELETED ITEMS for it before you do anything "
+                                + "else: if it is there, move_mail can put it back. Check outlook_health too."
+                            : "Outlook failed in the middle of the update (" + (comError ?? "unknown")
                                 + "). Check outlook_health.");
             }
         }
@@ -4324,8 +4324,8 @@ namespace OutlookAI.Core.Services
         /// and undo semantics agents must know.
         /// </summary>
         public const string MoveEntryIdAdvice =
-            "Each mail has a new EntryID now: use newEntryId from now on, not its old id or its hit id. To undo a move, call move_mail "
-            + "with newEntryId and folder_id = its fromFolderId.";
+            "Each mail has a new EntryID now: use newEntryId from now on, not the old one. To undo a move, call move_mail with "
+            + "newEntryId and folder_id = its fromFolderId.";
 
         /// <summary>
         /// Archives 1-50 items (hit ids or EntryIDs): moves each to ITS OWN store's
@@ -4894,8 +4894,8 @@ namespace OutlookAI.Core.Services
                     + resolveError + "), so nothing was moved. Move the mail with move_mail to a folder the user names.";
             }
 
-            return "Store '" + store + "': the designated Archive folder could not be resolved ("
-                + (resolveError ?? "unknown") + ").";
+            return "Store '" + store + "': Outlook did not give its Archive folder ("
+                + (resolveError ?? "unknown") + "). Nothing was moved. See outlook_health and try again.";
         }
 
         /// <summary>
@@ -5068,16 +5068,12 @@ namespace OutlookAI.Core.Services
                 problems.Add("Outlook is still starting up (" + start.Reason + "). A call that needs it waits for it by itself.");
             }
 
-            // Which Office hive every registry-backed answer below is coming out of. Reported
-            // FIRST among the registry problems because it is the one that explains the others:
-            // an unsupported major makes accounts, signature defaults and the search settings all
-            // read empty at once, which is otherwise indistinguishable from a broken install.
-            string? officeVersion = HealthReporting.DetectedOfficeVersion();
-            if (officeVersion == null)
+            // Reported first among the registry problems, because it explains the others.
+            string? outlookVersion = HealthReporting.TryGetOutlookVersion();
+            if (HealthReporting.UnsupportedOutlook(outlookVersion) is string unsupported)
             {
-                problems.Add(HealthReporting.NoOfficeVersionProblem);
+                problems.Add(unsupported);
             }
-
 
             // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
@@ -5390,10 +5386,7 @@ namespace OutlookAI.Core.Services
                     // Headless probe AFTER the store attach above: window presence is
                     // re-read here so a just-promoted Outlook reports false (SF-3).
                     Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless() : null,
-                    Version = HealthReporting.TryGetOutlookVersion(),
-                    // Null exactly when no supported Office major is registered - the state
-                    // NoOfficeVersionProblem above spells out.
-                    OfficeVersion = officeVersion,
+                    Version = outlookVersion,
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.
@@ -5668,7 +5661,7 @@ namespace OutlookAI.Core.Services
             if (requestedTop > AuditLogTopCap)
             {
                 advice.Add("top=" + requestedTop.ToString(CultureInfo.InvariantCulture) + " was reduced to "
-                    + AuditLogTopCap.ToString(CultureInfo.InvariantCulture) + " (the hard cap). Page through the rest with "
+                    + AuditLogTopCap.ToString(CultureInfo.InvariantCulture) + ", the most one answer gives. Page through the rest with "
                     + "resume_token=nextToken, or narrow with after/before/operation/entry_id.");
             }
 

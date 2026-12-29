@@ -94,6 +94,9 @@ internal sealed class SearchWorld
         /// <summary>Outlook does not say how many items it holds.</summary>
         internal bool CountNotGiven { get; set; }
 
+        /// <summary>How many items Outlook counts here that its list of the folder does not show.</summary>
+        internal int CountedAndNotListed { get; set; }
+
         /// <summary>False for a folder only the index still knows.</summary>
         internal bool OutlookHasIt { get; set; } = true;
 
@@ -381,6 +384,9 @@ internal sealed class SearchWorld
         return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false, filePath: account.Detail.FilePath), account.IndexPrefix, account.IndexName, account));
     }
 
+    /// <summary>An organization's public folders, which Outlook lists among the mailboxes.</summary>
+    internal Mailbox PublicFolders(string name, string storeEntryId) => Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 2, false), null, name, null));
+
     /// <summary>A mailbox Outlook lists at this place and does not open.</summary>
     internal Mailbox Unopened(int position, string failure)
     {
@@ -637,7 +643,7 @@ internal sealed class SearchWorld
         return new ComFolderCounts(
             asked.Take(first < 0 ? asked.Count : first + 1)
                 .Select(f => new ComFolderCount(
-                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
+                    top == null ? f.Path : f.Path[top.Length..].TrimStart('/'), f.Name, f.EntryId, f.CountNotGiven ? null : f.InOutlook.Count + f.CountedAndNotListed, f.ForMail, SyncIssues(f), top == null && IsOutbox(f)))
                 .ToList(),
             allRead: true, mailFound: first >= 0);
     }
@@ -714,7 +720,7 @@ internal sealed class SearchWorld
             .Where((m, i) => m.Detail.OpenFailure == null
                 && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null ? leaveOut?.Contains(m.StoreEntryId) != true : m.StoreEntryId == onlyStore))))
             .SelectMany(m => m.Folders)
-            .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.Path)
+            .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.PathUnknown ? null : f.Path)
                 && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
         SweptMailboxes.UnionWith(folders.Select(f => f.Mailbox.Name));
@@ -958,5 +964,12 @@ internal sealed class LeftOutInMemory : ILeftOutMailboxes
 
     public void LeaveOut(LeftOutMailbox mailbox) => Marks.Add(mailbox);
 
-    public bool TakeBack(string storeEntryId) => Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    /// <summary>How often somebody asked to take a mark away, whether or not there was one.</summary>
+    internal int AskedToTakeBack { get; private set; }
+
+    public bool TakeBack(string storeEntryId)
+    {
+        AskedToTakeBack++;
+        return Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
+    }
 }

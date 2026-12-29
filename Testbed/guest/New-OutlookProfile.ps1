@@ -48,8 +48,7 @@
     and these guests set ForcePSTPath (C:\OutlookAI-Tier), so a store Outlook minted there would
     have passed; the mail-account count counted every entry of the account-manager key, which
     Outlook also fills with the profile's data files and address book; -Store's help said
-    "Repeatable" of a parameter PowerShell refuses twice; and the note under the chosen hive
-    offered "-OfficeVersion 8.0" because HKCU\...\Office\8.0\Outlook holds one value, First-Run.
+    "Repeatable" of a parameter PowerShell refuses twice.
 
     IMPORTPRF (Q66), MEASURED: Outlook REMOVES it within 5 s of the start that imports it -
     sampled every 5 s through a plain first start and a /PIM first start, and seen after the fact
@@ -201,18 +200,8 @@
     running Outlook does nothing visible now and something surprising later. The script refuses
     and does NOT kill it: mailbox safety rule 7 forbids taskkill on OUTLOOK.EXE outright.
 
-    WHICH OFFICE HIVE. Detected, never hardcoded, by the same rule as
-    Set-DefaultOutlookProfile.ps1 and the shipped OfficeVersions.IsOutlookHive: a real Outlook key
-    has at least one VALUE, or at least one subkey that is not 'Resiliency'. That rule exists
-    because Installer.iss writes a resiliency exemption under 16.0 AND 17.0 on every install, so
-    on any machine this product has touched a bare key-exists probe answers 16.0, Outlook or no
-    Outlook. The PROBE ORDER is OfficeVersions.Supported's - 16.0, then 17.0 - and NOT "highest
-    number first". The rule is copied rather than
-    shared on purpose: OutlookMapiInterop.ps1 is dot-sourced AFTER these functions are defined, so
-    a function of the same name living there would silently replace this one.
-
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision in this script - the hive
-    shape rule and probe order, the -Store argument grammar with every one of its refusals, the
+    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision in this script -
+    the -Store argument grammar with every one of its refusals, the
     whole .prf that gets written, and the verify verdict with each of its failures - against
     synthetic inputs. It reads no registry, starts no process, writes no file and makes no COM
     call, so it is safe on any machine including the maintainer's workstation. What it cannot
@@ -277,9 +266,6 @@
 .PARAMETER SelfTest
     Run the decision tests and exit. Touches nothing: no registry, no files, no processes.
 
-.PARAMETER OfficeVersion
-    Force the Office major whose hive is read and written, e.g. '16.0'.
-
 .PARAMETER Execute
     Without it, nothing is written.
 
@@ -311,21 +297,11 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [Parameter(Mandatory = $true, ParameterSetName = 'ClearImportPrf')] [switch] $ClearImportPrf,
 
-    [string] $OfficeVersion,
     [string[]] $ExpectedUser = @('vmadmin'),
     [switch] $Execute
 )
 
 $ErrorActionPreference = 'Stop'
-
-# The Office majors this product supports, IN PROBE ORDER, mirrored from OfficeVersions.Supported.
-$script:SupportedOfficeVersions = @('16.0', '17.0')
-
-# The subkey this product's own installer creates under every supported major, which is why a
-# bare key-exists probe proves nothing. OfficeVersions.InstallerFootprintSubKeyName.
-$script:InstallerFootprintSubKeyName = 'Resiliency'
-
-$script:OfficeRootKeyPath = 'HKCU:\Software\Microsoft\Office'
 
 # The account-manager subkey under a profile. Stable since Outlook 2002, and the same key
 # Build-Corpus.ps1's preflight counts and SignatureCatalog.ReadProfileAccountValueSets walks.
@@ -932,69 +908,6 @@ function Invoke-SelfTest {
 
     Write-Host 'New-OutlookProfile self-test. Nothing is read, nothing is written, nothing is started.'
     Write-Host ''
-    Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
-
-    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
-
-    Write-Host ''
-    Write-Host '== which hive gets chosen =='
-
-    $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
-    $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real14 = New-OutlookHiveCandidate -Version '14.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
-    $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
-
-    $pick = Select-OutlookHive -Candidates @($real16, $shell17)
-    Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
-    Assert-SelfTestEqual 'and only the real one is counted as real' 1 $pick.RealHives.Count
-
-    $pick = Select-OutlookHive -Candidates @($real16, $real17)
-    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $real17)
-    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $shell17)
-    Assert-SelfTestEqual 'all-footprint refuses' $null $pick.Chosen
-    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*order: 16.0, 17.0 -*')
-
-    $pick = Select-OutlookHive -Candidates $null
-    Assert-SelfTestEqual 'a null candidate list refuses, and does not throw' $null $pick.Chosen
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $real14)
-    Assert-SelfTestEqual 'an unsupported major is never chosen for you' $null $pick.Chosen
-    Assert-SelfTestEqual 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
-
-    $pick = Select-OutlookHive -Candidates @($real16, $real17) -RequestedVersion '17.0'
-    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '17.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '17.0'
-    Assert-SelfTestEqual '-OfficeVersion naming an absent key refuses' $null $pick.Chosen
-    Assert-SelfTestEqual 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
-
-    $pick = Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0'
-    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null $pick.Chosen
-    Assert-SelfTestEqual 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
-
-    Write-Host ''
-    Write-Host '== the note under the chosen hive =='
-
-    $stray8 = New-OutlookHiveCandidate -Version '8.0' -ValueNames @('First-Run')
-    $pick = Select-OutlookHive -Candidates @($real16, $stray8)
-    Assert-SelfTestEqual 'the measured 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
-    $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives
-    Assert-SelfTestEqual 'it is named as unsupported' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
-    Assert-SelfTestEqual 'and -OfficeVersion is not offered for it' $false ($note[0].Contains('-OfficeVersion'))
-    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real17)
-    Assert-SelfTestEqual 'a second supported hive keeps the -OfficeVersion hint' $true ($note[0].Contains('use -OfficeVersion'))
-    Assert-SelfTestEqual 'nothing else, nothing printed' 0 (Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)).Count
-
-    Write-Host ''
     Write-Host '== what may be written into a .prf at all =='
 
     Assert-SelfTestEqual 'an ordinary value is fine' $null (Test-PrfValueSafe -Value 'CorpusProfile' -What 'x')
@@ -1429,17 +1342,11 @@ function Get-StrayPstName {
     return , $strays
 }
 
-$selection = Select-OutlookHive -Candidates (Get-OutlookHiveCandidate) -RequestedVersion $OfficeVersion
-if ($null -eq $selection.Chosen) { throw $selection.Problem }
+$outlookKeyPath = Get-OutlookKeyPath
+$profilesKeyPath = "$outlookKeyPath\Profiles"
+$setupKeyPath = "$outlookKeyPath\Setup"
 
-$root = $selection.Chosen
-$profilesKeyPath = "$($root.Path)\Profiles"
-$setupKeyPath = "$($root.Path)\Setup"
-
-Write-Host "outlook hive : $($root.Path)   (Office $($root.Version); $($root.ValueNames.Count) value(s), $($root.SubKeyNames.Count) subkey(s))"
-foreach ($line in (Format-OtherHiveNote -ChosenVersion $root.Version -RealHives $selection.RealHives)) {
-    Write-Host "               $line"
-}
+Write-Host "outlook hive : $outlookKeyPath"
 
 $currentImportPrf = (Get-ItemProperty -Path $setupKeyPath -Name 'ImportPRF' -ErrorAction SilentlyContinue).ImportPRF
 $existingProfiles = Get-OutlookProfileName -ProfilesKeyPath $profilesKeyPath
@@ -1460,7 +1367,7 @@ if ($Preflight) {
     if ($existingProfiles.Count -gt 0) { $profilesText = ($existingProfiles -join ', ') }
     Write-Host ("  {0,-22} {1}" -f '  profiles', $profilesText)
 
-    $defaultProfile = (Get-ItemProperty -Path $root.Path -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
+    $defaultProfile = (Get-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
     Write-Host ("  {0,-22} {1}" -f '  DefaultProfile', $defaultProfile)
 
     $importText = '<not set>'
@@ -1578,7 +1485,7 @@ if ($Verify) {
     $prfSince = $null
     $defaultPrf = Get-DefaultPrfPath -ProfileName $Name
     if (Test-Path -LiteralPath $defaultPrf) { $prfSince = (Get-Item -LiteralPath $defaultPrf).LastWriteTime }
-    $forcePstPath = (Get-ItemProperty -Path $root.Path -Name 'ForcePSTPath' -ErrorAction SilentlyContinue).ForcePSTPath
+    $forcePstPath = (Get-ItemProperty -Path $outlookKeyPath -Name 'ForcePSTPath' -ErrorAction SilentlyContinue).ForcePSTPath
     $expectedPaths = @($requested | ForEach-Object { $_.Path })
     $strays = Get-StrayPstName -ExpectedPaths $expectedPaths -Since $prfSince -ForcePstPath $forcePstPath
     if ($null -ne $prfSince) {
@@ -1783,7 +1690,7 @@ Nothing has been written. Two ways on:
 Assert-OutlookNotRunning $OutlookRewritesProfileWhy
 
 if (-not (Test-Path -LiteralPath $setupKeyPath)) {
-    throw "Not found: $setupKeyPath. ImportPRF lives under it, and Outlook $($root.Version) does not look installed for this user despite the hive above passing the shape rule. Do not continue without understanding why."
+    throw "Not found: $setupKeyPath. ImportPRF lives under it, and Outlook does not look installed for this user, although its key above is there. Do not continue without understanding why."
 }
 
 # The DIRECTORY each .pst goes in must already exist - Outlook creates the file, not the folder -
