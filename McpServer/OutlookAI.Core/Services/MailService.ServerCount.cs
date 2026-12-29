@@ -48,8 +48,9 @@ namespace OutlookAI.Core.Services
             List<ServerCandidate> asked = new List<ServerCandidate>();
             foreach (ServerCandidate one in mailboxes.Where(m => MailboxReadiness.ServerDecides(m.Facts) && (m.Mailbox.WholeMailbox || m.Mailbox.Folders.Count > 0)))
             {
-                // Of a mailbox whose offline period is not known, mail can leave this PC again.
                 one.Mailbox.ServerDidNotSay = true;
+
+                // Of a mailbox whose offline period is not known, mail can leave this PC again.
                 if (one.Facts.KeepsAllMail == true && _serverCounts.WasWhole(one.Store.StoreId, one.Folders, one.Mailbox.WholeMailbox, now))
                 {
                     Settle(one, Array.Empty<ServerShortFolder>());

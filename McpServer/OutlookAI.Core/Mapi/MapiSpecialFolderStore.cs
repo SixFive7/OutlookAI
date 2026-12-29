@@ -23,7 +23,6 @@ namespace OutlookAI.Core.Mapi
         };
 
         private const uint OwnEntryId = 0x0FFF0102; // PR_ENTRYID
-        private const uint OwnKey = 0x65E00102; // PR_SOURCE_KEY
         private const string ByTag = "http://schemas.microsoft.com/mapi/proptag/0x";
 
         private readonly OutlookMapiLibrary _mapi;
@@ -95,11 +94,28 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>The folder's id in the form of Outlook, null when it is not known.</summary>
-        public string? EntryIdOf(object folder)
+        public string? EntryIdOf(object folder) => MailboxTables.OutlooksId(_top, OwnIdOf(folder));
+
+        /// <summary>The id a folder has of itself, once it is opened by one from a table; null when it does not open.</summary>
+        internal byte[]? LastingIdOf(byte[] id)
         {
-            MapiRows.GetPropsCall ask = ((IMapiFolder)folder).GetProps;
-            return MailboxTables.OutlooksId(_top, MapiRows.PropertyOf(ask, _mapi, OwnEntryId).Value as byte[], MapiRows.PropertyOf(ask, _mapi, OwnKey).Value as byte[]);
+            object? folder = null;
+            try
+            {
+                folder = Open(id);
+                return OwnIdOf(folder);
+            }
+            catch (MapiCallException)
+            {
+                return null;
+            }
+            finally
+            {
+                Release(folder);
+            }
         }
+
+        private byte[]? OwnIdOf(object folder) => MapiRows.PropertyOf(((IMapiFolder)folder).GetProps, _mapi, OwnEntryId).Value as byte[];
 
         /// <summary>Not asked of a mailbox opened this way: only the guards of a move ask for it.</summary>
         public IReadOnlyList<string>? ListRootChildEntryIds() => throw new NotSupportedException();

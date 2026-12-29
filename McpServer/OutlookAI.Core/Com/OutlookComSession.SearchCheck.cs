@@ -300,7 +300,7 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            if (table.Folders.Count > maxFolders)
+            if (table.Folders.Count > maxFolders || table.Folders.Any(f => f.EntryId == null))
             {
                 return null;
             }

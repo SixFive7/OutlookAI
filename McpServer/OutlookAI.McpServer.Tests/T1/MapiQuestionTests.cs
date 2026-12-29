@@ -96,6 +96,46 @@ public sealed class MapiQuestionTests
         goOn.Set();
     }
 
+    /// <summary>What a thread keeps for the next question it lets go of by itself, once, when none comes for a while.</summary>
+    [Fact]
+    public void AfterAWhileWithoutWork_TheThreadDoesWhatItDoesWhenIdle_Once()
+    {
+        using ManualResetEventSlim idle = new();
+        int times = 0;
+        int idleOn = 0;
+        WaitingLine line = new("test", idleMs: 200, () =>
+        {
+            Interlocked.Increment(ref times);
+            idleOn = Environment.CurrentManagedThreadId;
+            idle.Set();
+        });
+        int askedOn = 0;
+
+        Assert.Null(line.Ask(Patiently, _ => askedOn = Environment.CurrentManagedThreadId));
+        Assert.True(idle.Wait(Patiently), "the thread never did it");
+        Thread.Sleep(600);
+        Assert.Equal((1, askedOn), (Volatile.Read(ref times), idleOn));
+
+        idle.Reset();
+        Assert.Null(line.Ask(Patiently, _ => { }));
+        Assert.True(idle.Wait(Patiently), "it did it only the first time");
+    }
+
+    [Fact]
+    public void AllThatWereAsked_AreTold_EachOnItsOwnThread()
+    {
+        WaitingLines lines = new("test");
+        System.Collections.Concurrent.ConcurrentDictionary<int, string> threads = new();
+        string[] mailboxes = { "a", "b" };
+        lines.AskAll(Patiently, () => Assert.Fail("nobody was asked anything"));
+        Assert.All(lines.AskEach(Patiently, mailboxes, (which, _) => threads[Environment.CurrentManagedThreadId] = mailboxes[which]), Assert.Null);
+
+        System.Collections.Concurrent.ConcurrentBag<string> told = new();
+        lines.AskAll(Patiently, () => told.Add(threads[Environment.CurrentManagedThreadId]));
+
+        Assert.Equal(mailboxes, told.Order());
+    }
+
     /// <summary>No MAPI session is begun for it either: the test's own PC has no profile of that name.</summary>
     [Fact]
     public void AMailboxWithoutAnId_OrWithoutThatOfItsTopFolder_IsNotOpened()

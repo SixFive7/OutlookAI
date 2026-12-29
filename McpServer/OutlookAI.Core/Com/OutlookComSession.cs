@@ -11034,6 +11034,7 @@ namespace OutlookAI.Core.Com
             }
 
             _disposed = true;
+            MapiQuestions.LetGo();
             Process? watched = _watchedProcess;
             _watchedProcess = null;
             if (watched != null)

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
@@ -44,6 +45,12 @@ public sealed class LiveFolderTableTests
     {
         ComStoreDetail[] stores = outlook.Run(s => s.GetStoreDetails()).Where(s => s.OpenFailure == null && which(s)).ToArray();
         Assert.NotEmpty(stores);
+        string profile = outlook.Run(s => s.GetProfileName());
+        for (int i = 0; i < stores.Length; i++)
+        {
+            _output.WriteLine($"mailbox {i + 1}: {Ids(profile, stores[i])}");
+        }
+
         List<string> differences = new();
         Measure(outlook, stores, "the PC quiet", differences);
         using (new AtWorkOnEveryProcessor())
@@ -90,13 +97,35 @@ public sealed class LiveFolderTableTests
         _output.WriteLine($"{while_}, on average: one by one {asked.Sum() / Times:F0} ms for all, a table each {table.Sum() / Times:F0} ms");
     }
 
+    /// <summary>In how many bytes each kind of id of its folders comes: the count goes by those that are as long as Outlook's.</summary>
+    private static string Ids(string profile, ComStoreDetail store) => MapiQuestions.Ask(
+        profile, new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, onTheServer: false, MapiQuestions.TimeLimitMs,
+        (mapi, mailbox, top) =>
+        {
+            MapiSpecialFolderStore folders = new(mapi, mailbox, top);
+            MapiRows.Check("OpenEntry", mailbox.OpenEntry((uint)top.Length, top, IntPtr.Zero, 0, out _, out object? folder));
+            MapiRows.Check("GetHierarchyTable", ((IMapiFolder)folder!).GetHierarchyTable(0x1 | MapiQuestions.Unicode, out var table));
+            List<object?[]> rows = MapiRows.Read(table!, mapi, 0x0FFF0102, 0x66700102, 0x65E00102);
+            Stopwatch clock = Stopwatch.StartNew();
+            string opened = Lengths(rows.Select(r => folders.LastingIdOf((byte[])r[0]!)));
+            string ids = $"Outlook's {top.Length} bytes; of {rows.Count} folders in the table {Lengths(rows.Select(r => r[0]))}, that lasts {Lengths(rows.Select(r => r[1]))}, "
+                + $"the folder's key {Lengths(rows.Select(r => r[2]))}; by the opened folder {opened}, in {clock.ElapsedMilliseconds} ms";
+            ComObjects.Release(table);
+            ComObjects.Release(folder);
+            return ids;
+        },
+        because => "not read: " + because)[0];
+
+    private static string Lengths(IEnumerable<object?> ids) =>
+        string.Join(" and ", ids.GroupBy(id => (id as byte[])?.Length).Select(g => $"{g.Count()}x {(g.Key == null ? "none" : g.Key.ToString())}"));
+
     private static IReadOnlyList<ComFolderCounts?> Tables(RemoteComGateway outlook, params ComStoreDetail[] stores)
     {
         ComMailboxToCount[] mailboxes = stores.Select(s => new ComMailboxToCount(s.StoreId, s.RootFolderEntryId)).ToArray();
         return outlook.Run(s => s.CountMailboxes(mailboxes, MailService.FolderWalkAbsoluteCap, MapiQuestions.TimeLimitMs));
     }
 
-    /// <summary>A thread at work at normal priority for every processor, as on a PC whose owner is busy.</summary>
+    /// <summary>A thread at work for every processor, at the priority of the helper that is asked.</summary>
     private sealed class AtWorkOnEveryProcessor : IDisposable
     {
         private readonly CancellationTokenSource _end = new();

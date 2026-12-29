@@ -34,7 +34,7 @@ public sealed class MailboxTablesTests
     [Fact]
     public void WhatTheTableDoesNotSay_IsNotKnown()
     {
-        TableFolder folder = Assert.Single(MailboxTables.FoldersIn(new[] { new object?[8] }, Top));
+        TableFolder folder = Assert.Single(MailboxTables.FoldersIn(new[] { new object?[9] }, Top));
 
         Assert.Null(folder.EntryId);
         Assert.Null(folder.Key);
@@ -94,18 +94,29 @@ public sealed class MailboxTablesTests
             MailboxTables.FoldersIn(rows, Top).Select(f => (f.Path, f.Items!.Value)));
     }
 
-    /// <summary>The table's own id has another form in every session, and the folder's key stands in Outlook's.</summary>
+    /// <summary>
+    /// The table of an Exchange mailbox gives an id that is good for the session alone and one that lasts, which is Outlook's. Where it gives
+    /// none that lasts, Outlook is asked for the mailbox: a mail read from a folder without an id is in no folder's number.
+    /// </summary>
     [Fact]
-    public void AnExchangeFolder_HasTheIdOutlookGivesIt()
+    public void AFolderOfAnExchangeMailbox_GoesByTheIdThatLasts_AndWithoutOneTheTableIsNoCount()
     {
-        byte[] top = Enumerable.Repeat((byte)0xAA, 22).Concat(Enumerable.Repeat((byte)0xBB, 22)).Concat(new byte[2]).ToArray();
-        object?[] withoutKey = Row(3, 9, "C", 1);
-        withoutKey[2] = null;
+        byte[] top = Enumerable.Repeat((byte)0xAA, 46).ToArray();
+        byte[] Lasting(byte of) => Enumerable.Repeat(of, 46).ToArray();
+        object?[] Exchange(byte id, byte above, string name, byte[]? lasting)
+        {
+            object?[] row = Row(id, above, name, 1);
+            row[8] = lasting;
+            return row;
+        }
 
-        List<TableFolder> folders = MailboxTables.FoldersIn(new[] { Row(1, 9, "A", 1), Row(2, 1, "B", 1), withoutKey }, top);
+        List<TableFolder> folders = MailboxTables.FoldersIn(new[] { Exchange(1, 9, "A", Lasting(1)), Exchange(2, 1, "B", Lasting(2)) }, top);
+        Assert.Equal(new[] { ("A", Convert.ToHexString(Lasting(1))), ("A/B", Convert.ToHexString(Lasting(2))) }, folders.Select(f => (f.Path, f.EntryId!)));
+        Assert.Equal(2, OutlookComSession.CountsOf(new MailboxTable(folders), 10)!.Folders.Count);
 
-        string Outlooks(byte key) => string.Concat(Enumerable.Repeat("AA", 22)) + KeyOf(key) + "0000";
-        Assert.Equal(new[] { ("A", Outlooks(1)), ("A/B", Outlooks(2)), ("C", null) }, folders.Select(f => (f.Path, f.EntryId)));
+        List<TableFolder> without = MailboxTables.FoldersIn(new[] { Exchange(1, 9, "A", Lasting(1)), Exchange(2, 1, "B", new byte[] { 2, 2 }) }, top);
+        Assert.Equal(new[] { Convert.ToHexString(Lasting(1)), null }, without.Select(f => f.EntryId));
+        Assert.Null(OutlookComSession.CountsOf(new MailboxTable(without), 10));
     }
 
     [Fact]
@@ -151,5 +162,5 @@ public sealed class MailboxTablesTests
 
     /// <summary>A folder whose id is this one byte, and whose key repeats it.</summary>
     private static object?[] Row(byte id, byte above, string name, int items, string containerClass = "IPF.Note", bool? hidden = null, bool hasFolders = false)
-        => new object?[] { new[] { id }, new[] { above }, Enumerable.Repeat(id, 22).ToArray(), name, items, containerClass, hidden, hasFolders };
+        => new object?[] { new[] { id }, new[] { above }, Enumerable.Repeat(id, 22).ToArray(), name, items, containerClass, hidden, hasFolders, null };
 }

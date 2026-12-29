@@ -21,8 +21,12 @@ namespace OutlookAI.Core.Mapi
     /// <para>
     /// One thread asks what is on this PC, and each mailbox that is asked on its server has a thread of its own: one that does not answer
     /// costs no other its answer. On each thread MAPI is switched on once and stays on until this program ends. The program with which
-    /// this was measured first switched it off after its last question, and ended there with an access violation. The session and the
-    /// mailboxes are let go of after every question: an open one holds the data file, which a user can want to move.
+    /// this was measured first switched it off after its last question, and ended there with an access violation.
+    /// </para>
+    /// <para>
+    /// To begin a session and open the mailboxes takes many times as long as what is asked of them, and a search asks twice. So what is on
+    /// this PC stays open for <see cref="KeptForMs"/> after the last question, and no longer: an open mailbox holds its data file, which a
+    /// user can want to move. A server is let go of at once, and so is everything after an answer that did not come.
     /// </para>
     /// </summary>
     internal static class MapiQuestions
@@ -33,6 +37,12 @@ namespace OutlookAI.Core.Mapi
         /// </summary>
         internal const int TimeLimitMs = 20_000;
 
+        /// <summary>How long the mailboxes on this PC stay open after the last question.</summary>
+        internal const int KeptForMs = 10_000;
+
+        /// <summary>How long <see cref="LetGo"/> waits for it. A thread that hangs goes with the program.</summary>
+        private const int LetsGoWithinMs = 2_000;
+
         // MAPIX.h: MAPI_NEW_SESSION, MAPI_EXTENDED and MAPI_NO_MAIL; MDB_NO_DIALOG, MDB_NO_MAIL and MDB_ONLINE. MAPIDefS.h: MAPI_UNICODE.
         internal const uint Unicode = 0x80000000;
         private const uint SessionOfItsOwn = 0x2 | 0x20 | 0x8000 | Unicode;
@@ -40,16 +50,19 @@ namespace OutlookAI.Core.Mapi
         private const uint OnTheServer = AsTheProfileHasIt | 0x100;
         private static readonly uint[] MultithreadNotifications = { 0, 1 }; // MAPIINIT_0: version, flags
 
-        private static readonly WaitingLines Lines = new WaitingLines("OutlookAI.MapiQuestions");
+        private static readonly WaitingLines Lines = new WaitingLines("OutlookAI.MapiQuestions", KeptForMs, LetGoOfThisThreads);
 
         [ThreadStatic]
         private static OutlookMapiLibrary? _mapi;
+
+        [ThreadStatic]
+        private static Opened? _opened;
 
         /// <summary>
         /// Asks each of <paramref name="mailboxes"/>, and those on this PC in one session. The answers stand in their order. Never throws:
         /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened.
         /// </summary>
-        /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens, the mailbox aside.</param>
+        /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens itself.</param>
         internal static IReadOnlyList<T> Ask<T>(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs,
             Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
@@ -79,20 +92,33 @@ namespace OutlookAI.Core.Mapi
                 .ToList();
             IReadOnlyList<string?> failures = Lines.AskEach(timeLimitMs, together.Select(g => g.Key).ToList(), (which, isGivenUp) =>
             {
-                IMapiSession? session = null;
+                bool allWell = false;
                 try
                 {
-                    OutlookMapiLibrary mapi = SwitchedOn();
-                    MapiRows.Check("MAPILogonEx", mapi.LogonEx(IntPtr.Zero, profile, null, SessionOfItsOwn, out session));
+                    Opened opened = OpenedFor(profile);
+                    allWell = !onTheServer;
                     foreach ((int place, byte[] id, byte[] top) in together[which].TakeWhile(_ => !isGivenUp()))
                     {
-                        Volatile.Write(ref answers[place], AnswerOf(mapi, session!, id, top, onTheServer, read, notRead));
+                        T answer;
+                        try
+                        {
+                            answer = read(opened.Library, opened.Store(id, onTheServer), top);
+                        }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            allWell = false;
+                            answer = notRead(ex.Message);
+                        }
+
+                        Volatile.Write(ref answers[place], answer);
                     }
                 }
                 finally
                 {
-                    _ = session?.Logoff(IntPtr.Zero, 0, 0);
-                    ComObjects.Release(session);
+                    if (!allWell)
+                    {
+                        LetGoOfThisThreads();
+                    }
                 }
             });
             for (int g = 0; g < together.Count; g++)
@@ -106,36 +132,76 @@ namespace OutlookAI.Core.Mapi
             return Enumerable.Range(0, answers.Length).Select(i => Volatile.Read(ref answers[i]) ?? notRead(because[i] ?? "no answer")).ToList();
         }
 
-        private static OutlookMapiLibrary SwitchedOn()
+        /// <summary>Has every thread let go of what it holds, for when Outlook is gone or this program ends.</summary>
+        internal static void LetGo() => Lines.AskAll(LetsGoWithinMs, LetGoOfThisThreads);
+
+        /// <summary>This thread's session on the profile, begun now when it has none.</summary>
+        private static Opened OpenedFor(string profile)
         {
-            if (_mapi == null)
+            if (_opened?.Profile != profile)
             {
-                OutlookMapiLibrary library = OutlookMapiLibrary.Default;
-                MapiRows.Check("MAPIInitialize", library.Initialize(MultithreadNotifications));
-                _mapi = library;
+                LetGoOfThisThreads();
+                if (_mapi == null)
+                {
+                    OutlookMapiLibrary library = OutlookMapiLibrary.Default;
+                    MapiRows.Check("MAPIInitialize", library.Initialize(MultithreadNotifications));
+                    _mapi = library;
+                }
+
+                MapiRows.Check("MAPILogonEx", _mapi.LogonEx(IntPtr.Zero, profile, null, SessionOfItsOwn, out IMapiSession? session));
+                _opened = new Opened(_mapi, profile, session!);
             }
 
-            return _mapi;
+            return _opened!;
         }
 
-        private static T AnswerOf<T>(
-            OutlookMapiLibrary mapi, IMapiSession session, byte[] id, byte[] top, bool onTheServer,
-            Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
+        private static void LetGoOfThisThreads()
         {
-            IMapiStore? store = null;
-            try
+            Opened? opened = _opened;
+            _opened = null;
+            opened?.LetGo();
+        }
+
+        /// <summary>A session of one thread on a profile, with the mailboxes it opened.</summary>
+        private sealed class Opened
+        {
+            private readonly IMapiSession _session;
+            private readonly Dictionary<string, IMapiStore> _stores = new Dictionary<string, IMapiStore>(StringComparer.Ordinal);
+
+            internal Opened(OutlookMapiLibrary library, string profile, IMapiSession session)
             {
-                MapiRows.Check("OpenMsgStore", session.OpenMsgStore(
-                    IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out store));
-                return read(mapi, store!, top);
+                Library = library;
+                Profile = profile;
+                _session = session;
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+
+            internal OutlookMapiLibrary Library { get; }
+
+            internal string Profile { get; }
+
+            /// <summary>The mailbox with this id, opened now when it is not open yet. A thread opens each in one way only.</summary>
+            internal IMapiStore Store(byte[] id, bool onTheServer)
             {
-                return notRead(ex.Message);
+                string key = Hex.Upper(id);
+                if (!_stores.TryGetValue(key, out IMapiStore? store))
+                {
+                    MapiRows.Check("OpenMsgStore", _session.OpenMsgStore(
+                        IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out store));
+                    _stores.Add(key, store!);
+                }
+
+                return store!;
             }
-            finally
+
+            internal void LetGo()
             {
-                ComObjects.Release(store);
+                foreach (IMapiStore store in _stores.Values)
+                {
+                    ComObjects.Release(store);
+                }
+
+                _ = _session.Logoff(IntPtr.Zero, 0, 0);
+                ComObjects.Release(_session);
             }
         }
     }
@@ -144,12 +210,20 @@ namespace OutlookAI.Core.Mapi
     internal sealed class WaitingLines
     {
         private readonly string _name;
+        private readonly int _idleMs;
+        private readonly Action? _whenIdle;
         private readonly ConcurrentDictionary<string, WaitingLine> _lines = new ConcurrentDictionary<string, WaitingLine>(StringComparer.OrdinalIgnoreCase);
 
-        internal WaitingLines(string name)
+        /// <summary>See the constructor of <see cref="WaitingLine"/>.</summary>
+        internal WaitingLines(string name, int idleMs = Timeout.Infinite, Action? whenIdle = null)
         {
             _name = name;
+            _idleMs = idleMs;
+            _whenIdle = whenIdle;
         }
+
+        /// <summary>The same work for each that was asked anything so far.</summary>
+        internal void AskAll(int timeLimitMs, Action work) => AskEach(timeLimitMs, _lines.Keys.ToList(), (_, _) => work());
 
         /// <summary>Does the work for all of <paramref name="asked"/> at the same time, and returns when all is done or the time is up.</summary>
         /// <param name="work">The work for one, by its place among them. See <see cref="WaitingLine.Ask"/>.</param>
@@ -157,7 +231,7 @@ namespace OutlookAI.Core.Mapi
         internal IReadOnlyList<string?> AskEach(int timeLimitMs, IReadOnlyList<string> asked, Action<int, Func<bool>> work)
         {
             List<Func<string?>> begun = asked
-                .Select((one, i) => _lines.GetOrAdd(one, _ => new WaitingLine(_name)).Begin(timeLimitMs, isGivenUp => work(i, isGivenUp)))
+                .Select((one, i) => _lines.GetOrAdd(one, _ => new WaitingLine(_name, _idleMs, _whenIdle)).Begin(timeLimitMs, isGivenUp => work(i, isGivenUp)))
                 .ToList();
             return begun.Select(outcome => outcome()).ToList();
         }
@@ -170,13 +244,20 @@ namespace OutlookAI.Core.Mapi
     internal sealed class WaitingLine
     {
         private readonly string _name;
+        private readonly int _idleMs;
+        private readonly Action? _whenIdle;
         private readonly object _lock = new object();
         private readonly List<Turn> _open = new List<Turn>();
         private BlockingCollection<Turn>? _turns;
 
-        internal WaitingLine(string name)
+        /// <param name="name">The thread's name.</param>
+        /// <param name="idleMs">After how long without work the thread does <paramref name="whenIdle"/>, once.</param>
+        /// <param name="whenIdle">What it does then, such as to let go of what it kept for the next work.</param>
+        internal WaitingLine(string name, int idleMs = Timeout.Infinite, Action? whenIdle = null)
         {
             _name = name;
+            _idleMs = idleMs;
+            _whenIdle = whenIdle;
         }
 
         /// <summary>
@@ -215,8 +296,14 @@ namespace OutlookAI.Core.Mapi
 
         private void DoTurns()
         {
-            foreach (Turn turn in _turns!.GetConsumingEnumerable())
+            while (true)
             {
+                if (!_turns!.TryTake(out Turn? turn, _idleMs))
+                {
+                    new Turn(_ => _whenIdle?.Invoke(), Timeout.Infinite).Do();
+                    turn = _turns.Take();
+                }
+
                 turn.Do();
             }
         }

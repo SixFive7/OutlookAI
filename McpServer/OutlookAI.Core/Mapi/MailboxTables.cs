@@ -79,12 +79,14 @@ namespace OutlookAI.Core.Mapi
             0x3613001F, // PR_CONTAINER_CLASS_W
             0x10F4000B, // PR_ATTR_HIDDEN
             0x360A000B, // PR_SUBFOLDERS
+            0x66700102, // PR_LONGTERM_ENTRYID_FROM_TABLE
         };
 
         private const int IdColumn = 0;
         private const int ParentColumn = 1;
         private const int KeyColumn = 2;
         private const int HasFoldersColumn = 7;
+        private const int LastingIdColumn = 8;
 
         /// <summary>
         /// Reads them for each of <paramref name="mailboxes"/>, in their order. Never throws: what went wrong stands in
@@ -98,13 +100,19 @@ namespace OutlookAI.Core.Mapi
 
         private static MailboxTable TableOf(OutlookMapiLibrary mapi, IMapiStore store, byte[] top, bool onTheServer)
         {
-            List<TableFolder> folders = FoldersIn(RowsBelow(top, id => TableBelow(mapi, store, id)), top);
+            List<object?[]> rows = RowsBelow(top, id => TableBelow(mapi, store, id));
             if (onTheServer)
             {
-                return new MailboxTable(folders);
+                return new MailboxTable(FoldersIn(rows, top));
             }
 
             MapiSpecialFolderStore special = new MapiSpecialFolderStore(mapi, store, top);
+            foreach (object?[] row in rows.Where(r => IdOf(r, top) == null && r[IdColumn] is byte[]))
+            {
+                row[LastingIdColumn] = special.LastingIdOf((byte[])row[IdColumn]!);
+            }
+
+            List<TableFolder> folders = FoldersIn(rows, top);
             _ = SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out string? outbox);
             return new MailboxTable(folders, outbox, SpecialFolders.SyncIssuesEntryIds(special));
         }
@@ -155,31 +163,18 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// A folder's id (PR_ENTRYID) in the form Outlook gives it, as hex. MAPI hands one of an Exchange mailbox to another session in another
-        /// form, which differs in a table for every folder (measured 2026-12-29). The form of Outlook is [MS-OXCDATA] 2.2.4.1: 46 bytes,
-        /// of which 22 are the folder's own (PR_SOURCE_KEY) and the rest is the same for every folder of the mailbox, so also in the id of
-        /// its top one. A data file has one form. Null when it cannot be known.
+        /// The first of these ids of a folder that has the form in which Outlook gives them, as hex; null when none has. In a data file a
+        /// folder has one id. In an Exchange mailbox a table gives one that is good for the session alone, of another length than the one that
+        /// lasts, which is Outlook's (measured 2026-12-29); all lasting ids of a mailbox are as long as that of its top folder.
         /// </summary>
         /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
-        internal static string? OutlooksId(byte[] top, byte[]? id, byte[]? key)
+        internal static string? OutlooksId(byte[] top, params byte[]?[] ids)
         {
-            const int ExchangeId = 46;
-            const int KeyAt = 22;
-            const int KeyLength = 22;
-            if (top.Length != ExchangeId)
-            {
-                return id is { Length: > 0 } ? Hex.Upper(id) : null;
-            }
-
-            if (key is not { Length: KeyLength })
-            {
-                return null;
-            }
-
-            byte[] outlooks = (byte[])top.Clone();
-            key.CopyTo(outlooks, KeyAt);
-            return Hex.Upper(outlooks);
+            byte[]? lasting = ids.FirstOrDefault(id => id?.Length == top.Length);
+            return lasting == null ? null : Hex.Upper(lasting);
         }
+
+        private static string? IdOf(object?[] row, byte[] top) => OutlooksId(top, row[IdColumn] as byte[], row[LastingIdColumn] as byte[]);
 
         /// <summary>
         /// The rows as folders, each before the folders below it. A value a row does not have is not known, never 0 or no. Throws when a
@@ -211,7 +206,7 @@ namespace OutlookAI.Core.Mapi
                     byte[]? key = row[KeyColumn] as byte[];
                     TableFolder folder = new TableFolder
                     {
-                        EntryId = OutlooksId(top, row[IdColumn] as byte[], key),
+                        EntryId = IdOf(row, top),
                         Key = key is { Length: > 0 } ? Hex.Upper(key) : null,
                         Name = name,
                         Path = path.Length == 0 ? name : path + "/" + name,
