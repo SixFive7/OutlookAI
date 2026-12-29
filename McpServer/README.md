@@ -695,8 +695,10 @@ time helps, the message says "Search again later." without a number of seconds.
 | `folderNotFound` | the index holds the folder's mail but nothing at its address, and has more folders below it than one statement can name | searching the mailbox, or a folder below it |
 | `tooManyToSift` | more than 5,000 entries match, and too few of them are hits | a narrower search |
 
-When the rule that left a mailbox out of Windows Search is gone, Outlook has to be restarted too, as `byHand`
-says: only when it starts does it tell Windows Search of all its mail (test guest, 2026-12-29).
+Outlook tells Windows Search of a mail once. So a mailbox that was left out of Windows Search does not come back
+when the rule that left it out is gone: not one of its 56 mails came in by itself, after Windows Search was asked for
+the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
+brings it back, and that is what `byHand` says. After one, Outlook tells it of everything.
 
 ### The repairs: `fix_search`
 

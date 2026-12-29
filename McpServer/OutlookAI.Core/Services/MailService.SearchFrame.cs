@@ -72,6 +72,9 @@ namespace OutlookAI.Core.Services
             /// <summary>How many of those Windows Search passed over and was asked to read again (<see cref="AskForTheirAttachments"/>).</summary>
             internal int AttachmentsPassedOver { get; set; }
 
+            /// <summary>Whether Windows Search takes in what was announced just now, and none of those has waited for longer than that takes.</summary>
+            internal bool AttachmentsSoon { get; set; }
+
             /// <summary>
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
@@ -144,6 +147,9 @@ namespace OutlookAI.Core.Services
 
             /// <summary>See <see cref="NewMailCheck.AttachmentsPassedOver"/>.</summary>
             internal int AttachmentsPassedOver { get; set; }
+
+            /// <summary>See <see cref="NewMailCheck.AttachmentsSoon"/>.</summary>
+            internal bool AttachmentsSoon { get; set; }
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
@@ -399,6 +405,7 @@ namespace OutlookAI.Core.Services
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
                 SyncIssues = SyncIssuesOf(asked),
                 AttachmentsPassedOver = newMail?.AttachmentsPassedOver ?? 0,
+                AttachmentsSoon = newMail?.AttachmentsSoon == true,
                 NewMailWithAttachments =
                     newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
@@ -723,8 +730,12 @@ namespace OutlookAI.Core.Services
             NewMailCheck? newMail, IReadOnlyList<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex,
             LeftOutHere leftOut, SearchJudgement judged)
         {
-            var with = new HashSet<string>(
-                (newMail?.WithAttachments ?? new List<ComMailBrief>()).Where(m => !leftOut.IsOut(m.StoreId)).Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+            if (newMail == null)
+            {
+                return;
+            }
+
+            var with = new HashSet<string>(newMail.WithAttachments.Where(m => !leftOut.IsOut(m.StoreId)).Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
             List<MissingMailView> mails = notInTheIndex
                 .Where(n => !n.Mailbox.Compared.SetAside.Contains(n.Folder))
                 .SelectMany(n => n.Mails)
@@ -735,8 +746,11 @@ namespace OutlookAI.Core.Services
             if (passedOver.Count > 0 && ComesToThem(judged, passedOver.Count))
             {
                 AskToReadAgain(passedOver, _ => DateTime.MinValue, judged, now);
-                newMail!.AttachmentsPassedOver = passedOver.Count(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) != null);
+                newMail.AttachmentsPassedOver = passedOver.Count(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) != null);
             }
+
+            // More that waits before them than comes in together, or one that goes through everything it holds: nobody knows for how long then.
+            newMail.AttachmentsSoon = passedOver.Count == 0 && ComesToThem(judged, mails.Count) && judged.Reading.Waiting <= SearchPatience.FewMails;
         }
 
         /// <summary>

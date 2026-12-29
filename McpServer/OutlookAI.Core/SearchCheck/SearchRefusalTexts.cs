@@ -226,12 +226,15 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are, and of
-        /// <paramref name="passedOver"/> of them, which Windows Search was asked to read again.
+        /// <paramref name="passedOver"/> of them, which Windows Search was asked to read again. <paramref name="soon"/>: nothing keeps it from taking
+        /// them in as soon as it takes any mail.
         /// </summary>
-        internal static string AttachmentTextNotSearched(int mails, int passedOver = 0)
+        internal static string AttachmentTextNotSearched(int mails, int passedOver = 0, bool soon = true)
         {
             string next = passedOver == 0
-                ? "has " + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second")
+                ? (soon
+                    ? "has " + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second")
+                    : "has not taken " + Them(mails) + " in yet, and does not say when it will")
                 : "passed over " + (passedOver == mails ? Them(mails) : passedOver.ToString(CultureInfo.InvariantCulture) + " of them") + " and was asked to read "
                     + Them(passedOver) + " again";
             return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search " + next + ".";
@@ -605,7 +608,7 @@ namespace OutlookAI.Core.SearchCheck
             return unreadable <= MailsNamed
                 ? null
                 : "So many at once can also mean that the index has lost a part of this folder. Moving them is then the wrong repair, because the user may want to find them: "
-                    + "a rebuild of the index can help instead (Indexing Options, Advanced), which takes hours.";
+                    + "a rebuild of the index can help instead: " + RebuildSteps;
         }
 
         /// <summary>How the user does by hand what <c>move_unreadable_mail</c> does.</summary>
@@ -613,6 +616,12 @@ namespace OutlookAI.Core.SearchCheck
         {
             return "The user can also do it in Outlook: drag " + Them(mails) + " to " + Quote(NotSearchableFolder.Name) + ", and make that folder first when it is not there.";
         }
+
+        /// <summary>
+        /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left out and taken in again, came back
+        /// neither by itself nor when Outlook was started anew (measured 2026-12-29); an index that is built again is told of everything.
+        /// </summary>
+        internal const string RebuildSteps = "Indexing Options, Advanced, Rebuild. That can take hours, and searches refuse in the meantime.";
 
         /// <summary>
         /// What a person can do about an obstacle, by hand where nothing here does it. <paramref name="noAccountOfItsOwn"/>: the
@@ -651,16 +660,16 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:
-                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. After "
-                        + "that Outlook has to be restarted, because it tells Windows Search of its mail when it starts.";
+                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. When the "
+                        + "mail does not come in after that, a rebuild of the index brings it: " + RebuildSteps;
                 case MailboxObstacle.SharesItsIndexStore:
                     return "Two data files of one name do that, and so does the old copy that stays in the index when Outlook makes a data file anew. Another name "
-                        + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does (Indexing Options, Advanced), which takes hours.";
+                        + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does: " + RebuildSteps;
                 case MailboxObstacle.SharedNotInTheIndex:
                     return "For a shared mailbox, \"Download shared folders\" in the account's settings in Outlook keeps it on this PC. An Online Archive always stays on the server.";
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
-                    return working ? "The first hours after an account or a data file was added are like that." : null;
+                    return working ? "The first hours after an account or a data file was added are like that." : "A rebuild of the index brings it in: " + RebuildSteps;
                 case MailboxObstacle.PublicFolders:
                     return SearchPublicFolders;
                 case MailboxObstacle.NotConnected:

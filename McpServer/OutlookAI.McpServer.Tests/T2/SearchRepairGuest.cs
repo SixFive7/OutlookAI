@@ -37,6 +37,32 @@ internal static class SearchGuest
 
     /// <summary>The indexer's process, or null while the service does not run.</summary>
     public static int? Indexer() => HealthReporting.TryProcessId(LiveWindowsSearch.IndexerProcessName);
+
+    /// <summary>
+    /// What Windows' own programs say to a service that the repair did not get to stop, each with its exit code: the repair runs them where nobody can
+    /// read them. It ends the service's program when that can be done.
+    /// </summary>
+    public static string WhyItDidNotStop(int? indexer)
+    {
+        string said = Path.Combine(DependentTestServices.Folder, "why-it-did-not-stop.txt");
+        string end = "taskkill /f /fi \"PID eq " + indexer?.ToString(CultureInfo.InvariantCulture) + "\" /im SearchIndexer.exe";
+        string[] steps =
+        {
+            "sc query WSearch", "sc qprotection WSearch", "tasklist /fi \"imagename eq SearchIndexer.exe\"", "net stop WSearch /y", end + " /t", end, "sc query WSearch", "net start WSearch",
+        };
+        ProcessStartInfo start = new(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            Arguments = "/d /v:on /s /c \"(" + string.Join(" & ", steps.Select(s => "echo ^> " + s.Replace("\"", string.Empty, StringComparison.Ordinal) + " & " + s + " & echo exit code !errorlevel!"))
+                + ") > \"" + said + "\" 2>&1\"",
+            WorkingDirectory = Environment.SystemDirectory, UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+        };
+        using (Process program = Process.Start(start)!)
+        {
+            program.WaitForExit(TimeSpan.FromMinutes(4));
+        }
+
+        return File.Exists(said) ? Regex.Replace(File.ReadAllText(said), "\\s*[\\r\\n]+\\s*", " | ", RegexOptions.CultureInvariant) : "nothing was written";
+    }
 }
 
 /// <summary>
