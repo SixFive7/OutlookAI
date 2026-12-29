@@ -36,9 +36,26 @@ namespace OutlookAI.Core.IndexSearch
         IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null);
     }
 
-    /// <summary>Primary client: System.Data.OleDb over the Search.CollatorDSO provider.</summary>
+    /// <summary>
+    /// Primary client: System.Data.OleDb over the Search.CollatorDSO provider. It hands a statement that answers in groups to
+    /// <see cref="AdodbIndexClient"/>, and does so itself, so that a client put around it can be asked everything too.
+    /// </summary>
     public sealed class OleDbIndexClient : IIndexClient
     {
+        private readonly IIndexClient _forGroups;
+
+        /// <summary>The client over the real index.</summary>
+        public OleDbIndexClient()
+            : this(new AdodbIndexClient())
+        {
+        }
+
+        /// <summary>The same with another client for the statements that answer in groups, for T1.</summary>
+        internal OleDbIndexClient(IIndexClient forGroups)
+        {
+            _forGroups = forGroups;
+        }
+
         /// <summary>Connection string from the validated probes (v3.MD section 4).</summary>
         public const string ConnectionString = "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';";
 
@@ -67,6 +84,11 @@ namespace OutlookAI.Core.IndexSearch
             if (sql == null)
             {
                 throw new ArgumentNullException(nameof(sql));
+            }
+
+            if (WsSqlBuilder.AnswersInGroups(sql))
+            {
+                return _forGroups.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
             }
 
             List<IReadOnlyDictionary<string, object?>> rows = new List<IReadOnlyDictionary<string, object?>>();
@@ -110,7 +132,7 @@ namespace OutlookAI.Core.IndexSearch
     /// statement: that answers with a column holding each group's own rows, and System.Data.OleDb
     /// cannot read past it - 80 of 80 tries on the indexed guest on 2026-12-28 ended in a null
     /// reference inside the library (RowBinding.FreeChapter) or in 0x80040E25 (rows not released).
-    /// ADODB gave the right counts 10 times out of 10, in about a tenth of a second.
+    /// ADODB gave the right counts 120 times out of 120, in a tenth to a third of a second.
     /// </summary>
     public sealed class AdodbIndexClient : IIndexClient
     {

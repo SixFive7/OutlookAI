@@ -2735,7 +2735,9 @@ published under the MIT License and stay under it.
   took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
   and the logs did not say to which question. The test's service now runs over the product's own index
   client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
-  by its shape, without what stood between quotes, because that is where mailbox names stand. And when
+  by its shape, without what stood between quotes, because that is where mailbox names stand. The product's
+  client itself chooses what reads the count per folder, so a client around it counts right too: chosen a
+  step higher, that count failed under the clock, and every search of these tests was refused. And when
   Outlook does not end, the test names every window Outlook shows, a dialog by its buttons. On
   2026-12-29 it had counted only the main and the mail windows, so its message said that no window was
   there, though Outlook had refused a call for 30 seconds, as it does behind a dialog.

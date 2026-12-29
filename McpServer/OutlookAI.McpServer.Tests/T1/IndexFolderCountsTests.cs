@@ -1,4 +1,5 @@
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -150,20 +151,36 @@ public sealed class IndexFolderCountsTests
         Assert.Empty(counts.StoresHolding("Support"));
     }
 
+    /// <summary>
+    /// System.Data.OleDb cannot read an answer in groups, and every search asks for one. The choice of who reads it is the
+    /// client's own, because a live fixture put a client of its own round the product's and had every search refused.
+    /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void OnlyTheCountPerFolder_GoesThroughTheCountingClient()
+    public void TheCountPerFolder_NeverGoesThroughOleDb_AlsoWithAClientAroundIt()
     {
-        // System.Data.OleDb cannot read a GROUP ON answer, so production counts through ADODB and asks the rest as before.
         CountingClient counting = new(new() { [User] = new (string?, long)[] { ("/a/Inbox", 3) } });
-        CountingClient others = new(new() { [User + "a($1)"] = Array.Empty<(string?, long)>() });
-        IndexSearchService index = new(others, counting);
+        IndexSearchService index = new(new TimedIndexClient(() => new OleDbIndexClient(counting)));
 
         Assert.Equal(3, Assert.Single(index.CountItemsPerFolder(User, 10, out _)).Items);
-        Assert.Empty(index.ReadFolderRows(User + "a($1)", "/a/Inbox"));
-
         Assert.StartsWith("GROUP ON", Assert.Single(counting.Statements), StringComparison.Ordinal);
-        Assert.StartsWith("SELECT", Assert.Single(others.Statements), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyTheCountPerFolder_AnswersInGroups()
+    {
+        string store = User + "a($1)";
+        DateTime now = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        string[] others =
+        {
+            WsSqlBuilder.Build(new IndexQuery { Scope = store }), WsSqlBuilder.BuildNewestReceivedProbe(store, now), WsSqlBuilder.BuildStoreDiscoverySample(10),
+            WsSqlBuilder.BuildStoreRootListing(User), WsSqlBuilder.BuildScopeUrlSample(store, 10), WsSqlBuilder.BuildItemLookup(store, store + "/0/a"),
+            WsSqlBuilder.BuildFolderRows(store, "/a/Inbox"), WsSqlBuilder.BuildScopeExistenceProbe(store),
+        };
+
+        Assert.True(WsSqlBuilder.AnswersInGroups(WsSqlBuilder.BuildFolderCounts(User)));
+        Assert.True(WsSqlBuilder.AnswersInGroups(WsSqlBuilder.BuildFolderCounts(User, now)));
+        Assert.All(others, sql => Assert.False(WsSqlBuilder.AnswersInGroups(sql), sql));
     }
 
     [Fact]
