@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
 
@@ -67,11 +68,9 @@ namespace OutlookAI.Core.Com
         public ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error)
         {
             Require(folderEntryId, nameof(folderEntryId));
-            string? saved = null;
-            ComContact? created = OnContacts(
-                (ContactWork work, out string? failure) => work.Create(folderEntryId, values, out saved, out failure), out error);
-            savedEntryId = saved;
-            return created;
+            return OnContacts(
+                (ContactWork work, out string? saved, out string? failure) => work.Create(folderEntryId, values, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <inheritdoc />
@@ -85,23 +84,38 @@ namespace OutlookAI.Core.Com
 
         /// <inheritdoc />
         public ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
         {
             Require(entryIdHex, nameof(entryIdHex));
             return OnContacts(
-                (ContactWork work, out string? failure) => work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out failure), out error);
+                (ContactWork work, out string? saved, out string? failure) =>
+                    work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <inheritdoc />
-        public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error)
+        public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error)
         {
             Require(folderEntryId, nameof(folderEntryId));
-            return OnContacts((ContactWork work, out string? failure) => work.Restore(messageFile, folderEntryId, out failure), out error);
+            return OnContacts(
+                (ContactWork work, out string? saved, out string? failure) => work.Restore(messageFile, folderEntryId, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <summary>One operation that says in <paramref name="error"/> why it gives nothing.</summary>
         private delegate T? ContactCall<T>(ContactWork work, out string? error)
             where T : class;
+
+        /// <summary>One operation that puts a contact somewhere, and gives the id it has there as soon as it has one.</summary>
+        private delegate ComContact? ContactPut(ContactWork work, out string? savedEntryId, out string? error);
+
+        private ComContact? OnContacts(ContactPut call, out string? savedEntryId, out string? error)
+        {
+            string? saved = null;
+            ComContact? put = OnContacts((ContactWork work, out string? failure) => call(work, out saved, out failure), out error);
+            savedEntryId = saved;
+            return put;
+        }
 
         private T? OnContacts<T>(ContactCall<T> call, out string? error)
             where T : class
@@ -454,8 +468,15 @@ namespace OutlookAI.Core.Com
                     TryReadRootFolder(own, out _, out string? topEntryId);
                     string entryId = facts.EntryId ?? throw new COMException("Outlook gives no id for the folder.");
                     (List<string> names, _, _) = ReadPathSegments(folder, entryId, topEntryId);
+                    string? deletedItems = null;
+                    if (!facts.IsContactsFolder)
+                    {
+                        SpecialFolderGuards.DeletedItems(new ComSpecialFolderStore(own, _session, storeId), out deletedItems);
+                    }
+
                     return new ComContactFolder(
-                        entryId, string.Join("/", names), storeId, storeName, IsShared(storeType, storeId, storeName), facts.Hidden, facts.Items);
+                        entryId, string.Join("/", names), storeId, storeName, IsShared(storeType, storeId, storeName), facts.Hidden, facts.Items,
+                        facts.IsContactsFolder, SameId(entryId, deletedItems));
                 }
                 finally
                 {
@@ -525,13 +546,13 @@ namespace OutlookAI.Core.Com
             private static bool Has(bool isGroup, ContactField field) => isGroup ? field.OnGroup : field.OnContact;
 
             /// <summary>
-            /// The last change as a mark that two readings can be compared by: to the whole second, because the table and the
-            /// contact may round the rest differently.
+            /// The last change as a mark that two readings can be compared by: to the thousandth of a second, which is what the table
+            /// and the contact both give (measured 2026-12-29).
             /// </summary>
             private static DateTime? Mark(object? value)
             {
                 DateTime? moment = ComDateValue.FromTableValue(value);
-                return moment?.AddTicks(-(moment.Value.Ticks % TimeSpan.TicksPerSecond));
+                return moment?.AddTicks((TimeSpan.TicksPerMillisecond / 2) - ((moment.Value.Ticks + (TimeSpan.TicksPerMillisecond / 2)) % TimeSpan.TicksPerMillisecond));
             }
 
             /// <summary>The address of a field, or for an Exchange colleague, whose field holds Outlook's internal one, the ordinary one.</summary>
@@ -608,6 +629,8 @@ namespace OutlookAI.Core.Com
 
                 int? photo = null;
                 ReadPart(ContactFields.Photo, unread, () => Release(OpenPhoto(item, out photo)));
+                string? formatted = null;
+                ReadPart("RTFBody", unread, () => formatted = HashOfFormatting(ReadFormattedNotes(item)));
                 return new ComContact(
                     (string)((dynamic)item).EntryID,
                     TryReadFolderOf(item),
@@ -617,7 +640,14 @@ namespace OutlookAI.Core.Com
                     ReadOwnFields(item, unread),
                     attachments,
                     photo,
-                    unread);
+                    unread,
+                    formatted);
+            }
+
+            /// <summary>The hash of notes that have formatting; null for plain ones and for none.</summary>
+            private static string? HashOfFormatting(byte[]? notes)
+            {
+                return notes != null && SignatureRtf.HasFormatting(Encoding.GetEncoding("iso-8859-1").GetString(notes)) ? Hex.Sha256Lower(notes) : null;
             }
 
             private static void Keep(Dictionary<string, string> values, string name, string? text)

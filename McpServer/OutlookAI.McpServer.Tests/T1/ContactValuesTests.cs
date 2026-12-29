@@ -107,6 +107,18 @@ public sealed class ContactValuesTests
         Assert.Equal(fits, ContactFilter.Of(filter).Fits(row));
     }
 
+    /// <summary>Letters that are not a letter with an accent to Unicode, as somebody without them on the keyboard types them.</summary>
+    [Theory]
+    [InlineData("S\u00F8ren \u0141ukasz", "soren lukasz")]
+    [InlineData("\u0110or\u0111e Stra\u00DFe", "dorde strasse")]
+    [InlineData("\u00C6ble", "aeble")]
+    [InlineData("STRASSE", "stra\u00DFe")]
+    public void ALetterWithoutAnAccentOfItsOwn_IsFoundByThePlainOne(string name, string asked)
+    {
+        Assert.True(ContactFilter.Of(asked).Fits(Row("FullName", name)));
+        Assert.True(ContactFilter.Of(name).Fits(Row("FullName", asked)));
+    }
+
     /// <summary>The number of one line, as four people wrote it down; and what is asked for.</summary>
     [Theory]
     [InlineData("+44 20 7946 0018", "020 7946 0018", true)]
