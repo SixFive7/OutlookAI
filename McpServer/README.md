@@ -1107,8 +1107,9 @@ fits, because it is worked out from the draft (Q257). Whether the app starts a n
 By Claude Code's documentation, and in the rehearsal of 2026-12-29, `claude -p` and the Agent SDK, which its
 VS Code extension runs on, do so at the next call. A session in a terminal has the server as failed until the
 user types `/mcp reconnect outlookai`: the calling AI gets "No such tool available ... Its MCP server
-'outlookai' has disconnected", which is the app's own text. Codex's app server never does: every call of that
-chat ends in "Transport closed".
+'outlookai' has disconnected", which is the app's own text. Codex never does: every call of that chat ends in
+"Transport closed", in a terminal as in its app server. A new chat in the same window or app starts a new
+server.
 
 ### Registration follows OutlookAI Settings
 

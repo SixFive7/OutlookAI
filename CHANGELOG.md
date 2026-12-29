@@ -73,8 +73,8 @@ When the mail of a search result had been moved or deleted, and another with the
 come in exactly some hours earlier or later, as an hourly report does, it read or moved that one.
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
-settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. In a
-terminal, type `/mcp reconnect outlookai` or start a new session.
+settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. With
+Claude Code in a terminal, type `/mcp reconnect outlookai`; in Codex, start a new chat.
 
 Releases are now built and signed on the maintainer's own computer, so they no longer carry GitHub's
 build-provenance attestation. Many of the entries are about the test machines the project now runs
