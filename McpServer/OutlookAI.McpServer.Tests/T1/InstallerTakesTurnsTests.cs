@@ -77,14 +77,19 @@ public sealed class InstallerTakesTurnsTests
 
         Assert.Contains(@"AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';", iss, StringComparison.Ordinal);
         Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", later, StringComparison.Ordinal);
-        // Of {app} only folders that are empty: the person's own files stay.
-        Assert.Matches(@"MoveHeldFiles\(App\);\s+(//[^\r\n]*\s+)*DelTree\(App, True, False, True\);", clear);
+        // Of {app} only folders that are empty, each on the way back out of it: the person's own files stay. Inno Setup's
+        // DelTree looks into no folder when it may not delete files, so it left the empty ones in {app}, and {app} itself.
+        Assert.Contains("MoveHeldFiles(ExpandConstant('{app}'));", clear, StringComparison.Ordinal);
+        Assert.Matches(@"finally\s+FindClose\(Found\);\s+end;\s+RemoveDir\(Folder\);\s+end;", held);
+        Assert.DoesNotMatch(@"DelTree\([^)]*, True, False, True\)", iss);
         // A mail server that an app started which runs as administrator holds its runtime too.
         Assert.Matches(@"(?s)Runtime := ExpandConstant\('\{localappdata\}\\OutlookAI\\dotnet'\);.*MoveHeldFiles\(Runtime\);\s+DelTree\(Runtime, True, True, True\);\s+DeleteUnwantedAtNextSignIn;", clear);
         // A document that is open there is somebody's own, whatever its folder.
         Assert.Contains("if IsProgram(Found.Name) and IsHeld(Path) and RenameFile(Path, UnwantedPlace) then", held, StringComparison.Ordinal);
         Assert.Contains("Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);", InstallerScript.Routine(iss, "function", "IsProgram"), StringComparison.Ordinal);
         Assert.Matches(@"FILE_ATTRIBUTE_DIRECTORY <> 0 then\s+begin\s+if \(Found\.Name <> '\.'\) and \(Found\.Name <> '\.\.'\) then\s+MoveHeldFiles\(Path\);", held);
+        // What the uninstaller says then, by hand: Inno Setup's own words tell the person to delete the rest.
+        Assert.Contains("UninstalledMost=%1 was removed from your computer.%n%nA program still uses some of its files. Windows deletes those the next time you sign in.%n%nAn Outlook that is open keeps %1 until you close that Outlook.", InstallerScript.Section(iss, "Messages"));
         // A setup that clears the folder itself takes the command back.
         Assert.Matches(@"if DelTree\(UnwantedFolder, True, True, True\) then\s+RegDeleteValue\(HKCU, AtNextSignIn, AtNextSignInName\)", InstallerScript.Routine(iss, "procedure", "DeleteUnwanted"));
     }
