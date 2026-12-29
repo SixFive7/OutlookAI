@@ -552,7 +552,7 @@ function Invoke-Meanwhile {
     $second = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
     $box = Wait-Until 60 { @(Get-Windows | Where-Object { $_.Process -match $SetupProgram -and $_.Class -eq '#32770' }) | Select-Object -First 1 }
     $said = ''
-    if ($box) { $said = (@(Get-Texts $box) -join ' | ') -replace '\s+', ' ' }
+    if ($box) { $said = Get-Said $box }
     Save-Picture 'two-setups'
     Add-Check 'a second setup says that the first is running' ([bool]$page -and $said -match 'running') $said
     $installed = $false
@@ -567,6 +567,17 @@ function Invoke-Meanwhile {
 # =================================================================================================
 # SETUP AS A PERSON FOLLOWS IT, WHATEVER IT SAYS.
 # =================================================================================================
+
+# What stands in a window: the texts of its controls, and of Windows' newer message, whose own text is in no control, what
+# can be read on the screen.
+function Get-Said($Window) {
+    $text = (@(Get-Texts $Window) -join ' | ') -replace '\s+', ' '
+    if (@([OaiRehearsalDesk]::Controls($Window.Handle) | Where-Object { [OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($_) -eq 'DirectUIHWND' }).Count -gt 0) {
+        Start-Sleep -Milliseconds 700
+        $text += " | on the screen: $(Read-Screen ([OaiRehearsalDesk]::Box($Window.Handle)))"
+    }
+    return $text
+}
 
 # Setup from its first window to its end: on with every page, and each message answered with the first of -Choose it offers.
 # What each said, and how setup ended. On a message that asks again (Retry, Try again) -WhenAsked first does, once, what a
@@ -592,10 +603,13 @@ function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [sc
             if ($isMessage -and $messages.Count -gt $Most) { $wanted = @('Cancel', 'Abort', 'No', 'OK') }
             $at = Select-Button $names $wanted
             if ($at -lt 0) { continue }
-            $text = (@(Get-Texts $w) -join ' | ') -replace '\s+', ' '
-            if ($said -notcontains $text) { $said += $text; Save-Picture $Label; Note "setup says: $text" }
             $key = [string]$w.Handle
-            if (-not $clicks.ContainsKey($key)) {
+            $isNew = -not $clicks.ContainsKey($key)
+            if ($isNew -or -not $isMessage) {
+                $text = Get-Said $w
+                if ($said -notcontains $text) { $said += $text; Save-Picture $Label; Note "setup says: $text" }
+            }
+            if ($isNew) {
                 $clicks[$key] = 0
                 if ($isMessage) {
                     $messages += $text
@@ -640,7 +654,7 @@ function Find-TypedMail([string] $Subject, [string] $Line) {
     foreach ($m in @($a.App.Session.GetDefaultFolder(16).Items)) { if ([string]$m.Subject -ceq $Subject -and ([string]$m.Body).Contains($Line)) { $where += 'Drafts' } }
     return ($where -join ' and ')
 }
-function Get-OutlookWindows { return (@(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' } | ForEach-Object { "$($_.Class) '$($_.Title)'$(if ($_.Class -eq '#32770') { " (" + ((@(Get-Texts $_) -join ' | ') -replace '\s+', ' ') + ")" })" }) -join ', ') }
+function Get-OutlookWindows { return (@(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' } | ForEach-Object { "$($_.Class) '$($_.Title)'$(if ($_.Class -eq '#32770') { " ($(Get-Said $_))" })" }) -join ', ') }
 
 # One round: setup double-clicked over that Outlook, its proposal taken, and where it asks a person to close Outlook, that is
 # done. Outlook opens with OutlookAI afterwards.
@@ -783,7 +797,7 @@ function Invoke-FullDisk {
         $said = ''
         $refused = ''
         if ($box -and $box -isnot [string]) {
-            $said = (@(Get-Texts $box) -join ' | ') -replace '\s+', ' '
+            $said = Get-Said $box
             Save-Picture 'full-disk-by-itself'
             $server = $null
             try {
