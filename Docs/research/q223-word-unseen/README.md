@@ -3,7 +3,7 @@
 **What came of it.** The maintainer chose way 2a on 2026-12-28 (question 223, answer a): a draft's editor through the
 "Message" page. A draft that is kept with the page is sent as `winmail.dat` (below), so what is built uses it once per
 Outlook, on a draft that is opened for it, closed without saving and opened again to be written: Word is loaded then, and
-every draft in that Outlook has its editor without the page (`../../live-tier-on-the-vm.md`, section 4.21). What these
+every draft in that Outlook has its editor without the page (`../../live-tier-on-the-vm.md`, section 4.22). What these
 runs found beside their question is built too: every saved draft is read back, and keys typed in Outlook at that moment
 are taken out of the draft's recipients.
 "Today" and "the product" below mean OutlookAI as it was on 2026-12-21.

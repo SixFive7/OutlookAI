@@ -1,0 +1,233 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.4 Windows build 26200.8037 25H2
+000.4   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.4   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.4   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.4   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.4   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.4   mssphtb.dll absent
+000.4   NaturalLanguage6.dll 10.0.26100.7309
+000.4   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.5   Outlook 16.0.0.17932
+000.5   store 'tier@vm.invalid' type 3 data file True instant search True
+000.5   store 'identity@vm.invalid' type 3 data file True instant search True
+000.5   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.5   store 'Corpus A' type 3 data file True instant search True
+000.5   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.5   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+002.2 handed 30 raw mails to the sink
+002.3 mails by subject in the index: 0 of 30
+010.4 mails by subject in the index: 6 of 30
+040.8 mails by subject in the index: 30 of 30
+055.8 Q2 mails indexed 30 of 30
+061.2 Q2 [zebrafinch] box 25 rows, 984 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+061.2 Q2 [zebrafinch]   subject+contents, whole words: MISSES acrosssender bodydigits bodylonger ccaddress ccname fromaddress fromdomain fromname toname
+061.2 Q2 [zebrafinch]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+061.2 Q2 [zebrafinch]   all properties, whole words: MISSES bodydigits bodylonger
+061.2 Q2 [zebrafinch]   all properties, beginnings: SAME
+061.2 Q2 [zebrafinch]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+061.3 Q2 [zebrafinch]   all properties, beginnings, mails only: SAME
+065.6 Q2 [zebrafin] box 25 rows, 476 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+065.6 Q2 [zebrafin]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+065.6 Q2 [zebrafin]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+065.6 Q2 [zebrafin]   all properties, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+065.6 Q2 [zebrafin]   all properties, beginnings: SAME
+065.6 Q2 [zebrafin]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+065.7 Q2 [zebrafin]   all properties, beginnings, mails only: SAME
+070.0 Q2 [zeb] box 26 rows, 460 ms, view table 26 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+070.0 Q2 [zeb]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+070.0 Q2 [zeb]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+070.0 Q2 [zeb]   all properties, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+070.0 Q2 [zeb]   all properties, beginnings: SAME
+070.0 Q2 [zeb]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+070.0 Q2 [zeb]   all properties, beginnings, mails only: SAME
+074.4 Q2 [ZebraFinch] box 25 rows, 475 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+074.4 Q2 [ZebraFinch]   subject+contents, whole words: MISSES acrosssender bodydigits bodylonger ccaddress ccname fromaddress fromdomain fromname toname
+074.4 Q2 [ZebraFinch]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+074.4 Q2 [ZebraFinch]   all properties, whole words: MISSES bodydigits bodylonger
+074.4 Q2 [ZebraFinch]   all properties, beginnings: SAME
+074.4 Q2 [ZebraFinch]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+074.4 Q2 [ZebraFinch]   all properties, beginnings, mails only: SAME
+078.8 Q2 [zébrafinch] box 25 rows, 469 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+078.8 Q2 [zébrafinch]   subject+contents, whole words: MISSES acrosssender bodydigits bodylonger ccaddress ccname fromaddress fromdomain fromname toname
+078.8 Q2 [zébrafinch]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+078.8 Q2 [zébrafinch]   all properties, whole words: MISSES bodydigits bodylonger
+078.8 Q2 [zébrafinch]   all properties, beginnings: SAME
+078.8 Q2 [zébrafinch]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+078.8 Q2 [zébrafinch]   all properties, beginnings, mails only: SAME
+083.0 Q2 [rafinch] box 0 rows, 446 ms, view table 0 : (none)
+083.0 Q2 [rafinch]   subject+contents, whole words: SAME
+083.0 Q2 [rafinch]   subject+contents, beginnings: SAME
+083.0 Q2 [rafinch]   all properties, whole words: SAME
+083.0 Q2 [rafinch]   all properties, beginnings: SAME
+083.0 Q2 [rafinch]   contents, beginnings: SAME
+083.0 Q2 [rafinch]   all properties, beginnings, mails only: SAME
+087.4 Q2 ["zebrafinch"] box 23 rows, 459 ms, view table 23 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydot bodyhyphen bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+087.4 Q2 ["zebrafinch"]   subject+contents, whole words: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+087.4 Q2 ["zebrafinch"]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname; beyond the box: bodydigits bodylonger
+087.4 Q2 ["zebrafinch"]   all properties, whole words: SAME
+087.4 Q2 ["zebrafinch"]   all properties, beginnings: contains the box; beyond the box: bodydigits bodylonger
+087.4 Q2 ["zebrafinch"]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname; beyond the box: bodydigits bodylonger
+087.4 Q2 ["zebrafinch"]   all properties, beginnings, mails only: contains the box; beyond the box: bodydigits bodylonger
+091.7 Q2 ["zebrafin"] box 0 rows, 446 ms, view table 0 : (none)
+091.7 Q2 ["zebrafin"]   subject+contents, whole words: SAME
+091.7 Q2 ["zebrafin"]   subject+contents, beginnings: contains the box; beyond the box: acrossattachment acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore linkaddress phrase reversed secondlonger subject twowords
+091.7 Q2 ["zebrafin"]   all properties, whole words: SAME
+091.8 Q2 ["zebrafin"]   all properties, beginnings: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+091.8 Q2 ["zebrafin"]   contents, beginnings: contains the box; beyond the box: acrossattachment attachcontent body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore linkaddress phrase reversed secondlonger twowords
+091.8 Q2 ["zebrafin"]   all properties, beginnings, mails only: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+096.2 Q2 [zebrafinch*] box 25 rows, 459 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+096.2 Q2 [zebrafinch*]   subject+contents, whole words: MISSES acrosssender bodydigits bodylonger ccaddress ccname fromaddress fromdomain fromname toname
+096.2 Q2 [zebrafinch*]   subject+contents, beginnings: MISSES acrosssender ccaddress ccname fromaddress fromdomain fromname toname
+096.2 Q2 [zebrafinch*]   all properties, whole words: MISSES bodydigits bodylonger
+096.2 Q2 [zebrafinch*]   all properties, beginnings: SAME
+096.3 Q2 [zebrafinch*]   contents, beginnings: MISSES acrosssender acrosssubject attachname ccaddress ccname fromaddress fromdomain fromname subject toname
+096.3 Q2 [zebrafinch*]   all properties, beginnings, mails only: SAME
+100.8 Q2 [zebra-finch] box 2 rows, 490 ms, view table 2 : bodyapart bodyhyphen
+100.8 Q2 [zebra-finch]   subject+contents, whole words: contains the box; beyond the box: acrossattachment acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydot bodyunderscore linkaddress phrase reversed secondlonger subject twowords
+100.8 Q2 [zebra-finch]   subject+contents, beginnings: contains the box; beyond the box: acrossattachment acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodylonger bodyunderscore linkaddress phrase reversed secondlonger subject twowords
+100.8 Q2 [zebra-finch]   all properties, whole words: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydot bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+100.8 Q2 [zebra-finch]   all properties, beginnings: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+100.8 Q2 [zebra-finch]   contents, beginnings: contains the box; beyond the box: acrossattachment attachcontent body bodyaccent bodycapitals bodydigits bodydot bodylonger bodyunderscore linkaddress phrase reversed secondlonger twowords
+100.9 Q2 [zebra-finch]   all properties, beginnings, mails only: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+105.4 Q2 [zebra finch] box 2 rows, 491 ms, view table 2 : bodyapart bodyhyphen
+105.4 Q2 [zebra finch]   subject+contents, whole words: SAME
+105.4 Q2 [zebra finch]   subject+contents, beginnings: SAME
+105.4 Q2 [zebra finch]   all properties, whole words: SAME
+105.4 Q2 [zebra finch]   all properties, beginnings: SAME
+105.4 Q2 [zebra finch]   contents, beginnings: SAME
+105.4 Q2 [zebra finch]   all properties, beginnings, mails only: SAME
+105.4 Q2 [zebra finch]   all properties, one CONTAINS: SAME
+109.9 Q2 ["zebra finch"] box 2 rows, 506 ms, view table 2 : bodyapart bodyhyphen
+109.9 Q2 ["zebra finch"]   subject+contents, whole words: SAME
+109.9 Q2 ["zebra finch"]   subject+contents, beginnings: SAME
+109.9 Q2 ["zebra finch"]   all properties, whole words: SAME
+109.9 Q2 ["zebra finch"]   all properties, beginnings: SAME
+109.9 Q2 ["zebra finch"]   contents, beginnings: SAME
+110.0 Q2 ["zebra finch"]   all properties, beginnings, mails only: SAME
+114.5 Q2 [zebrafinch.txt] box 3 rows, 485 ms, view table 3 : acrossattachment attachcontent attachname
+114.5 Q2 [zebrafinch.txt]   subject+contents, whole words: MISSES acrossattachment attachcontent
+114.5 Q2 [zebrafinch.txt]   subject+contents, beginnings: MISSES acrossattachment attachcontent
+114.5 Q2 [zebrafinch.txt]   all properties, whole words: MISSES acrossattachment attachcontent
+114.5 Q2 [zebrafinch.txt]   all properties, beginnings: MISSES acrossattachment attachcontent
+114.5 Q2 [zebrafinch.txt]   contents, beginnings: MISSES acrossattachment attachcontent attachname
+114.6 Q2 [zebrafinch.txt]   all properties, beginnings, mails only: MISSES acrossattachment attachcontent
+118.9 Q2 [zebrafinch.docx] box 1 rows, 488 ms, view table 1 : bodydot
+119.0 Q2 [zebrafinch.docx]   subject+contents, whole words: SAME
+119.0 Q2 [zebrafinch.docx]   subject+contents, beginnings: SAME
+119.0 Q2 [zebrafinch.docx]   all properties, whole words: SAME
+119.0 Q2 [zebrafinch.docx]   all properties, beginnings: SAME
+119.0 Q2 [zebrafinch.docx]   contents, beginnings: SAME
+119.0 Q2 [zebrafinch.docx]   all properties, beginnings, mails only: SAME
+123.4 Q2 [zebrafinch@example.com] box 25 rows, 465 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   subject+contents, beginnings: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   all properties, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccname fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   all properties, beginnings: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccname fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+123.4 Q2 [zebrafinch@example.com]   all properties, beginnings, mails only: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccname fromname linkaddress phrase reversed secondlonger subject toname twowords
+127.7 Q2 [zebrafinch2026] box 1 rows, 436 ms, view table 1 : bodydigits
+127.7 Q2 [zebrafinch2026]   subject+contents, whole words: SAME
+127.7 Q2 [zebrafinch2026]   subject+contents, beginnings: SAME
+127.7 Q2 [zebrafinch2026]   all properties, whole words: SAME
+127.7 Q2 [zebrafinch2026]   all properties, beginnings: SAME
+127.7 Q2 [zebrafinch2026]   contents, beginnings: SAME
+127.8 Q2 [zebrafinch2026]   all properties, beginnings, mails only: SAME
+132.0 Q2 [zebrafinch_part] box 1 rows, 454 ms, view table 1 : bodyunderscore
+132.1 Q2 [zebrafinch_part]   subject+contents, whole words: SAME
+132.1 Q2 [zebrafinch_part]   subject+contents, beginnings: SAME
+132.1 Q2 [zebrafinch_part]   all properties, whole words: SAME
+132.1 Q2 [zebrafinch_part]   all properties, beginnings: SAME
+132.1 Q2 [zebrafinch_part]   contents, beginnings: SAME
+132.1 Q2 [zebrafinch_part]   all properties, beginnings, mails only: SAME
+136.4 Q2 [zebrafinch walnut] box 7 rows, 458 ms, view table 7 : acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+136.4 Q2 [zebrafinch walnut]   subject+contents, whole words: MISSES acrossattachment acrosssender secondlonger
+136.4 Q2 [zebrafinch walnut]   subject+contents, beginnings: MISSES acrossattachment acrosssender
+136.4 Q2 [zebrafinch walnut]   all properties, whole words: MISSES secondlonger
+136.4 Q2 [zebrafinch walnut]   all properties, beginnings: SAME
+136.4 Q2 [zebrafinch walnut]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject
+136.5 Q2 [zebrafinch walnut]   all properties, beginnings, mails only: SAME
+136.5 Q2 [zebrafinch walnut]   all properties, one CONTAINS: SAME
+140.8 Q2 [walnut zebrafinch] box 7 rows, 458 ms, view table 7 : acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+140.8 Q2 [walnut zebrafinch]   subject+contents, whole words: MISSES acrossattachment acrosssender secondlonger
+140.8 Q2 [walnut zebrafinch]   subject+contents, beginnings: MISSES acrossattachment acrosssender
+140.8 Q2 [walnut zebrafinch]   all properties, whole words: MISSES secondlonger
+140.8 Q2 [walnut zebrafinch]   all properties, beginnings: SAME
+140.8 Q2 [walnut zebrafinch]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject
+140.8 Q2 [walnut zebrafinch]   all properties, beginnings, mails only: SAME
+140.8 Q2 [walnut zebrafinch]   all properties, one CONTAINS: SAME
+145.1 Q2 [zebrafinch wal] box 7 rows, 446 ms, view table 7 : acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+145.1 Q2 [zebrafinch wal]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+145.1 Q2 [zebrafinch wal]   subject+contents, beginnings: MISSES acrossattachment acrosssender
+145.1 Q2 [zebrafinch wal]   all properties, whole words: MISSES acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+145.1 Q2 [zebrafinch wal]   all properties, beginnings: SAME
+145.1 Q2 [zebrafinch wal]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject
+145.1 Q2 [zebrafinch wal]   all properties, beginnings, mails only: SAME
+145.2 Q2 [zebrafinch wal]   all properties, one CONTAINS: SAME
+149.5 Q2 [zebrafin wal] box 7 rows, 460 ms, view table 7 : acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+149.5 Q2 [zebrafin wal]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+149.5 Q2 [zebrafin wal]   subject+contents, beginnings: MISSES acrossattachment acrosssender
+149.5 Q2 [zebrafin wal]   all properties, whole words: MISSES acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+149.5 Q2 [zebrafin wal]   all properties, beginnings: SAME
+149.5 Q2 [zebrafin wal]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject
+149.5 Q2 [zebrafin wal]   all properties, beginnings, mails only: SAME
+149.5 Q2 [zebrafin wal]   all properties, one CONTAINS: SAME
+153.8 Q2 ["zebrafinch walnut"] box 1 rows, 449 ms, view table 1 : phrase
+153.8 Q2 ["zebrafinch walnut"]   subject+contents, whole words: SAME
+153.8 Q2 ["zebrafinch walnut"]   subject+contents, beginnings: SAME
+153.8 Q2 ["zebrafinch walnut"]   all properties, whole words: SAME
+153.8 Q2 ["zebrafinch walnut"]   all properties, beginnings: SAME
+153.8 Q2 ["zebrafinch walnut"]   contents, beginnings: SAME
+153.8 Q2 ["zebrafinch walnut"]   all properties, beginnings, mails only: SAME
+158.1 Q2 ["zebrafinch wal"] box 0 rows, 431 ms, view table 0 : (none)
+158.1 Q2 ["zebrafinch wal"]   subject+contents, whole words: SAME
+158.1 Q2 ["zebrafinch wal"]   subject+contents, beginnings: contains the box; beyond the box: phrase
+158.1 Q2 ["zebrafinch wal"]   all properties, whole words: SAME
+158.1 Q2 ["zebrafinch wal"]   all properties, beginnings: contains the box; beyond the box: phrase
+158.1 Q2 ["zebrafinch wal"]   contents, beginnings: contains the box; beyond the box: phrase
+158.1 Q2 ["zebrafinch wal"]   all properties, beginnings, mails only: contains the box; beyond the box: phrase
+162.4 Q2 [zebrafinch person] box 25 rows, 459 ms, view table 25 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+162.4 Q2 [zebrafinch person]   subject+contents, whole words: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+162.4 Q2 [zebrafinch person]   subject+contents, beginnings: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+162.4 Q2 [zebrafinch person]   all properties, whole words: MISSES bodydigits bodylonger
+162.4 Q2 [zebrafinch person]   all properties, beginnings: SAME
+162.4 Q2 [zebrafinch person]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+162.5 Q2 [zebrafinch person]   all properties, beginnings, mails only: SAME
+162.5 Q2 [zebrafinch person]   all properties, one CONTAINS: SAME
+166.7 Q2 ["zebrafinch person"] box 4 rows, 436 ms, view table 4 : acrosssender ccname fromname toname
+166.7 Q2 ["zebrafinch person"]   subject+contents, whole words: MISSES acrosssender ccname fromname toname
+166.7 Q2 ["zebrafinch person"]   subject+contents, beginnings: MISSES acrosssender ccname fromname toname
+166.7 Q2 ["zebrafinch person"]   all properties, whole words: SAME
+166.7 Q2 ["zebrafinch person"]   all properties, beginnings: SAME
+166.7 Q2 ["zebrafinch person"]   contents, beginnings: MISSES acrosssender ccname fromname toname
+166.8 Q2 ["zebrafinch person"]   all properties, beginnings, mails only: SAME
+171.1 Q2 [the zebrafinch] box 6 rows, 441 ms, view table 6 : acrossattachment acrosssender acrosssubject attachcontent phrase reversed
+171.1 Q2 [the zebrafinch]   subject+contents, whole words: MISSES acrosssender
+171.1 Q2 [the zebrafinch]   subject+contents, beginnings: MISSES acrosssender
+171.1 Q2 [the zebrafinch]   all properties, whole words: SAME
+171.1 Q2 [the zebrafinch]   all properties, beginnings: SAME
+171.1 Q2 [the zebrafinch]   contents, beginnings: MISSES acrosssender acrosssubject
+171.1 Q2 [the zebrafinch]   all properties, beginnings, mails only: SAME
+171.1 Q2 [the zebrafinch]   all properties, one CONTAINS: SAME
+175.4 Q2 [zebrafinch AND walnut] box 7 rows, 459 ms, view table 7 : acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+175.4 Q2 [zebrafinch AND walnut]   subject+contents, whole words: MISSES acrossattachment acrosssender secondlonger
+175.4 Q2 [zebrafinch AND walnut]   subject+contents, beginnings: MISSES acrossattachment acrosssender
+175.4 Q2 [zebrafinch AND walnut]   all properties, whole words: MISSES secondlonger
+175.4 Q2 [zebrafinch AND walnut]   all properties, beginnings: SAME
+175.4 Q2 [zebrafinch AND walnut]   contents, beginnings: MISSES acrossattachment acrosssender acrosssubject
+175.4 Q2 [zebrafinch AND walnut]   all properties, beginnings, mails only: SAME
+175.4 Q2 [zebrafinch AND walnut]   all properties, one CONTAINS: SAME
+179.8 Q2 [zebrafinch OR walnut] box 26 rows, 456 ms, view table 26 : acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger secondonly subject toname twowords
+184.1 Q2 [zebrafinch NOT walnut] box 18 rows, 439 ms, view table 18 : attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress subject toname
+188.4 Q2 [from:zebrafinch] box 4 rows, 470 ms, view table 4 : acrosssender fromaddress fromdomain fromname
+192.7 Q2 [subject:zebrafinch] box 2 rows, 483 ms, view table 2 : acrosssubject subject
+197.0 Q2 [to:zebrafinch] box 1 rows, 436 ms, view table 1 : toname
+209.4 Q2 trace start: 4 providers: The command completed successfully.
+236.0 Q2 trace stop: The command completed successfully.; 923152 characters, 18 events with a query
+236.0 Q2 trace | SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35375 AS A0;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35332 AS A1;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35409 AS A2;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35335 AS A3;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35343 AS A4;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35333 AS A5;SET PROPERTYNAME '4442858E-A9E3-4E80-B900-317A210CC15B' PROPID 'UMAudioNotes' AS A6;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 14083 AS A7;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ProviderItemID, System.Search.EntryID FROM SystemIndex..SCOPE() WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, A7, System.Message.AttachmentNames, System.Keywords, A4, A0, A5, System.Calendar.Location, System.Message.ToDoTitle, A6, A3, A2, A1) AS #G0 (Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/') AND CONTAINS(#G0, '"zebrafinch*"', 8192) AND NOT (CONTAINS(A8, '"NNOLKNotInCurrentFolder"', 1033))
+236.0 Q2 trace | SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35375 AS A0;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35332 AS A1;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35409 AS A2;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35335 AS A3;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35343 AS A4;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35333 AS A5;SET PROPERTYNAME '4442858E-A9E3-4E80-B900-317A210CC15B' PROPID 'UMAudioNotes' AS A6;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 14083 AS A7;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ProviderItemID, System.Search.EntryID FROM SystemIndex..SCOPE() WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, A7, System.Message.AttachmentNames, System.Keywords, A4, A0, A5, System.Calendar.Location, System.Message.ToDoTitle, A6, A3, A2, A1) AS #G0 (Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/') AND CONTAINS(#G0, '"zebrafin*"', 8192) AND NOT (CONTAINS(A8, '"NNOLKNotInCurrentFolder"', 1033))
+236.0 Q2 trace | SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35375 AS A0;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35332 AS A1;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35409 AS A2;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35335 AS A3;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35343 AS A4;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35333 AS A5;SET PROPERTYNAME '4442858E-A9E3-4E80-B900-317A210CC15B' PROPID 'UMAudioNotes' AS A6;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 14083 AS A7;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ProviderItemID, System.Search.EntryID FROM SystemIndex..SCOPE() WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, A7, System.Message.AttachmentNames, System.Keywords, A4, A0, A5, System.Calendar.Location, System.Message.ToDoTitle, A6, A3, A2, A1) AS #G0 (Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/') AND (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) AND NOT (CONTAINS(A8, '"NNOLKNotInCurrentFolder"', 1033))
+236.0 Q2 trace | SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35375 AS A0;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35332 AS A1;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35409 AS A2;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35335 AS A3;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35343 AS A4;SET PROPERTYNAME '00062040-0000-0000-C000-000000000046' PROPID 35333 AS A5;SET PROPERTYNAME '4442858E-A9E3-4E80-B900-317A210CC15B' PROPID 'UMAudioNotes' AS A6;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 14083 AS A7;SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A8;SELECT System.ProviderItemID, System.Search.EntryID FROM SystemIndex..SCOPE() WHERE WITH (System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, A7, System.Message.AttachmentNames, System.Keywords, A4, A0, A5, System.Calendar.Location, System.Message.ToDoTitle, A6, A3, A2, A1) AS #G0 (Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/') AND CONTAINS(#G0, '"zebrafinch walnut"', 8192) AND NOT (CONTAINS(A8, '"NNOLKNotInCurrentFolder"', 1033))
+236.0 Q2 trace | SET PROPERTYNAME '00020328-0000-0000-C000-000000000046' PROPID 3754 AS A0;SELECT System.ProviderItemID, System.Search.EntryID FROM SystemIndex..SCOPE() WHERE WITH (System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress) AS #G0 (Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/') AND CONTAINS(#G0, '"zebrafinch*"', 8192) AND NOT (CONTAINS(A0, '"NNOLKNotInCurrentFolder"', 1033))
+247.9 removed 60 tagged items

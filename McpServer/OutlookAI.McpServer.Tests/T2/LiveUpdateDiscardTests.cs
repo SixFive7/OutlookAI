@@ -598,6 +598,51 @@ public sealed class LiveUpdateDiscardTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    public void UpdateDraft_AddingAFileAndRemovingItsName_LeavesTheNewOne()
+    {
+        // The tool adds first and then removes the copies with the lowest numbers, so it counts on Outlook putting a new
+        // attachment last. The other way round, the old file is what goes out.
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3c");
+        string newer = Path.Combine(directory, "newer");
+        Directory.CreateDirectory(newer);
+        DraftOutcome? draft = null;
+        try
+        {
+            string name = "offer-" + Marker + ".txt";
+            string oldFile = WriteTempFile(directory, name, 64);
+            string newFile = WriteTempFile(newer, name, 256);
+
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
+            draft = Service.NewDraft(
+                Hub, Hub, cc: null, _fixture.TaggedSubject("c3-attach-replace"), "Attachment replace probe " + Marker,
+                display: false, attachments: new[] { oldFile });
+
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
+            UpdateDraftOutcome updated = Service.UpdateDraft(
+                draft.EntryId, attachments: new[] { newFile }, removeAttachments: new[] { name }, display: false);
+
+            Assert.Equal(new[] { name }, updated.AttachmentsAdded);
+            Assert.Equal(new[] { name }, updated.AttachmentsRemoved);
+            AttachmentView left = Assert.Single(updated.Attachments!);
+            _output.WriteLine($"replaced a 64 byte file by one of 256 bytes with the same name; left: {left.SizeBytes} bytes");
+            Assert.Equal(name, left.FileName);
+            Assert.Equal(256, left.SizeBytes);
+        }
+        finally
+        {
+            if (draft != null)
+            {
+                CleanupDraft(draft.EntryId);
+            }
+
+            ScratchFiles.TryDeleteTree(directory);
+        }
+
+        AssertNoTaggedArtifactsRemain();
+    }
+
+    [Fact]
+    [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
     public void AttachingAFile_InvalidatesAPendingSendToken()
     {

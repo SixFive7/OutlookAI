@@ -139,6 +139,10 @@ public sealed class LiveTierInventoryTests
         // one-off removal needs it, and no derived filter selects it - it runs only when named.
         "ConfirmedLeftover",
 
+        // The Exchange VM's shared-mailbox session: two runs of its own, in two Outlook profiles, for which the live
+        // runner makes the second profile and its signature defaults - so no filter of a whole run selects it.
+        "SharedMailbox",
+
         // The two capabilities a dedicated test machine cannot be given - an Exchange profile.
         DelegateStore,
         CachedExchange,
@@ -481,7 +485,7 @@ public sealed class LiveTierInventoryTests
         // identity account (the real mailbox is a bystander), no hand-curated probe population. The add-in
         // it has (Q140 (b), 2026-11-17). And never the one-off removal of a confirmed leftover (Q138).
         Assert.Equal(
-            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover",
+            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox",
             LiveRunFilters.ExchangeTestAccount);
         Assert.All(LiveRunFilters.ExchangeTestAccountLacks, c => Assert.Contains(c, AllCapabilities));
         Assert.DoesNotContain(LiveRunFilters.CachedExchange, LiveRunFilters.ExchangeTestAccountLacks);
@@ -509,13 +513,41 @@ public sealed class LiveTierInventoryTests
     }
 
     [Fact]
+    public void TheSharedMailboxSession_IsTwoTests_ThatOnlyItsOwnTwoFiltersSelect()
+    {
+        // Literals on purpose: these are what Testbed/host/Invoke-LiveTierOnGuest.ps1 runs. The first run writes in the test
+        // account and leaves its mails there; the second runs where every write is refused, with the delegate-store tests.
+        Assert.Equal("Category=Live&Requires=SharedMailbox&Requires=Transport", LiveRunFilters.SharedMailboxSeeds);
+        Assert.Equal("Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport", LiveRunFilters.SharedMailboxProfile);
+
+        List<MethodInfo> session = LiveTestMethods().Where(m => TraitValues(m, "Requires").Contains(LiveRunFilters.SharedMailbox)).ToList();
+        Assert.All(session, m => Assert.Equal(typeof(LiveSharedMailboxTests), m.DeclaringType));
+        Assert.Equal(2, session.Count);
+        Assert.Single(session, m => TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
+
+        // No other run takes them: a PST guest leaves out CachedExchange, the read-only Exchange run takes only
+        // Writes=Nothing - a compose window is opened, so neither carries it - and the Exchange VM's own leaves them out by name.
+        Assert.All(session, m => Assert.Contains(LiveRunFilters.CachedExchange, TraitValues(m, "Requires")));
+        Assert.All(session, m => Assert.DoesNotContain(LiveRunFilters.WritesNothing, TraitValues(m, LiveRunFilters.WritesTrait)));
+        Assert.Contains("Requires!=" + LiveRunFilters.SharedMailbox, LiveRunFilters.ExchangeTestAccount, StringComparison.Ordinal);
+
+        // And no test that needs somebody else's mailbox sends mail, which would drop it from the second run in silence.
+        Assert.DoesNotContain(LiveTestMethods(), m => TraitValues(m, "Requires").Contains(LiveRunFilters.DelegateStore)
+            && TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
+
+        string runner = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Testbed", "host", "Invoke-LiveTierOnGuest.ps1"));
+        Assert.Contains("$FilterSharedMailboxSeeds = '" + LiveRunFilters.SharedMailboxSeeds + "'", runner, StringComparison.Ordinal);
+        Assert.Contains("$FilterSharedMailbox = '" + LiveRunFilters.SharedMailboxProfile + "'", runner, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheExchangeVmsInterimFilter_IsTheWriteFilterWithWritesNothing()
     {
         // Decision 206 (2026-11-17): while Office on the Exchange VM is past its grace and creates no item, a run
         // there is narrowed to the tests of its own filter that write nothing - with -FilterSuffix '&Writes=Nothing'
         // since the grace was re-armed on 2026-11-18. Literal on purpose, like the filter it narrows.
         Assert.Equal(
-            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Writes=Nothing",
+            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing",
             LiveRunFilters.ExchangeTestAccountWritesNothing);
         Assert.StartsWith(LiveRunFilters.ExchangeTestAccount + "&", LiveRunFilters.ExchangeTestAccountWritesNothing, StringComparison.Ordinal);
     }

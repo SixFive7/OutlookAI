@@ -6,7 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The product's drafts sent to the hub and read as they left (<see cref="SinkWatch"/>, <see cref="WireMail"/>), and the
+/// The product's drafts sent to the hub and read as they left (<see cref="SinkWatch"/>, <see cref="MailOnTheWire"/>), and the
 /// one rule they are held to. Shared by the regular live test (<see cref="LiveDraftsLeaveAsNormalMailTests"/>) and the
 /// measurement that repeats it and tries what a person does with the draft afterwards
 /// (<see cref="LiveDraftOnTheWireTests"/>).
@@ -133,7 +133,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// what the test itself wrote (the maintainer's wish of question 248: nothing OutlookAI notes on a draft for its own use
     /// reaches a recipient). <paramref name="signed"/> is false for a draft made without a signature. Pure.
     /// </summary>
-    public static string? WhatIsWrong(WireMail left, string kind, string token, bool signed = true)
+    public static string? WhatIsWrong(MailOnTheWire left, string kind, string token, bool signed = true)
     {
         List<string> wrong = new();
         bool plain = IsPlain(kind);
@@ -203,11 +203,11 @@ internal sealed class DraftsOnTheWire : IDisposable
     }
 
     /// <summary>The plain text a mail left with, which has the same order as its HTML.</summary>
-    public static string PlainTextOf(WireMail left) =>
+    public static string PlainTextOf(MailOnTheWire left) =>
         left.Root.All().FirstOrDefault(p => p.ContentType == "text/plain" && p.Name == null)?.Text ?? string.Empty;
 
     /// <summary>Whether those of the words that stand in the mail's plain text stand there in the given order.</summary>
-    private static bool InOrder(WireMail left, params string[] words)
+    private static bool InOrder(MailOnTheWire left, params string[] words)
     {
         string text = PlainTextOf(left);
         List<int> places = words.Select(w => text.IndexOf(w, StringComparison.Ordinal)).Where(at => at >= 0).ToList();
@@ -218,7 +218,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// Where a mail names OutlookAI outside what the test wrote: the subject's tag, the signature's text, and the name
     /// the sending account has on the guests, which From and To and a quoted mail's headers carry. Pure.
     /// </summary>
-    internal static IReadOnlyList<string> OwnNamePlaces(WireMail left)
+    internal static IReadOnlyList<string> OwnNamePlaces(MailOnTheWire left)
     {
         string sender = Regex.Match(left.Header("from") ?? string.Empty, "^\\s*\"?([^\"<]*?)\"?\\s*<", RegexOptions.CultureInvariant).Groups[1].Value;
         bool Names(string? text) => NamesOutlookAi(text, sender);

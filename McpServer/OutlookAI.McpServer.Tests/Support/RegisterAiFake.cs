@@ -159,6 +159,9 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         /// <summary>Why an approval or a limit that is written, or an approval that is taken out with its entry, does not take, or null.</summary>
         public string? SettingsFail { get; set; }
 
+        /// <summary>The word for its entry's state that a later RegisterAI adds, or null.</summary>
+        public string? StateWord { get; set; }
+
         /// <summary>An advice every answer about the app carries, or null.</summary>
         public string? Standing { get; set; }
     }
@@ -356,6 +359,7 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
         else if (action is "added" or "replaced")
         {
             app.Command = command;
+            app.Added = Array.Empty<string>();
         }
 
         if (app.Standing != null && app.Command != null)
@@ -442,21 +446,24 @@ internal sealed class SimulatedRegisterAi : IRegisterAi
     /// <summary>The entry as RegisterAI reports it, judged by the owned root and the command given.</summary>
     private Dictionary<string, object?> Entry(App app, string root, string? command)
     {
-        bool own = app.Command != null && (app.Command.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) || app.Command == command);
+        // A variable is replaced to see whose the entry is and whether its program is there; as the command given it counts
+        // only where both are spelled the same.
+        string? file = app.Command?.Replace("${LOCALAPPDATA}", @"C:\Users\<user>\AppData\Local", StringComparison.Ordinal).Replace('/', '\\');
+        bool own = file != null && (file.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) || app.Command == command);
         string state = app.Unreadable != null ? "unreadable"
             : !app.Found && !app.ReadsAFile ? "unknown"
             : app.Command == null ? "absent"
             : !own ? "foreign"
-            : Gone.Contains(app.Command) || (command != null && app.Command != command) ? "ours-stale"
+            : Gone.Contains(file!) || (command != null && app.Command != command) ? "ours-stale"
             : "ours";
         bool there = state is "ours" or "ours-stale" or "foreign";
         return new Dictionary<string, object?>
         {
-            ["state"] = state,
+            ["state"] = there && app.StateWord != null ? app.StateWord : state,
             ["command"] = there ? app.Command : null,
             ["args"] = there ? app.Added : Array.Empty<string>(),
             ["env"] = Array.Empty<string>(),
-            ["resolvesTo"] = there ? app.Command : null,
+            ["resolvesTo"] = there ? file : null,
             ["enabled"] = null,
             ["toolApproval"] = !own || !there ? null : app.CanAsk ? app.Line ?? "none" : "approve",
             ["settings"] = own && there && app.HasLimits ? new { startupTimeout = app.StartupTimeout, toolTimeout = app.ToolTimeout, error = (string?)null } : null,

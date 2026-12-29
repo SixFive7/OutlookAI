@@ -28,12 +28,12 @@ public sealed class ComHostTurnTests
     private const string AnswersTheRest = ";" + ComHostFaultInjection.SessionAnswerKind + ":0:*";
     private const int Ample = 60_000;
 
-    private static ComHostSupervisor Supervisor(string faults)
+    private static ComHostSupervisor Supervisor(string faults, OutlookLivenessState outlook = OutlookLivenessState.Responsive)
     {
         return new ComHostSupervisor(
             allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = faults },
-            OutlookLivenessState.Responsive);
+            outlook);
     }
 
     private static Task<ComHostInvocationResult> Ask(
@@ -259,9 +259,7 @@ public sealed class ComHostTurnTests
         Assert.NotEqual(true, repeated.IsError);
         string answer = Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text;
         Assert.Contains(ComHostFaultInjection.AnsweredDraftEntryId, answer, StringComparison.Ordinal);
-
-        // It came while Outlook was still at work, so the draft was made during this call too: nothing old about it.
-        Assert.DoesNotContain("earlierCall", answer, StringComparison.Ordinal);
+        Assert.Contains("earlierCall", answer, StringComparison.Ordinal);
         Assert.Equal(1, made);
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }
@@ -289,6 +287,81 @@ public sealed class ComHostTurnTests
         await calls.EndAsync(TimeSpan.FromSeconds(30));
         service.Dispose();
         Assert.Equal(before + 1, DraftLines("new_draft"));
+    }
+
+    // ------------------------------------------------------------------ what comes by itself is waited for (question 267)
+
+    /// <summary>
+    /// Until 2026-12-28 a tool answered "Outlook is starting up, retry in about 25 seconds", also of an Outlook that was
+    /// up a moment later, and the agent had to make the call again.
+    /// </summary>
+    [Theory]
+    [InlineData(OutlookLivenessState.NotRunning)]
+    [InlineData(OutlookLivenessState.Starting)]
+    public async Task ACall_WaitsForAnOutlookThatIsStarting_AndIsAnswered(OutlookLivenessState before)
+    {
+        ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*", before);
+        using RemoteComGateway gateway = new(supervisor);
+
+        Task<string> call = Task.Run(() => gateway.Run(session => session.GetProfileName()));
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.False(call.IsCompleted, "Outlook is not up yet, so the call should still wait");
+
+        supervisor.ForcedLiveness = OutlookLivenessState.Responsive;
+        Assert.Equal("InjectedProfile", await call);
+    }
+
+    [Fact]
+    public void ACallThatHasToAnswerWithinItsLimit_IsToldThatOutlookStarts()
+    {
+        // outlook_health, which says so in its report.
+        ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*", OutlookLivenessState.Starting);
+        using RemoteComGateway gateway = new(supervisor);
+        Stopwatch waited = Stopwatch.StartNew();
+        _ = Assert.Throws<ComHostStartingException>(() => gateway.Run(session => session.GetProfileName(), 5_000));
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(4), $"it may take 5 s and waited {waited.Elapsed.TotalSeconds:F1} s for the start");
+    }
+
+    [Fact]
+    public async Task AnOutlookThatDoesNotStart_IsSaid_WithTheReason()
+    {
+        // "Is being started" was the answer for as long as anybody asked.
+        ComHostSupervisor supervisor = Supervisor(
+            "throw:" + nameof(IOutlookSession.GetProfileName) + AnswersTheRest, OutlookLivenessState.NotRunning);
+        using RemoteComGateway gateway = new(supervisor);
+        CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(session => session.GetAccounts()));
+
+        Assert.Equal(true, result.IsError);
+        string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
+        Assert.Contains("could not: Injected COM failure", answer, StringComparison.Ordinal);
+        Assert.Contains("ask the user to start it", answer, StringComparison.Ordinal);
+        Assert.Contains("\"outcome\":\"" + MutationOutcome.Unchanged + "\"", answer, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACallThatIsCancelledWhileOutlookStarts_WaitsNoLonger()
+    {
+        ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*", OutlookLivenessState.Starting);
+        using RemoteComGateway gateway = new(supervisor);
+        using CancellationTokenSource gaveUp = new(1_500);
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => OutlookTools.GuardAsync(gaveUp.Token, () => gateway.Run(session => session.GetProfileName())));
+    }
+
+    [Fact]
+    public async Task ACall_WaitsForItsTurn_LongerThanItMayTakeItself()
+    {
+        // The one in front takes 8 s, and this one may take 5 once it is asked. It was told to come back later.
+        ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        using RemoteComGateway gateway = new(supervisor);
+        Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
+
+        Assert.Equal("InjectedProfile", await Task.Run(() => gateway.Run(session => session.GetProfileName())));
+        Assert.True(front.IsCompleted, "the call in front should have been answered first; without that this test proves nothing");
+        _ = await front;
+        Assert.Equal(0, supervisor.RestartCount);
     }
 
     private static int DraftLines(string tool)

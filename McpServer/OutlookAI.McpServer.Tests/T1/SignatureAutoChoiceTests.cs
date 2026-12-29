@@ -251,7 +251,12 @@ public sealed class SignatureAutoChoiceTests
     [InlineData("as Outlook put it in", "Met vriendelijke groet,\rJane", true)]
     [InlineData("one that holds another one's words", "Met vriendelijke groet,\rJane\rExample Ltd", true)]
     [InlineData("no signature", "", true)]
-    [InlineData("laid out Word's way, with a picture", " Met  vriendelijke groet\r\r\u00a0Jane\r/\r", true)]
+    [InlineData("laid out Word's way", " Met  vriendelijke groet\r\r\u00a0Jane\r", true)]
+    [InlineData("with its picture and its line", "Groeten,\rJane\r/\r/\r", true)]
+    [InlineData("without its picture", "Groeten,\rJane\r", true)]
+    [InlineData("a picture pasted in front", "/\rMet vriendelijke groet,\rJane", false)]
+    [InlineData("a picture pasted in front of one with a picture", "/\rGroeten,\rJane\r/\r/\r", false)]
+    [InlineData("a picture alone that no signature has", "/", false)]
     [InlineData("an accent its file spells as a name", "Andr\u00e9\rwww.example.com", true)]
     [InlineData("in a plain-text mail, from the .txt", "Andr\u00e9\rwww.example.com <https://www.example.com/>", true)]
     [InlineData("typed in front", "Bring the contract with you on Friday.\rMet vriendelijke groet,\rJane", false)]
@@ -273,6 +278,9 @@ public sealed class SignatureAutoChoiceTests
 
         Assert.True(replaced == SignatureAutoChoice.MayBeReplaced(region, region, null, candidates), what);
         Assert.True(replaced == SignatureAutoChoice.GoesIn(Named(candidates, "EN"), region, region, null, candidates), what);
+
+        // Nor does "Select the best signature" put another one in its place before it has asked.
+        Assert.True(replaced == SignatureAutoChoice.IsNothingButASignature(region, null, null, candidates), what);
         if (!replaced)
         {
             Assert.All(candidates, chosen => Assert.False(SignatureAutoChoice.GoesIn(chosen, region, region, null, candidates), what + ", " + chosen.Name));
@@ -291,9 +299,18 @@ public sealed class SignatureAutoChoiceTests
         Assert.True(SignatureAutoChoice.GoesIn(Named(candidates, "EN"), put, put, "NL", candidates));
         Assert.False(SignatureAutoChoice.MayBeReplaced(typedInFront, put, "NL", candidates));
         Assert.False(SignatureAutoChoice.GoesIn(Named(candidates, "EN"), typedInFront, put, "NL", candidates));
+
+        // Pressed for, one that somebody put in since through Outlook goes too, and so does an empty place.
+        Assert.True(SignatureAutoChoice.IsNothingButASignature(put, put, "NL", candidates));
+        Assert.False(SignatureAutoChoice.IsNothingButASignature(typedInFront, put, "NL", candidates));
+        Assert.True(SignatureAutoChoice.IsNothingButASignature("Kind regards,\rJane", put, "NL", candidates));
+        Assert.True(SignatureAutoChoice.IsNothingButASignature("", put, "NL", candidates));
     }
 
-    /// <summary>A Dutch and an English signature, a longer Dutch one that holds the first, and one with an accent and a link.</summary>
+    /// <summary>
+    /// A Dutch and an English signature, a longer Dutch one that holds the first, one with an accent and a link, and one
+    /// with a line across the page and a picture, which Word writes twice.
+    /// </summary>
     private static IReadOnlyList<SignatureInfo> PlainSignatures(TempSignatureFolder folder)
     {
         folder.Write("NL.htm", "<html><body><p>Met vriendelijke groet,</p><p>Jane</p></body></html>", Encoding.ASCII);
@@ -301,6 +318,8 @@ public sealed class SignatureAutoChoiceTests
         folder.Write("EN.htm", "<html><body><p>Kind regards,</p><p>Jane</p></body></html>", Encoding.ASCII);
         folder.Write("Link.htm", "<html><body><p>Andr&eacute;</p><p><a href=\"https://www.example.com/\">www.example.com</a></p></body></html>", Encoding.ASCII);
         folder.Write("Link.txt", "Andr\u00e9\r\nwww.example.com <https://www.example.com/>\r\n", Encoding.UTF8);
+        folder.Write("Picture.htm", "<html><body><p>Groeten,</p><p>Jane</p><hr><p><!--[if gte vml 1]><v:shape><v:imagedata src=\"p.png\"/></v:shape><![endif]-->"
+            + "<![if !vml]><img src=\"p.png\"><![endif]></p></body></html>", Encoding.ASCII);
         return SignatureCatalog.ListSignatures(folder.Directory);
     }
 
@@ -316,8 +335,7 @@ public sealed class SignatureAutoChoiceTests
     /// </summary>
     private static IReadOnlyList<SignatureInfo> WordSignatures(TempSignatureFolder folder, params (string Name, string Html)[] more)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        Encoding windows1252 = Encoding.GetEncoding(1252);
+        Encoding windows1252 = SignatureText.CodePage(1252);
         folder.Write("Default.htm", DefaultHtml, windows1252);
         folder.Write("Agent.htm", "<html><head><meta charset=windows-1252></head><body><p>Kind regards,</p><p>Alex Example | Sales</p></body></html>", windows1252);
         folder.Write("Logo.htm", "<html><body><p><img src=\"Logo_files/image001.png\" alt=\"Logo\"></p></body></html>", windows1252);

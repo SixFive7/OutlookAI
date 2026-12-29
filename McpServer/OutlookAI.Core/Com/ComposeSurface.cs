@@ -281,25 +281,10 @@ namespace OutlookAI.Core.Com
             // mail the person opens, and closing the draft would make Outlook keep that place again; so it comes back now.
             _ = OpenedWindows.BringBackStranded();
 
-            object? document = null;
-            string? editorFailure = null;
-            try
-            {
-                document = ((dynamic)inspectorObject).WordEditor;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                // A window-less Outlook throws here rather than returning null - on Office LTSC
-                // 2021 COMException "The operation failed." (D49). Kept with its HRESULT: the
-                // bare word made every refusal in the audit log undiagnosable.
-                editorFailure = OutlookComSession.DescribeComFailure(ex);
-            }
-
-            if (document == null && error == null)
-            {
-                error = ComErrorTokens.With(ComErrorTokens.NoWordEditor, editorFailure ?? "returned null");
-            }
-
+            // Asked again for as long as a direct read is: an Outlook at work refused it once, and the agent was told to
+            // retry in a moment.
+            object? document = ReadEditorDirectly(inspectorObject, out string? refusal);
+            error ??= document == null ? refusal : null;
             return document;
         }
 
@@ -479,7 +464,7 @@ namespace OutlookAI.Core.Com
         /// editor is read directly (<see cref="ObtainWordEditor"/>), and no compose window is ever activated. The page is put
         /// on <paramref name="openDraft"/>'s inspector, a stored draft opened by its id, which is closed without saving; the
         /// caller opens the draft again for its text. 1,005 times out of 1,005 it gave the editor and left the draft as it was
-        /// (runbook 4.21). Under the registry's lock, so that sessions drafting at the same moment load Word once. True when
+        /// (runbook 4.22). Under the registry's lock, so that sessions drafting at the same moment load Word once. True when
         /// the draft was opened for it, whatever came of it: without an editor the promotion follows.
         /// </summary>
         internal static bool LoadWordUnseen(DraftEditorGate gate, Func<object?> openDraft)
@@ -697,10 +682,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The editor of an inspector that is never activated, read once, then pumped re-reads up to
-        /// <see cref="DirectReadBudgetMilliseconds"/>. Nothing is shown, nothing is activated and nothing is added to the
-        /// inspector: an edit made through it is kept only when the open mail is changed before <c>Close(olSave)</c>
-        /// (<see cref="DraftEdit.MarkChanged"/>). Null with the reason when the editor was refused.
+        /// The editor of an inspector, read once, then pumped re-reads up to <see cref="DirectReadBudgetMilliseconds"/>.
+        /// Nothing is shown, nothing is activated and nothing is added to the inspector. Without a promotion before it, an
+        /// edit made through it is kept only when the open mail is changed before <c>Close(olSave)</c>
+        /// (<see cref="DraftEdit.MarkChanged"/>). Null with the reason when the editor was refused: a window-less Outlook
+        /// that was not promoted throws on Office LTSC 2021 ("The operation failed.", D49).
         /// </summary>
         internal static object? ReadEditorDirectly(object inspectorObject, out string? error)
         {

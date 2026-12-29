@@ -1132,6 +1132,35 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.Equal(SpecialFolderGuards.DraftsFolderUnreadable, SpecialFolderGuards.DraftsFolderRefusal(mailbox, Chain(drafts)));
     }
 
+    [Fact]
+    public void ADraftInDeletedItemsOrBelowIt_IsKnownForSend_WithoutCreatingAnything()
+    {
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
+        string drafts = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
+        FakeFolder below = pst.AddPlain("Old");
+
+        Assert.True(SpecialFolderGuards.IsInDeletedItems(pst, Chain(deleted)));
+        Assert.True(SpecialFolderGuards.IsInDeletedItems(pst, Chain(below.EntryId, deleted)));
+        Assert.False(SpecialFolderGuards.IsInDeletedItems(pst, Chain(drafts)));
+        AssertCreatedNothing(pst);
+    }
+
+    [Fact]
+    public void ADraftWhoseDeletedItemsCannotBeRead_IsNotHeldBack()
+    {
+        // The other way round than the guards above: it is a reason to think about the send, not one to stop it.
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
+        pst.EntryIdUnreadable.Add(deleted);
+        Assert.False(SpecialFolderGuards.IsInDeletedItems(pst, Chain(deleted)));
+
+        FakeStore mask = FakeStore.MeasuredTierPst();
+        mask.MaskRead = PropertyReadStatus.Failed;
+        Assert.False(SpecialFolderGuards.IsInDeletedItems(mask, Chain(mask.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!)));
+        AssertCreatedNothing(mask);
+    }
+
     [Theory]
     [InlineData(SpecialFolderGuards.TargetIsOutbox)]
     [InlineData(SpecialFolderGuards.TargetIsDeletedItems)]
@@ -1355,6 +1384,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("TargetRefusal", "SpecialFolderGuards.MoveTargetRefusal(")]
     [InlineData("VerifyMoveTarget", "TargetRefusal(")]
     [InlineData("CheckInDraftsFolder", "SpecialFolderGuards.DraftsFolderRefusal(")]
+    [InlineData("IsInDeletedItems", "SpecialFolderGuards.IsInDeletedItems,")]
     public void EveryWriteToolGuard_GoesThroughTheNonCreatingGuard(string member, string guard)
     {
         // Decision A, direction 1: the two checks that only compare folder identities left the

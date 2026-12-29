@@ -57,7 +57,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
                 DraftOutcome draft = wire.Make(Service, kind, kind == DraftsOnTheWire.PlainReply ? plain : html, token, _fixture.TaggedSubject("wire-" + kind));
                 made.Add(draft.EntryId);
                 Assert.Equal("wordEditor", draft.BodyPlacement);
-                WireMail? left = Look(wire, draft, kind, kind, token, wrong);
+                MailOnTheWire? left = Look(wire, draft, kind, kind, token, wrong);
 
                 // The mail that is answered was signed in Outlook, whose hidden mark of that signature came along with it.
                 if (left != null && kind is DraftsOnTheWire.Reply or DraftsOnTheWire.Forward
@@ -96,7 +96,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
     }
 
     /// <summary>Sends a draft, waits until it is in the Inbox, and holds it to the rule. The mail as it left, null when it was not caught.</summary>
-    private WireMail? Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string what, string token, List<string> wrong)
+    private MailOnTheWire? Look(DraftsOnTheWire wire, DraftOutcomeBase draft, string kind, string what, string token, List<string> wrong)
     {
         DateTime sentUtc = DateTime.UtcNow;
         SinkMail? mail = wire.Send(Service, draft.EntryId);
@@ -109,7 +109,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
             return null;
         }
 
-        WireMail left = WireMail.Parse(mail.Raw);
+        MailOnTheWire left = MailOnTheWire.Parse(mail.Raw);
         _output.WriteLine("wire " + what + ": " + left.Root.Describe());
         if (DraftsOnTheWire.WhatIsWrong(left, kind, token) is string problem)
         {
@@ -132,7 +132,7 @@ public sealed class LiveDraftsLeaveAsNormalMailTests
         made.Add(draft.EntryId);
         DateTime sentUtc = DateTime.UtcNow;
         SinkMail? mail = wire.Send(Service, draft.EntryId);
-        if (mail == null || !WireMail.Parse(mail.Raw).TextHolds(ComposeDocument.SignatureBookmark))
+        if (mail == null || !MailOnTheWire.Parse(mail.Raw).TextHolds(ComposeDocument.SignatureBookmark))
         {
             wrong.Add("the mail to answer left without Outlook's mark over its signature, so nothing here shows what an answer does with it");
         }

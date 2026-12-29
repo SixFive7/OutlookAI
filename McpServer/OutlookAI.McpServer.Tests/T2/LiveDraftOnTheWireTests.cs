@@ -425,7 +425,7 @@ public sealed class LiveDraftOnTheWireTests
             attempt.Set("draft", made);
             string? customForm = made.TryGetValue(CustomForm, out string? flag) && flag != "0" ? "the draft carries a form of its own (" + flag + ")" : null;
             (string subject, SinkMail? mail) = Leave(attempt, entryId, fromTheWindow: how is Typed or Alone or AloneWithPicture);
-            WireMail? left = mail == null ? null : WireMail.Parse(mail.Raw);
+            MailOnTheWire? left = mail == null ? null : MailOnTheWire.Parse(mail.Raw);
             if (left != null)
             {
                 Say("WIRERAW " + n + " " + Pack(mail!.Raw));
@@ -484,7 +484,7 @@ public sealed class LiveDraftOnTheWireTests
     /// Whether a draft left as a person's own of the same kind did, with a winmail.dat or without: the
     /// <paramref name="first"/> one made by hand says how, and a run without one asks nothing.
     /// </summary>
-    private string? AsAPersonsOwn(WireMail left, string kind, bool picture, bool first)
+    private string? AsAPersonsOwn(MailOnTheWire left, string kind, bool picture, bool first)
     {
         if (!_alone.TryGetValue((_about, kind, picture), out bool tnef))
         {
@@ -504,7 +504,7 @@ public sealed class LiveDraftOnTheWireTests
     /// the text, the signature and the quoted mail, each once and in that order, and no word of OutlookAI's own. That it left
     /// with a winmail.dat, as 19 of 22 did, is Outlook's doing (<see cref="AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes"/>).
     /// </summary>
-    private static string? WhatIsWrong(WireMail left, string kind, string token, bool signed)
+    private static string? WhatIsWrong(MailOnTheWire left, string kind, string token, bool signed)
     {
         if (!DraftsOnTheWire.IsRich(kind))
         {
@@ -541,7 +541,7 @@ public sealed class LiveDraftOnTheWireTests
     private static bool IsRevised(string how) => how is Revised or UnsignedRevised;
 
     /// <summary>What this row alone asks of the mail, beside the rule every draft is held to.</summary>
-    private static string? Lacks(WireMail left, string how, string token)
+    private static string? Lacks(MailOnTheWire left, string how, string token)
     {
         return how switch
         {
@@ -554,7 +554,7 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>The text, the draft's own signature and all that the mail's senders wrote and signed: each once, in that order.</summary>
-    private string? LacksOfTheSenders(WireMail left, string how, string token) => _senders.Length == 0
+    private string? LacksOfTheSenders(MailOnTheWire left, string how, string token) => _senders.Length == 0
         ? null
         : DraftsOnTheWire.NotOnceInOrder(
             DraftsOnTheWire.PlainTextOf(left),

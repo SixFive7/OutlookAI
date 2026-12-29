@@ -96,9 +96,9 @@ public static class LiveRunFilters
     /// Signatures written on the machine stay on it: no Outlook there can carry a signature, or an
     /// account's default signature, into a mailbox. A test that creates, changes or deletes a signature, or
     /// sets or reads an account's default one, declares it. The PST guests have it - nothing there can roam.
-    /// The Exchange VM LACKS it until it is measured whether its Office LTSC 2024 roams signatures (Q147,
-    /// measurement R1, decided by the maintainer 2026-11-17): a default set on the test account could leave a
-    /// test signature in the mailbox that no sweep removes.
+    /// The Exchange VM LACKS it: its Office LTSC 2024 does roam signatures wherever the testbed's
+    /// connected-experience policies are not set (measured 2026-11-18, decision 194 (b)), and a default set on
+    /// the test account could then leave a test signature in the mailbox that no sweep removes.
     /// </summary>
     public const string LocalSignatures = "LocalSignatures";
 
@@ -122,17 +122,38 @@ public static class LiveRunFilters
     public const string ConfirmedLeftover = "ConfirmedLeftover";
 
     /// <summary>
+    /// The shared-mailbox session of the Exchange VM (<see cref="LiveSharedMailboxTests"/>): a run that puts mails in the test
+    /// account, then a run in a second Outlook profile, where that account is somebody else's mailbox. The live
+    /// runner makes the profile and its signature defaults for those two runs alone (-SharedMailboxSeeds, -SharedMailboxName), so
+    /// no derived filter of a whole run selects a test that needs it.
+    /// </summary>
+    public const string SharedMailbox = "SharedMailbox";
+
+    /// <summary>Mail that goes out and comes back.</summary>
+    public const string Transport = "Transport";
+
+    /// <summary>The session's first run: the mails put in the test account, which stay there for the second.</summary>
+    public static string SharedMailboxSeeds { get; } = "Category=Live&Requires=" + SharedMailbox + "&Requires=" + Transport;
+
+    /// <summary>
+    /// The session's second run, in the profile where the test account is somebody else's mailbox: every test that needs such
+    /// a mailbox, and the measurement of what Outlook itself does in one.
+    /// </summary>
+    public static string SharedMailboxProfile { get; } =
+        "Category=Live&(Requires=" + DelegateStore + "|Requires=" + SharedMailbox + ")&Requires!=" + Transport;
+
+    /// <summary>
     /// What the Exchange VM does NOT have since its test account became the hub (2026-10-08), in the
-    /// order its filter names them: signatures that are known to stay local (<see cref="LocalSignatures"/>,
-    /// until the roaming measurement); no delegate store until the shared test mailbox exists (Q109); no
+    /// order its filter names them: signatures that are known to stay local (<see cref="LocalSignatures"/>);
+    /// no delegate store until the shared test mailbox exists (Q109); no
     /// generated population - a test there seeds what it needs and the sweep removes it; no identity
     /// account - the other mailbox, the real one, is a bystander no test writes to; no hand-curated probe
     /// population; and no data file. The add-in it has since 2026-11-17 (Q140 (b)). And it never selects the
     /// removal of a confirmed leftover (<see cref="ConfirmedLeftover"/>): that one-off write to its bystander
-    /// runs only when named (Q138).
+    /// runs only when named (Q138). Nor the shared-mailbox session (<see cref="SharedMailbox"/>), which is two runs of its own.
     /// </summary>
     public static IReadOnlyList<string> ExchangeTestAccountLacks { get; } =
-        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover };
+        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox };
 
     /// <summary>
     /// The filter the Exchange VM runs with its test account as the writable hub

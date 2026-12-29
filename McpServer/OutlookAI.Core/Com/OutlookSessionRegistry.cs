@@ -813,31 +813,23 @@ namespace OutlookAI.Core.Com
             }
 
             ProcessStamp thisProcess = ProcessStamp.Current();
-            Mutex? mutex = null;
-            bool owned = false;
+            ProcessClaim? claim = null;
             try
             {
+                // Where it cannot be had - or cannot be made at all - the change goes to this process's own copy.
+                access = RegistryAccess.LockTimedOut;
                 try
                 {
-                    mutex = new Mutex(initiallyOwned: false, _mutexName);
-                    try
-                    {
-                        owned = mutex.WaitOne(_lockWaitMilliseconds);
-                    }
-                    catch (AbandonedMutexException)
-                    {
-                        // The holder died holding it (a COM host killed mid-change); ownership passed to this thread.
-                        owned = true;
-                    }
+                    claim = ProcessClaim.Take(_mutexName, TimeSpan.FromMilliseconds(_lockWaitMilliseconds));
                 }
-                catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException
-                    || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException)
+                catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
                 {
-                    owned = false;
+                    access = RegistryAccess.Unavailable;
                 }
 
-                if (owned)
+                if (claim != null)
                 {
+                    access = RegistryAccess.Unavailable;
                     SessionRegistryState? loaded = TryLoad();
                     if (loaded != null)
                     {
@@ -854,7 +846,6 @@ namespace OutlookAI.Core.Com
                             return result;
                         }
 
-                        access = RegistryAccess.Unavailable;
                         lock (LocalLock)
                         {
                             _localCopy = loaded;
@@ -864,7 +855,6 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                access = owned ? RegistryAccess.Unavailable : (mutex == null ? RegistryAccess.Unavailable : RegistryAccess.LockTimedOut);
                 SessionRegistryState local;
                 lock (LocalLock)
                 {
@@ -876,19 +866,7 @@ namespace OutlookAI.Core.Com
             }
             finally
             {
-                if (owned && mutex != null)
-                {
-                    try
-                    {
-                        mutex.ReleaseMutex();
-                    }
-                    catch (ApplicationException)
-                    {
-                        // Not owned by this thread after all; nothing to release.
-                    }
-                }
-
-                mutex?.Dispose();
+                claim?.Dispose();
             }
         }
 

@@ -1,65 +1,75 @@
 using System;
+using System.IO;
 using System.Threading;
 
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// One at a time across OutlookAI's processes: a named mutex, held by the thread that takes it until the claim is
-    /// disposed on that same thread. Used for a pass over the AI apps (<see cref="McpClientReconciler.ClaimName"/>), a
-    /// reading of what they hold (<see cref="McpClientStatusCache.ClaimName"/>) and the set-up of the mail server's
-    /// runtime, which setup and the add-in can both start.
+    /// disposed on that same thread. The one way OutlookAI makes such a claim (Q154): for a pass over the AI apps and a
+    /// reading of what they hold, the set-up of the mail server's runtime, the start of Outlook, the session registry and
+    /// an append to the audit log. What each does when the claim cannot be made at all (<see cref="CannotBeMade"/>) is its
+    /// own to say.
     /// </summary>
-    public static class ProcessClaim
+    public sealed class ProcessClaim : IDisposable
     {
-        /// <summary>The claim, or null when another process still holds it after <paramref name="wait"/>.</summary>
-        public static IDisposable? Take(string name, TimeSpan wait)
+        private Mutex? _mutex;
+
+        private ProcessClaim(Mutex mutex, bool previousHolderDied)
+        {
+            _mutex = mutex;
+            PreviousHolderDied = previousHolderDied;
+        }
+
+        /// <summary>Whether the thread that held it before ended without letting go. The claim is this one's all the same.</summary>
+        public bool PreviousHolderDied { get; }
+
+        /// <summary>
+        /// The claim, or null when another thread still holds it after <paramref name="wait"/>. Throws what
+        /// <see cref="CannotBeMade"/> names when there is no such mutex to be had.
+        /// </summary>
+        public static ProcessClaim? Take(string name, TimeSpan wait)
         {
             var mutex = new Mutex(false, name);
-            bool owned;
             try
             {
-                owned = mutex.WaitOne(wait);
+                if (mutex.WaitOne(wait))
+                    return new ProcessClaim(mutex, previousHolderDied: false);
             }
             catch (AbandonedMutexException)
             {
-                // A process that held it ended without letting go; the claim is this one's now.
-                owned = true;
+                return new ProcessClaim(mutex, previousHolderDied: true);
             }
 
-            if (!owned)
-            {
-                mutex.Dispose();
-                return null;
-            }
-
-            return new Held(mutex);
+            mutex.Dispose();
+            return null;
         }
 
-        private sealed class Held : IDisposable
+        /// <summary>
+        /// Whether <paramref name="ex"/> says that the mutex cannot be made or opened: something else has the name, or it
+        /// belongs to an account or an elevated process this one may not reach.
+        /// </summary>
+        public static bool CannotBeMade(Exception ex)
         {
-            private Mutex? _mutex;
+            return ex is UnauthorizedAccessException || ex is IOException || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException;
+        }
 
-            public Held(Mutex mutex)
+        /// <summary>Lets go. On the thread that took it; a second call does nothing.</summary>
+        public void Dispose()
+        {
+            Mutex? mutex = Interlocked.Exchange(ref _mutex, null);
+            if (mutex == null)
+                return;
+            try
             {
-                _mutex = mutex;
+                mutex.ReleaseMutex();
+            }
+            catch (ApplicationException)
+            {
+                // Not this thread's: the mutex passes on as abandoned when the thread that took it ends.
             }
 
-            public void Dispose()
-            {
-                Mutex? mutex = Interlocked.Exchange(ref _mutex, null);
-                if (mutex == null)
-                    return;
-                try
-                {
-                    mutex.ReleaseMutex();
-                }
-                catch (ApplicationException)
-                {
-                    // Not owned by this thread any more; nothing to give back.
-                }
-
-                mutex.Dispose();
-            }
+            mutex.Dispose();
         }
     }
 }

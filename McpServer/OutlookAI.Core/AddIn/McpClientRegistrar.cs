@@ -196,16 +196,12 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What RegisterAI last said every app holds under OutlookAI's name, or why it said nothing.</summary>
     public sealed class McpClientStatusReading
     {
-        public McpClientStatusReading(string registerAi, RegisterAiDocument? document, RegisterAiProblem? problem)
+        public McpClientStatusReading(RegisterAiDocument? document, RegisterAiProblem? problem)
         {
-            RegisterAi = registerAi;
             Document = document;
             Problem = problem?.Text;
             Log = problem?.Log;
         }
-
-        /// <summary>The RegisterAI that was asked.</summary>
-        public string RegisterAi { get; }
 
         /// <summary>Its answer, or null. Null means nothing is known about any app - which is not "nothing registered".</summary>
         public RegisterAiDocument? Document { get; }
@@ -351,14 +347,14 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 if (!tool.Exists)
-                    return new McpClientStatusReading(tool.Executable, null, new RegisterAiProblem("RegisterAI is not installed at '" + tool.Executable + "'"));
+                    return new McpClientStatusReading(null, new RegisterAiProblem("RegisterAI is not installed at '" + tool.Executable + "'"));
                 return RegisterAiDocument.TryRead(tool.Run(StatusArguments(installDir), RunWait), out RegisterAiDocument? document, out RegisterAiProblem? problem)
-                    ? new McpClientStatusReading(tool.Executable, document, null)
-                    : new McpClientStatusReading(tool.Executable, null, NoAnswer(tool, problem!));
+                    ? new McpClientStatusReading(document, null)
+                    : new McpClientStatusReading(null, NoAnswer(tool, problem!));
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                return new McpClientStatusReading(tool.Executable, null, new RegisterAiProblem("asking RegisterAI failed: " + ex.Message));
+                return new McpClientStatusReading(null, new RegisterAiProblem("asking RegisterAI failed: " + ex.Message));
             }
         }
 
@@ -426,7 +422,7 @@ namespace OutlookAI.Core.AddIn
             if (now.Error != null)
                 return false;
             if (!settings.Wants(now.Harness))
-                return !now.After.IsOurs && now.After.State != "unreadable" && !settings.RemovalOwed.Contains(now.Harness, StringComparer.Ordinal);
+                return !now.After.MayBeOurs && !settings.RemovalOwed.Contains(now.Harness, StringComparer.Ordinal);
             if (now.After.State != "ours")
                 return false;
             return last.Outcome != McpClientOutcome.SettingsNotSet || now.After.ToolApproval == null
@@ -444,11 +440,15 @@ namespace OutlookAI.Core.AddIn
         {
             string app = result.Name;
             RegisterAiEntry entry = result.After;
+            if (Stranded(result) && (!wanted || entry.State != "ours"))
+                return StaysAsItIs(result, wanted);
+
             string text;
             switch (entry.State)
             {
                 case "ours":
-                    text = app + " has OutlookAI's mail server registered for this user: " + entry.Command + "." + (wanted ? "" : " The next check removes it, as the switch says.");
+                    // Without its path: that is this install's, or the entry would not be ours. Setup's log and outlook_health have it.
+                    text = app + " has OutlookAI's mail server registered." + (wanted ? "" : " The next check removes it, as the switch says.") + Lost(result);
                     // A status does not say so, and a register does, in its own words.
                     if (entry.HasMore && result.Advice.All(a => a.Code != RegisterAiOptions.EntryDiffers))
                         text += " Somebody added arguments or variables to that entry, and OutlookAI leaves them there.";
@@ -479,7 +479,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether what an app holds is something a person has to look at.</summary>
         public static bool IsProblem(RegisterAiResult result, bool wanted)
         {
-            if (NotFound(result) || (result.After.State == "foreign" && !wanted))
+            if (NotFound(result) || (result.After.State == "foreign" && !wanted) || (Stranded(result) && wanted))
                 return false;
             return result.Error != null || result.After.State == "ours-stale" || result.After.State == "foreign" || (result.After.IsOurs && !wanted);
         }
@@ -499,7 +499,7 @@ namespace OutlookAI.Core.AddIn
                     break;
                 case "replaced":
                     outcome = McpClientOutcome.Registered;
-                    text = app + "'s entry for OutlookAI named '" + result.Before.Command + "'; it now names '" + command + "'.";
+                    text = app + "'s entry for OutlookAI named '" + result.Before.Command + "'; it now names '" + command + "'." + Lost(result);
                     break;
                 case "updated":
                     outcome = McpClientOutcome.SettingsUpdated;
@@ -517,7 +517,9 @@ namespace OutlookAI.Core.AddIn
                     break;
                 case "harness-not-found":
                     return Report(result, pass, McpClientOutcome.ClientNotFound,
-                        app + " was not found for this user. OutlookAI registers itself there at the first Outlook start after it is installed.", null, utc);
+                        Stranded(result)
+                            ? StaysAsItIs(result, true)
+                            : app + " was not found for this user. OutlookAI registers itself there at the first Outlook start after it is installed.", result.After.Command, utc);
                 case "failed":
                     outcome = McpClientOutcome.Failed;
                     text = "OutlookAI could not register its mail server in " + app + ".";
@@ -566,9 +568,8 @@ namespace OutlookAI.Core.AddIn
                 case "refused-unreadable":
                     return Report(result, pass, McpClientOutcome.Refused, Unreadable(result) + Notes(result), null, utc);
                 case "harness-not-found":
-                    return result.Before.IsOurs
-                        ? Report(result, pass, McpClientOutcome.Failed,
-                            app + "'s entry for OutlookAI is still there: the app's program, which removes it, was not found." + Notes(result) + ByHand(result), result.Before.Command, utc)
+                    return Stranded(result)
+                        ? Report(result, pass, McpClientOutcome.Failed, StaysAsItIs(result, pass == McpClientPass.Uninstall ? (bool?)null : false), result.After.Command, utc)
                         : Report(result, pass, McpClientOutcome.ClientNotFound, app + " was not found for this user, so there was nothing to remove.", null, utc);
                 default:
                     return Report(result, pass, McpClientOutcome.Failed,
@@ -597,6 +598,28 @@ namespace OutlookAI.Core.AddIn
         private static bool NotFound(RegisterAiResult result)
         {
             return result.Path == null && (result.After.State == "absent" || result.After.State == "unknown");
+        }
+
+        /// <summary>Whether an entry of ours is left of an app that is not on this PC: no change goes without the app's own program.</summary>
+        private static bool Stranded(RegisterAiResult result)
+        {
+            return result.Path == null && result.After.IsOurs;
+        }
+
+        /// <summary>What there is to say of such an entry, in a report and in the window alike.</summary>
+        /// <param name="wanted">Whether the app is on; null at an uninstall, after which nothing is done any more.</param>
+        private static string StaysAsItIs(RegisterAiResult result, bool? wanted)
+        {
+            return result.Name + " itself was not found for this user, so OutlookAI's entry there, which names '" + result.After.Command + "', stays as it is."
+                + (wanted == null ? "" : " The first Outlook start after " + result.Name + " is installed " + (wanted.Value ? "brings it up to date." : "takes it out."));
+        }
+
+        /// <summary>That what a person had added to an entry of ours went with it: RegisterAI writes a new one in its place.</summary>
+        private static string Lost(RegisterAiResult result)
+        {
+            return result.Action == "replaced" && result.Before.HasMore && !result.After.HasMore
+                ? " The arguments or variables somebody had added to the old entry were not carried over."
+                : "";
         }
 
         /// <summary>
@@ -774,7 +797,8 @@ namespace OutlookAI.Core.AddIn
             return client.Length == 0 ? AddInServerContract.McpClientsKeyPath : AddInServerContract.McpClientsKeyPath + "\\" + client;
         }
 
-        private static string? Blank(string? value)
+        /// <summary>A value the registry keeps as empty where there is none.</summary>
+        internal static string? Blank(string? value)
         {
             return string.IsNullOrEmpty(value) ? null : value;
         }

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.RuntimeSetup;
 
 using Xunit;
@@ -39,10 +40,30 @@ public sealed class InstallerServerRuntimeTests
         string routine = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetUpServerRuntime");
 
         Assert.Contains("ExpandConstant('{app}\\RuntimeSetup\\OutlookAI.RuntimeSetup.exe')", routine, StringComparison.Ordinal);
-        Assert.Contains("Exec(Helper, '--from \"' + AddBackslash(ExpandConstant('{src}')) + '.\"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)", routine, StringComparison.Ordinal);
-        // Exec runs it with setup's own rights; nothing here asks Windows for more.
-        Assert.DoesNotContain("runas", routine, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("ShellExec", routine, StringComparison.Ordinal);
+        Assert.Contains("RunHelper(Helper, '--from \"' + AddBackslash(ExpandConstant('{src}')) + '.\"', @ShowHelperLine)", routine, StringComparison.Ordinal);
+        string run = InstallerScript.Routine(InstallerScript.Text(), "function", "RunHelper");
+        Assert.Contains("ExecAndLogOutput(Helper, Parameters, '', SW_HIDE, ewWaitUntilTerminated, Result, OnLine)", run, StringComparison.Ordinal);
+        // That runs it with setup's own rights; nothing here asks Windows for more.
+        foreach (string code in new[] { routine, run })
+        {
+            Assert.DoesNotContain("runas", code, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("ShellExec", code, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The updater runs setup with /SILENT, which shows the window with the bar: WizardSilent is true there, and hid the text.</summary>
+    [Fact]
+    public void WhatSetupWaitsForStandsAboveTheBar_InASilentUpdateToo()
+    {
+        string iss = InstallerScript.Text();
+        string show = InstallerScript.Routine(iss, "procedure", "ShowHelperLine");
+        string runtime = InstallerScript.Routine(iss, "procedure", "SetUpServerRuntime");
+        string clients = InstallerScript.Routine(iss, "procedure", "ReconcileClients");
+
+        Assert.Contains("WizardForm.StatusLabel.Caption := S;", show, StringComparison.Ordinal);
+        Assert.Matches(@"(?m)^  WizardForm\.StatusLabel\.Caption := '", runtime);
+        Assert.Matches(@"(?m)^  WizardForm\.StatusLabel\.Caption := '", clients);
+        Assert.DoesNotContain("WizardSilent", clients, StringComparison.Ordinal);
     }
 
     /// <summary>The add-in starts the helper too, and it can outlive the Outlook an update waits for: setup could not replace its file.</summary>
@@ -66,17 +87,22 @@ public sealed class InstallerServerRuntimeTests
     }
 
     [Fact]
-    public void TheUninstallerDeletesTheRuntimeItsWorkFoldersAndItsLog_AndNothingElseOfOutlookAIs()
+    public void TheUninstallerDeletesTheRuntimeAndWhatOutlookAIWroteForItself_AndNothingOfThePersons()
     {
-        string root = @"{localappdata}\OutlookAI\" + ServerDotnetRuntime.FolderName;
+        const string Own = @"{localappdata}\OutlookAI\";
+        string root = Own + ServerDotnetRuntime.FolderName;
         string[] deletes = InstallerScript.Section(InstallerScript.Text(), "UninstallDelete");
 
         Assert.Equal(
             new[]
             {
                 "Type: filesandordirs; Name: \"" + root + "\"",
-                "Type: filesandordirs; Name: \"" + @"{localappdata}\OutlookAI\" + PrivateRuntime.WorkFolderPrefix(root) + "*\"",
+                "Type: filesandordirs; Name: \"" + Own + PrivateRuntime.WorkFolderPrefix(root) + "*\"",
                 "Type: files; Name: \"" + PrivateRuntime.LogPath(root) + "\"",
+                // ComposeDocument's folder for the texts of drafts; ClaudeWorkFolder's, which OutlookAI leaves empty.
+                "Type: filesandordirs; Name: \"" + Own + "tmp\"",
+                "Type: dirifempty; Name: \"" + Own + "claude-work*\"",
+                "Type: files; Name: \"" + Own + OutlookSessionRegistry.FileName + "\"",
             },
             deletes);
     }

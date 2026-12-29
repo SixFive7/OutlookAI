@@ -5,7 +5,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The reader of a mail as it left Outlook (<see cref="WireMail"/>) and the rule a draft of the product's is held to
+/// The reader of a mail as it left Outlook (<see cref="MailOnTheWire"/>) and the rule a draft of the product's is held to
 /// (<see cref="DraftsOnTheWire.WhatIsWrong"/>), on mails of the two shapes Outlook sent on 2026-12-28: the one every mail
 /// program reads, and the one with a winmail.dat that only Outlook does.
 /// </summary>
@@ -16,7 +16,7 @@ public sealed class WireMailTests
     [Fact]
     public void AMailEveryProgramReads_IsFoundRight_AndEveryPartOfItIsNamed()
     {
-        WireMail mail = Read(Normal());
+        MailOnTheWire mail = Read(Normal());
 
         Assert.Null(DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.New, Token));
         Assert.False(mail.HasTnef);
@@ -36,7 +36,7 @@ public sealed class WireMailTests
         string raw = Headers("multipart/mixed; boundary=\"b\"")
             + "--b\r\nContent-Type: text/plain; charset=\"us-ascii\"\r\n\r\nTekst " + Token + "\r\ntesthandtekening\r\n"
             + "--b\r\nContent-Type: application/ms-tnef; name=\"winmail.dat\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"winmail.dat\"\r\n\r\nAQID\r\n--b--\r\n";
-        WireMail mail = Read(raw);
+        MailOnTheWire mail = Read(raw);
 
         string wrong = Assert.IsType<string>(DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.New, Token));
         Assert.Contains("it carries a winmail.dat", wrong, StringComparison.Ordinal);
@@ -45,14 +45,14 @@ public sealed class WireMailTests
         Assert.Contains("application/ms-tnef[name winmail.dat; attachment; 3 bytes]", wrong, StringComparison.Ordinal);
 
         // A plain-text draft needs no HTML and no picture, but a winmail.dat is wrong there as well.
-        WireMail reply = Read(raw.Replace("testhandtekening", "testhandtekening\r\n" + DraftsOnTheWire.QuotedWords, StringComparison.Ordinal));
+        MailOnTheWire reply = Read(raw.Replace("testhandtekening", "testhandtekening\r\n" + DraftsOnTheWire.QuotedWords, StringComparison.Ordinal));
         Assert.StartsWith("it carries a winmail.dat - ", DraftsOnTheWire.WhatIsWrong(reply, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
     }
 
     [Fact]
     public void APlainTextMail_IsRightForAPlainTextDraft_AndWrongForAnyOther()
     {
-        WireMail mail = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\nOutlookAI MCP testhandtekening\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
+        MailOnTheWire mail = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\nOutlookAI MCP testhandtekening\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
 
         Assert.Null(DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.PlainReply, Token));
         Assert.Contains("it has no HTML text", DraftsOnTheWire.WhatIsWrong(mail, DraftsOnTheWire.Reply, Token), StringComparison.Ordinal);
@@ -61,7 +61,7 @@ public sealed class WireMailTests
     [Fact]
     public void AReplyToAPlainTextMail_WithoutItsSignature_IsRightOnlyWhenItWasMadeWithout()
     {
-        WireMail lost = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
+        MailOnTheWire lost = Read(Headers("text/plain; charset=\"us-ascii\"") + "Tekst " + Token + "\r\n" + DraftsOnTheWire.QuotedWords + "\r\n");
 
         Assert.Contains("the signature is not in it", DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token), StringComparison.Ordinal);
         Assert.Null(DraftsOnTheWire.WhatIsWrong(lost, DraftsOnTheWire.PlainReply, Token, signed: false));
@@ -74,7 +74,7 @@ public sealed class WireMailTests
     [InlineData("testhandtekening\r\n{0}\r\nOrigineel bericht\r\n", "do not stand in that order")]
     public void AReplyWithoutItsQuotedMail_AndOneOutOfOrder_AreFoundWrong(string text, string said)
     {
-        WireMail mail = Read(Headers("text/plain; charset=\"us-ascii\"") + text.Replace("{0}", Token, StringComparison.Ordinal));
+        MailOnTheWire mail = Read(Headers("text/plain; charset=\"us-ascii\"") + text.Replace("{0}", Token, StringComparison.Ordinal));
 
         foreach (string kind in new[] { DraftsOnTheWire.PlainReply, DraftsOnTheWire.PlainForward })
         {
@@ -126,16 +126,16 @@ public sealed class WireMailTests
     [Fact]
     public void ASectionThatIsCutOff_AndBase64ThatIsNone_AreReadAsFarAsTheyGo()
     {
-        WireMail cut = Read("Content-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nhalf");
+        MailOnTheWire cut = Read("Content-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nhalf");
         Assert.Equal("half", Assert.Single(cut.Root.Parts).Text);
 
-        WireMail bad = Read("Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\nA\r\n");
+        MailOnTheWire bad = Read("Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\nA\r\n");
         Assert.Empty(bad.Root.Bytes);
     }
 
-    private static int Length(WireMail mail, string contentType) => mail.Root.All().Single(p => p.ContentType == contentType).Bytes.Length;
+    private static int Length(MailOnTheWire mail, string contentType) => mail.Root.All().Single(p => p.ContentType == contentType).Bytes.Length;
 
-    private static WireMail Read(string raw) => WireMail.Parse(Encoding.Latin1.GetBytes(raw));
+    private static MailOnTheWire Read(string raw) => MailOnTheWire.Parse(Encoding.Latin1.GetBytes(raw));
 
     private static string Headers(string contentType)
     {

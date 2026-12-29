@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OutlookAI.McpServer.Tools;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -52,13 +53,12 @@ public sealed class WritingRulesGateCiTests
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
         (JsonElement payload, bool isError) = await client.CallToolWithIsErrorAsync("new_draft", DraftArguments);
         JsonElement error = payload.GetProperty("error");
-        string type = error.GetProperty("type").GetString()!;
 
         if (string.IsNullOrWhiteSpace(expected))
         {
             // A user who cleared the section has no rules to hand over, and the gate must not
             // spend a call refusing a draft to deliver nothing.
-            Assert.NotEqual(WritingRulesGate.ErrorType, type);
+            Assert.False(IsTheGate(error), error.GetRawText());
             return;
         }
 
@@ -66,16 +66,19 @@ public sealed class WritingRulesGateCiTests
         // guidance is that tool errors are what a model can see and self-correct from, and
         // self-correction is the entire mechanism here.
         Assert.True(isError, "the gate rejection must be flagged as an MCP tool error");
-        Assert.Equal(WritingRulesGate.ErrorType, type);
+        Assert.Equal("HeldBack", error.GetProperty("type").GetString());
+        Assert.Equal("writing_rules", error.GetProperty("reason").GetString());
 
         // Verbatim, byte for byte: what the user sees in the sidebar is what the agent gets.
         Assert.Equal(expected, error.GetProperty("writingRules").GetString());
 
         // It has to read as a retry rather than a dead end, or an agent reports a failure to
-        // the user and stops.
+        // the user and stops. It opens as every answer that holds a valid call back once does, and does not
+        // ask for the same call again: the second one has another body.
         string message = error.GetProperty("message").GetString()!;
-        Assert.Contains("call this tool again", message, StringComparison.Ordinal);
-        Assert.Contains("Nothing failed", message, StringComparison.Ordinal);
+        Assert.StartsWith(HeldBackException.Opening + "nothing was changed, ", message, StringComparison.Ordinal);
+        Assert.Contains("make the call again: it goes through", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("exactly the same call", message, StringComparison.Ordinal);
 
         // And the clarification the rules themselves cannot carry: they were written for the
         // sidebar's plain-text insertion, so their no-HTML line must not read as a ban on
@@ -109,7 +112,6 @@ public sealed class WritingRulesGateCiTests
         // what is asserted is that the answer changed hands: the gate is done with this
         // process, and the call is now being judged on its own merits.
         string secondType = second.GetProperty("error").GetProperty("type").GetString()!;
-        Assert.NotEqual(WritingRulesGate.ErrorType, secondType);
         Assert.Equal("InvalidArgument", secondType);
         Assert.Contains("account", second.GetProperty("error").GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
 
@@ -126,8 +128,11 @@ public sealed class WritingRulesGateCiTests
         // tax every recipient fix and every attachment removal.
         JsonElement result = await client.CallToolAsync("update_draft", new { id = "h424242", subject = "New subject" });
 
-        Assert.NotEqual(
-            WritingRulesGate.ErrorType,
-            result.GetProperty("error").GetProperty("type").GetString());
+        Assert.False(IsTheGate(result.GetProperty("error")), result.GetRawText());
+    }
+
+    private static bool IsTheGate(JsonElement error)
+    {
+        return error.TryGetProperty("reason", out JsonElement reason) && reason.GetString() == WritingRulesGate.Reason;
     }
 }

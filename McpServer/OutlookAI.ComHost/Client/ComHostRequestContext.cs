@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Client
 {
@@ -48,6 +49,16 @@ namespace OutlookAI.ComHost.Client
         public static long? RemainingAggregateMilliseconds => CurrentAggregate.Value?.RemainingMilliseconds;
 
         /// <summary>
+        /// Leaves <paramref name="milliseconds"/> out of the enclosing operation's aggregate budget: time a request waited for
+        /// Outlook to start or for its turn. An update_draft that waited five minutes behind a scan would otherwise make its
+        /// first step and have no time left for the second.
+        /// </summary>
+        internal static void DoNotCount(long milliseconds)
+        {
+            CurrentAggregate.Value?.DoNotCount(milliseconds);
+        }
+
+        /// <summary>
         /// True when this call's explicit budget is for its own WORK and the supervisor may
         /// still apply the cold-start connect floor on top of it.
         /// <para>
@@ -75,7 +86,8 @@ namespace OutlookAI.ComHost.Client
         /// <para>
         /// It is the LAST call rather than the failing one, which is the best answer
         /// obtainable here and never a worse one: the COM host serves requests serially, so
-        /// the last call dispatched is the one that was in flight. Null when nothing was
+        /// the last call dispatched is the one that was in flight. A read after a call that changes
+        /// something does not take its place: what a failure then says has to cover the change. Null when nothing was
         /// dispatched, and callers must treat null as "do not state an outcome" rather than
         /// as a mutation, because a failure raised before any COM work changed nothing.
         /// </para>
@@ -146,7 +158,8 @@ namespace OutlookAI.ComHost.Client
 
             internal void Note(string operationName)
             {
-                if (!string.IsNullOrWhiteSpace(operationName))
+                if (!string.IsNullOrWhiteSpace(operationName)
+                    && (_last == null || ComSessionOperations.IsRetryable(_last) || !ComSessionOperations.IsRetryable(operationName)))
                 {
                     _last = operationName;
                 }
@@ -173,11 +186,14 @@ namespace OutlookAI.ComHost.Client
             }
         }
 
-        /// <summary>An aggregate budget as an absolute start plus a total, so it survives async hops.</summary>
-        private readonly struct AggregateBudget
+        /// <summary>
+        /// An aggregate budget as an absolute start plus a total, so it survives async hops. One object for the whole
+        /// operation, so what a request in the supervisor leaves out is left out for the next one too.
+        /// </summary>
+        private sealed class AggregateBudget
         {
             private readonly long _startTimestamp;
-            private readonly long _totalMilliseconds;
+            private long _totalMilliseconds;
 
             internal AggregateBudget(long startTimestamp, long totalMilliseconds)
             {
@@ -185,12 +201,17 @@ namespace OutlookAI.ComHost.Client
                 _totalMilliseconds = totalMilliseconds;
             }
 
+            internal void DoNotCount(long milliseconds)
+            {
+                _ = Interlocked.Add(ref _totalMilliseconds, milliseconds);
+            }
+
             internal long RemainingMilliseconds
             {
                 get
                 {
                     long elapsed = (long)Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds;
-                    long remaining = _totalMilliseconds - elapsed;
+                    long remaining = Volatile.Read(ref _totalMilliseconds) - elapsed;
                     return remaining > 0 ? remaining : 0;
                 }
             }

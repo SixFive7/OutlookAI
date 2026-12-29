@@ -438,11 +438,11 @@ public sealed class AuditLogToolTests
         Assert.Equal(AuditIsolation.ThrowawayDirectory, AuditLog.EffectiveDirectory, ignoreCase: true);
     }
 
-    /// <summary>Holds the throwaway log open with no sharing at all, so any attempt to read it fails.</summary>
+    /// <summary>The throwaway log, which exists by now, held so that any attempt to read it fails.</summary>
     private static FileStream LockTheThrowawayLog()
     {
         RequireIsolation();
         AuditLog.Append("q93_lock_probe");
-        return new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        return AuditIsolation.HoldTheLog();
     }
 }
