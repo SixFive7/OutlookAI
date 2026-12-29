@@ -277,9 +277,6 @@ $script:ValidFolderMaskSchema = 'http://schemas.microsoft.com/mapi/proptag/0x35D
 $script:FolderIpmOutboxValid = 0x04
 $script:OlFolderOutbox = 4
 
-# The Office majors this product supports, in its probe order (OfficeVersions.Supported).
-$script:SupportedOfficeVersions = @('16.0', '17.0', '15.0')
-
 # =============================================================================================
 # PURE DECISIONS. No file, no registry, no process, no Outlook, no output: -SelfTest decides
 # everything below exactly as a run does.
@@ -630,18 +627,15 @@ function Test-QuitPrecondition {
 }
 
 <#
-    Whether any Setup key holds ImportPRF. $Readings are @{ Path; Value }: '' absent, $null
+    Whether Outlook's Setup key holds ImportPRF. $Reading is @{ Path; Value }: '' absent, $null
     unreadable. FAIL-CLOSED, as Build-Corpus.ps1's precondition 3: a pending import rebuilds a
     profile at the next Outlook start, and this script starts Outlook twice.
 #>
 function Test-ImportPrfReading {
-    param([object[]] $Readings)
+    param([object] $Reading)
     $problems = New-Object System.Collections.Generic.List[string]
-    foreach ($reading in @($Readings)) {
-        if ($null -eq $reading) { continue }
-        if ($null -eq $reading.Value) { $problems.Add("ImportPRF could not be read from $($reading.Path), so nothing proves no Outlook start is waiting to rebuild a profile.") }
-        elseif ([string]$reading.Value -ne '') { $problems.Add("ImportPRF is set under $($reading.Path): '$($reading.Value)'. The next Outlook start would re-import a profile - and a re-import REBUILDS it. Remove it first: .\New-OutlookProfile.ps1 -ClearImportPrf -Execute.") }
-    }
+    if ($null -eq $Reading.Value) { $problems.Add("ImportPRF could not be read from $($Reading.Path), so nothing proves no Outlook start is waiting to rebuild a profile.") }
+    elseif ([string]$Reading.Value -ne '') { $problems.Add("ImportPRF is set under $($Reading.Path): '$($Reading.Value)'. The next Outlook start would re-import a profile - and a re-import REBUILDS it. Remove it first: .\New-OutlookProfile.ps1 -ClearImportPrf -Execute.") }
     return , $problems.ToArray()
 }
 
@@ -896,9 +890,9 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== ImportPRF =='
-    Assert-SelfTestEqual 'absent everywhere: fine' 0 (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = '' })).Count
-    Test-Says 'set anywhere: refused, with the remedy' (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = '' }, [pscustomobject]@{ Path = 'HKCU:\x\17.0\Outlook\Setup'; Value = 'C:\p.prf' })) '-ClearImportPrf -Execute'
-    Test-Says 'unreadable: refused - fail-closed' (Test-ImportPrfReading @([pscustomobject]@{ Path = 'HKCU:\x\16.0\Outlook\Setup'; Value = $null })) 'could not be read'
+    Assert-SelfTestEqual 'absent: fine' 0 (Test-ImportPrfReading ([pscustomobject]@{ Path = 'HKCU:\x\Setup'; Value = '' })).Count
+    Test-Says 'set: refused, with the remedy' (Test-ImportPrfReading ([pscustomobject]@{ Path = 'HKCU:\x\Setup'; Value = 'C:\p.prf' })) '-ClearImportPrf -Execute'
+    Test-Says 'unreadable: refused - fail-closed' (Test-ImportPrfReading ([pscustomobject]@{ Path = 'HKCU:\x\Setup'; Value = $null })) 'could not be read'
 
     Write-Host ''
     Write-Host '== the frontier margin =='
@@ -1001,22 +995,18 @@ function Find-OutlookExe {
     throw 'OUTLOOK.EXE is in neither Office16 Click-to-Run location. Pass -OutlookExe.'
 }
 
-<# ImportPRF in every supported major's Setup key: '' absent, $null unreadable. Reads only. #>
+<# ImportPRF in Outlook's Setup key: '' absent, $null unreadable. Reads only. #>
 function Read-ImportPrfReading {
-    $readings = @()
-    foreach ($version in $script:SupportedOfficeVersions) {
-        $setup = "HKCU:\Software\Microsoft\Office\$version\Outlook\Setup"
-        $value = ''
-        try {
-            if (Test-Path -LiteralPath $setup) {
-                $raw = (Get-Item -LiteralPath $setup -ErrorAction Stop).GetValue('ImportPRF', $null)
-                if ($null -ne $raw) { $value = [string]$raw }
-            }
+    $setup = "$(Get-OutlookKeyPath)\Setup"
+    $value = ''
+    try {
+        if (Test-Path -LiteralPath $setup) {
+            $raw = (Get-Item -LiteralPath $setup -ErrorAction Stop).GetValue('ImportPRF', $null)
+            if ($null -ne $raw) { $value = [string]$raw }
         }
-        catch { $value = $null }
-        $readings += [pscustomobject]@{ Path = $setup; Value = $value }
     }
-    return , $readings
+    catch { $value = $null }
+    return [pscustomobject]@{ Path = $setup; Value = $value }
 }
 
 <#

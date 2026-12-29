@@ -317,7 +317,7 @@ public sealed class LiveArtifactLedgerTests
                 helper + " takes an item by its EntryID and records it nowhere");
         }
 
-        foreach (string helper in new[] { "DeleteItemByEntryId", "MoveTaggedItemToDeletedItems", "AppendToDraftBody", "SetDraftHtmlBody", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "FileTaggedItemInNewTestFolder" })
+        foreach (string helper in new[] { "DeleteItemByEntryId", "MoveTaggedItemToDeletedItems", "AppendToDraftBody", "SetDraftHtmlBody", "LabelTaggedMail", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "WorkInOpenDraft", "WorkOnOpenDraftItem", "SaveOpenDraft", "FileTaggedItemInNewTestFolder" })
         {
             string body = SourceText.CodeOnly(MailerBody(lines, helper));
             int record = body.IndexOf("LiveArtifactLedger.Record(", StringComparison.Ordinal);
@@ -331,6 +331,88 @@ public sealed class LiveArtifactLedgerTests
                 Math.Max(body.LastIndexOf("RequireStrongMarker(", record, StringComparison.Ordinal), body.LastIndexOf("RefuseTestFolderFiling(", record, StringComparison.Ordinal)));
             Assert.True(markerCheck >= 0, helper + " records its item before its marker is checked");
         }
+    }
+
+    /// <summary>
+    /// Whatever a live test's class saves, sends, moves or deletes in Outlook itself, it asks <see cref="LiveStoreWriteGuard"/>
+    /// first, itself or through a private member (mailbox-safety rule 3). Two helpers that save an open draft did not, until
+    /// 2026-12-28, nor did four classes of tests, until 2026-12-29. What goes through the product or an MCP tool is not read
+    /// here: that is asked where the draft is made.
+    /// </summary>
+    [Fact]
+    public void WhateverChangesMailInOutlook_AsksTheWriteGuardFirst()
+    {
+        (string Class, string Source)[] classes = Directory.GetFiles(Path.Combine(RepoPaths.TestProjectDir(), "T2"), "*.cs")
+            .GroupBy(f => Path.GetFileName(f).Split('.')[0], StringComparer.Ordinal)
+            .Select(g => (g.Key, string.Join("\n", g.Order(StringComparer.Ordinal).Select(f => File.ReadAllText(f).ReplaceLineEndings("\n")))))
+            .ToArray();
+
+        // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
+        const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
+
+        // The one deletion in the real mailbox the maintainer decided (Q138 (c)), of one confirmed id, has a check of its own.
+        const string confirmed = "LiveOutlookTestMailer: RemoveConfirmedLeftover > PurgeFromDeletedItems";
+        Assert.Equal(new[] { onAnOpenStore, confirmed }, ChangesWithoutTheGuard(classes, AsksTheGuard).Order(StringComparer.Ordinal));
+
+        string mailer = classes.Single(c => c.Class == nameof(LiveOutlookTestMailer)).Source;
+        Assert.Equal(2, classes.Sum(c => Regex.Matches(SourceText.CodeOnly(c.Source), @"\bDeleteTaggedContacts\(").Count));
+        string caller = SourceText.CodeOnly(MailerBody(SourceText.Lines(mailer), "DeleteTaggedArtifacts"));
+        int asked = caller.IndexOf("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact,", StringComparison.Ordinal);
+        Assert.True(asked >= 0 && asked < caller.IndexOf("DeleteTaggedContacts(", StringComparison.Ordinal), "the sweep of contacts deletes before it asks the write guard");
+
+        int without = ChangesWithoutTheGuard(classes, new Regex("(?!)")).Count;
+        Assert.True(without >= 40, "with no guard anywhere the rule finds only " + without + " members that change mail");
+    }
+
+    private static readonly Regex MemberOfAClass = new(
+        @"^    (?<access>public|internal|private) (?:static |async |unsafe )*(?:\([^)]*\)\??|[\w.<>\[\]?, ]+?) (?<name>\w+)(?:<\w+>)?\(", RegexOptions.Multiline);
+
+    private static readonly Regex AsksTheGuard = new(@"\bLiveStoreWriteGuard\.(?:Assert|Writable)\(|\bRequireOwnUnsentDraft\(");
+
+    /// <summary>
+    /// Outlook's own calls. The contacts' helper has a <c>Move</c> that asks the guard; a range or a drawing is deleted from a
+    /// draft's text.
+    /// </summary>
+    private static readonly Regex ChangesMail = new(
+        @"(?<!\brange|\bshape!\))\.(?:Save|Send|Delete|PermanentlyDelete|Copy)\(\)|(?<!\b(?:File|Directory|contacts))\.(?:Move|MoveTo)\(|\.Close\((?:[02]\)|[^()]*\.OlSave\b)");
+
+    /// <summary>The members others can call, a test among them, from which a change of mail is reached without the guard, each with the way there.</summary>
+    private static IReadOnlyList<string> ChangesWithoutTheGuard(IEnumerable<(string Class, string Source)> classes, Regex guard) =>
+        classes.SelectMany(c => ChangesWithoutTheGuard(c.Source, guard).Select(way => c.Class + ": " + way)).ToArray();
+
+    private static IReadOnlyList<string> ChangesWithoutTheGuard(string source, Regex guard)
+    {
+        Match[] starts = MemberOfAClass.Matches(source).ToArray();
+        (string Name, bool Private, string Body)[] members = starts.Select((m, i) => (
+            m.Groups["name"].Value,
+            m.Groups["access"].Value == "private",
+            SourceText.CodeOnly(source[(m.Index + m.Length)..(i + 1 < starts.Length ? starts[i + 1].Index : source.Length)]))).ToArray();
+        ILookup<string, string> bodies = members.ToLookup(m => m.Name, m => m.Body);
+
+        string? Unguarded(string name, HashSet<string> seen)
+        {
+            foreach (string body in seen.Add(name) ? bodies[name] : Array.Empty<string>())
+            {
+                Match asks = guard.Match(body);
+                Match change = ChangesMail.Match(body);
+                if (change.Success && (!asks.Success || asks.Index > change.Index))
+                {
+                    return name;
+                }
+
+                foreach (Match call in asks.Success ? Enumerable.Empty<Match>() : Regex.Matches(body, @"(?<![\w.])(\w+)(?:<\w+>)?\("))
+                {
+                    if (Unguarded(call.Groups[1].Value, seen) is string way)
+                    {
+                        return name + " > " + way;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        return members.Where(m => !m.Private).Select(m => Unguarded(m.Name, new HashSet<string>())).OfType<string>().Distinct().ToArray();
     }
 
     [Fact]

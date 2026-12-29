@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
@@ -152,7 +154,7 @@ public sealed class ContactWorkTests
         Assert.Equal(("Email1Address", "tom@example.com"), Assert.Single(read.Rows[1].Values.Select(v => (v.Key, v.Value))));
         Assert.Equal("/o=Org/cn=Ann", Assert.Single(read.Rows[2].Values).Value);
         Assert.Equal(("DLName", "Team"), Assert.Single(read.Rows[3].Values.Select(v => (v.Key, v.Value))));
-        Assert.All(read.Rows, r => Assert.Equal((new DateTime(2026, 1, 2, 3, 4, 5), DateTimeKind.Utc), (r.ModifiedUtc!.Value, r.ModifiedUtc.Value.Kind)));
+        Assert.All(read.Rows, r => Assert.Equal((changed, DateTimeKind.Utc), (r.ModifiedUtc!.Value, r.ModifiedUtc.Value.Kind)));
         Assert.Null(read.NextSkipRows);
 
         // Every field a list shows is a column, and no name of one is taken for another.
@@ -231,9 +233,17 @@ public sealed class ContactWorkTests
         Assert.Equal(("Colour", "Blue"), Assert.Single(read.OwnFields!.Select(o => (o.Key, o.Value))));
 
         // The stand-in has these besides, empty; every other field was asked for under its own name, and refused.
-        string[] empty = { "FirstName", "Email1DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
+        string[] empty = { "FirstName", "Email1DisplayName", "Email2DisplayName", "Email3DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
         Assert.Equal(ContactFields.All.Where(f => f.OnContact).Select(f => f.Name).Except(read.Values.Keys).Except(empty), read.Unread);
         Assert.Empty(contact.Written);
+        Assert.Null(read.FormattedNotes);
+        Assert.Equal((true, false), (read.Folder.ForContacts, read.Folder.DeletedItems));
+
+        // Notes with a word in bold, and notes Outlook does not give with their formatting.
+        contact.WithNotes(Encoding.ASCII.GetBytes(@"{\rtf1\ansi {\b Notes}}"));
+        Assert.Equal(64, Work(outlook).Read("C1", null, out _)!.FormattedNotes!.Length);
+        contact.WithNotes(null);
+        Assert.Contains("RTFBody", Work(outlook).Read("C1", null, out _)!.Unread);
 
         // A reminder that was taken off leaves its time behind.
         contact.ReminderSet = false;
@@ -277,7 +287,7 @@ public sealed class ContactWorkTests
     // ------------------------------------------------------------------ writing
 
     [Fact]
-    public void AChange_SetsInTheOrderOfTheFieldList_SavesOnce_AndReadsBack()
+    public void AChange_SetsInTheOrderOfTheFieldList_KeepsTheNameShownWithAnAddress_AndReadsBack()
     {
         string run = ContactCopyFilesTests.NewRun();
         Directory.CreateDirectory(run);
@@ -289,7 +299,7 @@ public sealed class ContactWorkTests
             "C1", null, Noon,
             Values(
                 ("Photo", @"C:\pictures\jane.png"), ("NotesFile", run + @"\0001.rtf"), ("Body", "One\nTwo"), ("Categories", "Work\nFriends, old"), ("Gender", "female"),
-                ("Birthday", "1980-02-29"), ("Children", "Tom"), ("Email1DisplayName", "Jane"), ("Email1Address", "jane@example.com"), ("FirstName", string.Empty),
+                ("Birthday", "1980-02-29"), ("Children", "Tom\nAnn"), ("Email1DisplayName", "Jane"), ("Email1Address", "jane@example.com"), ("FirstName", string.Empty),
                 ("FullName", "Jane Doe"), ("Journal", "true")),
             out string? error)!;
 
@@ -297,19 +307,27 @@ public sealed class ContactWorkTests
         Assert.Equal(
             new[]
             {
-                "FullName", "FirstName", "Email1Address", "Email1DisplayName", "Birthday", "0x3A58101F", "Gender", "Keywords", "Journal", "Body", "RTFBody",
-                @"AddPicture C:\pictures\jane.png", "Save",
+                "FullName", "FirstName", "Email1Address", "Email1DisplayName", "Birthday", "Children", "Gender", "Keywords", "Journal", "Body", "RTFBody",
+                @"AddPicture C:\pictures\jane.png", "Save", "Email1DisplayName", "Save",
             },
             contact.Written);
         Assert.Equal(new byte[] { 1, 2 }, (byte[])contact.RTFBody!);
-        Assert.Equal(("Jane Doe", "Work\nFriends, old", "One\nTwo", Noon.AddMinutes(1)), (changed.Values["FullName"], changed.Values["Categories"], changed.Values["Body"], changed.ModifiedUtc));
+        Assert.Equal("Tom\nAnn", changed.Values["Children"]);
+        Assert.Equal(("Jane Doe", "Work\nFriends, old", "One\nTwo", Noon.AddMinutes(2)), (changed.Values["FullName"], changed.Values["Categories"], changed.Values["Body"], changed.ModifiedUtc));
         Assert.DoesNotContain("FirstName", changed.Values.Keys);
+        Assert.Equal("Jane", changed.Values["Email1DisplayName"]);
 
-        // Emptied: a list by its own name, because Outlook takes no empty one by the other, and the picture by its own call.
+        // Emptied: the categories by their own name, because Outlook takes no empty list by the other, and the picture by its own call.
         contact.Written.Clear();
         Assert.NotNull(Work(outlook).Change("C1", null, changed.ModifiedUtc, Values(("Photo", string.Empty), ("Categories", string.Empty), ("Birthday", string.Empty)), out _));
         Assert.Equal(new[] { "Birthday", "Categories", "RemovePicture", "Save" }, contact.Written);
         Assert.Equal(new DateTime(4501, 1, 1), contact.Birthday);
+
+        // An address that goes takes the name shown with it along.
+        contact.Written.Clear();
+        changed = Work(outlook).Change("C1", null, changed.ModifiedUtc!.Value.AddMinutes(1), Values(("Email1Address", string.Empty)), out _)!;
+        Assert.Equal(new[] { "Email1Address", "Email1DisplayName", "Save" }, contact.Written);
+        Assert.DoesNotContain("Email1DisplayName", changed.Values.Keys);
     }
 
     [Fact]
@@ -346,12 +364,14 @@ public sealed class ContactWorkTests
     }
 
     [Fact]
-    public void AContactThatIsOpenWithoutEdits_IsChanged_AndAFractionOfASecondIsNoChange()
+    public void AContactThatIsOpenWithoutEdits_IsChanged_AndAThousandthOfASecondIsAChange()
     {
         Outlook outlook = OneMailbox();
         Contact contact = outlook.Put(new Contact("C1"), "F1");
         outlook.Inspectors = new ListOf<Window>(new Window { CurrentItem = contact });
-        Assert.NotNull(Work(outlook).Change("C1", null, Noon.AddMilliseconds(400), Values(("FullName", "Jane")), out string? error));
+        Assert.Null(Work(outlook).Change("C1", null, Noon.AddMilliseconds(1), Values(("FullName", "Jane")), out string? error));
+        Assert.Equal("ChangedSince", error);
+        Assert.NotNull(Work(outlook).Change("C1", null, Noon.AddTicks(4_000), Values(("FullName", "Jane")), out error));
         Assert.Null(error);
     }
 
@@ -420,7 +440,7 @@ public sealed class ContactWorkTests
         Fails("COMException 0x80004005", null, "F2", () => new Contact("N1") { SaveFails = true });
 
         // Saved, and not to be found afterwards: it is there, so its id is given.
-        Fails("WrittenUnreadable:N1", "N1", "F2", () => new Contact("N1"));
+        Fails("WrittenUnreadable:ItemNotFound", "N1", "F2", () => new Contact("N1"));
     }
 
     // ------------------------------------------------------------------ moving, copying and making again
@@ -432,14 +452,49 @@ public sealed class ContactWorkTests
         Outlook outlook = new(new Mailbox("M1", 3, new Folder("F1", "Contacts"), new Folder("FD", "Deleted Items", "IPF.Note")), other);
         outlook.Put(new Contact("C1") { FullName = "Jane Doe" }, "F1");
 
-        ComContact moved = Work(outlook).Move("C1", null, Noon, "B1", out string? error)!;
+        ComContact moved = Work(outlook).Move("C1", null, Noon, "B1", out string? saved, out string? error)!;
         Assert.Equal((null, "C1 moved", "B1", "M2", "Jane Doe"), (error, moved.EntryId, moved.Folder!.EntryId, moved.Folder.StoreEntryId, moved.Values["FullName"]));
 
-        ComContact deleted = Work(outlook).Move("C1 moved", null, Noon, null, out error)!;
-        Assert.Equal((null, "BD", "Deleted Items"), (error, deleted.Folder!.EntryId, deleted.Folder.Path));
+        // Never by a move: Outlook makes a mail of a contact that is moved there.
+        Contact there = (Contact)outlook.GetItemFromID("C1 moved");
+        Assert.Equal("C1 moved", saved);
+        ComContact deleted = Work(outlook).Move("C1 moved", null, Noon, null, out saved, out error)!;
+        Assert.Equal((null, "C1 moved", "BD", "Deleted Items"), (error, deleted.EntryId, deleted.Folder!.EntryId, deleted.Folder.Path));
+        Assert.Equal((false, true, "C1 moved"), (deleted.Folder.ForContacts, deleted.Folder.DeletedItems, saved));
+        Assert.Equal(new[] { "Delete" }, there.Written);
+
+        // What is in Deleted Items would be deleted for good.
+        Assert.Null(Work(outlook).Move("C1 moved", null, Noon, null, out saved, out error));
+        Assert.Equal((null, "AlreadyInTargetFolder"), (saved, error));
+        Assert.Equal(new[] { "Delete" }, there.Written);
 
         // And back, as an undo does it.
-        Assert.Equal("F1", Work(outlook).Move(deleted.EntryId, null, Noon, "F1", out _)!.Folder!.EntryId);
+        Assert.Equal("F1", Work(outlook).Move(deleted.EntryId, null, Noon, "F1", out _, out _)!.Folder!.EntryId);
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(69)]
+    public void ADeletedContact_IsReadBackWhereOutlookPutIt(int kind)
+    {
+        // Outlook can put what is deleted in somebody else's mailbox in the user's own Deleted Items, and gives it another id.
+        Outlook Two(string into) => new(
+            new Mailbox("M1", 0, new Folder("F1", "Contacts"), new Folder("FD", "Deleted Items", "IPF.Note")),
+            new Mailbox("M2", 1, new Folder("B1", "Contacts"), new Folder("BD", "Deleted Items", "IPF.Note"), new Folder("BA", "Archive", "IPF.Note"))) { DeletesInto = into };
+        foreach (string into in new[] { "FD", "BD" })
+        {
+            Outlook outlook = Two(into);
+            outlook.Put(new Contact("C0") { FullName = "Jane Doe", Class = kind }, into);
+            outlook.Put(new Contact("C1") { FullName = "Jane Doe", Class = kind }, "B1");
+            ComContact deleted = Work(outlook).Move("C1", null, Noon, null, out string? saved, out string? error)!;
+            Assert.Equal((null, "C1 deleted", "C1 deleted", into), (error, saved, deleted.EntryId, deleted.Folder!.EntryId));
+        }
+
+        Outlook elsewhere = Two("BA");
+        elsewhere.Put(new Contact("C1") { Class = kind }, "B1");
+        Assert.Null(Work(elsewhere).Move("C1", null, Noon, null, out string? unknown, out string? why));
+        Assert.Null(unknown);
+        Assert.StartsWith("WrittenUnreadable:", why, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -456,8 +511,8 @@ public sealed class ContactWorkTests
         })
         {
             Contact contact = outlook.Put(new Contact("C1"), from);
-            Assert.Null(Work(outlook).Move("C1", null, expected, to, out string? error));
-            Assert.Equal(refusal, error);
+            Assert.Null(Work(outlook).Move("C1", null, expected, to, out string? saved, out string? error));
+            Assert.Equal((null, refusal), (saved, error));
             Assert.Empty(contact.Written);
         }
     }
@@ -470,7 +525,9 @@ public sealed class ContactWorkTests
         Part photo = new() { FileName = "ContactPicture.jpg" };
         photo.PropertyAccessor.Values[IsPhoto] = true;
         Contact contact = outlook.Put(
-            new Contact("C1") { FullName = "Jane Doe", Body = "Notes", RTFBody = new object[] { (byte)1, (byte)2 }, Attachments = new ListOf<Part>(new Part { FileName = "Card.pdf" }, photo) }, "F1");
+            new Contact("C1") { FullName = "Jane Doe", Body = "Notes", Attachments = new ListOf<Part>(new Part { FileName = "Card.pdf" }, photo) }
+                .WithNotes(new object[] { (byte)1, (byte)2 }),
+            "F1");
 
         ComContactCopy copy = Work(outlook).Copy("C1", null, run, "0001", out string? error)!;
         Assert.Null(error);
@@ -478,17 +535,26 @@ public sealed class ContactWorkTests
         Assert.Equal("ContactPicture.jpg", File.ReadAllText(copy.PhotoFile!));
         Assert.Empty(contact.Written);
 
-        ComContact again = Work(outlook).Restore(copy.MessageFile, "F2", out error)!;
-        Assert.Equal((null, "file moved", "F2", "Jane Doe"), (error, again.EntryId, again.Folder!.EntryId, again.Values["FullName"]));
+        ComContact again = Work(outlook).Restore(copy.MessageFile, "F2", out string? made, out error)!;
+        Assert.Equal("made of a file", made);
+        Assert.Equal(
+            (null, "made of a file", "F2", "Jane Doe", "Jane at work"),
+            (error, again.EntryId, again.Folder!.EntryId, again.Values["FullName"], again.Values["Email1DisplayName"]));
         Assert.Equal(copy.MessageFile, outlook.OpenedFile);
-        Assert.Throws<ArgumentException>(() => Work(outlook).Restore(@"C:\jane.msg", "F2", out _));
-        Assert.Null(Work(outlook).Restore(copy.MessageFile, "FM", out error));
+        Assert.Throws<ArgumentException>(() => Work(outlook).Restore(@"C:\jane.msg", "F2", out _, out _));
+        Assert.Null(Work(outlook).Restore(copy.MessageFile, "FM", out _, out error));
         Assert.Equal("TargetNotAContactsFolder", error);
+
+        // Outlook is asked before the save where it would put it.
+        Outlook astray = new(new Mailbox("M1", 3, new Folder("F1", "Contacts")), new Mailbox("M2", 3, new Folder("B1", "Contacts"))) { MakesInto = "F1" };
+        Assert.Null(Work(astray).Restore(copy.MessageFile, "B1", out made, out error));
+        Assert.Equal((null, "NotWritten:it would go to another folder"), (made, error));
+        Assert.DoesNotContain("Save", ((Contact)astray.GetItemFromID("made of a file")).Written);
 
         // Not made whole is not made: a name that is taken, and notes Outlook does not give.
         Assert.Null(Work(outlook).Copy("C1", null, run, "0001", out error));
         Assert.Equal("CopyFailed:IOException", error);
-        contact.RTFBody = null;
+        contact.WithNotes(null);
         Assert.Null(Work(outlook).Copy("C1", null, run, "0002", out error));
         Assert.Equal("CopyFailed:COMException 0x80004005", error);
         Assert.False(File.Exists(run + @"\0002.msg"));

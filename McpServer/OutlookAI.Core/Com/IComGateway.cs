@@ -26,6 +26,12 @@ namespace OutlookAI.Core.Com
         /// the operation is a single read (see <c>GatewayRoutingProxy</c>).
         /// </summary>
         RebuildOnce = 1,
+
+        /// <summary>
+        /// As <see cref="RebuildOnce"/>, and only while Outlook runs: with none it is refused, and none is started
+        /// (<see cref="ComSessionOperations.NeverStartsOutlook"/>).
+        /// </summary>
+        WhileOutlookRuns = 2,
     }
 
     /// <summary>
@@ -47,8 +53,8 @@ namespace OutlookAI.Core.Com
     public interface IComGateway : IDisposable
     {
         /// <summary>
-        /// Raised when Outlook goes away underneath the session, so cached state derived
-        /// from it can be dropped promptly rather than on next use.
+        /// Raised when Outlook goes away underneath the session, or the process that holds the session does, so that what was
+        /// read from it can be dropped: the next Outlook can run with another profile. A listener asks nothing of Outlook.
         /// </summary>
         event Action? OutlookGone;
 

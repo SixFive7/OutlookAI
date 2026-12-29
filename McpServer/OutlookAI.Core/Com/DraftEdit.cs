@@ -29,18 +29,43 @@ namespace OutlookAI.Core.Com
             try
             {
                 item = ((dynamic)inspector).CurrentItem;
+                return item == null ? "NoCurrentItem" : MarkMailChanged(item);
+            }
+            finally
+            {
+                OutlookComSession.Release(item);
+            }
+        }
+
+        /// <summary>The same for a window's own mail, which the caller holds.</summary>
+        internal static string? MarkMailChanged(object item)
+        {
+            dynamic mail = item;
+            int importance = (int)mail.Importance;
+            mail.Importance = importance == NormalImportance ? HighImportance : NormalImportance;
+            mail.Importance = importance;
+
+            // The mail may be one the person has open: it is never saved with an importance nobody chose.
+            return (int)mail.Importance == importance ? null : "ImportanceNotRestored";
+        }
+
+        /// <summary>
+        /// Saves the inspector's own item, which is the one Word's editor writes in: a save of the same draft opened beside it
+        /// would write the old text. Null when that was done, else why not; a COM failure is the caller's.
+        /// </summary>
+        internal static string? Save(object inspector)
+        {
+            object? item = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
                 if (item == null)
                 {
                     return "NoCurrentItem";
                 }
 
-                dynamic mail = item;
-                int importance = (int)mail.Importance;
-                mail.Importance = importance == NormalImportance ? HighImportance : NormalImportance;
-                mail.Importance = importance;
-
-                // The mail may be one the person has open: it is never saved with an importance nobody chose.
-                return (int)mail.Importance == importance ? null : "ImportanceNotRestored";
+                ((dynamic)item).Save();
+                return null;
             }
             finally
             {

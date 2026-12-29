@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -11,7 +12,7 @@ namespace OutlookAI.Core.AddIn
     ///
     /// <para>
     /// THE USER'S OWN SETTINGS, AND NOTHING ELSE - Q145 (a), decided by the maintainer: OutlookAI writes
-    /// them under <c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Cached Mode</c>, which the user
+    /// them under <c>HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode</c>, which the user
     /// may write, so nothing ever needs an administrator. Until then - 3.0.0.319 to 3.1.0.325, and the
     /// unreleased Q128 builds after them - five of them were written as Outlook POLICY, under
     /// <c>HKCU\Software\Policies</c>, which Windows lets a user read and not change: Q128 added a
@@ -21,17 +22,8 @@ namespace OutlookAI.Core.AddIn
     /// </para>
     ///
     /// <para>
-    /// TWO POLICY KEYS ARE READ, AND NEVER WRITTEN, to say who sets a value. Outlook takes each value
-    /// from the first of these that holds it - "Read the policy value first, and then if not found,
-    /// read the preference. (Policy always takes priority)" (bb742499), and Cloud Policy "take[s]
-    /// precedence over ... Group Policy" (the Cloud Policy overview):
-    /// </para>
-    /// <list type="number">
-    ///   <item>Microsoft 365 Cloud Policy, <see cref="CloudPolicyKeyPath"/>;</item>
-    ///   <item>Group Policy, <see cref="GroupPolicyKeyPath"/>;</item>
-    ///   <item>the user's own setting, <see cref="UserKeyPath"/> - the one OutlookAI writes.</item>
-    /// </list>
-    /// <para>
+    /// TWO POLICY KEYS ARE READ, AND NEVER WRITTEN, to say who sets a value: Outlook takes each value from the
+    /// first that holds it of Cloud Policy, Group Policy and the user's own setting (<see cref="OfficeSettingKeys"/>).
     /// A value under either policy key is shown as "Set by your organization" and left alone - except
     /// a Group Policy value an earlier OutlookAI wrote, recognised by the same number in
     /// <c>Tuning\Applied\caching.policy.&lt;name&gt;</c>, which is shown as "Set by an earlier
@@ -49,10 +41,9 @@ namespace OutlookAI.Core.AddIn
     /// <list type="bullet">
     ///   <item>the offline period (<see cref="SyncWindowSetting"/> with <see cref="SyncWindowSettingDays"/>):
     ///   accounts added from now on (KB 3115009). An account that already exists keeps its own period
-    ///   in the Outlook profile, which Account Settings changes - <see cref="ExistingAccountPeriodSteps"/>
-    ///   says how, and writing it for the user is <see cref="IAccountOfflinePeriods"/>'s, not built yet;</item>
+    ///   in the Outlook profile, which Outlook's Account Settings and <see cref="ExistingAccounts"/> change;</item>
     ///   <item><see cref="DownloadSharedFolders"/>: new profiles (inferred - an existing account has its
-    ///   own "Download shared folders" box);</item>
+    ///   own "Download shared folders" box, which <see cref="ExistingAccounts"/> sets too);</item>
     ///   <item><see cref="CacheOthersMail"/>: new profiles (KB 982697: "If the registry value exists in
     ///   the non-Policies key, it only applies to new Outlook profiles");</item>
     ///   <item><see cref="DisableSyncSliderForSharedMailbox"/>: every shared mailbox, existing ones
@@ -113,13 +104,17 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// How an EXISTING account's offline period is changed, in Outlook's own words - KB 2733062's
         /// steps, with the setting's newer name first: "later versions of Outlook renamed the Mail to
-        /// keep offline setting to Download email for the past". Q145 (a): until OutlookAI can write
-        /// an account's own period (<see cref="IAccountOfflinePeriods"/>), it tells the user how.
+        /// keep offline setting to Download email for the past". The window says it only where it cannot read the accounts
+        /// (<see cref="ExistingAccountAdvice"/>); it sets them itself where it can.
         /// </summary>
         public const string ExistingAccountPeriodSteps =
             "An account you already have keeps its own offline period: the one above applies to accounts "
             + "you add later. To keep all of an existing account's mail offline, where OutlookAI can search "
-            + "it: in Outlook, choose File > Account Settings > Account Settings, double-click the account on "
+            + "it: " + KeepAllMailSteps;
+
+        /// <summary>The steps themselves, for a refused search as well.</summary>
+        public const string KeepAllMailSteps =
+            "in Outlook, choose File > Account Settings > Account Settings, double-click the account on "
             + "the Email tab, drag \"Download email for the past\" (\"Mail to keep offline\" in older "
             + "versions) to All, choose Next, and restart Outlook.";
 
@@ -138,22 +133,20 @@ namespace OutlookAI.Core.AddIn
         private static readonly CachedModeSetting[] Settings =
         {
             new CachedModeSetting(OfflinePeriodKey, "Offline period for new accounts",
-                "SyncWindowSetting and SyncWindowSettingDays: how much of a mailbox Outlook keeps offline in an "
-                + "account added from now on. Older mail stays on the server only - not in the offline file and "
-                + "not in the Windows Search index - so OutlookAI's search does not find it.",
+                "How much of its mail Outlook keeps on this PC, for an account added from now on; your choice also goes "
+                + "to the Exchange accounts you already have. Older mail stays on the server only, and OutlookAI searches "
+                + "only mailboxes that are on this PC in full.",
                 new[] { SyncWindowSetting, SyncWindowSettingDays }),
             new CachedModeSetting(DownloadSharedFolders, "Cache shared folders in new profiles",
-                "DownloadSharedFolders: Outlook keeps shared and delegate folders offline, where they can be "
-                + "searched. An existing account has its own \"Download shared folders\" box, under More "
-                + "Settings > Advanced in its Account Settings.",
+                "Outlook keeps the folders others share with you on this PC, where they can be searched. An account you "
+                + "already have has its own box for it, \"Download shared folders\", and your choice sets that too.",
                 new[] { DownloadSharedFolders }),
             new CachedModeSetting(CacheOthersMail, "Cache other people's mail in new profiles",
-                "CacheOthersMail: of the shared folders Outlook keeps offline, the mail folders too - not only "
-                + "calendars, contacts and tasks.",
+                "Of the shared folders Outlook keeps on this PC, the mail folders too, and not only calendars, contacts "
+                + "and tasks.",
                 new[] { CacheOthersMail }),
             new CachedModeSetting(DisableSyncSliderForSharedMailbox, "Keep shared mailboxes fully cached",
-                "DisableSyncSliderForSharedMailbox: shared mailboxes and public-folder favourites keep all their "
-                + "mail offline, whatever the offline period.",
+                "Shared mailboxes and public folder favourites keep all their mail on this PC, whatever the offline period.",
                 new[] { DisableSyncSliderForSharedMailbox }),
         };
 
@@ -260,22 +253,10 @@ namespace OutlookAI.Core.AddIn
 
         // ===== Where they live =====
 
-        /// <summary>The user's own Cached Mode key - the one OutlookAI writes.</summary>
-        public static string UserKeyPath(string officeVersion)
+        /// <summary>The three Cached Mode keys: the user's own, which OutlookAI writes, and the two policy keys, which it reads.</summary>
+        public static OfficeSettingKeys Keys()
         {
-            return OfficeVersions.OutlookKeyPath(officeVersion) + @"\" + SubKeyName;
-        }
-
-        /// <summary>Group Policy's Cached Mode key: read, never written.</summary>
-        public static string GroupPolicyKeyPath(string officeVersion)
-        {
-            return OfficeVersions.PolicyOutlookKeyPath(officeVersion) + @"\" + SubKeyName;
-        }
-
-        /// <summary>Microsoft 365 Cloud Policy's Cached Mode key: read, never written. It outranks Group Policy.</summary>
-        public static string CloudPolicyKeyPath(string officeVersion)
-        {
-            return OfficeVersions.CloudPolicyOutlookKeyPath(officeVersion) + @"\" + SubKeyName;
+            return new OfficeSettingKeys(@"Outlook\" + SubKeyName);
         }
 
         // ===== The tuning catalog's five entries =====
@@ -286,25 +267,22 @@ namespace OutlookAI.Core.AddIn
         /// a policy sets either half - and written only while its desired number is one offered.
         /// Shipped defaults: All, and the three switches On.
         /// </summary>
-        public static List<TuningEntry> CatalogEntries(string officeVersion)
+        public static List<TuningEntry> CatalogEntries()
         {
-            string userKey = UserKeyPath(officeVersion);
-            string[] policyKeys = { CloudPolicyKeyPath(officeVersion), GroupPolicyKeyPath(officeVersion) };
-            string[] periodNames = { SyncWindowSetting, SyncWindowSettingDays };
-            Func<ITuningStore, bool> periodOffered = IsDesiredPeriodOffered;
-
+            OfficeSettingKeys keys = Keys();
+            string[] period = { SyncWindowSetting, SyncWindowSettingDays };
             var entries = new List<TuningEntry>
             {
-                new TuningEntry(EntryIdPrefix + SyncWindowSetting, TuningReconciler.GroupCaching, userKey,
-                                SyncWindowSetting, OfflinePeriods.All.Months, policyKeys, periodNames, periodOffered),
-                new TuningEntry(EntryIdPrefix + SyncWindowSettingDays, TuningReconciler.GroupCaching, userKey,
-                                SyncWindowSettingDays, OfflinePeriods.All.Days, policyKeys, periodNames, periodOffered),
+                new TuningEntry(EntryIdPrefix + SyncWindowSetting, TuningReconciler.GroupCaching, keys,
+                                SyncWindowSetting, OfflinePeriods.All.Months, period, IsDesiredPeriodOffered),
+                new TuningEntry(EntryIdPrefix + SyncWindowSettingDays, TuningReconciler.GroupCaching, keys,
+                                SyncWindowSettingDays, OfflinePeriods.All.Days, period, IsDesiredPeriodOffered),
             };
             foreach (string name in new[] { DownloadSharedFolders, CacheOthersMail, DisableSyncSliderForSharedMailbox })
             {
                 string id = EntryIdPrefix + name;
-                entries.Add(new TuningEntry(id, TuningReconciler.GroupCaching, userKey, name, 1, policyKeys, new[] { name },
-                                            store => IsOfferedSwitch(DesiredOf(store, id, 1))));
+                entries.Add(new TuningEntry(id, TuningReconciler.GroupCaching, keys, name, 1,
+                                            desiredIsOffered: store => IsOfferedSwitch(DesiredOf(store, id, 1))));
             }
             return entries;
         }
@@ -326,13 +304,14 @@ namespace OutlookAI.Core.AddIn
         // ===== Who sets each value =====
 
         /// <summary>One value as the three keys hold it, and what an earlier OutlookAI recorded applying.</summary>
-        public static CachedModeValueReading Read(ITuningStore store, string officeVersion, string valueName)
+        public static CachedModeValueReading Read(ITuningStore store, string valueName)
         {
+            OfficeSettingKeys keys = Keys();
             return new CachedModeValueReading(
                 valueName,
-                store.ReadDword(CloudPolicyKeyPath(officeVersion), valueName),
-                store.ReadDword(GroupPolicyKeyPath(officeVersion), valueName),
-                store.ReadDword(UserKeyPath(officeVersion), valueName),
+                store.ReadDword(keys.CloudPolicy, valueName),
+                store.ReadDword(keys.GroupPolicy, valueName),
+                store.ReadDword(keys.User, valueName),
                 store.ReadDword(TuningReconciler.AppliedKeyPath, EarlierPolicyEntryIdPrefix + valueName));
         }
 
@@ -341,14 +320,14 @@ namespace OutlookAI.Core.AddIn
         /// group (and the master switch) is on; <paramref name="refusedIds"/> the entry ids Windows
         /// refused the last reconcile (Tuning\NeedsAdministrator).
         /// </summary>
-        public static List<CachedModeSettingState> ReadStates(ITuningStore store, string officeVersion, bool managed, ICollection<string> refusedIds)
+        public static List<CachedModeSettingState> ReadStates(ITuningStore store, bool managed, ICollection<string> refusedIds)
         {
             var states = new List<CachedModeSettingState>();
             foreach (CachedModeSetting setting in Settings)
             {
                 var readings = new List<CachedModeValueReading>();
                 foreach (string name in setting.ValueNames)
-                    readings.Add(Read(store, officeVersion, name));
+                    readings.Add(Read(store, name));
                 states.Add(StateOf(store, setting, readings, managed, refusedIds));
             }
             return states;
@@ -418,8 +397,23 @@ namespace OutlookAI.Core.AddIn
             return StateNotApplied;
         }
 
-        /// <summary>What the dialog says under the settings about an account that already exists.</summary>
-        public static string ExistingAccountAdvice(CachedModeSource periodSource)
+        /// <summary>
+        /// What one choice means for the accounts that exist (<see cref="ExistingAccounts.Set"/>): the offline period, or the box
+        /// "Download shared folders". Two nulls for a setting an account has none of its own for, and for an index that is not offered.
+        /// </summary>
+        public static (OfflinePeriod? Period, bool? SharedFolders) ForExistingAccounts(CachedModeSetting setting, int choiceIndex)
+        {
+            List<KeyValuePair<string, int>> desired = DesiredFor(setting, choiceIndex);
+            return desired.Count == 0 ? (null, null)
+                : setting.IsPeriod ? (OfflinePeriods.At(choiceIndex), null)
+                : (null, setting.Key == DownloadSharedFolders ? desired[0].Value == 1 : (bool?)null);
+        }
+
+        /// <summary>
+        /// What the window says under the settings about the accounts that exist: what each is set to, or that a policy decides it.
+        /// Outlook's own way to set them when they could not be read (null), and nothing when there is none.
+        /// </summary>
+        public static string ExistingAccountAdvice(CachedModeSource periodSource, IReadOnlyList<ExistingAccount>? accounts)
         {
             switch (periodSource)
             {
@@ -429,7 +423,9 @@ namespace OutlookAI.Core.AddIn
                 case CachedModeSource.EarlierOutlookAI:
                     return ExistingAccountPeriodSetByEarlierOutlookAI;
                 default:
-                    return ExistingAccountPeriodSteps;
+                    return accounts == null ? ExistingAccountPeriodSteps
+                        : accounts.Count == 0 ? string.Empty
+                        : "The Exchange accounts you already have are set to keep on this PC:\r\n" + string.Join("\r\n", accounts.Select(a => a.Describe()));
             }
         }
 
@@ -506,7 +502,7 @@ namespace OutlookAI.Core.AddIn
 
         public string Caption { get; }
 
-        /// <summary>What it does, and which value(s) it is - the row's tooltip.</summary>
+        /// <summary>What it does: the row's tooltip, and what a screen reader says of its list.</summary>
         public string Detail { get; }
 
         /// <summary>The Outlook value or values it is written as.</summary>

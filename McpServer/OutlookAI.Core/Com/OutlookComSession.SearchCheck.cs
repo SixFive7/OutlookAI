@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -20,7 +21,9 @@ namespace OutlookAI.Core.Com
         internal const int TableRowsPerCall = 1_000;
 
         private const string DeliveryTimeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E060040";
+        private const string SubmitTimeProperty = "http://schemas.microsoft.com/mapi/proptag/0x00390040"; // PR_CLIENT_SUBMIT_TIME
         private const string MessageSizeColumn = "http://schemas.microsoft.com/mapi/proptag/0x0E080003";
+        private const string CreationTimeColumn = "http://schemas.microsoft.com/mapi/proptag/0x30070040";
         private const string LastChangeColumn = "http://schemas.microsoft.com/mapi/proptag/0x30080040";
 
         /// <inheritdoc />
@@ -46,8 +49,8 @@ namespace OutlookAI.Core.Com
                             account = ((dynamic)accounts!)[i];
                             object probe = account!;
                             string? address = TryGetString(() => (string?)((dynamic)probe).SmtpAddress);
-                            int? mode = TryReadNumber(() => (int)((dynamic)probe).ExchangeConnectionMode);
-                            int? type = TryReadNumber(() => (int)((dynamic)probe).AccountType);
+                            int? mode = ComObjects.TryGetValue(() => (int)((dynamic)probe).ExchangeConnectionMode);
+                            int? type = ComObjects.TryGetValue(() => (int)((dynamic)probe).AccountType);
 
                             string? storeId = null;
                             try
@@ -56,13 +59,13 @@ namespace OutlookAI.Core.Com
                                 object? delivery = store;
                                 storeId = delivery == null ? null : TryGetString(() => (string?)((dynamic)delivery).StoreID);
                             }
-                            catch (Exception ex) when (IsComCallFailure(ex))
+                            catch (Exception ex) when (IsRefusal(ex))
                             {
                             }
 
                             found.Add(new ComAccountConnection(address, storeId, mode, type));
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             allRead = false;
                         }
@@ -73,7 +76,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     allRead = false;
                 }
@@ -84,18 +87,6 @@ namespace OutlookAI.Core.Com
 
                 return new ComConnectionModes(TryReadConnectionMode(ns), found, allRead);
             });
-        }
-
-        private static int? TryReadNumber(Func<int> read)
-        {
-            try
-            {
-                return read();
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
         }
 
         /// <inheritdoc />
@@ -224,12 +215,19 @@ namespace OutlookAI.Core.Com
             {
                 object? store = null;
                 object? start = null;
+                IReadOnlyCollection<string>? syncIssues = null;
+                string? outbox = null;
                 try
                 {
                     if (folderEntryId == null)
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
+                        // Counting makes no folder, in a shared mailbox least of all. Where the store does not show which folder is its
+                        // Outbox or "Sync Issues", every folder is counted.
+                        ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true);
+                        syncIssues = LeftOutOfAWholeMailbox(special);
+                        SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out outbox);
                     }
                     else
                     {
@@ -241,7 +239,7 @@ namespace OutlookAI.Core.Com
                         throw new InvalidOperationException("Outlook opens no folder with this id.");
                     }
 
-                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
+                    return CountFrom(start, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs, syncIssues, outbox);
                 }
                 finally
                 {
@@ -251,25 +249,97 @@ namespace OutlookAI.Core.Com
             });
         }
 
+        /// <inheritdoc />
+        public IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs)
+        {
+            return ReadTables(mailboxes, onTheServer: false, timeLimitMs).Select(table => CountsOf(table, maxFolders)).ToList();
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs)
+        {
+            return ReadTables(mailboxes, onTheServer: true, timeLimitMs).Select(ComServerFolders.Of).ToList();
+        }
+
+        /// <summary>Off Outlook's own thread: only the profile's name is asked there.</summary>
+        private IReadOnlyList<MailboxTable> ReadTables(IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs)
+        {
+            if (mailboxes == null)
+            {
+                throw new ArgumentNullException(nameof(mailboxes));
+            }
+
+            if (timeLimitMs < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeLimitMs));
+            }
+
+            return MailboxTables.Read(GetProfileName(), mailboxes, onTheServer, timeLimitMs);
+        }
+
+        /// <summary>
+        /// A mailbox's table as <see cref="CountFolders"/> says it: with the Outbox and "Sync Issues" marked where the mailbox names a
+        /// folder that is there, and with the folders programs are asked not to show, which Outlook gives like any other (measured
+        /// 2026-12-29). Null when the table is not all there is. Pure; internal for T1.
+        /// </summary>
+        internal static ComFolderCounts? CountsOf(MailboxTable table, int maxFolders)
+        {
+            if (table.NotReadBecause != null)
+            {
+                Debug.WriteLine("OutlookComSession.CountMailboxes: " + table.NotReadBecause);
+                return null;
+            }
+
+            if (table.Folders.Count > maxFolders || table.Folders.Any(f => f.EntryId == null))
+            {
+                return null;
+            }
+
+            List<string> syncIssues = table.Folders.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, StringComparer.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
+            bool IsSyncIssues(string path) => syncIssues.Any(top =>
+                path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/'));
+            return new ComFolderCounts(
+                table.Folders.Select(f => new ComFolderCount(
+                    f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, IsSyncIssues(f.Path),
+                    f.EntryId != null && string.Equals(f.EntryId, table.Outbox, StringComparison.OrdinalIgnoreCase))).ToList(),
+                allRead: true);
+        }
+
+        /// <summary>
+        /// STA-side: the folders a search of a whole mailbox leaves out, by entry id: "Sync Issues", with Outlook's logs and copies
+        /// of conflicts, which Outlook's own box finds only when it is asked in that folder (measured 2026-12-28). This is the one
+        /// place where that is decided. The query, the check of new mail, the count and the pairing
+        /// go by what is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take it in like any folder.
+        /// </summary>
+        private static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(ISpecialFolderStore store) => SpecialFolders.SyncIssuesEntryIds(store);
+
         /// <summary>
         /// STA-side: the count from a folder that is open, itself included when <paramref name="ownEntryId"/> names it and
         /// left out when it is the top of a store. Internal so T1 can hand it folders of its own.
         /// </summary>
         internal static ComFolderCounts CountFrom(
-            object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs)
+            object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
+            IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null)
         {
-            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs);
-            if (ownEntryId != null)
+            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId);
+            FolderWalk walk = new FolderWalk(
+                folder =>
+                {
+                    bool isStart = folder.Names.Count == 0;
+                    counting.Add(folder, isStart ? ownEntryId : folder.Facts.EntryId);
+                    return !isStart || includeSubfolders;
+                },
+                counting.MayGoOn);
+            if (ownEntryId == null)
             {
-                counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId);
+                walk.Below(start);
+            }
+            else
+            {
+                walk.From(start);
             }
 
-            if (ownEntryId == null || includeSubfolders)
-            {
-                counting.AddBelow(start, string.Empty, 1);
-            }
-
-            return counting.Outcome();
+            return counting.Outcome(walk.NotRead);
         }
 
         /// <summary>
@@ -281,83 +351,59 @@ namespace OutlookAI.Core.Com
             private readonly int _maxFolders;
             private readonly bool _untilMail;
             private readonly int _timeBudgetMs;
+            private readonly IReadOnlyCollection<string> _syncIssues;
+            private readonly string? _outboxEntryId;
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
-            private bool _allRead = true;
             private bool _mailFound;
             private bool _timeUsedUp;
+            private bool _tooMany;
 
-            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs)
+            /// <summary>How deep the folder of "Sync Issues" stands that the walk is in; null outside of them.</summary>
+            private int? _inSyncIssues;
+
+            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId)
             {
+                _outboxEntryId = outboxEntryId;
+                _syncIssues = syncIssues;
                 _maxFolders = maxFolders;
                 _untilMail = untilMail;
                 _timeBudgetMs = timeBudgetMs;
             }
 
-            internal ComFolderCounts Outcome()
+            internal ComFolderCounts Outcome(IReadOnlyList<ComNotRead> notRead)
             {
-                return new ComFolderCounts(_counts, _allRead && !_timeUsedUp, _mailFound, _timeUsedUp);
+                return new ComFolderCounts(_counts, notRead.Count == 0 && !_tooMany && !_timeUsedUp, _mailFound, _timeUsedUp, notRead);
             }
 
-            internal void Add(object folder, string path, FolderFacts facts, string? entryId)
+            internal void Add(WalkedFolder folder, string? entryId)
             {
-                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder));
-                _mailFound = _untilMail && HoldsMail(folder, facts);
+                FolderFacts facts = folder.Facts;
+                if (folder.Names.Count <= _inSyncIssues)
+                {
+                    _inSyncIssues = null;
+                }
+
+                if (_inSyncIssues == null && entryId != null && _syncIssues.Contains(entryId, StringComparer.OrdinalIgnoreCase))
+                {
+                    _inSyncIssues = folder.Names.Count;
+                }
+
+                bool isSyncIssues = _inSyncIssues != null;
+                bool isOutbox = entryId != null && string.Equals(entryId, _outboxEntryId, StringComparison.OrdinalIgnoreCase);
+                _counts.Add(new ComFolderCount(folder.Path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
+                _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder.Folder, facts);
             }
 
-            /// <summary>Adds every folder below this one.</summary>
-            internal void AddBelow(object folder, string path, int depth)
+            internal bool MayGoOn()
             {
                 if (Ended())
                 {
-                    return;
+                    return false;
                 }
 
-                if (depth > FolderWalkDepthGuard)
-                {
-                    _allRead = false;
-                    return;
-                }
-
-                object? children = null;
-                try
-                {
-                    children = ((dynamic)folder).Folders;
-                    int count = ((dynamic)children!).Count;
-                    for (int i = 1; i <= count && !Ended(); i++)
-                    {
-                        if (_counts.Count >= _maxFolders)
-                        {
-                            _allRead = false;
-                            return;
-                        }
-
-                        object? child = null;
-                        try
-                        {
-                            child = ((dynamic)children!)[i];
-                            FolderFacts facts = ReadFolderFacts(child!);
-                            string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                            Add(child!, childPath, facts, facts.EntryId);
-                            if (facts.HasFolders)
-                            {
-                                AddBelow(child!, childPath, depth + 1);
-                            }
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            _allRead = false;
-                        }
-                        finally
-                        {
-                            Release(child);
-                        }
-                    }
-                }
-                finally
-                {
-                    Release(children);
-                }
+                _tooMany = _counts.Count >= _maxFolders;
+                return !_tooMany;
             }
 
             private bool Ended()
@@ -406,7 +452,7 @@ namespace OutlookAI.Core.Com
         /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
         /// that nothing below it is missed. A folder without the hidden flag is not hidden.
         /// </summary>
-        private static FolderFacts ReadFolderFacts(object folder)
+        internal static FolderFacts ReadFolderFacts(object folder)
         {
             object? accessor = null;
             try
@@ -430,8 +476,8 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>An id as Outlook hands it over, as text or as bytes, in hex; null when there is none. Pure.</summary>
-        private static string? IdText(object? value)
+        /// <summary>An id as Outlook hands it over, as text or as bytes, in hex; null when there is none. Pure; internal for the live test of the Outbox.</summary>
+        internal static string? IdText(object? value)
         {
             if (value is string text)
             {
@@ -443,7 +489,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>One folder's answer to <see cref="FolderFactProperties"/>.</summary>
-        private sealed class FolderFacts
+        internal sealed class FolderFacts
         {
             internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, string? containerClass, bool hidden, bool isSearchFolder)
             {
@@ -491,57 +537,83 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
-                (List<ComFolderRow> rows, int? next) = ReadFolderTable(
+                (List<ComFolderRow> rows, int? next) = _folderTable.Read(
                     _namespace!, folderEntryId, storeEntryId, FolderRowColumns, skipRows, FolderRowsOf, EncodedRowByteCeiling);
                 return new ComFolderRows(rows, next.HasValue);
             });
         }
 
+        // STA-side only.
+        private readonly FolderTable _folderTable = new FolderTable();
+
         /// <summary>
-        /// STA-side: one page of the table of the folder with this id, from row <paramref name="skipRows"/> on. It ends with the
-        /// folder, or where the answer comes near the largest one the Outlook helper may send. Throws when no folder has the id.
+        /// STA-side: the table of one folder, read in pages of about a second each (<see cref="FolderReading{T}"/>). It stays open
+        /// where a page stopped, for the call that goes on there, until its last row was read, a page failed, or another folder is asked
+        /// for.
         /// </summary>
-        /// <param name="rowsOf">A block of the table, rows by columns, as rows; it may leave rows out.</param>
-        /// <param name="bytesOf">The most bytes a row takes in the answer.</param>
-        /// <returns>The rows, and what the next page passes over: null when this page is the last one.</returns>
-        private static (List<T> Rows, int? NextSkipRows) ReadFolderTable<T>(
-            object session, string folderEntryId, string? storeEntryId, string[] columns, int skipRows, Func<Array, List<T>> rowsOf, Func<T, long> bytesOf)
+        internal sealed class FolderTable
         {
-            object? folder = null;
-            object? table = null;
-            try
+            private object? _reading;
+            private string? _about;
+            private object? _folder;
+            private object? _table;
+
+            /// <summary>
+            /// One page, from row <paramref name="skipRows"/> on. It ends with the folder, after its second, or where the answer
+            /// comes near the largest one the Outlook helper may send. Throws when no folder has the id.
+            /// </summary>
+            /// <param name="rowsOf">A block of the table, rows by columns, as rows; it may leave rows out.</param>
+            /// <param name="bytesOf">The most bytes a row takes in the answer.</param>
+            /// <returns>The rows, and what the next page passes over: null when this page is the last one.</returns>
+            internal (List<T> Rows, int? NextSkipRows) Read<T>(
+                object session, string folderEntryId, string? storeEntryId, string[] columns, int skipRows, Func<Array, List<T>> rowsOf, Func<T, long> bytesOf)
             {
-                folder = OpenFolderByEntryId(session, folderEntryId, storeEntryId)
-                    ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
-                table = ((dynamic)folder).GetTable();
-                dynamic t = table!;
-                SetTableColumns(table!, columns);
-
-                // As many values in one call as a thousand rows of ReadFolderRows have, so that it keeps Outlook busy no longer.
-                int perCall = Math.Max(1, TableRowsPerCall * FolderRowColumns.Length / columns.Length);
-                int read = 0;
-                while (read < skipRows && !(bool)t.EndOfTable)
+                Stopwatch clock = Stopwatch.StartNew();
+                string about = folderEntryId + "/" + storeEntryId;
+                bool more = false;
+                try
                 {
-                    read += ReadTableRows(t, Math.Min(skipRows - read, perCall)).GetLength(0);
-                }
+                    if (!(_reading is FolderReading<T> reading) || _about != about || !reading.GoesOnAt(skipRows))
+                    {
+                        Close();
+                        _folder = OpenFolderByEntryId(session, folderEntryId, storeEntryId)
+                            ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
+                        _table = ((dynamic)_folder).GetTable();
+                        dynamic t = _table!;
+                        SetTableColumns(_table!, columns);
+                        _about = about;
+                        reading = new FolderReading<T>(
+                            () => (bool)t.EndOfTable,
+                            most =>
+                            {
+                                Array block = ReadTableRows(t, most);
+                                return (block.GetLength(0), rowsOf(block));
+                            },
+                            FolderReading.ValuesAtOnce / columns.Length);
+                        _reading = reading;
+                    }
 
-                List<T> rows = new List<T>();
-                long bytes = 0;
-                while (bytes < SweepBodyBytesBudget && !(bool)t.EndOfTable)
+                    (List<T> Rows, int? NextSkipRows) page = reading.Step(skipRows, SweepBodyBytesBudget, bytesOf, () => clock.ElapsedMilliseconds);
+                    more = page.NextSkipRows.HasValue;
+                    return page;
+                }
+                finally
                 {
-                    Array block = ReadTableRows(t, perCall);
-                    read += block.GetLength(0);
-                    List<T> some = rowsOf(block);
-                    rows.AddRange(some);
-                    bytes += some.Sum(bytesOf);
+                    if (!more)
+                    {
+                        Close();
+                    }
                 }
-
-                return (rows, (bool)t.EndOfTable ? (int?)null : read);
             }
-            finally
+
+            /// <summary>Lets go of the table a page stopped in.</summary>
+            internal void Close()
             {
-                Release(table);
-                Release(folder);
+                _reading = null;
+                Release(_table);
+                Release(_folder);
+                _table = null;
+                _folder = null;
             }
         }
 
@@ -552,9 +624,8 @@ namespace OutlookAI.Core.Com
         private const int RowBytesBesideTheTexts = 200;
 
         /// <summary>
-        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends once these reach half of what
-        /// one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep): at some 300 to 400 bytes a mail that is
-        /// about a hundred thousand mails, so nearly every folder is one page. Pure.
+        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends at the latest once these reach half of
+        /// what one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep). Pure.
         /// </summary>
         internal static long EncodedRowByteCeiling(ComFolderRow row)
         {
@@ -600,7 +671,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side: replaces a table's columns with these, in this order.</summary>
-        private static void SetTableColumns(object table, string[] names)
+        private static void SetTableColumns(object table, IReadOnlyList<string> names)
         {
             object? columns = null;
             try

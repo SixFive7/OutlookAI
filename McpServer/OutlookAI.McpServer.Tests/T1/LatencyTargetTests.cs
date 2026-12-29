@@ -72,16 +72,16 @@ public sealed class LatencyTargetTests
     {
         var tree = new ComFolderTree(new[]
         {
-            new ComFolderInfo("corpus", "Inbox", "Inbox", 88_000, 10, 0),
-            new ComFolderInfo("corpus", "Sent Items", "Sent Items", 40_000, 0, 0),
-            new ComFolderInfo("corpus", "Search Root", "Search Root", null, null, 0),
-            new ComFolderInfo("hub@vm.invalid", "Inbox", "Inbox", 24, 4, 2),
+            new ComFolderInfo("corpus", "Inbox", "Inbox", 88_000, 10),
+            new ComFolderInfo("corpus", "Sent Items", "Sent Items", 40_000, 0),
+            new ComFolderInfo("corpus", "Search Root", "Search Root", null, null),
+            new ComFolderInfo("hub@vm.invalid", "Inbox", "Inbox", 24, 4),
         });
         Assert.Equal(new LiveStoreSize("corpus", 128_000, true), LiveLatencyTarget.SizeOf("corpus", tree));
         Assert.Equal(new LiveStoreSize("hub@vm.invalid", 24, true), LiveLatencyTarget.SizeOf("HUB@vm.invalid", tree) with { Store = "hub@vm.invalid" });
         Assert.Null(LiveLatencyTarget.SizeOf("absent", tree).Items);
         Assert.False(LiveLatencyTarget.SizeOf("corpus", new ComFolderTree(tree.Folders, walkCapReached: true)).Complete);
-        Assert.False(LiveLatencyTarget.SizeOf("corpus", new ComFolderTree(tree.Folders, depthLimitReached: true)).Complete);
+        Assert.False(LiveLatencyTarget.SizeOf("corpus", new ComFolderTree(tree.Folders, notRead: new[] { new ComNotRead("corpus", "Inbox", "it did not open") })).Complete);
     }
 
     // ================================================================ the wiring, from the IL
@@ -119,7 +119,7 @@ public sealed class LatencyTargetTests
     [Fact]
     public void TheOrPairTest_TimesItsStoreScopedShapeOnTheLargestStore_NotOnTheProbesStore()
     {
-        MethodInfo method = typeof(LiveSearchInTests).GetMethod(nameof(LiveSearchInTests.IndexTier_OrPairLatency_StaysAcceptableVersusSingleColumn))!;
+        MethodInfo method = typeof(LiveSearchInTests).GetMethod(nameof(LiveSearchInTests.IndexTier_LookingEverywhere_StaysAsFastAsOneColumn))!;
         Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
             Calls(method, typeof(SubjectOnlyProbeSettings), "get_" + nameof(SubjectOnlyProbeSettings.StoreDisplayName)),

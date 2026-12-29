@@ -20,35 +20,26 @@ public static partial class OutlookTools
     /// arguments cannot drift apart. An agent reads it without any doc: what an ID is, where it comes
     /// from, and that a name or a path is refused.
     /// </summary>
-    internal const string FolderIdRule = "Folders are addressed ONLY by ID: get one from find_folder (by the folder's "
-        + "name) or list_folders, or the folderId a read, a move or a hit carries. A name or path such as 'Inbox' or "
-        + "'Projects/2026' is refused - look the folder up first. An ID stays valid when the folder is renamed or moved; "
-        + "copy it exactly (its last character is a check that catches a typo).";
+    internal const string FolderIdRule = "A folderId, copied exactly, from find_folder, list_folders, a hit, a read or a "
+        + "move; a name or a path is refused.";
 
     /// <summary>What every store_id argument says about IDs.</summary>
-    internal const string StoreIdRule = "Stores are addressed ONLY by ID - a display name or an address is refused, "
-        + "because two stores may share one.";
+    internal const string StoreIdRule = "A storeId, from list_accounts; a name or an address is refused.";
 
     [McpServerTool(Name = "find_folder", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Find folders by NAME and get their IDs. Every tool addresses a folder by its folderId, never by a "
-        + "name or path: call this whenever the user names a folder ('my Projects folder', 'Archive/2026') and pass "
-        + "the chosen folder's folderId as folder_id to search, move_mail, goto_folder or show_search_results, or as "
-        + "parent_id to create_folder.\n\n"
-        + "Read-only and it never acts: it returns CANDIDATES - folderId, name, store and storeId, and the folder's "
-        + "path (for reading) with its item counts - exact name matches first, then folders whose path ends with the "
-        + "text (so 'Projects/2026' finds 2026 inside Projects), then names containing it. Names match "
-        + "case-insensitively. When several folders match, pick by store and path; if that does not settle it, ASK "
-        + "THE USER - never guess between folders that share a name. No match means no such folder, unless "
-        + "storesUnopened names a store Outlook could not open, which was not looked in: list_folders "
-        + "shows the whole tree, and create_folder makes a new one.\n\n"
-        + "Needs Outlook (starts it headless if needed); walks the same tree list_folders does.")]
+    [Description("Find folders by NAME and get their folderId, which every folder argument takes: call this when the user "
+        + "names a folder ('my Projects folder', 'Archive/2026'). Read-only.\n\n"
+        + "It returns CANDIDATES, each with its folderId, store, path and item counts: exact names first, then folders "
+        + "whose path ends with the text ('Projects/2026' finds 2026 in Projects), then names that contain it. Capitals "
+        + "make no difference. When several match, pick by store and path; if that does not settle it, ASK THE USER, never "
+        + "guess. No match means no such folder, unless storesUnopened or foldersNotRead names what Outlook could not open: list_folders "
+        + "shows the whole tree, and create_folder makes a new one.")]
     public static async Task<CallToolResult> FindFolder(
-        [Description("The folder's name, or part of it, or the end of its path ('2026', 'Projects/2026'). Matched "
-            + "case-insensitively and as given - a space at either end is part of the name, as Outlook keeps it; "
-            + "nothing is created or changed.")]
+        [Description("The folder's name, a part of it, or the end of its path ('2026', 'Projects/2026'). A space at either "
+            + "end counts.")]
         string name,
-        [Description("storeId (from list_accounts) to look in one store only, which is quicker: pass it when you know the "
-            + "mailbox. Omit to look in every store. " + StoreIdRule)]
+        [Description("Look in this store only, which is quicker. Omit to look in every store. "
+            + StoreIdRule)]
         string? store_id = null,
         CancellationToken cancellationToken = default)
     {
@@ -56,25 +47,17 @@ public static partial class OutlookTools
     }
 
     [McpServerTool(Name = "create_folder")]
-    [Description("Create ONE new folder named 'name' directly under the folder 'parent_id', and get its folderId - "
-        + "ready for move_mail. Under a contacts folder it makes a contacts folder, anywhere else a mail folder. For a "
-        + "top-level folder, parent_id is the store's rootFolderId (from list_accounts or list_folders).\n\n"
-        + "The name is used EXACTLY as given: a '/' is an ordinary character in it, NOT a path separator - "
-        + "create_folder(parent_id, 'Q3/Q4') makes one folder called 'Q3/Q4'. To make nested folders, create the "
-        + "parent first and pass its folderId as parent_id for the next.\n\n"
-        + "Refused, with nothing created: under Deleted Items or anything in it, under the Outbox, under a folder that "
-        + "holds neither mail nor contacts, and when the parent already has a folder of that name (Outlook compares names "
-        + "case-insensitively) - that refusal gives the existing folder's folderId: use it. Check with find_folder "
-        + "first when the folder may already exist. This server cannot rename or delete folders. Audit-logged. Needs "
-        + "Outlook (starts it headless if needed)."
+    [Description("Create ONE folder called 'name' in the folder parent_id, and get its folderId. In a contacts folder it "
+        + "is a contacts folder, anywhere else a mail folder. For a top-level folder, parent_id is the store's rootFolderId "
+        + "(list_accounts or list_folders). The name is used EXACTLY as given: 'Q3/Q4' makes one folder of that name. For a "
+        + "folder in a new folder, make the outer one first.\n\n"
+        + "Refused, with nothing created: in Deleted Items, the Outbox, or a folder that holds neither mail nor contacts; "
+        + "and when parent_id already has a folder of that name (capitals make no difference): the refusal gives its "
+        + "folderId, use that. This server cannot rename or delete folders. Audit-logged."
         + OutcomeHint)]
     public static async Task<CallToolResult> CreateFolder(
-        [Description("The folderId of the folder to create the new folder in - from find_folder or list_folders, or a "
-            + "store's rootFolderId for a top-level folder. " + FolderIdRule)]
-        string parent_id,
-        [Description("The new folder's name, exactly as it should read - '/' included, which is part of the name, never "
-            + "a separator. At most 255 characters, no line breaks or tabs.")]
-        string name,
+        [Description("The folder to make it in, or a store's rootFolderId. " + FolderIdRule)] string parent_id,
+        [Description("The new folder's name. At most 255 characters, no line breaks or tabs.")] string name,
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.CreateFolder(parent_id, name));
@@ -159,10 +142,9 @@ internal static class RetiredArguments
     {
         if (argument == "exhaustive" || argument == "resume_token")
         {
-            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers from the "
-                + "Windows Search index, and reads through Outlook only the mail newer than it. Nothing was searched. "
-                + "Search again without '" + argument + "', and read advice, which names mail the answer does not "
-                + "cover; outlook_health says whether the index can be relied on.";
+            return tool + " no longer takes '" + argument + "' - the full scan was removed: search answers only when the "
+                + "Windows Search index holds every mail of the folders searched, and is refused with the reason when it "
+                + "does not. Nothing was searched. Search again without '" + argument + "'.";
         }
 
         string opening = tool + " no longer takes '" + argument + "' - it was removed when folders and stores became "

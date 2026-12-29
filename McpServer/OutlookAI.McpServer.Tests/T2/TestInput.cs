@@ -4,11 +4,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Keys and clicks sent to the desktop as a person sends them, through SendInput. On a test machine only: whoever sends
-/// one first makes sure of the window that will get it. Any input counts as a person at the keyboard afterwards, so
-/// <see cref="LiveOutlookRestart.Stop"/> closes no window for <see cref="LiveOutlookRestart.IdleSecondsBeforeClosing"/>.
+/// one first makes sure of the window that will get it. What is sent here counts as nobody's: the stops that spare the
+/// Outlook of a person at the keyboard ask <see cref="WindowProbe.PersonIdleSeconds"/>, which leaves it out.
 /// </summary>
 internal static class TestInput
 {
+    /// <summary>What this run sent itself, and when.</summary>
+    internal static readonly OwnInput Own = new();
+
     /// <summary>The left Windows key (VK_LWIN).</summary>
     internal const ushort WindowsKey = 0x5B;
 
@@ -72,7 +75,7 @@ internal static class TestInput
 
     private static bool Send(params INPUT[] inputs)
     {
-        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        return Own.Send(() => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length, WindowProbe.LastInputTick);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -115,4 +118,45 @@ internal static class TestInput
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+}
+
+/// <summary>
+/// Tells a person's keys and clicks from the ones the run sent itself, by the tick of the last input that Windows keeps: one
+/// that lies in the time of the run's own last sending is the run's, and the person's last one is what stood there before.
+/// </summary>
+internal sealed class OwnInput
+{
+    /// <summary>How long after a sending Windows may still count it: twice its clock's step, and then some.</summary>
+    internal const int SettlesWithinMs = 50;
+
+    private readonly object _gate = new();
+    private int? _persons;
+    private int _from;
+    private int _until;
+    private bool _sent;
+
+    /// <summary>Sends, and remembers when; <paramref name="lastInput"/> reads the tick of the desktop's last input.</summary>
+    internal bool Send(Func<bool> send, Func<int?> lastInput) => Send(send, lastInput, () => Environment.TickCount);
+
+    internal bool Send(Func<bool> send, Func<int?> lastInput, Func<int> clock)
+    {
+        lock (_gate)
+        {
+            _persons = LastOfAPerson(lastInput());
+            _from = clock();
+            bool all = send();
+            _until = clock() + SettlesWithinMs;
+            _sent = true;
+            return all;
+        }
+    }
+
+    /// <summary>The tick of a person's last input, given that of the last input of all; null when nobody knows.</summary>
+    internal int? LastOfAPerson(int? last)
+    {
+        lock (_gate)
+        {
+            return last is int tick && _sent && tick - _from >= 0 && _until - tick >= 0 ? _persons : last;
+        }
+    }
 }

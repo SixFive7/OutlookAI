@@ -46,6 +46,7 @@ public sealed class UnmarkedQuoteTests
     [InlineData("----- Planning -----\r\nStart: May\r\nand then we see\r\nEnd: June\r\n")] // one name and value is not a mail's header
     [InlineData("--------------------\r\nFrom: A\r\nTo: B\r\n")] // a rule without a caption
     [InlineData("--Original Message--\r\nFrom: A\r\nTo: B\r\n")]
+    [InlineData("--- Details ---\r\nDate: Friday\r\nTime: 10:00\r\n")] // two of them under a heading of his own
     [InlineData("----- Details -----\r\nDate: Friday\r\nTime: 10:00\r\n")] // Outlook puts no space there
     [InlineData("------Details------\r\nDate: Friday\r\nTime: 10:00\r\n")] // nor six hyphens
     [InlineData("-----Original Message-----\r\n")]
@@ -60,10 +61,10 @@ public sealed class UnmarkedQuoteTests
         ComposeDocument.WriteDraftText(reply, "On Tuesday.", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted;
 
     [Theory]
-    [InlineData("||")]                     // the empty lines Outlook leaves above the quoted mail
-    [InlineData("On Monday, I think.||")]
-    [InlineData("On Monday, I think.|")]   // typed right above it
-    public void TheAnswer_TakesThePlaceOfTheDraft_AndNotOfTheQuotedMail(string draft)
+    [InlineData("||", "On Tuesday.\r\r")]                     // the empty lines Outlook leaves above the quoted mail
+    [InlineData("On Monday, I think.||", "On Tuesday.\r\r")]
+    [InlineData("On Monday, I think.|", "On Tuesday.\r")]     // typed right above it, where an edit puts no empty line in
+    public void TheAnswer_TakesThePlaceOfTheDraft_AndNotOfTheQuotedMail(string draft, string written)
     {
         FakeWordDocument reply = FakeWordDocument.Draft(draft + Quoted);
         string quote = Quoted.Replace('|', '\r');
@@ -73,7 +74,7 @@ public sealed class UnmarkedQuoteTests
         Assert.Equal(quote.TrimEnd('\r'), ComposeDocument.ReadThreadText(reply));
         Assert.True(WriteAnswer(reply));
 
-        Assert.Equal("On Tuesday.\r\r" + quote + "\r", reply.Content.Text);
+        Assert.Equal(written + quote + "\r", reply.Content.Text);
         Assert.Equal("On Tuesday.", ComposeDocument.ReadDraftText(reply));
     }
 
@@ -96,7 +97,7 @@ public sealed class UnmarkedQuoteTests
         Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
 
         Assert.StartsWith("-----Original Message-----\rFrom: A. Sender", ComposeDocument.ReadThreadText(reply), StringComparison.Ordinal);
-        Assert.Equal("See the page.", ComposeDocument.ReadDraftText(reply));
+        Assert.Equal("See [the page](https://www.example.com/).", ComposeDocument.ReadDraftText(reply));
     }
 
     [Fact]
@@ -364,21 +365,6 @@ public sealed class UnmarkedQuoteTests
         }
     }
 
-    /// <summary>
-    /// update_draft on a saved one, where the person's own text stands above Outlook's line. The signature has no mark there and
-    /// goes with the text: the known limit in TODO.md, which question 223 repairs.
-    /// </summary>
-    [Fact]
-    public void AnUpdate_KeepsTheQuote_AndStillTakesASignatureNothingMarks()
-    {
-        FakeWordDocument reply = FakeWordDocument.Draft("On Monday.||Kind regards,|Jane||" + Quoted);
-
-        Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
-        Compose(reply, signed: false);
-
-        Assert.Equal("On Tuesday.\r\r" + Quoted.Replace('|', '\r') + "\r", reply.Content.Text);
-    }
-
     /// <summary>A draft with a signature Outlook marked and a quoted mail it did not.</summary>
     private static FakeWordDocument WithoutTheQuotesMark(string draft, string signature, string quote)
     {
@@ -388,15 +374,15 @@ public sealed class UnmarkedQuoteTests
     }
 
     /// <summary>
-    /// The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source. In an HTML
-    /// draft Outlook marks the quote itself, and a mark of the pane's would be stored with the mail.
+    /// The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source. Which drafts
+    /// get a mark, and that an HTML one gets none, is <see cref="UnmarkedDraftTests"/>.
     /// </summary>
     [Fact]
-    public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument_ExceptInAnHtmlDraft()
+    public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument()
     {
         string source = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
 
-        Assert.Matches(@"object doc = FindWordDocument\(\);\s*try\s*\{\s*if \(doc != null && !IsHtmlDraft\(\)\)\s*UnmarkedQuote\.MarkFromItsHeader\(doc\);", source);
+        Assert.Matches(@"object doc = FindWordDocument\(\);\s*try\s*\{\s*if \(doc != null\)\s*WithTheMail<object>\(item => \{ UnmarkedDraft\.Mark\(doc, item\); return null; \}\);", source);
         Assert.Equal(3, source.Split("FindWordDocument()").Length); // its declaration and that one call
     }
 }

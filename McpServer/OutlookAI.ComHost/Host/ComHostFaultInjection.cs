@@ -26,8 +26,8 @@ namespace OutlookAI.ComHost.Host
     /// <item><c>crash:*</c> or <c>crash:OperationName</c> - exit the process abruptly</item>
     /// <item><c>delay:2500:*</c> - answer, but only after the given milliseconds</item>
     /// <item><c>throw:*</c> - fail with a COMException</item>
-    /// <item><c>sessionthrow:folder:*</c> / <c>sessionthrow:com:*</c> - fail INSIDE the
-    /// Outlook session, behind the routing proxy's reflective invoke</item>
+    /// <item><c>sessionthrow:folder:*</c> / <c>sessionthrow:com:*</c> / <c>sessionthrow:stuck:*</c> - fail INSIDE the
+    /// Outlook session, behind the routing proxy's reflective invoke; the last as a connection does that gave up on Outlook</item>
     /// <item><c>sessionanswer:2500:*</c> - answer after the given milliseconds, from a stand-in for
     /// the Outlook session: nothing reaches Outlook, and a created draft exists only in the answer</item>
     /// </list>
@@ -72,6 +72,9 @@ namespace OutlookAI.ComHost.Host
 
         /// <summary>The message the <c>com</c> shape raises.</summary>
         internal const string SessionComMessage = "Injected COM failure raised inside the Outlook session.";
+
+        /// <summary>The message the <c>stuck</c> shape raises.</summary>
+        internal const string SessionStuckMessage = "Injected: Outlook has stopped responding.";
 
         /// <summary>RPC_E_DISCONNECTED - the HRESULT that must survive the crossing for the disconnect logic to work.</summary>
         internal const int SessionComHResult = unchecked((int)0x80010108);
@@ -288,9 +291,12 @@ namespace OutlookAI.ComHost.Host
 
             private static Exception Build(string shape)
             {
-                return string.Equals(shape, "com", StringComparison.OrdinalIgnoreCase)
-                    ? new COMException(SessionComMessage, SessionComHResult)
-                    : new InvalidOperationException(SessionFolderMessage);
+                return shape.ToLowerInvariant() switch
+                {
+                    "com" => new COMException(SessionComMessage, SessionComHResult),
+                    "stuck" => new OutlookNotRespondingException(SessionStuckMessage, OutlookStartPolicy.NotRespondingRetryAfterSeconds),
+                    _ => new InvalidOperationException(SessionFolderMessage),
+                };
             }
         }
     }

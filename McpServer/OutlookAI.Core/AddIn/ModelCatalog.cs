@@ -94,10 +94,8 @@ namespace OutlookAI.Core.AddIn
         /// capable, we simply cannot say, and claiming otherwise would be inventing a fact.
         /// </summary>
         public const string UnverifiedModelNote =
-            "OutlookAI cannot verify what this model supports - it is not one of the families "
-            + "OutlookAI knows about. It is passed to Claude Code exactly as typed. If Claude "
-            + "Code does not accept it, your requests quietly run on its own default instead, "
-            + "and OutlookAI will tell you the first time that happens.";
+            "OutlookAI does not know this model, so check the spelling. Claude Code gets it exactly as typed. "
+            + "If it does not accept it, a request ends with its message; if another model answers, OutlookAI tells you.";
 
         /// <summary>Shown for text that could not be a model id at all, so nothing is stored.</summary>
         public const string MalformedModelNote =
@@ -108,30 +106,23 @@ namespace OutlookAI.Core.AddIn
         /// The stable aliases, in the order the picker shows them. Each one tracks the newest
         /// model of its family, so what a user picks today keeps meaning the same thing after a
         /// model release without anybody editing this file.
+        ///
+        /// Those of Claude Code's aliases that would change nothing here are left out (<see cref="EntryFor"/>). Its documentation
+        /// says too that a request to Fable can cost usage credits, and that Claude Code does not ask first when a program starts it.
         /// </summary>
         private static readonly ModelChoice[] Aliases =
         {
-            new ModelChoice(ModelChoiceKind.Alias, "best",
-                "Best available - the strongest model your plan allows"),
-            new ModelChoice(ModelChoiceKind.Alias, "opus",
-                "Opus - the deepest reasoning, and the slowest"),
+            new ModelChoice(ModelChoiceKind.Alias, "fable",
+                "Fable - the most capable, but some plans pay extra for it"),
             new ModelChoice(ModelChoiceKind.Alias, "sonnet",
                 "Sonnet - balanced speed and quality"),
             new ModelChoice(ModelChoiceKind.Alias, "haiku",
                 "Haiku - the fastest, for short edits"),
-            new ModelChoice(ModelChoiceKind.Alias, "fable",
-                "Fable - Anthropic's most capable model"),
-            new ModelChoice(ModelChoiceKind.Alias, "opusplan",
-                "Opus while planning, Sonnet for the work"),
-            new ModelChoice(ModelChoiceKind.Alias, "opus[1m]",
-                "Opus with the extended context window"),
-            new ModelChoice(ModelChoiceKind.Alias, "sonnet[1m]",
-                "Sonnet with the extended context window"),
         };
 
         /// <summary>
         /// THE ONE PLACE THE MODEL FAMILIES ARE NAMED. Matched as id prefixes, so a dated build
-        /// (claude-opus-4-5-20251101) is recognised by its family.
+        /// (claude-opus-4-5-20251101) is recognised by its family, and an alias with more behind it (opus[1m]) by its own.
         ///
         /// LAST CHECKED: 2026-12-26, against the models Claude Code 2.1.358 resolves its aliases to.
         ///
@@ -154,6 +145,11 @@ namespace OutlookAI.Core.AddIn
             "claude-sonnet-4-5",
             "claude-haiku-5",
             "claude-haiku-4-5",
+            "fable",
+            "opus",
+            "sonnet",
+            "haiku",
+            "best",
         };
 
         /// <summary>
@@ -169,6 +165,40 @@ namespace OutlookAI.Core.AddIn
                 choices.Add(alias);
             choices.Add(new ModelChoice(ModelChoiceKind.Custom, null, CustomLabel));
             return choices;
+        }
+
+        /// <summary>
+        /// Which entry of <see cref="BuildChoices"/> shows a stored value: its own; Custom for a model id; and for an alias that
+        /// is not in the list the one that gives the same model. What is stored stays, and is what is asked for.
+        ///
+        /// By Claude Code's documentation of 2026-12-29 (code.claude.com/docs/en/model-config): <c>best</c> is the same model as
+        /// <c>opus</c>, since version 2.1.321; <c>[1m]</c> does nothing for the models of today; and <c>opusplan</c> is Sonnet
+        /// outside plan mode, where the sidebar never is.
+        /// </summary>
+        public static int EntryFor(string? stored)
+        {
+            string? shown = stored;
+            switch (stored?.ToLowerInvariant())
+            {
+                case "opus":
+                case "best":
+                case "opus[1m]":
+                    shown = null;
+                    break;
+                case "sonnet[1m]":
+                case "opusplan":
+                    shown = "sonnet";
+                    break;
+            }
+
+            // Ordinal-ignore-case: the aliases are lower case and a hand-edited registry value need not be.
+            IList<ModelChoice> choices = BuildChoices();
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (string.Equals(choices[i].Alias, shown, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return choices.Count - 1;
         }
 
         /// <summary>
@@ -196,8 +226,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Whether this is a model family OutlookAI has heard of. Answers nothing about what the
-        /// model can do - see the class comment. An alias is not a model id and is not claimed
-        /// to be one; only the free-text box is checked against this.
+        /// model can do - see the class comment. Only the free-text box is checked against this.
         /// </summary>
         public static bool IsKnownFamily(string? modelId)
         {

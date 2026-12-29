@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -185,9 +184,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The signature among <paramref name="signatures"/> that the AI's answer names: case-insensitive,
-        /// with the quotes and the full stop a model may put around a name taken off. Null when it names
-        /// none - the answer is the model's, so it is matched, never trusted.
+        /// The signature among <paramref name="signatures"/> that the AI's answer names: case-insensitive, as it stands,
+        /// else without the quotes and the full stop a model may put around a name, else the only one that is the same name
+        /// but for those. Null when it names none - the answer is the model's, so it is matched, never trusted.
         /// </summary>
         public static SignatureInfo? FindNamed(IReadOnlyList<SignatureInfo> signatures, string? answer)
         {
@@ -196,17 +195,14 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            string trimmed = answer.Trim().Trim('"', '\'', '.');
-            foreach (SignatureInfo signature in signatures)
-            {
-                if (string.Equals(signature.Name, trimmed, StringComparison.OrdinalIgnoreCase))
-                {
-                    return signature;
-                }
-            }
-
-            return null;
+            string bare = Bare(answer);
+            SignatureInfo[] same = signatures.Where(s => string.Equals(Bare(s.Name), bare, StringComparison.OrdinalIgnoreCase)).ToArray();
+            return same.FirstOrDefault(s => string.Equals(s.Name.Trim(), answer.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? same.FirstOrDefault(s => string.Equals(s.Name, bare, StringComparison.OrdinalIgnoreCase))
+                ?? (same.Length == 1 ? same[0] : null);
         }
+
+        private static string Bare(string name) => name.Trim().Trim('"', '\'', '.');
 
         private static SignatureAutoChoicePlan Leave(SignatureAutoChoiceOutcome outcome) =>
             new SignatureAutoChoicePlan(outcome, Array.Empty<SignatureInfo>());
@@ -224,8 +220,7 @@ namespace OutlookAI.Core.AddIn
             int pictures = Pictures(region);
             return (candidates ?? Array.Empty<SignatureInfo>()).Where(c => new[] { c.PreferredFilePath, c.TextPath }.Any(file =>
             {
-                // With the accents its HTML may spell as names (&eacute;), which the catalog's reading leaves.
-                string? text = WebUtility.HtmlDecode(SignatureCatalog.TryReadPlainText(file, out int inFile));
+                string? text = SignatureCatalog.TryReadPlainText(file, out int inFile);
                 return text != null && string.Equals(Words(text), words, StringComparison.Ordinal) && pictures <= Pictures(text) + inFile;
             }));
         }

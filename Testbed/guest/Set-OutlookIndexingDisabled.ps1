@@ -164,9 +164,9 @@
     and they are different code paths with different payloads:
 
       * NO ROWS FOR THE STORE is the wanted state. The scoped frontier probe RUNS and returns
-        nothing, so MailService opens EmptyIndexSweepWindow (7 days), raises
-        FreshMerge.GapNoIndexFrontier, sets search.indexFrontierMissing and names the store in
-        sweep.storesWithoutIndex. outlook_health reports index.perStore[] with a row for that
+        nothing, so MailService opens EmptyIndexSweepWindow (7 days), and every search over the
+        store is refused with reason notInTheIndex or leftOutOfWindowsSearch while it holds mail
+        (question 260). outlook_health reports index.perStore[] with a row for that
         store carrying inLocalIndex:false and no newestIndexedUtc.
 
       * INDEX UNREACHABLE is a DIFFERENT machine. outlook_health sets
@@ -1214,9 +1214,9 @@ Say ''
 switch ($verdict) {
     'UNINDEXED' {
         Say '  The catalog is alive and answering, and holds no Outlook row for this account.'
-        Say '  That is the shape the degraded tier wants: the scoped frontier probe RUNS and'
-        Say '  returns nothing, so search opens the seven-day fallback window, raises'
-        Say '  no_index_frontier and names the store in sweep.storesWithoutIndex.'
+        Say '  That is the shape the tests of this guest want: the scoped frontier probe RUNS and'
+        Say '  returns nothing, so the check of new mail reads seven days back, and a search over'
+        Say '  a mailbox with mail in it is refused with its reason.'
         Say ''
         Say '  CONFIRM IT THROUGH THE PRODUCT: outlook_health''s index.perStore[] must list every store'
         Say '  with inLocalIndex:false and no newestIndexedUtc, index.provider must NOT start with'

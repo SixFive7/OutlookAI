@@ -267,7 +267,8 @@ if (-not $SkipPackages -or (-not $SkipFeedVerify -and (Test-Path -LiteralPath $f
 # code so it cannot be forgotten here.
 
 # ---------------------------------------------------------------------------------------------
-# 3. NuGet.zip - the offline folder feed.
+# 3. NuGet.zip - the offline folder feed. PackageFeedStore.ps1 keeps it for every run that needs the same
+#    packages: change what goes into it here and raise $PackageFeedSchema there.
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== Packages =='

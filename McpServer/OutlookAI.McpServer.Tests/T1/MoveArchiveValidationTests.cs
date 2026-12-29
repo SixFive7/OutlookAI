@@ -68,7 +68,7 @@ public sealed class MoveArchiveValidationTests
         string text = MailService.DescribeMoveFailure("CrossStoreTarget:Some Store", "Target");
         Assert.Contains("Some Store", text, StringComparison.Ordinal);
         Assert.Contains("'Target'", text, StringComparison.Ordinal);
-        Assert.Contains("same-store only", text, StringComparison.Ordinal);
+        Assert.Contains("only within its own store", text, StringComparison.Ordinal);
         Assert.Contains("find_folder", text, StringComparison.Ordinal);
     }
 
@@ -95,8 +95,8 @@ public sealed class MoveArchiveValidationTests
     public void DescribeMoveFailure_DeletedItemsTarget_IsRefusedAsDeletionSemantics()
     {
         string text = MailService.DescribeMoveFailure("TargetIsDeletedItems", "Deleted Items");
-        Assert.Contains("deletion semantics", text, StringComparison.Ordinal);
-        Assert.Contains("no delete surface", text, StringComparison.Ordinal);
+        Assert.Contains("cannot delete mail", text, StringComparison.Ordinal);
+        Assert.Contains("Ask the user to delete it in Outlook", text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -126,7 +126,8 @@ public sealed class MoveArchiveValidationTests
     {
         string text = MailService.DescribeArchiveResolutionFailure("S", "ArchiveFolderVerificationFailed:coreDefault");
         Assert.Contains("ArchiveFolderVerificationFailed:coreDefault", text, StringComparison.Ordinal);
-        Assert.Contains("refusing", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("did not pass the check", text, StringComparison.Ordinal);
+        Assert.Contains("nothing was moved", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public sealed class MoveArchiveValidationTests
     {
         Assert.Contains("newEntryId", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("fromFolder", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
-        Assert.Contains("re-run search", MailService.MoveEntryIdAdvice, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not the old one", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
         Assert.Contains("move_mail", MailService.MoveEntryIdAdvice, StringComparison.Ordinal);
     }
 

@@ -88,7 +88,6 @@ public sealed class UnreadRecipientsTests
     }
 
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData(true, null)]
     [InlineData(false, true)]
     public void Read_GivesWhatWasRead_AndFlagsAListThatIsNotAllOfIt(bool complete, bool? flag)

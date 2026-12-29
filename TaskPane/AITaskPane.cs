@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Windows.Forms.Automation;
 using OutlookAI.Services;
 using Outlook = Microsoft.Office.Interop.Outlook;
 using OutlookAI.Core.AddIn;
@@ -55,12 +56,16 @@ namespace OutlookAI.TaskPane
         private bool _stoppedByPerson;
 
         /// <summary>
-        /// How long the running request has been going, what Claude Code last said it was doing, and whether it is
-        /// asked again because the person went on working in the draft.
+        /// How long the running request has been going, what Claude Code last said it was doing, which pictures and
+        /// attachments went along, and whether it is asked again because the person went on working in the draft.
         /// </summary>
         private readonly Stopwatch _requestClock = new Stopwatch();
         private volatile string _requestDetail;
+        private volatile string _requestFiles;
         private bool _incorporating;
+
+        /// <summary>What the person has to know about a file once the request is over, or null.</summary>
+        private string _requestNotice;
         private readonly System.Windows.Forms.Timer _requestTimer;
 
         /// <summary>"Draft new email" on a draft that holds something asks first; the timer takes the question back.</summary>
@@ -93,8 +98,17 @@ namespace OutlookAI.TaskPane
         /// <summary>Whether <see cref="LayoutPane"/> is at work: what it moves lays the pane out again.</summary>
         private bool _placing;
 
-        // Iterative editing state
-        private readonly List<EditTurn> _editHistory = new List<EditTurn>();
+        /// <summary>
+        /// The conversation with Claude about the draft in this window and what goes with it; null until the first request.
+        /// Only the UI thread sets it.
+        /// </summary>
+        private DraftSession _session;
+
+        /// <summary>
+        /// The title the mail in this window opened with and those Claude gave it since, which tell a title the person
+        /// typed from both (question 285).
+        /// </summary>
+        private DraftTitleMemory _title;
         private bool _freshDraft;
         private bool _isProcessing;
 
@@ -139,10 +153,14 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool _checkInFlight;
 
-        public AITaskPane(Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
+        /// <param name="mail">The mail the window shows; the pane reads its title and does not keep it.</param>
+        /// <param name="inspector">The mail's own window; null for a reply in the reading pane.</param>
+        /// <param name="explorer">The window whose reading pane the reply is in; null for a mail in its own.</param>
+        public AITaskPane(object mail, Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
             _owningInspector = inspector;
             _owningExplorer = explorer;
+            _title = new DraftTitleMemory(TitleOf(mail));
             InitializeComponent();
             // Order matters twice over: the quick buttons ask _toolTip for their tip as they are
             // built, so SetupTooltips comes first, and ApplyTheme has to see the buttons that
@@ -293,7 +311,7 @@ namespace OutlookAI.TaskPane
                             string text = range.Text ?? "";
                             ThisAddIn.ReleaseCom(range);
                             ThisAddIn.ReleaseCom(bmk);
-                            text = Excerpt(text, DebugBookmarkExcerptChars);
+                            text = TextCut.Start(text, DebugBookmarkExcerptChars, "...");
                             _debugLog.AppendLine($"  {bmName}: [{start}, {end}] = {text}");
                         }
                         else
@@ -307,7 +325,7 @@ namespace OutlookAI.TaskPane
                     var draftRange = doc.Range(0, draftEnd);
                     string draft = draftRange.Text ?? "";
                     ThisAddIn.ReleaseCom(draftRange);
-                    draft = Excerpt(draft, DebugTextExcerptChars);
+                    draft = TextCut.Start(draft, DebugTextExcerptChars, "...");
                     _debugLog.AppendLine($"  Draft [0, {draftEnd}]: {draft}");
                 }
 
@@ -329,28 +347,52 @@ namespace OutlookAI.TaskPane
                 MessageBox.Show(this, "OutlookAI could not update itself. It tries again by itself, so you do not have to do anything.\n\n" + error, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        public void ResetForNewEmail()
+        /// <param name="mail">The mail the window shows now.</param>
+        public void ResetForNewEmail(object mail)
         {
             // The request belongs to the mail before this one.
             StopRequest();
             ResetDraftQuestion();
             txtPrompt.Text = "";
             lblStatus.Visible = false;
-            _editHistory.Clear();
+            EndSession();
             _freshDraft = false;
             RefreshSignatureAvailability();
             // Another mail: what the pane put in the last one says nothing about this one.
             _signatureRegionWhenPut = null;
             _signatureNamePut = null;
+            _title = new DraftTitleMemory(TitleOf(mail));
+        }
+
+        /// <summary>The title as the mail opens; none when Outlook does not give it, and what is there later is then the person's.</summary>
+        private static string TitleOf(object mail)
+        {
+            try
+            {
+                return MailTitle.Read(mail);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                Debug.WriteLine("The title as the mail opened: " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>
-        /// The signature button is enabled only while at least one signature is
-        /// installed (cheap directory listing; re-checked when the pane is reused).
+        /// The signature button is enabled only while at least one signature is installed; looked at when the pane is
+        /// built and when it is reused. A folder that cannot be read holds none, and must not keep the pane from opening.
         /// </summary>
         private void RefreshSignatureAvailability()
         {
-            _signaturesAvailable = ListSignatures().Count > 0;
+            try
+            {
+                _signaturesAvailable = SignatureCatalog.AnySignature();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("AnySignature: " + ex.Message);
+                _signaturesAvailable = false;
+            }
             btnSelectSignature.Enabled = _signaturesAvailable && !_isProcessing;
         }
 
@@ -443,7 +485,7 @@ namespace OutlookAI.TaskPane
 
             // New buttons start with the Designer's light-mode look, so they need the current
             // palette before they are ever painted.
-            ApplyThemeToButtons(grpQuickActions);
+            ThemeService.Paint(grpQuickActions);
             LayoutPane();
             if (_isProcessing)
                 SetUIEnabled(false);
@@ -568,19 +610,6 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Text cut to a limit, with an ellipsis marking that it was cut. One helper rather than
-        /// four hand-written <c>Substring</c> expressions with four different literals in them:
-        /// the limits are now named constants at the top of the file, and the "..." that says a
-        /// cut happened cannot be forgotten at one site and not another.
-        /// </summary>
-        private static string Excerpt(string text, int maxLength)
-        {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                return text ?? string.Empty;
-            return text.Substring(0, maxLength) + "...";
-        }
-
-        /// <summary>
         /// The factor AutoScaleMode.Font applied to every literal in the Designer, read back off
         /// one of them. Values computed at runtime never went through that pass, so they have to be
         /// scaled by hand or a 125% display keeps 96 DPI paddings around text that grew by a
@@ -681,9 +710,10 @@ namespace OutlookAI.TaskPane
                 }
                 if (!MayReplaceDraft())
                     return;
-                _editHistory.Clear();
+                // A new email starts over: Claude is to know nothing of what was asked and answered before.
+                EndSession();
                 _freshDraft = true;
-                await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text));
+                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text));
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -698,7 +728,7 @@ namespace OutlookAI.TaskPane
                     ShowStatus("Please enter instructions for editing the draft.", true);
                     return;
                 }
-                await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text));
+                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text));
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -713,13 +743,7 @@ namespace OutlookAI.TaskPane
                     ShowStatus("Please enter instructions for editing the selection.", true);
                     return;
                 }
-                string selectedText = GetSelectedText();
-                if (string.IsNullOrWhiteSpace(selectedText))
-                {
-                    ShowStatus("Please select text in the email editor first.", true);
-                    return;
-                }
-                await ProcessAction(ClaudeService.BuildDraftLabel(txtPrompt.Text), selectedText);
+                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text), selectionOnly: true);
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -765,6 +789,11 @@ namespace OutlookAI.TaskPane
                 read: doc =>
                 {
                     region = ComposeDocument.ReadSignatureText(doc);
+                    if (region.Length == 0 && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoSignature, true);
+                        return false;
+                    }
                     if (!MayReplaceSignature(region, signatures))
                         return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
@@ -786,7 +815,7 @@ namespace OutlookAI.TaskPane
                             chosen = SignatureAutoChoice.FindNamed(signatures, answer);
                             if (chosen == null)
                             {
-                                string shown = Excerpt(answer ?? "", AnswerExcerptChars);
+                                string shown = TextCut.Start(answer ?? "", AnswerExcerptChars, "...");
                                 InvokeOnUI(() =>
                                 {
                                     _requestTimer.Stop();
@@ -843,10 +872,10 @@ namespace OutlookAI.TaskPane
         /// Puts the chosen signature in the signature region, through OutlookAI.Core's
         /// <see cref="ComposeDocument.ApplySignature"/>: the region replaced when there is one, else
         /// inserted above the quoted thread, else at the end, and the marker recreated over it. The
-        /// draft and the quoted thread are never modified. A picture Word inserted as a link to the
-        /// signature's folder is then embedded, so that the mail carries it (D47) - what the MCP
-        /// server's drafts have done since they were written, and what the pane did not do until the
-        /// code-sharing refactor's stage S4.
+        /// draft and the quoted thread are never modified. It is one step for Ctrl+Z, apart from the text's.
+        /// A picture Word inserted as a link to the signature's folder is then embedded, so that the mail
+        /// carries it (D47) - what the MCP server's drafts have done since they were written, and what the
+        /// pane did not do until the code-sharing refactor's stage S4.
         /// </summary>
         private bool ApplySignatureToDocument(object capturedDoc, string signatureFilePath)
         {
@@ -857,20 +886,16 @@ namespace OutlookAI.TaskPane
             }
 
             DebugLog("ApplySignature BEFORE", capturedDoc);
-            var applied = OneUndoStep.Run(capturedDoc, "AI signature", () =>
-            {
-                var put = ComposeDocument.ApplySignature(capturedDoc, signatureFilePath);
-                if (put.Applied)
-                    ComposeDocument.EmbedLinkedPictures(capturedDoc);
-                return put;
-            });
+            var applied = ComposeDocument.ApplySignatureAsOneStep(capturedDoc, signatureFilePath, out bool partlyChanged);
             DebugLog("ApplySignature AFTER", capturedDoc);
 
             if (applied.Applied)
                 return true;
 
             DebugLog("ApplySignature failed", extra: applied.Error);
-            if (applied.Error == "SignatureFileMissing")
+            if (partlyChanged)
+                ShowStatus("The signature did not go in as it should (" + applied.Error + "). Check it before you send the mail.", true);
+            else if (applied.Error == ComposeDocument.SignatureFileMissing)
                 ShowStatus("The signature's file no longer exists.", true);
             else if (applied.Error == "InsertFileAddedNothing")
                 ShowStatus("The signature file inserted no content.", true);
@@ -881,8 +906,7 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// The installed signatures, name-sorted: OutlookAI.Core's catalog, the one the MCP server
-        /// reads. None when the folder cannot be read - the pane asks while it is being built, and
-        /// must not throw then.
+        /// reads. None when the folder cannot be read.
         /// </summary>
         private static IReadOnlyList<SignatureInfo> ListSignatures()
         {
@@ -930,7 +954,8 @@ namespace OutlookAI.TaskPane
         /// as an error: nobody asked for it.
         /// </summary>
         /// <param name="regionAtActionStart">The signature region's text when this action read the draft.</param>
-        private async Task ChooseSignatureAutomaticallyAsync(string regionAtActionStart)
+        /// <param name="said">What the pane said of the text it wrote, which has to stay readable.</param>
+        private async Task ChooseSignatureAutomaticallyAsync(string regionAtActionStart, string said)
         {
             if (_disposed || IsDisposed || _autoSignatureBusy || !ClaudeService.AutoChooseSignature)
                 return;
@@ -983,7 +1008,7 @@ namespace OutlookAI.TaskPane
 
                     // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
                     return chosen != null && await WhenOutlookIsFree.RunAsync(
-                        InvokeOnUI, MailIsFree, () => { }, () => PutAutomaticSignature(chosen, before, candidates), stop);
+                        InvokeOnUI, MailIsFree, () => { }, () => PutAutomaticSignature(chosen, before, candidates, said), stop);
                 }, showsProgress: false);
             }
             catch (OperationCanceledException)
@@ -1005,7 +1030,8 @@ namespace OutlookAI.TaskPane
         /// Puts the automatic choice in. A person may have changed the signature while the AI chose: theirs stays. And a
         /// signature that is the AI's choice already is not put in over itself.
         /// </summary>
-        private void PutAutomaticSignature(SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates)
+        private void PutAutomaticSignature(
+            SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
         {
             object doc = GetWordDocument();
             if (doc == null)
@@ -1018,7 +1044,7 @@ namespace OutlookAI.TaskPane
                 if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                 {
                     RememberSignature(doc, chosen.Name);
-                    ShowStatus("The AI chose the signature \"" + chosen.Name + "\".", false);
+                    ShowStatus(DraftAnswer.WithSignature(said, chosen.Name), false);
                 }
             }
             finally
@@ -1125,14 +1151,20 @@ namespace OutlookAI.TaskPane
         /// <summary>
         /// Runs one edit. <paramref name="actionLabel"/> is the resolved instruction, whatever it
         /// came from - a quick button's stored prompt, or what the user typed wrapped by
-        /// <see cref="ClaudeService.BuildDraftLabel"/> - and the SAME string is what the edit
+        /// <see cref="DraftPrompt.LabelFor"/> - and the SAME string is what the edit
         /// history records, so a prompt edited later cannot rewrite what a past turn asked for.
+        /// With <paramref name="selectionOnly"/> the answer takes the place of the selected text and nothing
+        /// else in the mail changes, its signature neither. An edit gives Claude the pictures and attachments of the draft
+        /// too, unless the person switched that off; a new email starts from nothing.
         /// </summary>
-        private async Task ProcessAction(string actionLabel, string selectedText = null)
+        private async Task ProcessAction(string actionLabel, bool selectionOnly = false)
         {
+            DraftSelection selection = null;
+            DraftSession session = null;
             bool freshDraft = false;
+            bool withFiles = false;
             DraftRound first = null;
-            string signatureText = null;
+            string said = null;
             bool bodyWritten = await RunDocumentActionAsync(
                 "ProcessAction(" + actionLabel + ")",
                 ready: () =>
@@ -1142,67 +1174,138 @@ namespace OutlookAI.TaskPane
                     // blank the draft on the next unrelated action.
                     freshDraft = _freshDraft;
                     _freshDraft = false;
+                    withFiles = !freshDraft && ClaudeService.GiveDraftFiles;
+                    session = _session ?? (_session = ClaudeService.NewSession());
+                    _requestNotice = null;
                     ShowStatus("Processing...", false);
                     return true;
                 },
                 read: doc =>
                 {
-                    DraftVersion draft = ReadDraftVersion(doc, selectedText);
-                    signatureText = draft.Signature;
-                    first = DraftRound.First(draft, startsOver: freshDraft);
+                    if (selectionOnly)
+                    {
+                        selection = DraftSelection.Take(doc, out string refusal);
+                        if (selection == null)
+                        {
+                            ShowStatus(refusal, true);
+                            return false;
+                        }
+                    }
+
+                    // A selection is the person's own choice of what may change; the whole draft is not.
+                    if (selection == null && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoNewText, true);
+                        return false;
+                    }
+
+                    string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft) : null;
+                    if (whyNot != null)
+                    {
+                        // Said now, and not after the minutes an answer takes.
+                        ShowStatus(DraftWriteReport.Nothing.Explain(whyNot), true);
+                        return false;
+                    }
+
+                    // With its pictures and attachments it takes longer, and is read under the running clock and Stop.
+                    if (!withFiles)
+                        first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);
                     return true;
                 },
                 // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in
                 // when nobody touched the draft while it was made; else the AI gets the draft as it stands and what
                 // changed (question 264).
-                run: doc => RunRequestAsync((stop, progress) => DraftRound.RunAsync(
-                    first,
-                    ask: round => AskForDraftAsync(actionLabel, round, stop, progress),
-                    onOutlooksThread: InvokeOnUI,
-                    isFree: MailIsFree,
-                    waits: SayTheAnswerWaits,
-                    read: () => ReadDraftVersion(doc, selectedText),
-                    put: (round, answer) => PutAnswerIntoDraft(doc, new EditTurn
+                run: doc => RunRequestAsync(async (stop, progress) =>
+                {
+                    Func<DraftVersion> read = () =>
                     {
-                        Label = actionLabel,
-                        SelectedText = selectedText,
-                        Result = answer
-                    }),
-                    stop)));
+                        selection?.ReadAgain(doc);
+                        return ReadDraftVersion(doc, selection, withFiles ? session : null);
+                    };
+                    if (first == null)
+                    {
+                        progress(ClaudeProgressText.Reads);
+                        DraftVersion draft = await DraftSession.ReadAsync(
+                            InvokeOnUI, MailIsFree, () => WithTheMail(item => session.ReadFilesAhead(doc, item)), read, stop);
+                        if (draft == null)
+                            return false;
+                        first = DraftRound.First(draft, startsOver: false);
+                    }
 
-            if (bodyWritten)
-                await ChooseSignatureAutomaticallyAsync(signatureText);
+                    return await DraftRound.RunAsync(
+                        first,
+                        ask: round => AskForDraftAsync(session, actionLabel, round, stop, progress),
+                        onOutlooksThread: InvokeOnUI,
+                        isFree: MailIsFree,
+                        waits: SayTheAnswerWaits,
+                        read: read,
+                        put: (round, answer) => PutAnswerIntoDraft(session, doc, actionLabel, round, answer, selection, out said),
+                        stop);
+                }));
+
+            selection?.Dispose();
+            if (bodyWritten && !selectionOnly)
+                await ChooseSignatureAutomaticallyAsync(first.Draft.Signature, said);
         }
 
         /// <summary>
         /// What a request is given from the draft, read fresh for every call. Caching the signature and the thread
         /// across the pane's lifetime sent stale context to the AI when Outlook reused an inspector window for a
-        /// different mail item.
+        /// different mail item. A selection is read again too: what is typed in it meanwhile is a change like another.
         /// </summary>
-        private static DraftVersion ReadDraftVersion(object doc, string selectedText)
+        /// <param name="filesFor">The session whose request gets the pictures and attachments as well; null for none.</param>
+        private DraftVersion ReadDraftVersion(object doc, DraftSelection selection, DraftSession filesFor)
         {
             return new DraftVersion(
                 ComposeDocument.ReadDraftText(doc),
                 ComposeDocument.ReadSignatureText(doc),
-                ComposeDocument.ReadThreadText(doc),
-                selectedText);
+                filesFor == null ? ComposeDocument.ReadThreadText(doc) : filesFor.ReadThread(doc),
+                selection?.Text,
+                filesFor == null ? null : WithTheMail(item => filesFor.ReadFiles(doc, item)),
+                selection == null ? WithTheMail(item => item == null ? null : _title.Read(MailTitle.Read(item, MailWindow))) : null);
+        }
+
+        /// <summary>The window the mail is in: its own, or Outlook's main one for a reply in the reading pane. Zero when Outlook does not say.</summary>
+        private IntPtr MailWindow => NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+
+        /// <summary>What <paramref name="read"/> has of the mail in this window, which is null when Outlook does not give it.</summary>
+        private T WithTheMail<T>(Func<object, T> read)
+        {
+            object item = null;
+            try
+            {
+                item = GetCurrentMailItem();
+                return read(item);
+            }
+            finally
+            {
+                ThisAddIn.ReleaseCom(item);
+            }
         }
 
         /// <summary>One call of an edit's request, with what the pane says while it runs.</summary>
         private async Task<string> AskForDraftAsync(
-            string actionLabel, DraftRound round, CancellationToken stop, Action<string> progress)
+            DraftSession session, string actionLabel, DraftRound round, CancellationToken stop, Action<string> progress)
         {
             _incorporating = round.PreviousAnswer != null;
             _requestDetail = null;
+            _requestFiles = null;
             ShowProgress();
             _requestTimer.Start();
             DebugLog("Sending to Claude", extra:
                 $"draftText ({round.Draft.Text.Length} chars), sigText ({round.Draft.Signature.Length} chars), "
                 + $"threadText ({round.Draft.Thread.Length} chars), {round.Changes.Count} change(s) since the last call");
 
-            string result = await ClaudeService.ProcessEmailAsync(actionLabel, _editHistory, round, stop, progress);
+            ClaudeRun run = await ClaudeService.EditAsync(session, actionLabel, round, stop, progress, files =>
+            {
+                // Said before they go, and it stays in the line while Claude works.
+                _requestFiles = files;
+                InvokeOnUI(ShowProgress);
+            });
+            _requestNotice = run.FileNotice ?? _requestNotice;
+            string result = run.Answer.Text;
 
-            DebugLog("Claude returned", extra: $"result ({result.Length} chars): {Excerpt(result, DebugTextExcerptChars)}");
+            DebugLog("Claude returned", extra: $"result ({result.Length} chars): {TextCut.Start(result, DebugTextExcerptChars, "...")}");
             return result;
         }
 
@@ -1212,7 +1315,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool MailIsFree()
         {
-            IntPtr window = NativeWindows.WindowOf((object)_owningExplorer ?? _owningInspector);
+            IntPtr window = MailWindow;
             return window == IntPtr.Zero || NativeWindows.IsWindowEnabled(window);
         }
 
@@ -1227,20 +1330,25 @@ namespace OutlookAI.TaskPane
         /// the pane's word that it is done. On the UI thread, in one go with the look that the draft is still the one
         /// the answer was made for; false, having said why, when the text did not go in.
         /// </summary>
-        private bool PutAnswerIntoDraft(object doc, EditTurn turn)
+        private bool PutAnswerIntoDraft(
+            DraftSession session, object doc, string actionLabel, DraftRound round, string answer, DraftSelection selection, out string said)
         {
             // From here the status line says how it ended, and the clock has nothing more to add.
             _requestTimer.Stop();
-            if (!WriteDraftToDocument(turn.Result, doc))
+            if (!WriteAnswerToDocument(answer, doc, actionLabel, round, selection, out said))
                 return false;
 
-            _editHistory.Add(turn);
+            session.Edited(actionLabel, round, answer);
 
             // A model warning the CLI printed on an otherwise successful run: the request DID work,
             // so this is not an error - but it is the one thing a successful reply can be hiding, and
             // ClaudeService only hands it over once per session per distinct warning.
             string modelNotice = ClaudeService.TakeModelNotice();
-            ShowStatus(modelNotice == null ? "Done!" : "Done - " + modelNotice, false);
+            if (modelNotice != null)
+                said = said.TrimEnd('!', '.') + " - " + modelNotice;
+            if (_requestNotice != null)
+                said += " " + _requestNotice;
+            ShowStatus(said, false);
             return true;
         }
 
@@ -1342,6 +1450,7 @@ namespace OutlookAI.TaskPane
             _stoppedByPerson = false;
             _incorporating = false;
             _requestDetail = null;
+            _requestFiles = null;
             _requestClock.Restart();
             btnStop.Visible = true;
             btnStop.Enabled = true;
@@ -1378,7 +1487,7 @@ namespace OutlookAI.TaskPane
         {
             // A request that is being ended has nothing more to say: the mail in the pane may be another one by now.
             if (_stop != null && !_stop.IsCancellationRequested && !_disposed && !IsDisposed)
-                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail, _incorporating), false);
+                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail, _incorporating, _requestFiles), false, spoken: false);
         }
 
         /// <summary>
@@ -1402,7 +1511,18 @@ namespace OutlookAI.TaskPane
         {
             bool ran = _isProcessing && _stop != null && !_stop.IsCancellationRequested;
             StopRequest();
+            EndSession();
             return ran;
+        }
+
+        /// <summary>
+        /// Ends the conversation about this draft, and the request it is at. It returns at once; the next request begins a
+        /// new one, which is told and given everything.
+        /// </summary>
+        private void EndSession()
+        {
+            _session?.Dispose();
+            _session = null;
         }
 
         /// <summary>Tells the person what became of it (<see cref="RequestLeftBehind"/>).</summary>
@@ -1468,43 +1588,25 @@ namespace OutlookAI.TaskPane
         // === Word Object Model helpers ===
 
         /// <summary>
-        /// The draft's Word document. In a reply to a plain-text mail Outlook marks no quoted mail, so it is marked
-        /// here (<see cref="UnmarkedQuote"/>): what the pane writes then goes above it, as in any other reply. In an HTML
-        /// draft Outlook marks it itself, and a mark of ours would be stored with the mail.
+        /// The draft's Word document. A plain-text mail holds no mark of its quoted mail, and once saved none of its
+        /// signature, so both are marked here as the mail server marks them (<see cref="UnmarkedDraft.Mark"/>): what the pane
+        /// writes then goes above them, and a signature it puts in takes the place of the one that is there.
         /// </summary>
         private object GetWordDocument()
         {
             object doc = FindWordDocument();
             try
             {
-                if (doc != null && !IsHtmlDraft())
-                    UnmarkedQuote.MarkFromItsHeader(doc);
+                if (doc != null)
+                    WithTheMail<object>(item => { UnmarkedDraft.Mark(doc, item); return null; });
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
-                Debug.WriteLine("GetWordDocument, marking the quoted mail: " + ex.Message);
+                // A signature folder that cannot be read tells no signature; the text can still be written.
+                Debug.WriteLine("GetWordDocument, marking the quoted mail and the signature: " + ex.Message);
             }
 
             return doc;
-        }
-
-        /// <summary>Whether the draft is an HTML one; true too when Outlook will not say.</summary>
-        private bool IsHtmlDraft()
-        {
-            object item = null;
-            try
-            {
-                item = GetCurrentMailItem();
-                return item == null || (int)((dynamic)item).BodyFormat == (int)Outlook.OlBodyFormat.olFormatHTML;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return true;
-            }
-            finally
-            {
-                ThisAddIn.ReleaseCom(item);
-            }
         }
 
         private object FindWordDocument()
@@ -1525,86 +1627,71 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Replaces the draft region with <paramref name="newDraftText"/>, through OutlookAI.Core's
-        /// <see cref="ComposeDocument.WriteDraftText"/>: the region before the signature or the quoted
-        /// thread, or the whole document when there is neither, with the boundary marker recreated
-        /// over the region below it. One paragraph a line, as the pane has always written; the MCP
-        /// server writes soft line breaks instead, and which of the two the pane should write is
-        /// measured on a test machine before it changes (Q165 (c)).
+        /// Puts the AI's answer in the draft through OutlookAI.Core: in place of <paramref name="selection"/>
+        /// (<see cref="DraftSelection.Replace"/>), or without one in place of the whole draft region
+        /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
+        /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
+        /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
+        /// says, and only what differs from the draft is written. A new draft starts over: it takes the
+        /// place of all that was there when its button was pressed. The answer's bold, italics, links and
+        /// lists become Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph
+        /// a line, as the pane has always written; the MCP server writes soft line breaks instead.
+        /// The title the answer names goes in after the text (<see cref="DraftTitleMemory.Put"/>), and an answer that
+        /// is a title alone leaves the text as it is.
         /// </summary>
-        private bool WriteDraftToDocument(string newDraftText, object capturedDoc = null)
+        private bool WriteAnswerToDocument(
+            string answer, object doc, string request, DraftRound round, DraftSelection selection, out string done)
         {
-            object doc = capturedDoc;
-            bool ownDoc = false;
+            done = null;
             try
             {
-                if (doc == null)
+                DraftAnswer read = round.StartsOver
+                    ? DraftAnswer.ReadNew(answer, sent: round.Draft.Text, request)
+                    : DraftAnswer.Read(answer, sent: round.Draft.Selected ?? round.Draft.Text, request);
+                if (read.IsTitleAlone)
                 {
-                    doc = GetWordDocument();
-                    ownDoc = true;
-                }
-                if (doc == null)
-                {
-                    ShowStatus("Could not access email editor.", true);
-                    return false;
+                    if (round.StartsOver)
+                    {
+                        ShowStatus("The AI wrote a title and no text. Your draft is as it was; try again.", true);
+                        return false;
+                    }
+
+                    done = read.Done(DraftWriteReport.TextStays, PutTitle(round.Draft.Title, read.Title));
+                    return true;
                 }
 
                 DebugLog("WriteDraft BEFORE", doc);
-                var written = OneUndoStep.Run(doc, "AI edit", () => ComposeDocument.WriteDraftText(
-                    doc, newDraftText, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true));
+                DraftWriteReport report;
+                var written = selection != null
+                    ? selection.Replace(doc, read.Text, read.Options, out report)
+                    : ComposeDocument.WriteDraftText(
+                        doc, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out report);
                 DebugLog("WriteDraft AFTER", doc);
-                if (written.Inserted)
+                if (written.Item1)
+                {
+                    done = read.Done(report, PutTitle(round.Draft.Title, read.Title));
                     return true;
+                }
 
-                Debug.WriteLine("WriteDraftToDocument: " + written.Error);
-                ShowStatus("Could not update email (" + written.Error + ").", true);
+                Debug.WriteLine("WriteAnswerToDocument: " + written.Item2);
+                ShowStatus(report.Explain(written.Item2), true);
                 return false;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is InvalidOperationException)
             {
-                Debug.WriteLine("WriteDraftToDocument error: " + ex.Message);
+                Debug.WriteLine("WriteAnswerToDocument error: " + ex.Message);
                 ShowStatus("Could not update email: " + ex.Message, true);
                 return false;
             }
-            finally
-            {
-                if (ownDoc) ThisAddIn.ReleaseCom(doc);
-            }
         }
 
-        // === Selection support ===
-
-        private string GetSelectedText()
-        {
-            object doc = null;
-            object app = null;
-            object sel = null;
-            try
-            {
-                doc = GetWordDocument();
-                if (doc == null) return null;
-                app = ((dynamic)doc).Application;
-                sel = ((dynamic)app).Selection;
-                string text = ((dynamic)sel).Text as string;
-                if (!string.IsNullOrEmpty(text) && text.EndsWith("\r"))
-                    text = text.Substring(0, text.Length - 1);
-                return string.IsNullOrWhiteSpace(text) ? null : text;
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (InvalidCastException)
-            {
-                return null;
-            }
-            finally
-            {
-                ThisAddIn.ReleaseCom(sel);
-                ThisAddIn.ReleaseCom(app);
-                ThisAddIn.ReleaseCom(doc);
-            }
-        }
+        /// <summary>
+        /// Gives the mail the title <paramref name="named"/> in an answer to a request that was given
+        /// <paramref name="given"/>, and returns what the pane says of it; null when the title stays, and for a request about
+        /// a selection, which is given none.
+        /// </summary>
+        private string PutTitle(DraftTitle given, string named) =>
+            given == null ? null : WithTheMail(item => item == null ? null : _title.Put(item, given, named, MailWindow));
 
         // === UI helpers ===
 
@@ -1619,10 +1706,10 @@ namespace OutlookAI.TaskPane
             // A quick button's tip is its whole prompt, which takes longer to read than the five seconds a tip stands by
             // itself: the longest Windows takes.
             _toolTip = new ToolTip { AutoPopDelay = short.MaxValue };
-            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction.\nIt replaces the draft. When there is something in it, you are asked to press again.");
+            _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction, with a title when it has none.\nIt replaces the draft. When there is something in it, you are asked to press again.");
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nClaude is told what you asked for before in this mail.");
-            _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nClaude writes the whole draft anew with that change in it, so look the rest over too.");
+            _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
             _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
             // The interval is asked for, never restated: it used to be spelled out here in
             // English, on screen, where changing PollInterval would have left it lying. The
@@ -1673,48 +1760,14 @@ namespace OutlookAI.TaskPane
             if (lblStatus.Visible)
                 lblStatus.ForeColor = _lastStatusError ? ThemeService.StatusError : ThemeService.StatusSuccess;
 
-            foreach (var grp in new[] { grpQuickActions, grpInstruction })
-            {
-                grp.ForeColor = ThemeService.Text;
-            }
-
-            foreach (var txt in new[] { txtPrompt })
-            {
-                txt.BackColor = ThemeService.TextBoxBackground;
-                txt.ForeColor = ThemeService.Text;
-            }
-
-            ApplyThemeToButtons(this);
+            ThemeService.Paint(this);
         }
 
-        private void ApplyThemeToButtons(Control parent)
+        /// <param name="spoken">Whether a screen reader says it: every message, but not the clock of a running request.</param>
+        private void ShowStatus(string message, bool isError, bool spoken = true)
         {
-            foreach (Control ctrl in parent.Controls)
-            {
-                if (ctrl is Button btn)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        btn.FlatStyle = FlatStyle.Flat;
-                        btn.FlatAppearance.BorderColor = ThemeService.Border;
-                        btn.BackColor = ThemeService.ButtonFace;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                    else
-                    {
-                        // Restore the native visual-styled light appearance (Designer default).
-                        btn.FlatStyle = FlatStyle.Standard;
-                        btn.UseVisualStyleBackColor = true;
-                        btn.ForeColor = ThemeService.ButtonText;
-                    }
-                }
-                if (ctrl.HasChildren)
-                    ApplyThemeToButtons(ctrl);
-            }
-        }
-
-        private void ShowStatus(string message, bool isError)
-        {
+            // Off while the text changes, or Windows Forms has the clock said too.
+            lblStatus.LiveSetting = AutomationLiveSetting.Off;
             lblStatus.Text = message;
             lblStatus.ForeColor = isError ? ThemeService.StatusError : ThemeService.StatusSuccess;
             _lastStatusError = isError;
@@ -1723,6 +1776,11 @@ namespace OutlookAI.TaskPane
             // its time here every second, in a line that stays as high as it is.
             if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, UiScale), StatusTextHeight(_placed.Width)))
                 LayoutPane();
+            if (spoken && lblStatus.IsHandleCreated)
+            {
+                lblStatus.LiveSetting = AutomationLiveSetting.Polite;
+                lblStatus.AccessibilityObject.RaiseLiveRegionChanged();
+            }
         }
 
         /// <summary>
@@ -1757,6 +1815,7 @@ namespace OutlookAI.TaskPane
             _disposed = true;
             // The draft's window is gone: nobody waits for the answer, and no Claude Code may be left running.
             StopRequest();
+            EndSession();
             _requestTimer?.Dispose();
             _draftQuestionTimer?.Dispose();
             ThemeService.ThemeChanged -= OnThemeChanged;

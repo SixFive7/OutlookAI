@@ -11,8 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// These decisions are the load-bearing part of the fix for the 2026-08-15 hang, and
 /// they are deliberately pure so they can be pinned here. The alternative - observing
 /// them only through a genuinely wedged Outlook - is not reproducible, not safe on a
-/// machine holding real mail, and impossible in CI. Same idiom as
-/// <c>SweepWalkBoundsTests</c>: a total function over a synthetic clock.
+/// machine holding real mail, and impossible in CI.
 /// </para>
 /// </summary>
 public sealed class ComHostPolicyTests

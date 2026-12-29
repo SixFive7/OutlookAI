@@ -52,6 +52,12 @@ public sealed class PaneTextTests : IDisposable
         ClaudeFailure.WithoutResult(null, null, (LongAnswer + " " + LongAnswer).Substring(0, 500)),
         ClaudeProgressText.WaitsForOutlook,
         ClaudeProgressText.LeftWithItsReply,
+        DraftWriteReport.Nothing.Explain(ComposeDocument.FloatingDrawingRefusal),
+        DraftSelection.AcrossCells + " Claude's answer was not put in, and the draft is as you have it.",
+        DraftAnswer.WithSignature(
+            DraftAnswer.Read(null, null, null).Done(new DraftWriteReport(
+                Array.Empty<string>(), new[] { "[[picture:1]]", "[[table:2 with 2 pictures and 1 chart holding: a]]" }, 4, new[] { 1 }, Array.Empty<string>(), false)),
+            "Work, in the language of the mail"),
         DraftReplacement.SignatureQuestion,
     };
 

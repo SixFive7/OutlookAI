@@ -7,11 +7,16 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// Thrown when a COM-requiring operation cannot proceed because Outlook is
     /// unavailable and may not be started right now (D17: the OutlookAISetup installer
-    /// mutex is held, or autostart was disabled). The message is a clear retry-later
-    /// instruction for the calling agent.
+    /// mutex is held, or autostart was disabled), or could not be. The message says which.
     /// </summary>
-    public sealed class OutlookUnavailableException : Exception
+    public sealed class OutlookUnavailableException : Exception, IOutlookAway
     {
+        /// <summary>
+        /// After how long a call is worth repeating while setup runs. Nobody measured how long setup takes, and an earlier
+        /// call costs nothing: it is refused before Outlook is asked.
+        /// </summary>
+        private const int SetupRetryAfterSeconds = 30;
+
         /// <summary>Creates the exception.</summary>
         public OutlookUnavailableException(string message)
             : base(message)
@@ -23,6 +28,26 @@ namespace OutlookAI.Core.Com
             : base(message, inner)
         {
         }
+
+        /// <summary>What the message begins with when Windows did not connect OutlookAI to Outlook.</summary>
+        private const string NotConnectedMessage = "Windows did not connect OutlookAI to Outlook";
+
+        /// <summary>The exception for a connection that Windows refused, or that broke off before anything was asked of Outlook.</summary>
+        internal static OutlookUnavailableException NotConnected(Exception failure)
+        {
+            return new OutlookUnavailableException(NotConnectedMessage + " (" + OutlookComSession.DescribeComFailure(failure) + ").", failure);
+        }
+
+        /// <summary>Whether it is setup that keeps Outlook closed: only the message crosses the COM host's pipe, and one text says so.</summary>
+        private bool IsForSetup => Message == OutlookComSession.BeingUpdatedMessage;
+
+        /// <inheritdoc />
+        public string? NextStep => IsForSetup
+            ? null
+            : Message.StartsWith(NotConnectedMessage, StringComparison.Ordinal) ? OutlookNextSteps.LetItConnect : OutlookNextSteps.StartIt;
+
+        /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
+        public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
     }
 
     /// <summary>
@@ -58,6 +83,7 @@ namespace OutlookAI.Core.Com
     {
         private readonly object _lock = new object();
         private readonly bool _allowStartingOutlook;
+        private readonly Func<bool, Action<OutlookComSession>, OutlookComSession> _connect;
         private OutlookComSession? _session;
         private bool _disposed;
 
@@ -70,8 +96,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Creates the gateway; connection happens lazily on first use.</summary>
         public ComGateway(bool allowStartingOutlook = true)
+            : this(allowStartingOutlook, (mayStart, onGone) => OutlookComSession.Connect(mayStart, onGone))
+        {
+        }
+
+        /// <summary>Creates the gateway over another way to connect. Test seam.</summary>
+        internal ComGateway(bool allowStartingOutlook, Func<bool, Action<OutlookComSession>, OutlookComSession> connect)
         {
             _allowStartingOutlook = allowStartingOutlook;
+            _connect = connect;
         }
 
         /// <summary>True when an OUTLOOK.EXE process exists for this user.</summary>
@@ -172,7 +205,7 @@ namespace OutlookAI.Core.Com
         /// runs exactly once more.
         /// <para>
         /// The re-run is a possible SECOND EXECUTION, not a first one:
-        /// <see cref="IsDisconnectHResult"/> includes <c>RPC_S_CALL_FAILED</c> (0x800706BE),
+        /// <see cref="AddIn.ComObjects.IsDisconnectHResult"/> includes <c>RPC_S_CALL_FAILED</c> (0x800706BE),
         /// which means precisely that the call may or may not have reached Outlook. That is
         /// harmless for a read and unrecoverable for a send, so the caller has to say which
         /// it has, and the default is <see cref="ComSessionRecovery.None"/>.
@@ -214,7 +247,7 @@ namespace OutlookAI.Core.Com
                 throw new ObjectDisposedException(nameof(ComGateway));
             }
 
-            OutlookComSession session = GetOrConnect();
+            OutlookComSession session = GetOrConnect(mayStartOutlook: recovery != ComSessionRecovery.WhileOutlookRuns);
             try
             {
                 return operation(session);
@@ -222,7 +255,7 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (IsDisconnectException(ex))
             {
                 Invalidate(session);
-                if (recovery != ComSessionRecovery.RebuildOnce)
+                if (recovery == ComSessionRecovery.None)
                 {
                     throw;
                 }
@@ -365,11 +398,17 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    _session = OutlookComSession.Connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
+                    _session = _connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
                 }
                 catch (InvalidOperationException ex)
                 {
                     throw new OutlookUnavailableException(ex.Message, ex);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    // Nothing was asked of Outlook yet, so whatever the caller wanted to change is as it was. This used to come
+                    // out as a failure of the change itself, with "it may have been done".
+                    throw OutlookUnavailableException.NotConnected(ex);
                 }
 
                 return _session;
@@ -427,17 +466,9 @@ namespace OutlookAI.Core.Com
         /// the SF-2 watcher released the refs mid-flight. Public because the server's tool
         /// layer tells a draft that failed this way that Outlook went away, in the draft
         /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>);
-        /// and <see cref="StoreWalker"/> passes over a store that will not open, but never over this.
+        /// and nothing that reads on past a refusal reads on past this (<see cref="AddIn.ComObjects.IsRefusal"/>).
         /// </summary>
-        public static bool IsDisconnectException(Exception ex)
-        {
-            if (ex is InvalidComObjectException || ex is ObjectDisposedException)
-            {
-                return true; // Session refs were force-released (watcher) while a call was staged.
-            }
-
-            return ex is COMException com && IsDisconnectHResult(com.HResult);
-        }
+        public static bool IsDisconnectException(Exception ex) => AddIn.ComObjects.IsDisconnect(ex);
 
         /// <summary>
         /// Anything that makes a HELD session worthless for the liveness ping: the
@@ -453,7 +484,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether a COM failure, as <see cref="AddIn.ComObjects.DescribeFailure"/> describes one, says Outlook went away
-        /// under the call: an HRESULT of the disconnect family (<see cref="IsDisconnectHResult"/>), or the detached
+        /// under the call: an HRESULT of the disconnect family (<see cref="AddIn.ComObjects.IsDisconnectHResult"/>), or the detached
         /// reference the process-exit watcher leaves behind (<see cref="InvalidComObjectException"/>). The draft tools
         /// tell an agent plainly that Outlook went away under it (Q234 (b), decided on the maintainer's behalf 2026-11-30;
         /// <see cref="Services.MailService.DescribeOutlookWentAway"/>): a call that failed this way failed because Outlook's
@@ -473,21 +504,7 @@ namespace OutlookAI.Core.Com
             }
 
             int? hresult = AddIn.ComObjects.HResultOf(failure);
-            return hresult.HasValue && IsDisconnectHResult(hresult.Value);
-        }
-
-        internal static bool IsDisconnectHResult(int hresult)
-        {
-            const int RpcDisconnected = unchecked((int)0x80010108); // RPC_E_DISCONNECTED
-            const int RpcServerUnavailable = unchecked((int)0x800706BA); // HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE)
-            const int RpcCallFailed = unchecked((int)0x800706BE); // RPC_S_CALL_FAILED
-            const int RpcServerDied = unchecked((int)0x80010007); // RPC_E_SERVER_DIED
-            const int RpcServerDiedDne = unchecked((int)0x80010012); // RPC_E_SERVER_DIED_DNE
-            return hresult == RpcDisconnected
-                || hresult == RpcServerUnavailable
-                || hresult == RpcCallFailed
-                || hresult == RpcServerDied
-                || hresult == RpcServerDiedDne;
+            return hresult.HasValue && AddIn.ComObjects.IsDisconnectHResult(hresult.Value);
         }
 
         /// <summary>

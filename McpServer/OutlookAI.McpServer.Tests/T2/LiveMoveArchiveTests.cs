@@ -1,3 +1,4 @@
+using System.Globalization;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -256,7 +257,7 @@ public sealed class LiveMoveArchiveTests
             _output.WriteLine("cross-store target: a folder of '" + otherStore + "'");
             MoveMailOutcome cross = Service.MoveMail(new[] { currentEntryId }, otherFolderId);
             Assert.False(cross.Items[0].Ok);
-            Assert.Contains("same-store only", cross.Items[0].Error, StringComparison.Ordinal);
+            Assert.Contains("only within its own store", cross.Items[0].Error, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
             // --- Deleted Items target refusal (S1 v2: moves must never become deletes): the folder is
@@ -264,7 +265,7 @@ public sealed class LiveMoveArchiveTests
             OperationOutcomeException trash = Assert.Throws<OperationOutcomeException>(
                 () => Service.MoveMail(new[] { currentEntryId }, LiveIds.FolderId(Service, Hub, "Deleted Items")));
             Assert.Equal(MutationOutcome.Unchanged, trash.Outcome);
-            Assert.Contains("deletion semantics", trash.Message, StringComparison.Ordinal);
+            Assert.Contains("cannot delete mail", trash.Message, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
             // --- archive: lands in the hub's DESIGNATED Archive folder. Whether the hub HAS one
@@ -361,6 +362,99 @@ public sealed class LiveMoveArchiveTests
         // Belt-and-braces (D39): whole-store snapshot reconciliation - every hub
         // folder's baseline-era count back at its pre-run value, zero marker strays.
         _output.WriteLine(_fixture.VerifyHubReconciled());
+    }
+
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void AReportThatWasMovedAway_IsNeverTakenForTheOneThatCameWholeHoursEarlier()
+    {
+        // As many hours as this machine's clock is from UTC: until 2026-12-29 that earlier mail was moved, archived and read in the place of
+        // the one that had left the folder.
+        LiveOutlookTestMailer.DeleteTestFolders(Hub);
+        string subject = _fixture.TaggedSubject("d39 hourly report");
+        var mails = new List<string?>();
+        try
+        {
+            ComMailBrief earlier = LiveInboxArrival.WaitFor(
+                _fixture.VerifySession, Hub, subject, LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The report " + Marker, null));
+            mails.Add(earlier.EntryId);
+            double hours = Math.Abs(TimeZoneInfo.Local.GetUtcOffset(earlier.ReceivedTime!.Value).TotalHours);
+            DateTime earlierUtc = earlier.ReceivedTime.Value.AddHours(-Math.Max(1, hours));
+            LiveOutlookTestMailer.SetTimeReceived(Hub, earlier.EntryId, Marker, earlierUtc);
+
+            ComMailBrief later = LiveInboxArrival.WaitFor(
+                _fixture.VerifySession, Hub, subject, LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The report " + Marker, null));
+            mails.Add(later.EntryId);
+            Assert.NotEqual(earlier.EntryId, later.EntryId);
+            earlierUtc = later.ReceivedTime!.Value.AddHours(-Math.Max(1, hours));
+            LiveOutlookTestMailer.SetTimeReceived(Hub, earlier.EntryId, Marker, earlierUtc);
+
+            IReadOnlyList<HitSummary> hits = BothFromTheIndex(subject, earlierUtc, later.ReceivedTime.Value);
+            HitSummary ofLater = hits.Single(h => SameMail.AtOneTime(h.ReceivedUtc, later.ReceivedTime));
+            HitSummary ofEarlier = hits.Single(h => SameMail.AtOneTime(h.ReceivedUtc, earlierUtc));
+
+            // The user files the later one, which the server that searched knows nothing of.
+            CreateFolderOutcome filed = LiveIds.CreateTestFolder(Service, Hub, LiveIds.RootFolderId(Service, Hub), _fixture.TestFolderName);
+            using (OutlookAI.Core.Services.MailService another = LiveMailServices.CreateDefault())
+            {
+                MoveItemView gone = Assert.Single(another.MoveMail(new[] { later.EntryId }, filed.FolderId).Items);
+                Assert.True(gone.Ok, gone.Error);
+                mails.Add(gone.NewEntryId);
+            }
+
+            foreach (Func<object> tool in new Func<object>[]
+                { () => Service.Read(ofLater.Id), () => Service.MoveMail(new[] { ofLater.Id }, filed.FolderId), () => Service.ArchiveMail(new[] { ofLater.Id }) })
+            {
+                string? said = null;
+                try
+                {
+                    said = (tool() switch
+                    {
+                        MoveMailOutcome moved => moved.Items,
+                        ArchiveMailOutcome archived => archived.Items,
+                        _ => null,
+                    })?.Single().Error;
+                }
+                catch (InvalidOperationException refused)
+                {
+                    said = refused.Message;
+                }
+
+                Assert.Contains("moved or deleted", said ?? "it took a mail", StringComparison.Ordinal);
+                _output.WriteLine("refused: " + said);
+            }
+
+            ReadOutcome read = Service.Read(ofEarlier.Id);
+            Assert.Equal(earlier.EntryId, read.EntryId, ignoreCase: true);
+            Assert.Equal("Inbox", read.Folder);
+            _output.WriteLine($"the earlier one, {hours} hours before it, is still in the Inbox and opens by its own hit ({read.LocatedVia})");
+        }
+        finally
+        {
+            _fixture.CleanUpHub(mails);
+        }
+
+        _fixture.AssertHubClean(_output.WriteLine);
+    }
+
+    /// <summary>The hits of the two reports in the Inbox, once the index has both with the time they have now.</summary>
+    private IReadOnlyList<HitSummary> BothFromTheIndex(string subject, DateTime oneUtc, DateTime otherUtc)
+    {
+        LiveWaitBudget budget = LiveWaitBudget.Of(TimeSpan.FromMinutes(5));
+        while (true)
+        {
+            List<HitSummary> hits = Service.SearchWhenReady(new SearchRequest { Query = Marker, StoreId = LiveIds.StoreId(Service, Hub), Top = 50 }).Hits
+                .Where(h => h.Source == "index" && h.Folder == "Inbox" && h.Subject == subject).ToList();
+            if (hits.Count == 2 && new[] { oneUtc, otherUtc }.All(utc => hits.Any(h => SameMail.AtOneTime(h.ReceivedUtc, utc))))
+            {
+                return hits;
+            }
+
+            Assert.True(budget.HasTimeLeft, "the index did not have both reports with their times in 5 minutes: " + hits.Count + " of them, received "
+                + string.Join(" and ", hits.Select(h => h.ReceivedUtc?.ToString("O", CultureInfo.InvariantCulture))));
+            Thread.Sleep(TimeSpan.FromSeconds(5));
+        }
     }
 
     // The log THIS process appends to. The service runs in-process here, so since Q86 its lines

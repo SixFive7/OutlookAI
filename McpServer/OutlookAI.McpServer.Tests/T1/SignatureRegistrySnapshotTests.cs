@@ -59,7 +59,7 @@ public sealed class SignatureRegistrySnapshotTests
     [Fact]
     public void ItCoversEverySettingThatDecidesASignature()
     {
-        IReadOnlyList<(string Key, string Value)> locations = SignatureRegistrySnapshot.FixedLocations("16.0");
+        IReadOnlyList<(string Key, string Value)> locations = SignatureRegistrySnapshot.FixedLocations();
 
         Assert.Contains((@"Software\Microsoft\Office\16.0\Outlook", "DefaultProfile"), locations);
         Assert.Contains((@"Software\Microsoft\Office\16.0\Common\General", "Signatures"), locations);
@@ -68,6 +68,7 @@ public sealed class SignatureRegistrySnapshotTests
         Assert.Contains((@"Software\Policies\Microsoft\Cloud\Office\16.0\Common\MailSettings", "ReplySignature"), locations);
         Assert.Contains((@"Software\Microsoft\Office\16.0\Outlook\Setup", "DisableRoamingSignatures"), locations);
         Assert.Contains((@"Software\Policies\Microsoft\Office\16.0\Outlook\Setup", "DisableRoamingSignaturesTemporaryToggle"), locations);
+        Assert.Contains((@"Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Setup", "DisableRoamingSignatures"), locations);
     }
 
     private static IEnumerable<(string, string, object?)> Values(string? newSignature, string? reply, string? defaultProfile)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -10,7 +11,7 @@ namespace OutlookAI.Core.AddIn
     ///
     /// <para>
     /// Q151 (a), decided by the maintainer: the policy values OutlookAI 3.0.0.319 to 3.1.0.325 wrote
-    /// under <c>HKCU\Software\Policies\Microsoft\Office\&lt;major&gt;\Outlook\Cached Mode</c> - where
+    /// under <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c> - where
     /// the user's token could write them - STAY, labelled "Set by an earlier OutlookAI" in OutlookAI
     /// Settings, until he asks for their removal. This is that removal, built and tested so it is
     /// ready, and run nowhere: no startup, no reconcile, no button calls it. Wiring it to something
@@ -26,14 +27,12 @@ namespace OutlookAI.Core.AddIn
     /// </para>
     ///
     /// <para>
-    /// EVERY ACCOUNT'S OWN PERIOD GOES TO ALL FIRST, or nothing is removed. A policy period holds every
-    /// account at that period whatever the account's own says, and leaves the account's own unchanged
-    /// (measured on the maintainer's workstation: a policy of All over an account set to 12 months).
-    /// Removing the policy hands each account back its own period - and a shorter period makes Outlook
-    /// delete the older mail from the offline file (KB 2733062, "a local-only deletion"), out of
-    /// OutlookAI's search. So when the period is among the values to remove, every account's own
-    /// period is set to All first, through <see cref="IAccountOfflinePeriods"/> - which this build
-    /// cannot do yet, so today such a removal is REFUSED, whole, before anything changes.
+    /// EVERY ACCOUNT, IN EVERY PROFILE, FIRST GETS AS ITS OWN WHAT THE POLICY GAVE IT, or nothing is removed: the offline period
+    /// All, and its "Download shared folders" box on. A policy holds every account at its value whatever the account's own says,
+    /// and leaves the account's own unchanged (measured on the maintainer's workstation: a policy of All over an account set to 12
+    /// months). Removing the policy hands each account back its own - and a shorter period makes Outlook delete the older mail from
+    /// the offline file (KB 2733062, "a local-only deletion"), out of OutlookAI's search. When one account cannot be set
+    /// (<see cref="ExistingAccounts.Set"/>), the removal is REFUSED, whole.
     /// </para>
     ///
     /// <para>
@@ -49,52 +48,52 @@ namespace OutlookAI.Core.AddIn
     public static class EarlierPolicyRemoval
     {
         /// <summary>The values an earlier OutlookAI wrote as Group Policy and that still hold its number, in catalog order.</summary>
-        public static List<string> Plan(ITuningStore store, string officeVersion)
+        public static List<string> Plan(ITuningStore store)
         {
             var names = new List<string>();
             foreach (string name in CachedModeSettings.ValueNames)
             {
-                if (CachedModeSettings.Read(store, officeVersion, name).GroupPolicyIsEarlierOutlookAI)
+                if (CachedModeSettings.Read(store, name).GroupPolicyIsEarlierOutlookAI)
                     names.Add(name);
             }
             return names;
         }
 
         /// <summary>
-        /// Removes what <see cref="Plan"/> names - after every account's own period is All, when the
-        /// period is among them - or refuses before changing anything. Never throws.
+        /// Removes what <see cref="Plan"/> names, after every account has it as its own; <paramref name="everyProfile"/> is the
+        /// accounts of each Outlook profile (<see cref="ExistingAccounts.OfEveryProfile"/>). Never throws.
         /// </summary>
-        public static EarlierPolicyRemovalResult Remove(ITuningStore store, string officeVersion, IAccountOfflinePeriods accounts)
+        public static EarlierPolicyRemovalResult Remove(ITuningStore store, IEnumerable<ExistingAccounts> everyProfile)
         {
             var result = new EarlierPolicyRemovalResult();
             try
             {
-                List<string> plan = Plan(store, officeVersion);
+                List<string> plan = Plan(store);
                 if (plan.Count == 0)
                 {
                     result.Refusal = "No Cached Mode policy value here holds what an earlier OutlookAI wrote, so there is nothing to remove.";
                     return result;
                 }
 
-                if (plan.Contains(CachedModeSettings.SyncWindowSetting) || plan.Contains(CachedModeSettings.SyncWindowSettingDays))
+                OfflinePeriod? period = plan.Contains(CachedModeSettings.SyncWindowSetting) || plan.Contains(CachedModeSettings.SyncWindowSettingDays)
+                    ? OfflinePeriods.All : null;
+                bool? sharedFolders = plan.Contains(CachedModeSettings.DownloadSharedFolders) || plan.Contains(CachedModeSettings.CacheOthersMail)
+                    ? true : (bool?)null;
+                if (period != null || sharedFolders != null)
                 {
-                    if (!accounts.CanSetEveryAccount)
+                    bool isHereAlready = CachedModeSettings.CatalogEntries()
+                        .Where(entry => plan.Contains(entry.ValueName))
+                        .All(entry => CachedModeSettings.Read(store, entry.ValueName).Effective == entry.DefaultDesired);
+                    List<string> notDone = everyProfile.SelectMany(accounts => accounts.Set(period, sharedFolders, isHereAlready).NotDone).ToList();
+                    if (notDone.Count > 0)
                     {
-                        result.Refusal = "Nothing was removed: the offline period is among them, and every account's own period "
-                                         + "must be All before it goes, or Outlook drops older mail from the offline copy. "
-                                         + accounts.WhyNot;
+                        result.Refusal = "No policy value was removed, because Outlook would then drop mail from this PC: not every account could "
+                                         + "be set to keep it. " + string.Join(" ", notDone);
                         return result;
                     }
-                    AccountPeriodChange change = accounts.SetEveryAccount(OfflinePeriods.All);
-                    if (!change.Done)
-                    {
-                        result.Refusal = "Nothing was removed: setting every account's own period to All did not succeed. " + change.Detail;
-                        return result;
-                    }
-                    result.AccountsSetToAll = true;
                 }
 
-                string policyKey = CachedModeSettings.GroupPolicyKeyPath(officeVersion);
+                string policyKey = CachedModeSettings.Keys().GroupPolicy;
                 foreach (string name in plan)
                 {
                     try
@@ -162,9 +161,6 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>Why nothing was removed; empty when the removal ran.</summary>
         public string Refusal { get; internal set; } = string.Empty;
-
-        /// <summary>Every account's own period was set to All before anything was removed.</summary>
-        public bool AccountsSetToAll { get; internal set; }
 
         /// <summary>The values removed, by name.</summary>
         public List<string> Removed { get; } = new List<string>();

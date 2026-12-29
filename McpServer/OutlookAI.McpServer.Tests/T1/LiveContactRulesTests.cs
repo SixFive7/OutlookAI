@@ -100,6 +100,6 @@ public sealed class LiveContactRulesTests
     [InlineData(null, false)]
     public void TheMeasurementRunsOnlyWhenTheRunHoldsTheContactsAlone(string[]? collections, bool runs)
     {
-        Assert.Equal(runs, Q149RunGate.HoldsOnly(collections, LiveCollections.Contacts));
+        Assert.Equal(runs, LiveTierRunPlan.SelectsOnly(collections, LiveCollections.Contacts));
     }
 }

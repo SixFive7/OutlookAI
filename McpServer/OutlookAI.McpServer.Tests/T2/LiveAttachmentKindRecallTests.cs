@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -166,6 +167,41 @@ public sealed class LiveAttachmentKindRecallTests
         Assert.True(keptMessages > 0 && keptAttachments > 0);
     }
 
+    /// <summary>
+    /// A search with <c>unread_only</c> or <c>has_attachments</c> asks both of the entries of attachments too. One that does not say what its mail says
+    /// would be left out of the answer, and nothing would show it. How far the times of the two lie apart is written down: an entry leads to
+    /// its mail by the time as well (<see cref="Core.Com.HitLocator"/>).
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Writes", "Nothing")]
+    [Trait("Requires", "GeneratedPopulation")]
+    public void TheEntryOfAnAttachment_SaysWhetherItsMailIsRead_AndThatItHasAttachments()
+    {
+        static string Says(IndexHit? entry) => entry == null ? "not listed" : $"read {entry.IsRead?.ToString() ?? "nothing"}, attachments {entry.HasAttachments?.ToString() ?? "nothing"}";
+        List<IndexHit> entries = Client.ExecuteRows(
+                "SELECT TOP 30000 System.ItemUrl, System.IsRead, System.Message.HasAttachments, System.Message.DateReceived FROM SystemIndex WHERE SCOPE='"
+                + _fixture.GetScope(Indexed[0]).StorePrefix + "'", 30_000)
+            .Select(IndexRowMapper.Map).ToList();
+        Dictionary<string, IndexHit> mails = entries.Where(e => e.ParentItemUrl == null)
+            .GroupBy(e => e.ItemUrl, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        List<(string Attachment, string Mail)> pairs = entries.Where(e => e.ParentItemUrl != null)
+            .Select(e => (Says(e), Says(mails.GetValueOrDefault(e.ParentItemUrl!)))).ToList();
+        foreach (IGrouping<(string Attachment, string Mail), (string Attachment, string Mail)> alike in pairs.GroupBy(p => p))
+        {
+            _output.WriteLine($"{alike.Count()} attachments: {alike.Key.Attachment}; their mail: {alike.Key.Mail}.");
+        }
+
+        foreach (IGrouping<string, IndexHit> alike in entries.Where(e => e.ParentItemUrl != null)
+            .GroupBy(e => (mails.GetValueOrDefault(e.ParentItemUrl!)?.DateReceivedUtc - e.DateReceivedUtc)?.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) ?? "one of the two has none"))
+        {
+            _output.WriteLine($"{alike.Count()} attachments: their mail came in this many seconds later: {alike.Key}.");
+        }
+
+        Assert.NotEmpty(pairs);
+        Assert.All(pairs, p => Assert.Equal(p.Mail, p.Attachment));
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Writes", "Nothing")]
@@ -231,7 +267,7 @@ public sealed class LiveAttachmentKindRecallTests
         string? probeStore = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = service.Search(new SearchRequest
+            SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
             {
                 StoreId = LiveIds.StoreId(service, store),
                 AttachmentHitsOnly = true,
@@ -518,7 +554,7 @@ public sealed class LiveAttachmentKindRecallTests
     /// </summary>
     private static HitSummary? FindEquivalentHit(MailService service, string store, HitSummary original)
     {
-        SearchOutcome outcome = service.Search(new SearchRequest
+        SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(service, store),
             AttachmentHitsOnly = true,

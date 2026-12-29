@@ -3,8 +3,11 @@ using System.Runtime.InteropServices;
 
 using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
+using ModelContextProtocol.Protocol;
+
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
 
 using Xunit;
 
@@ -155,6 +158,27 @@ public sealed class SessionRetryClassificationTests
         Assert.False(ComGateway.IsOutlookRunning());
     }
 
+    /// <summary>
+    /// Outlook that runs as administrator is not handed to a program that does not, and the change that needed it was answered
+    /// with "it may have been done", and no word of why.
+    /// </summary>
+    [Fact]
+    public async Task AChangeThatGotNoConnection_ChangedNothing_AndSaysWhatStandsBetweenTheTwo()
+    {
+        using ComGateway gateway = new(
+            allowStartingOutlook: true, (_, _) => throw new COMException("Server execution failed", unchecked((int)0x80080005)));
+
+        CallToolResult result = await OutlookTools.GuardAsync(
+            CancellationToken.None, () => gateway.Run(session => session.TryDiscardDraft("draft", "store", out _)));
+
+        Assert.Equal(true, result.IsError);
+        string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
+        Assert.Contains("\"outcome\":\"" + MutationOutcome.Unchanged + "\"", answer, StringComparison.Ordinal);
+        Assert.Contains("0x80080005", answer, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.NotAsAdministrator, answer, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheRoutingProxy_AsksForTheRebuildOnEveryRead_AndOnNoWrite()
     {
@@ -177,7 +201,8 @@ public sealed class SessionRetryClassificationTests
 
             bool retryable = ComSessionOperations.IsRetryable(method.Name);
             Assert.Equal(
-                retryable ? ComSessionRecovery.RebuildOnce : ComSessionRecovery.None,
+                !retryable ? ComSessionRecovery.None
+                    : method.Name == nameof(IOutlookSession.ReadFolderRows) ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce,
                 gateway.RequestedRecovery);
 
             if (retryable)

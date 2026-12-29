@@ -25,7 +25,6 @@ public sealed class StoreFlagsTests
         => Assert.Equal(expected, MailService.IsOnlineOnly(exchangeStoreType, isCachedExchange, inLocalIndex));
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AStoreOnThisPcThatTheIndexDoesNotHold_IsNotOnlineOnly_AndStillNotSearchable()
     {
         ComStoreDetail[] stores =
@@ -34,7 +33,7 @@ public sealed class StoreFlagsTests
             new("carol@example.com", "AA50", 0, true), new("bob@example.com", "AA40", 0, false),
         };
         IOutlookSession session = StandInSession.Create(
-            stores, script: s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>()));
+            stores, s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>()));
         using MailService service = new(new DirectGateway(session), null, new StubIndexClient(Array.Empty<string>(), DateTime.UnixEpoch));
 
         IReadOnlyList<StoreView> listed = service.ListAccounts().Stores;

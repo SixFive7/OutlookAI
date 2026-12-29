@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -31,9 +33,8 @@ namespace OutlookAI.Core.Com
     /// <summary>Data snapshot of an opened item (COM-free once returned).</summary>
     public sealed class ComOpenResult
     {
-        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass, string? storeId = null)
+        public ComOpenResult(string entryId, string? subject, DateTime? receivedTime, int? itemClass)
         {
-            StoreId = storeId;
             EntryId = entryId;
             Subject = subject;
             ReceivedTime = receivedTime;
@@ -46,22 +47,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Item subject (null when the property is absent).</summary>
         public string? Subject { get; }
 
-        /// <summary>ReceivedTime as reported by COM (local wall time, Kind=Unspecified).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>OlObjectClass value (43 = olMail); null when unavailable.</summary>
         public int? ItemClass { get; }
-
-        /// <summary>
-        /// The StoreID of the store the item was found in - the folder's own <c>StoreID</c>, read where the item was
-        /// found - when the open located it in a folder; null otherwise or when it would not read. What a located
-        /// search hit is re-opened with (question 243 (c)): it used to be looked up again by the store's display name
-        /// in the whole store list, a walk one store that would not open was enough to fail.
-        /// </summary>
-        public string? StoreId { get; }
-
-        /// <summary>This result with <see cref="StoreId"/> set.</summary>
-        public ComOpenResult WithStoreId(string? storeId) => new ComOpenResult(EntryId, Subject, ReceivedTime, ItemClass, storeId);
     }
 
     /// <summary>One item captured by a store walk (COM-free once returned).</summary>
@@ -86,7 +76,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Plain-text body. Only request walks with bodies on the designated test store (v3.MD S2/S4).</summary>
         public string? Body { get; }
 
-        /// <summary>ReceivedTime (local wall time) or null (e.g. drafts).</summary>
+        /// <summary>When it came in, in UTC; null for one that never did, such as a draft.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>Store-relative folder path, segments joined with '/'.</summary>
@@ -116,22 +106,6 @@ namespace OutlookAI.Core.Com
         /// real mailbox holds tens of thousands of items.
         /// </summary>
         private const int DiscardRelocateScanCap = 40;
-
-        /// <summary>
-        /// PR_CONVERSATION_TOPIC. The object model exposes ConversationTopic read-only,
-        /// so preserving a thread's grouping across a subject override goes through the
-        /// PropertyAccessor with the MAPI proptag DASL (batch A - A3).
-        /// </summary>
-        private const string ConversationTopicDasl = "http://schemas.microsoft.com/mapi/proptag/0x0070001F";
-
-        /// <summary>
-        /// PR_CONVERSATION_INDEX (PT_BINARY). LIVE-PROVEN on this build (batch A - A3):
-        /// assigning <c>MailItem.Subject</c> on a derived draft makes Outlook REGENERATE
-        /// the conversation index header, which detaches the draft from its thread. The
-        /// correct child index produced by Reply()/ReplyAll()/Forward() is captured before
-        /// the subject write and restored through the PropertyAccessor afterwards.
-        /// </summary>
-        private const string ConversationIndexDasl = "http://schemas.microsoft.com/mapi/proptag/0x00710102";
 
         private readonly PumpedStaRunner _runner;
         private object? _application;
@@ -463,7 +437,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool IsInstallerMutexHeld()
         {
-            return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
+            return InstallerRunning.Now();
         }
 
         /// <summary>
@@ -471,26 +445,11 @@ namespace OutlookAI.Core.Com
         /// two places that refuse: the gate in front of the COM host, and the connect inside it.
         /// </summary>
         public const string BeingUpdatedMessage =
-            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
-            + "setup has finished.";
+            "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. This passes by itself. "
+            + "Try again when setup has finished.";
 
-        private static bool MutexExists(string name)
-        {
-            Mutex? mutex = null;
-            try
-            {
-                return Mutex.TryOpenExisting(name, out mutex);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Exists but inaccessible - treat as held.
-                return true;
-            }
-            finally
-            {
-                mutex?.Dispose();
-            }
-        }
+        /// <summary>The same where OutlookAI was told not to start Outlook, for the same two places.</summary>
+        public const string MayNotStartMessage = "Outlook is not running and starting it was not allowed.";
 
         /// <summary>
         /// Connects to Outlook via the COM object model. Outlook is a single-instance COM
@@ -659,7 +618,7 @@ namespace OutlookAI.Core.Com
 
             if (!allowStartingOutlook)
             {
-                throw new InvalidOperationException("Outlook is not running and starting it was not allowed.");
+                throw new InvalidOperationException(MayNotStartMessage);
             }
         }
 
@@ -881,15 +840,9 @@ namespace OutlookAI.Core.Com
                     itemObject = OpenItem(entryIdHex, storeId);
                     return Snapshot(itemObject);
                 }
-                catch (COMException ex)
+                catch (Exception ex) when (IsRefusal(ex) || ex is InvalidOperationException)
                 {
                     capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException
-                    || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                {
-                    capturedError = ex.GetType().Name;
                     return null;
                 }
                 finally
@@ -903,228 +856,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Narrow folder probe (v3.MD section 4 fallback mapping - on this machine's
-        /// cached Exchange stores it is THE hit-mapping path, see <see cref="HitLocator"/>):
-        /// walks the store's folder tree along <paramref name="folderPath"/>, then probes
-        /// the folder with a DASL subject restriction and (when given) a ReceivedTime
-        /// tolerance - an exact probe, not a scan. An empty subject falls back to a
-        /// bounded time-only enumeration (small folders only). Returns the first matching
-        /// item snapshot carrying the item's REAL EntryID.
-        /// <para>
-        /// EVERY FOLDER AT THE PATH, NOT ONLY THE FIRST (decided 2026-11-18, option (a) of the TODO item
-        /// stream A's finding opened). Two folders of one name can sit side by side - the Exchange guest
-        /// has two top-level <c>Conversation Action Settings</c> - and the index keeps one path for both,
-        /// while <c>Folders[name]</c> answers with the first. So when the folder the name walk reaches does
-        /// not hold the item, or the walk finds no folder of a name, every other folder at that path is
-        /// probed too (<see cref="FolderPathCandidates"/>), reading each child's own name - which also
-        /// reaches a folder whose name holds <c>/</c> (Q99). An ordinary hit pays nothing for it: the
-        /// namesakes are looked for only after the first folder failed.
-        /// </para>
-        /// </summary>
-        public ComOpenResult? TryResolveByPath(
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            string itemSubject,
-            DateTime? indexReceivedUtc,
-            out string? error,
-            int toleranceSeconds = 120)
-        {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(storeDisplayName))
-            {
-                throw new ArgumentException("Store display name must not be blank.", nameof(storeDisplayName));
-            }
-
-            if (folderPath == null)
-            {
-                throw new ArgumentNullException(nameof(folderPath));
-            }
-
-            if (itemSubject == null)
-            {
-                throw new ArgumentNullException(nameof(itemSubject));
-            }
-
-            string? capturedError = null;
-            ComOpenResult? result = _runner.Run<ComOpenResult?>(() =>
-            {
-                object? first = null;
-                string? firstEntryId = null;
-                string? reason;
-                try
-                {
-                    first = WalkToFolder(storeDisplayName, folderPath, out string? walkError);
-                    if (first == null)
-                    {
-                        reason = walkError;
-                    }
-                    else
-                    {
-                        ComOpenResult? found = ProbeFolderForItem(first, itemSubject, indexReceivedUtc, toleranceSeconds, out reason);
-                        if (found != null)
-                        {
-                            return WithStoreOf(found, first);
-                        }
-
-                        firstEntryId = TryReadFolderEntryId(first);
-                    }
-                }
-                catch (COMException ex)
-                {
-                    reason = DescribeComFailure(ex);
-                }
-                finally
-                {
-                    Release(first);
-                }
-
-                if (MayTryNamesakes(folderPath, reason))
-                {
-                    ComOpenResult? viaNamesake = TryResolveInNamesakes(
-                        storeDisplayName, folderPath, firstEntryId, itemSubject, indexReceivedUtc, toleranceSeconds, ref reason);
-                    if (viaNamesake != null)
-                    {
-                        return viaNamesake;
-                    }
-                }
-
-                capturedError = reason;
-                return null;
-            });
-
-            error = capturedError;
-            return result;
-        }
-
-        /// <summary>
-        /// STA-side: <paramref name="found"/> with the StoreID of <paramref name="folder"/>, the folder it was found in
-        /// (question 243 (c)). Read-only; releases nothing.
-        /// </summary>
-        private static ComOpenResult WithStoreOf(ComOpenResult found, object folder)
-        {
-            return found.WithStoreId(TryGetString(() => (string?)((dynamic)folder).StoreID));
-        }
-
-        /// <summary>
-        /// Whether the other folders at a path are worth probing after the first one failed with
-        /// <paramref name="reason"/>: when it held no such item, could not be probed, or no folder of a
-        /// name was found - never for the store root (an empty path has no namesake), and never when the
-        /// store or its root is out of reach or the hit gives nothing to probe with, which no other folder
-        /// can change. Pure.
-        /// </summary>
-        internal static bool MayTryNamesakes(IReadOnlyList<string> folderPath, string? reason)
-        {
-            if (folderPath == null || folderPath.Count == 0 || reason == null)
-            {
-                return false;
-            }
-
-            switch (reason)
-            {
-                case "FolderNotFound":
-                case "NoSubjectTimeMatch":
-                case "NoTimeOnlyMatch":
-                case "FolderTooLargeForTimeOnlyProbe":
-                    return true;
-                default:
-                    return reason.StartsWith("COMException", StringComparison.Ordinal);
-            }
-        }
-
-        /// <summary>
-        /// STA-side: probes every folder at <paramref name="folderPath"/> but the one already probed
-        /// (<paramref name="alreadyProbedEntryId"/>) for the item, and returns the first that holds it.
-        /// Leaves <paramref name="reason"/> as the most informative failure
-        /// (<see cref="HitLocator.MoreInformative"/>): "a folder of that name exists and the item is not in
-        /// it" beats "no folder of that name". A walk that fails as a whole keeps the first folder's answer.
-        /// Every folder it opened is released.
-        /// </summary>
-        private ComOpenResult? TryResolveInNamesakes(
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            string? alreadyProbedEntryId,
-            string itemSubject,
-            DateTime? indexReceivedUtc,
-            int toleranceSeconds,
-            ref string? reason)
-        {
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
-            if (store == null)
-            {
-                return null;
-            }
-
-            object? root = null;
-            IReadOnlyList<object> candidates = Array.Empty<object>();
-            try
-            {
-                try
-                {
-                    root = store.GetRootFolder();
-                }
-                finally
-                {
-                    Release(store);
-                }
-
-                if (root == null)
-                {
-                    return null;
-                }
-
-                candidates = FolderPathCandidates.FindAll<object>(root, folderPath, ReadChildFolders, Release);
-                foreach (object candidate in candidates)
-                {
-                    if (alreadyProbedEntryId != null
-                        && string.Equals(TryReadFolderEntryId(candidate), alreadyProbedEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    ComOpenResult? found;
-                    string? probeError;
-                    try
-                    {
-                        found = ProbeFolderForItem(candidate, itemSubject, indexReceivedUtc, toleranceSeconds, out probeError);
-                    }
-                    catch (COMException ex)
-                    {
-                        found = null;
-                        probeError = DescribeComFailure(ex);
-                    }
-
-                    if (found != null)
-                    {
-                        return WithStoreOf(found, candidate);
-                    }
-
-                    reason = HitLocator.MoreInformative(reason, probeError);
-                }
-
-                return null;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                foreach (object candidate in candidates)
-                {
-                    Release(candidate);
-                }
-
-                Release(root);
-            }
-        }
-
-        /// <summary>
         /// STA-side: a folder's children with their own names - every child the collection hands out, a
-        /// name that would not read as null. The CALLER owns every folder returned. Empty when the children
-        /// will not enumerate.
+        /// name that would not read as null. The CALLER owns every folder returned. <paramref name="allRead"/> is false when a
+        /// child did not open, its name did not read, or the children did not enumerate: then a name that is not among them
+        /// can still be there.
         /// </summary>
-        private static IReadOnlyList<(string? Name, object Folder)> ReadChildFolders(object folder)
+        private static IReadOnlyList<(string? Name, object Folder)> ReadChildFolders(object folder, out bool allRead)
         {
+            allRead = true;
             List<(string? Name, object Folder)> result = new List<(string? Name, object Folder)>();
             object? children = null;
             try
@@ -1141,12 +880,15 @@ namespace OutlookAI.Core.Com
                         if (child != null)
                         {
                             object held = child;
-                            result.Add((TryGetString(() => (string?)((dynamic)held).Name), held));
+                            string? name = TryGetString(() => (string?)((dynamic)held).Name);
+                            allRead &= name != null;
+                            result.Add((name, held));
                             child = null;
                         }
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
+                        allRead = false;
                     }
                     finally
                     {
@@ -1154,8 +896,9 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
+                allRead = false;
             }
             finally
             {
@@ -1166,150 +909,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the probe of ONE folder for the item an index hit names - subject and received time
-        /// in three tiers, or a bounded time-only enumeration for an item with no subject. The folder stays
-        /// the caller's: nothing here releases it. Null with a content-free reason when the item is not
-        /// there; a COM failure of the probe itself propagates for the caller to report.
-        /// </summary>
-        private ComOpenResult? ProbeFolderForItem(
-            object folderObject, string itemSubject, DateTime? indexReceivedUtc, int toleranceSeconds, out string? reason)
-        {
-            reason = null;
-            object? items = null;
-            object? restricted = null;
-            try
-            {
-                dynamic folder = folderObject;
-
-                if (itemSubject.Length == 0)
-                {
-                    // No subject to restrict on: bounded time-only enumeration,
-                    // acceptable only for small folders (e.g. the tiny test-hub store).
-                    if (!indexReceivedUtc.HasValue)
-                    {
-                        reason = "EmptySubjectAndNoReceivedTime";
-                        return null;
-                    }
-
-                    items = folder.Items;
-                    dynamic itemCollection = (dynamic)items!;
-                    int total = itemCollection.Count;
-                    if (total > TimeOnlyProbeMaxFolderItems)
-                    {
-                        reason = "FolderTooLargeForTimeOnlyProbe";
-                        return null;
-                    }
-
-                    ClosestByTime<ComOpenResult> nearestUntitled = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                    for (int i = 1; i <= total; i++)
-                    {
-                        object? candidate = null;
-                        try
-                        {
-                            candidate = itemCollection[i];
-                            ComOpenResult snapshot = Snapshot(candidate);
-                            if ((snapshot.Subject == null || snapshot.Subject.Length == 0)
-                                && nearestUntitled.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(candidate!, snapshot), indexReceivedUtc.Value)))
-                            {
-                                break;
-                            }
-                        }
-                        finally
-                        {
-                            Release(candidate);
-                        }
-                    }
-
-                    if (nearestUntitled.Best != null)
-                    {
-                        return nearestUntitled.Best;
-                    }
-
-                    reason = "NoTimeOnlyMatch";
-                    return null;
-                }
-
-                string subjectClause = "\"urn:schemas:httpmail:subject\" = '" + EscapeDaslValue(itemSubject) + "'";
-
-                // Tier A (Phase-2 narrowing, v3.MD section 0.8 Phase-1 guidance):
-                // Folder.GetTable with subject + received-time window - lightweight
-                // rows, no item RCWs until the final open. DASL date literals are UTC
-                // and year-first (DaslDateLiteral - Outlook parses them in the machine
-                // locale, so a month-first literal silently swaps day and month).
-                if (indexReceivedUtc.HasValue)
-                {
-                    string windowed = "@SQL=(" + subjectClause + ") AND (\"urn:schemas:httpmail:datereceived\" >= '"
-                        + DaslDateLiteral.FormatUtc(indexReceivedUtc.Value.AddSeconds(-toleranceSeconds - 5)) + "' AND \"urn:schemas:httpmail:datereceived\" <= '"
-                        + DaslDateLiteral.FormatUtc(indexReceivedUtc.Value.AddSeconds(toleranceSeconds + 5)) + "')";
-                    ComOpenResult? viaWindow = TryProbeViaGetTable(folder, windowed, indexReceivedUtc, toleranceSeconds);
-                    if (viaWindow != null)
-                    {
-                        return viaWindow;
-                    }
-                }
-
-                // Tier B: GetTable, subject-only.
-                ComOpenResult? viaSubject = TryProbeViaGetTable(folder, "@SQL=" + subjectClause, indexReceivedUtc, toleranceSeconds);
-                if (viaSubject != null)
-                {
-                    return viaSubject;
-                }
-
-                // Tier C: legacy Items.Restrict (Phase-1 behavior) - correctness net
-                // in case GetTable misbehaves on a folder type.
-                items = folder.Items;
-                dynamic legacyItems = (dynamic)items!;
-                restricted = legacyItems.Restrict("@SQL=" + subjectClause);
-                dynamic restrictedItems = restricted!;
-                int count = restrictedItems.Count;
-                ClosestByTime<ComOpenResult> nearest = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                for (int i = 1; i <= count && i <= GetTableProbeMaxRows; i++)
-                {
-                    object? candidate = null;
-                    try
-                    {
-                        candidate = restrictedItems[i];
-                        ComOpenResult snapshot = Snapshot(candidate);
-                        if (!indexReceivedUtc.HasValue)
-                        {
-                            return snapshot;
-                        }
-
-                        if (nearest.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(candidate!, snapshot), indexReceivedUtc.Value)))
-                        {
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        Release(candidate);
-                    }
-                }
-
-                if (nearest.Best != null)
-                {
-                    return nearest.Best;
-                }
-
-                reason = "NoSubjectTimeMatch";
-                return null;
-            }
-            finally
-            {
-                Release(restricted);
-                Release(items);
-            }
-        }
-
-        /// <summary>
         /// STA-side folder resolution: walks a store's folder tree along the given
         /// store-relative path segments. Returns the folder RCW (CALLER must Release) or
         /// null with a content-free error. An empty path returns the store root folder.
         /// </summary>
-        private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error)
+        private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error, string? storeEntryId = null)
         {
             error = null;
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
+            dynamic? store = FindStore(storeDisplayName, storeEntryId);
             if (store == null)
             {
                 error = "StoreNotFound";
@@ -1321,7 +928,7 @@ namespace OutlookAI.Core.Com
             {
                 currentFolder = store.GetRootFolder();
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 error = "RootFolderUnavailable";
                 return null;
@@ -1339,7 +946,7 @@ namespace OutlookAI.Core.Com
                 {
                     next = folders[segment];
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     error = "FolderNotFound";
                     Release(currentFolder);
@@ -1386,7 +993,7 @@ namespace OutlookAI.Core.Com
                             attachment = attachmentCollection[i];
                             names.Add((string)((dynamic)attachment!).FileName);
                         }
-                        catch (COMException)
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             // Some attachment types have no FileName; skip.
                         }
@@ -1398,7 +1005,7 @@ namespace OutlookAI.Core.Com
 
                     return (IReadOnlyList<string>?)names;
                 }
-                catch (COMException ex)
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -1418,7 +1025,7 @@ namespace OutlookAI.Core.Com
         /// Total item count across every store's Outbox (the S7 quit-when-safe count -
         /// graceful tooling and the lifecycle tests refuse to close/quit Outlook while
         /// anything is pending). Stores without an Outbox (delegate caches, data files) are
-        /// skipped; returns -1 when the walk itself failed (callers treat unknown as unsafe).
+        /// skipped; returns -1 when the walk or a count failed (callers treat unknown as unsafe).
         /// The Outbox is looked up with <see cref="SpecialFolders.Resolve"/>, so a store that
         /// has none is never given one by being counted (Q84).
         /// </summary>
@@ -1444,7 +1051,6 @@ namespace OutlookAI.Core.Com
 
                         object store = slot.Store!;
                         object? outbox = null;
-                        object? items = null;
                         try
                         {
                             string? storeId = TryGetString(() => (string?)((dynamic)store).StoreID);
@@ -1455,16 +1061,17 @@ namespace OutlookAI.Core.Com
                                 continue;
                             }
 
-                            items = ((dynamic)outbox!).Items;
-                            total += (int)((dynamic)items!).Count;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            // Store without an Outbox (delegate cache) - fine.
+                            object found = outbox!;
+                            int? count = ComObjects.TryCount(() => ((dynamic)found).Items);
+                            if (count == null)
+                            {
+                                return -1;
+                            }
+
+                            total += count.Value;
                         }
                         finally
                         {
-                            Release(items);
                             Release(outbox);
                         }
                     }
@@ -1495,14 +1102,7 @@ namespace OutlookAI.Core.Com
             EnsureNotDisposed();
             return _runner.Run(() =>
             {
-                try
-                {
-                    return (bool)((dynamic)_namespace!).Offline;
-                }
-                catch (COMException)
-                {
-                    return false;
-                }
+                return ComObjects.TryRead(() => (bool)((dynamic)_namespace!).Offline, out bool offline) && offline;
             });
         }
 
@@ -1533,26 +1133,19 @@ namespace OutlookAI.Core.Com
                     {
                         itemObject = OpenItem(entryIdHex, storeId);
                     }
-                    catch (Exception ex) when (ex is COMException || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         // The token that read's cross-store retry keys on, set at the OPEN
-                        // and nowhere else. The filter is deliberately the same pair the
-                        // outer catches already handle, so this renames a failure that was
-                        // always captured here and never changes which failures escape.
+                        // and nowhere else.
                         capturedError = ComErrorTokens.ItemNotFound;
                         return null;
                     }
 
                     return SnapshotDetail(itemObject!, includeHeaders, includeBody, includeHtml);
                 }
-                catch (COMException ex)
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                {
-                    capturedError = "RuntimeBinderException";
                     return null;
                 }
                 finally
@@ -1628,16 +1221,12 @@ namespace OutlookAI.Core.Com
                     {
                         itemObject = OpenItem(entryIdHex, storeId);
                     }
-                    catch (COMException)
+                    catch (Exception ex) when (IsComCallFailure(ex))
                     {
                         // Set at the OPEN and nowhere else, and it matters more here than on
                         // a read: save_attachment WRITES A FILE, so a cross-store fan-out on
                         // any later failure would be one file per store. Nothing has been
-                        // written yet at this point. COMException only, because that is the
-                        // sole shape this line raises that the method already captures - the
-                        // IOException and UnauthorizedAccessException catches below belong to
-                        // the disk write further down, and widening the filter here would
-                        // change which failures escape.
+                        // written yet at this point.
                         capturedError = ComErrorTokens.ItemNotFound;
                         return null;
                     }
@@ -1673,7 +1262,7 @@ namespace OutlookAI.Core.Com
                     capturedError = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
                     return null;
                 }
-                catch (COMException ex)
+                catch (Exception ex) when (IsComCallFailure(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -1681,11 +1270,6 @@ namespace OutlookAI.Core.Com
                 catch (IOException ex)
                 {
                     capturedError = "IOException: " + ex.GetType().Name;
-                    return null;
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    capturedError = "UnauthorizedAccessException";
                     return null;
                 }
                 finally
@@ -1735,7 +1319,7 @@ namespace OutlookAI.Core.Com
                             {
                                 deliveryStore = acc.DeliveryStore;
                             }
-                            catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                            catch (Exception ex) when (IsRefusal(ex))
                             {
                                 // The account's own mailbox would not open: recorded, because it is what can name a
                                 // store that will not open (question 243 (d), StoreOpenFailures).
@@ -1811,60 +1395,30 @@ namespace OutlookAI.Core.Com
                             // server can open an item in the store. Empty rather than
                             // absent, so the store is still COUNTED and still named.
                             string storeId = TryGetString(() => (string?)store.StoreID) ?? string.Empty;
-                            int? exchangeType = null;
-                            bool? cached = null;
-                            try
-                            {
-                                exchangeType = (int)store.ExchangeStoreType;
-                            }
-                            catch (COMException)
-                            {
-                            }
-
-                            try
-                            {
-                                cached = (bool)store.IsCachedExchange;
-                            }
-                            catch (COMException)
-                            {
-                            }
+                            int? exchangeType = ComObjects.TryGetValue(() => (int)store.ExchangeStoreType);
+                            bool? cached = ComObjects.TryGetValue(() => (bool)store.IsCachedExchange);
 
                             // What ties the store to its slice of the index (Q99; StoreHash). The
-                            // file path for every store: a .pst is the one store family whose hash
-                            // rule is measured, and a cached Exchange store's entry-ID variant hashes
+                            // file path for every store: a cached Exchange store's entry-ID variant hashes
                             // its .ost path in. The inputs Microsoft documents for a cached EXCHANGE
                             // store - its PR_MAPPING_SIGNATURE and the profile section holding the
-                            // account's copy of it - for Exchange stores only: every other store's
+                            // account's copy of it - for every store that may be one: a data file's
                             // hash input is its StoreID, read above. All three are optional: a store
-                            // that will not report them is still listed, and left to the name rule.
-                            string? filePath = null;
-                            string? mappingSignature = null;
-                            string? profileSection = null;
-                            try
+                            // that will not report them is still listed, and tied by what it does report.
+                            string? filePath = TryGetString(() => (string?)store.FilePath);
+                            if (string.IsNullOrEmpty(filePath))
                             {
-                                filePath = TryGetString(() => (string?)store.FilePath);
-                                if (string.IsNullOrEmpty(filePath))
-                                {
-                                    filePath = null;
-                                }
-
-                                if (exchangeType.HasValue && exchangeType.Value != OlNotExchange)
-                                {
-                                    mappingSignature = TryGetPropertyBinaryHex(store, MappingSignatureSchema);
-                                    profileSection = TryGetPropertyBinaryHex(store, ExchangeProfileSectionSchema);
-                                }
-                            }
-                            catch (Exception ex) when (IsComCallFailure(ex))
-                            {
+                                filePath = null;
                             }
 
-                            // The store's OWN name - its root folder's, the name the index files it
-                            // under (Q92/Q99) - which the name-and-hash rule matches on (Q113 (a)).
-                            // Only for a store Outlook reports as not Exchange: the rule applies to
-                            // those alone (an Exchange store keeps its pre-Q113 match until Q113 (b)
-                            // is measured), and an Exchange store's root folder can cost a round trip
-                            // to the server. Optional like the rest: a store whose root folder will
-                            // not answer is still listed, and is then tied to no index store.
+                            bool mayBeExchange = exchangeType != StoreTypes.NotExchange;
+                            string? mappingSignature = mayBeExchange ? TryGetPropertyBinaryHex(store, MappingSignatureSchema) : null;
+                            string? profileSection = mayBeExchange ? TryGetPropertyBinaryHex(store, ExchangeProfileSectionSchema) : null;
+
+                            // The store's OWN name - its root folder's, the name the index files a data
+                            // file under (Q92/Q99) - which the name-and-hash rule matches on (Q113 (a)).
+                            // Optional like the rest: a data file whose root folder will not answer is
+                            // still listed, and is then tied to no index store.
                             //
                             // The same read gives the root folder's entry id, which the store's ID is
                             // built from (Q133) - for EVERY store since 2026-11-18, an Exchange store
@@ -1877,20 +1431,18 @@ namespace OutlookAI.Core.Com
                             // entry's root, as for the cached stores'. A store whose root will not read
                             // keeps T (OutlookIds.StoreIdOf), and so does an online-only one while Outlook
                             // says it is offline, when its root is not asked for (ReadsTopFolder).
-                            string? rootName = null;
+                            string? ownName = null;
                             string? rootFolderEntryId = null;
                             if (ReadsTopFolder(exchangeType, cached, connectionMode))
                             {
-                                TryReadRootFolder((object)store, out rootName, out rootFolderEntryId);
+                                TryReadRootFolder((object)store, out ownName, out rootFolderEntryId);
                             }
-
-                            string? ownName = exchangeType == OlNotExchange ? rootName : null;
 
                             result.Add(new ComStoreDetail(
                                 displayName, storeId, exchangeType, cached, nameUnreadable, filePath, mappingSignature, profileSection,
                                 ownName, rootFolderEntryId, profilePosition: i));
                         }
-                        catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             // The store object itself would not answer anything at all: listed as one that would
                             // not open, never dropped.
@@ -1929,30 +1481,20 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static bool ReadsTopFolder(int? exchangeStoreType, bool? isCachedExchange, int? connectionMode)
         {
-            bool uncachedExchange = exchangeStoreType.HasValue && exchangeStoreType.Value != OlNotExchange && isCachedExchange != true;
+            bool uncachedExchange = exchangeStoreType.HasValue && exchangeStoreType.Value != StoreTypes.NotExchange && isCachedExchange != true;
             bool disconnected = connectionMode.HasValue && connectionMode.Value >= 100 && connectionMode.Value <= 400;
             return !(uncachedExchange && disconnected);
         }
 
         /// <summary>STA-side: <c>NameSpace.ExchangeConnectionMode</c>, or null when it will not read.</summary>
-        private static int? TryReadConnectionMode(object ns)
-        {
-            try
-            {
-                return (int)((dynamic)ns).ExchangeConnectionMode;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
-        }
+        private static int? TryReadConnectionMode(object ns) => ComObjects.TryGetValue(() => (int)((dynamic)ns).ExchangeConnectionMode);
 
         /// <summary>
         /// <c>Store.GetRootFolder()</c>'s name - the store's own name, which the search index files it
         /// under - and its entry id, which the store's ID is built from (Q133); each null when it would
         /// not read. Read-only.
         /// </summary>
-        private static void TryReadRootFolder(object store, out string? name, out string? entryId)
+        internal static void TryReadRootFolder(object store, out string? name, out string? entryId)
         {
             name = null;
             entryId = null;
@@ -1968,7 +1510,7 @@ namespace OutlookAI.Core.Com
                     entryId = TryReadFolderEntryId(rootFolder);
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
             finally
@@ -2040,23 +1582,8 @@ namespace OutlookAI.Core.Com
                         bool unnamed = string.IsNullOrEmpty(readName);
                         string name = unnamed ? StoreNaming.LabelForUnnamedStore(i) : readName!;
                         string storeId = TryGetString(() => (string?)((dynamic)probe).StoreID) ?? string.Empty;
-                        int? type = null;
-                        bool? cached = null;
-                        try
-                        {
-                            type = (int)((dynamic)probe).ExchangeStoreType;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
-
-                        try
-                        {
-                            cached = (bool)((dynamic)probe).IsCachedExchange;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
+                        int? type = ComObjects.TryGetValue(() => (int)((dynamic)probe).ExchangeStoreType);
+                        bool? cached = ComObjects.TryGetValue(() => (bool)((dynamic)probe).IsCachedExchange);
 
                         string? rootEntryId = null;
                         if (ReadsTopFolder(type, cached, connectionMode))
@@ -2068,7 +1595,7 @@ namespace OutlookAI.Core.Com
                             name, storeId, type, cached, nameUnreadable: unnamed, rootFolderEntryId: rootEntryId, profilePosition: i));
                         objects.Add(probe);
                     }
-                    catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         Release(probe);
                         entries.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
@@ -2110,7 +1637,8 @@ namespace OutlookAI.Core.Com
             {
                 dynamic ns = _namespace!;
                 List<ComFolderInfo> result = new List<ComFolderInfo>();
-                FolderWalkBounds bounds = new FolderWalkBounds();
+                List<ComNotRead> notRead = new List<ComNotRead>();
+                bool capReached = false;
                 object stores = ns.Stores;
                 List<(string Name, int Index)> storeOrder = new List<(string, int)>();
                 List<ComStoreRoot> walkedStores = new List<ComStoreRoot>();
@@ -2190,7 +1718,7 @@ namespace OutlookAI.Core.Com
                         {
                             // Gap G3: stores after this one are never walked, so the answer
                             // is short of whole TREES and not merely of trailing folders.
-                            bounds.WalkCapReached = true;
+                            capReached = true;
                             break;
                         }
 
@@ -2202,10 +1730,11 @@ namespace OutlookAI.Core.Com
                             root = ((dynamic)store).GetRootFolder();
                             walkedStores.Add(new ComStoreRoot(
                                 name, walkedStoreId.Length == 0 ? null : walkedStoreId, TryReadFolderEntryId(root!), unnamedIndexes.Contains(index)));
-                            CollectFolders(root!, name, string.Empty, 1, absoluteWalkCap, result, bounds);
+                            capReached |= ListFrom(root!, name, absoluteWalkCap, result, notRead);
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
+                            notRead.Add(new ComNotRead(name, null, StoreOpenFailures.Describe(DescribeComFailure(ex))));
                         }
                         finally
                         {
@@ -2219,34 +1748,39 @@ namespace OutlookAI.Core.Com
                 }
 
                 return new ComFolderTree(
-                    result, bounds.WalkCapReached, bounds.DepthLimitReached, unnamed, walkedStores, unopenedStores);
+                    result, capReached, unnamed, walkedStores, unopenedStores, notRead);
             });
         }
 
         /// <summary>
-        /// What STOPPED a folder walk, carried down the recursion so the bound is reported
-        /// rather than merely obeyed (gap G3).
-        /// <para>
-        /// A mutable carrier rather than a return value because the walk is recursive and
-        /// the cap can fire at any depth: threading a bool back up through every frame is
-        /// how the flag went missing in the first place - the recursion returned void, the
-        /// caller saw a list, and a truncated tree was indistinguishable from a whole one.
-        /// </para>
+        /// STA-side: adds every folder of one store, below its top folder, in the order list_folders promises, and names what does
+        /// not open. Internal so T1 can hand it folders of its own.
         /// </summary>
-        private sealed class FolderWalkBounds
+        /// <returns>Whether the cap ended it.</returns>
+        internal static bool ListFrom(object root, string storeDisplayName, int absoluteWalkCap, List<ComFolderInfo> result, List<ComNotRead> notRead)
         {
-            /// <summary>True when the absolute walk cap ended the traversal early.</summary>
-            internal bool WalkCapReached { get; set; }
-
-            /// <summary>True when a folder below <see cref="FolderWalkDepthGuard"/> was refused.</summary>
-            internal bool DepthLimitReached { get; set; }
+            FolderWalk walk = new FolderWalk(
+                folder =>
+                {
+                    result.Add(new ComFolderInfo(
+                        storeDisplayName, folder.Path, folder.Facts.Name, folder.Facts.Items,
+                        TryGetPropertyLong(folder.Folder, "http://schemas.microsoft.com/mapi/proptag/0x36030003"), folder.Facts.EntryId));
+                    return true;
+                },
+                () => result.Count < absoluteWalkCap,
+                byName: true,
+                mailbox: storeDisplayName);
+            walk.Below(root);
+            notRead.AddRange(walk.NotRead);
+            return walk.LeftOut > 0;
         }
 
         /// <summary>
         /// Default folders a store-wide (or all-stores) sweep covers: the four folders
         /// mail can LAND in without any user action - Inbox (delivery), Sent Items
         /// (dispatch), Deleted Items (server-side delete/sweep rules - the live
-        /// discovery case) and Junk Email (spam filter). Anything else a rule files
+        /// discovery case) and Junk Email (spam filter) - and the Outbox and Drafts, which it
+        /// reads whole (<see cref="IsReadWhole"/>). Anything else a rule files
         /// into is reachable by scoping the search to that folder (soak fix 13).
         /// <para>
         /// Deliberately NOT the whole folder tree: measured on this machine a full walk
@@ -2254,69 +1788,18 @@ namespace OutlookAI.Core.Com
         /// seconds per search. These four cost 135 ms across all 5 stores (86 ms for
         /// the pre-fix Inbox+Sent pair).
         /// </para>
-        /// <para>
-        /// The set is identical for every store, which is what lets a cached all-stores
-        /// sweep serve a store-scoped request (SweepCache): both cover the same folders
-        /// per store.
-        /// </para>
         /// </summary>
         public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
         {
-            "inbox", "sent", "deleted", "junk",
+            "inbox", "sent", "deleted", "junk", WholeSweptFolderKind, DraftsFolderKind,
         };
 
         /// <summary>
         /// Folder cap for a folder-scoped sweep's subtree walk. Bounds the cost of
-        /// scoping a search to a folder with a large subtree (~10 ms per folder).
-        /// <para>
-        /// It counts folders VISITED, not folders successfully swept. Counting only
-        /// successes did not bound the walk at all: a non-mail folder (Calendar,
-        /// Contacts, Tasks, Notes, Journal) is never swept yet its subtree is still
-        /// walked, and a folder whose table will not open is counted as failed rather
-        /// than swept - so a wide subtree of either kind was walked in full at zero cap
-        /// cost, every visit paying its COM round trips.
-        /// </para>
+        /// scoping a search to a folder with a large subtree (~10 ms per folder), and so
+        /// counts every folder that is opened (<see cref="ScopedSweepBound"/>).
         /// </summary>
         public const int MaxScopedSweepFolders = 40;
-
-        /// <summary>
-        /// Items a folder may hold before the SUBJECTLESS locate probe refuses it. That probe
-        /// has no subject to <c>Restrict</c> on, so it can only walk the folder item by item
-        /// and compare each ReceivedTime - a linear COM enumeration whose cost is the folder's
-        /// whole size. The cap is what keeps "we could not identify this hit" cheap instead of
-        /// turning it into a full scan of an Inbox: over it, the probe reports
-        /// <c>FolderTooLargeForTimeOnlyProbe</c> and the caller degrades to not locating the
-        /// item. Sized for the small folders a subjectless item realistically turns up in (the
-        /// test hub store); no measurement behind the exact figure.
-        /// </summary>
-        public const int TimeOnlyProbeMaxFolderItems = 1000;
-
-        /// <summary>
-        /// Table rows the <c>GetTable</c> locate fallback reads before giving up. The DASL
-        /// filter has already narrowed the table to candidates, so a match is expected within
-        /// the first handful of rows; this bounds the pathological case where the filter
-        /// matches most of a large folder, since every row costs a COM round trip and an item
-        /// open. Running out of rows returns "not found", which every caller already handles.
-        /// </summary>
-        public const int GetTableProbeMaxRows = 500;
-
-        /// <summary>
-        /// Wall-clock budget for a folder-scoped sweep's subtree walk, evaluated PER
-        /// FOLDER: a folder that yields no rows never
-        /// reaches an inner loop, so folder-level checking is the only thing that bounds
-        /// a wide low-yield subtree.
-        /// <para>
-        /// 2 s is deliberately far above any healthy sweep and small, because this walk runs
-        /// INLINE on every folder-scoped search. Measured: a folder walk costs
-        /// ~10 ms per folder, so the 40-folder cap implies ~400 ms of intended work, and
-        /// whole sweeps through the service measured 33-614 ms. The budget therefore
-        /// leaves roughly 5x headroom over the worst legitimate walk - it should never
-        /// fire on a real tree - while capping a pathological one at ~2 s instead of "as
-        /// long as it takes". It also stays well inside the 10 s sweep-cache TTL, so a
-        /// budget-stopped sweep is cached rather than re-paid by every follow-up search.
-        /// </para>
-        /// </summary>
-        public const int ScopedSweepTimeBudgetMs = 2_000;
 
         /// <summary>
         /// Longest body a single swept item may carry across the COM-host pipe. Anything past
@@ -2335,7 +1818,7 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// WHAT IT COSTS, stated plainly because it is a real cost. These bodies are shown to
         /// nobody - they exist so the sweep can match query terms
-        /// (<c>FreshMerge.MatchesTerms</c>) - so this is NOT a display truncation like
+        /// (<c>FreshMerge.MatchesWords</c>) - so this is NOT a display truncation like
         /// <c>read</c>'s windowing, which loses nothing because it pages. A term that appears
         /// only past this cap, in mail that arrived since the index frontier, will not be
         /// matched. That is why the cut is reported per item and why the payload states the
@@ -2458,9 +1941,7 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// <para>
         /// <paramref name="truncated"/> is measured against the ORIGINAL length, so it is true
-        /// whenever the caller receives a prefix - whichever bound did it. Which bound it was
-        /// is a sweep-level fact (<see cref="ComSweepResult.BodyBudgetExhausted"/>), because
-        /// the budget is a property of the frame rather than of any one item.
+        /// whenever the caller receives a prefix - whichever bound did it.
         /// </para>
         /// <para>Pure and public so T1 pins both bounds and their interaction without a mailbox.</para>
         /// </summary>
@@ -2491,27 +1972,7 @@ namespace OutlookAI.Core.Com
 
             bytesSpent = spent;
             truncated = kept < body.Length;
-            return kept == body.Length ? body : body.Substring(0, kept);
-        }
-
-        /// <summary>
-        /// Which of the two body bounds cut a body, from the prefix that survived it. True
-        /// means the whole-sweep budget was the binding one; false means the per-item ceiling.
-        /// <para>
-        /// A prefix that reaches <see cref="SweepBodyCharsCap"/> exactly can only have been cut
-        /// by that ceiling, because reaching it means the budget paid for every character up
-        /// to it. Any shorter prefix means the budget ran out first. Only meaningful for a
-        /// body that <see cref="CapSweepBody"/> actually cut.
-        /// </para>
-        /// <para>
-        /// A named rule rather than an inline comparison because it decides which REMEDY the
-        /// caller is given, and the two remedies point in opposite directions: read one mail,
-        /// or sweep fewer of them.
-        /// </para>
-        /// </summary>
-        public static bool BodyCutByBudget(string? keptBody)
-        {
-            return (keptBody?.Length ?? 0) < SweepBodyCharsCap;
+            return TextCut.Start(body, kept);
         }
 
         /// <summary>Bytes one UTF-16 code unit can cost inside a JSON string (see <see cref="EncodedBodyByteCeiling"/>).</summary>
@@ -2524,70 +1985,12 @@ namespace OutlookAI.Core.Com
             return plainAscii ? 1 : 6;
         }
 
-        /// <summary>Whether a folder-scoped sweep's subtree walk may visit a folder, and if not, why.</summary>
-        public enum SweepWalkVerdict
-        {
-            /// <summary>Inside every bound - visit the folder.</summary>
-            Visit = 0,
-
-            /// <summary>The wall-clock budget is spent.</summary>
-            TimeBudget = 1,
-
-            /// <summary>The tree is deeper than the recursion guard allows.</summary>
-            DepthLimit = 2,
-
-            /// <summary>The visited-folder cap is reached.</summary>
-            FolderCap = 3,
-        }
-
         /// <summary>
-        /// The descend/stop decision of the folder-scoped sweep walk, as a PURE function
-        /// so its bounds can be pinned in T1 - the walk itself only exists over live COM
-        /// folders and cannot be exercised there (same reason
-        /// <c>ComposeSurface.SelectWindowsToHide</c> is pure).
-        /// <para>
-        /// <paramref name="foldersVisited"/> counts folders REACHED, mail, non-mail and
-        /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root;
-        /// <paramref name="elapsed"/> is the walk's wall clock.
-        /// </para>
-        /// </summary>
-        public static SweepWalkVerdict DecideSweepWalk(int foldersVisited, int depth, TimeSpan elapsed)
-        {
-            // Most global bound first, so the reason reported is stable when several
-            // apply at the same folder. The budget is spent only once elapsed
-            // has PASSED it, never exactly at it.
-            if (elapsed > TimeSpan.FromMilliseconds(ScopedSweepTimeBudgetMs))
-            {
-                return SweepWalkVerdict.TimeBudget;
-            }
-
-            // Same guard, same comparison as the full-tree walk (CollectFolders): real
-            // trees are a handful of levels, and C# recursion cannot survive a cyclic or
-            // pathological one - a StackOverflowException is uncatchable and would take
-            // the whole server process down.
-            if (depth > FolderWalkDepthGuard)
-            {
-                return SweepWalkVerdict.DepthLimit;
-            }
-
-            if (foldersVisited >= MaxScopedSweepFolders)
-            {
-                return SweepWalkVerdict.FolderCap;
-            }
-
-            return SweepWalkVerdict.Visit;
-        }
-
-        /// <summary>
-        /// Whether the WHOLE sweep's soft budget is spent. Pure and public for the same
-        /// reason <see cref="DecideSweepWalk"/> is: the walk it governs exists only over
-        /// live COM folders and cannot be exercised in T1, so the boundary is pinned here
-        /// instead.
+        /// Whether the WHOLE sweep's soft budget is spent. Pure and public so that T1 pins the boundary.
         /// <para>
         /// A non-positive budget means unbounded - that is what an in-process caller with a
         /// bound of its own asks for, and "no budget" must never become "no folders". The
-        /// comparison matches <see cref="DecideSweepWalk"/> exactly: the budget is spent only once elapsed has
-        /// PASSED it, never exactly at it, so "budget" means one thing in this file.
+        /// budget is spent only once elapsed has PASSED it, never exactly at it.
         /// </para>
         /// </summary>
         public static bool SweepBudgetSpent(int timeBudgetMs, long elapsedMilliseconds)
@@ -2595,10 +1998,11 @@ namespace OutlookAI.Core.Com
             return timeBudgetMs > 0 && elapsedMilliseconds > timeBudgetMs;
         }
 
-        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk.
-        private static readonly (int FolderId, string Kind)[] DefaultSweepFolders =
+        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the two that are read whole.
+        internal static readonly IReadOnlyList<(int FolderId, string Kind)> DefaultSweepFolders = new[]
         {
-            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"),
+            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
+            (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
         };
 
         /// <summary>How a store answered when asked for one of its default folders.</summary>
@@ -2623,8 +2027,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Classifies ONE <c>Store.GetDefaultFolder</c> answer, as a PURE function so all
-        /// three outcomes can be pinned in T1 - making the call needs a real mailbox, the
-        /// same split as <see cref="DecideSweepWalk"/>.
+        /// three outcomes can be pinned in T1 - making the call needs a real mailbox.
         /// <para>
         /// The signal is the documented RETURN VALUE, not the error. Store.GetDefaultFolder
         /// (Office VBA reference, "Return value"): "If the default folder of the requested
@@ -2690,12 +2093,12 @@ namespace OutlookAI.Core.Com
         /// <paramref name="perFolderCap"/> per folder.
         /// <para>
         /// Scope follows the SEARCH scope (soak fix 13): with
-        /// <paramref name="folderPath"/> set (which requires
-        /// <paramref name="onlyStoreDisplayName"/>) the sweep covers exactly that folder
+        /// <paramref name="folderEntryId"/> set the sweep covers exactly that folder
         /// AND its subfolders - the index tier's SCOPE= predicate is recursive, so the
         /// sweep must be too or a folder-scoped search would keep missing fresh mail.
-        /// Without a folder path it covers <see cref="DefaultSweepFolderKinds"/> in every
-        /// store (or in the named store).
+        /// Without a folder it covers <see cref="DefaultSweepFolderKinds"/> in every
+        /// store, or in the one of <paramref name="onlyStore"/>. A store is always meant by its
+        /// entry id: two can carry one name, and the other one's mail is no answer.
         /// </para>
         /// <para>
         /// Never throws for a missing folder/store: an unresolvable scope is reported as
@@ -2705,9 +2108,8 @@ namespace OutlookAI.Core.Com
         /// A default folder the store does NOT HAVE is counted apart from that, in
         /// <see cref="ComSweepResult.FoldersAbsent"/>: it is not a skip and not a coverage
         /// gap, because no mail can be sitting in a folder that does not exist. The two
-        /// were one number until the coverage codes made <c>folders_skipped</c> degrade a
-        /// search, at which point every search on a profile holding one store without a
-        /// Junk Email or Deleted Items folder reported itself degraded. See
+        /// were one number once, and then every search on a profile holding one store without
+        /// a Junk Email or Deleted Items folder called itself incomplete. See
         /// <see cref="ClassifyDefaultFolder"/> for the signal that separates them.
         /// </para>
         /// <para>
@@ -2717,20 +2119,19 @@ namespace OutlookAI.Core.Com
         /// is a property of ONE store's ingestion - measured 2026-08-18, three stores on this
         /// profile spanned 45.4 hours of frontier - so a single profile-wide start swept a
         /// lagging store back only as far as the busiest store's clock and left the rest of
-        /// its gap in neither tier. Matching is case-insensitive on the display name, which
-        /// is how the caller names a store everywhere else.
+        /// its gap in neither tier. The key is the store's entry id.
         /// </para>
         /// </summary>
         public ComSweepResult SweepFoldersNewerThan(
             DateTime sinceUtc,
             int perFolderCap,
             bool includeBodies,
-            string? onlyStoreDisplayName,
-            IReadOnlyList<string>? folderPath = null,
+            SweptStore? onlyStore,
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null)
         {
             EnsureNotDisposed();
             if (perFolderCap < 1)
@@ -2738,14 +2139,9 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentOutOfRangeException(nameof(perFolderCap));
             }
 
-            if (folderPath != null && folderPath.Count > 0 && onlyStoreDisplayName == null)
-            {
-                throw new ArgumentException(
-                    "A folder-scoped sweep needs the store the folder lives in.",
-                    nameof(onlyStoreDisplayName));
-            }
-
             IReadOnlyDictionary<string, DateTime> windows = NormalizeSweepWindows(perStoreSinceUtc);
+            bool Covers(string storeId) =>
+                onlyStore != null ? onlyStore.Is(storeId) : leaveOut == null || !leaveOut.Contains(storeId, StringComparer.OrdinalIgnoreCase);
 
             return _runner.Run(() =>
             {
@@ -2763,74 +2159,31 @@ namespace OutlookAI.Core.Com
                 if (!string.IsNullOrEmpty(folderEntryId))
                 {
                     // The folder by its ID (Q131-Q136): opened by entry id, its store read off the
-                    // folder itself - never looked up by a name two stores may share.
-                    string scopedStore = SweepScopedFolderById(
-                        ns, folderEntryId!, onlyStoreDisplayName, windows, sinceUtc, perFolderCap, includeBodies,
+                    // folder itself.
+                    SweepScopedFolderById(
+                        ns, folderEntryId!, windows, sinceUtc, perFolderCap, includeBodies,
                         includeSubfolders, items, sweptFolders, ref skipped, tally);
                     return BuildSweepResult(
                         tally,
                         items,
                         sweptFolders,
                         foldersSkipped: skipped,
-                        foldersAbsent: 0,
-                        perStore: new[]
-                        {
-                            new ComStoreSweepCounters(
-                                scopedStore, sweptFolders.Count, skipped, tally.Failed, 0, tally.RowsUnreadable),
-                        });
+                        foldersAbsent: 0);
                 }
 
-                if (folderPath != null && folderPath.Count > 0)
-                {
-                    SweepScopedFolder(
-                        ns, onlyStoreDisplayName!, folderPath,
-                        WindowFor(windows, onlyStoreDisplayName!, sinceUtc), perFolderCap, includeBodies,
-                        includeSubfolders, items, sweptFolders, ref skipped, tally);
-
-                    // A folder-scoped sweep covers ONE store, so the whole tally is that
-                    // store's. Reported per store anyway: the caller then has one rule for
-                    // reading counters, instead of one rule per sweep shape.
-                    return BuildSweepResult(
-                        tally,
-                        items,
-                        sweptFolders,
-                        foldersSkipped: skipped,
-                        foldersAbsent: 0,
-                        perStore: new[]
-                        {
-                            new ComStoreSweepCounters(
-                                onlyStoreDisplayName!, sweptFolders.Count, skipped, tally.Failed, 0,
-                                tally.RowsUnreadable),
-                        });
-                }
-
-                // The counters, attributed to the store they happened in. The scalar
-                // totals below stay the whole sweep's; a store-scoped caller reads its own
-                // entry, so another store's unreadable folder can no longer degrade it.
-                List<StoreSweepBucket> buckets = new List<StoreSweepBucket>();
-                int storesUnnamed = 0;
-
-                List<string> storesUnopened = new List<string>();
                 object stores = ns.Stores;
                 try
                 {
                     // Every store fetched ONCE for the whole sweep (question 243 (b)): one walk gives the entries
                     // the twin rule reads and the store objects swept below.
                     using HeldStores held = HoldStoreEntries(stores);
+                    IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = DefaultFoldersOf(held, windows, Covers, timeBudgetMs);
 
                     // A second view of an indexed mailbox - the online entry Exchange automaps beside the
                     // mailbox's own cached store - is the same mail: the search covers the mailbox once, through
                     // the kept entry, and never sweeps it live a second time (decision 207 (b), StoreTwins).
                     for (int k = 0; k < held.Entries.Count; k++)
                     {
-                        // Stop at a STORE boundary as well as at a folder one: on a profile
-                        // whose first store is the 110 000-item archive, every store after
-                        // it is what the budget runs out on.
-                        if (tally.CheckSweepDeadline())
-                        {
-                            break;
-                        }
-
                         if (held.KeptEntryOf[k] >= 0)
                         {
                             continue;
@@ -2841,16 +2194,12 @@ namespace OutlookAI.Core.Com
                         {
                             // Question 243: a store that will not open used to throw out of this loop and fail
                             // every unscoped search. Its mail is not swept, and that is a hole: its default folders
-                            // count as skipped, in a bucket under its label, and the answer says which store and
-                            // why. A SCOPED sweep leaves it alone, as it leaves an unnamed store: it can be neither
+                            // count as skipped. The search refuses for such a store by itself
+                            // (MailboxObstacle.NotOpened). A SCOPED sweep leaves it alone: it can be neither
                             // matched against the requested store nor ruled out.
-                            if (onlyStoreDisplayName == null)
+                            if (onlyStore == null)
                             {
-                                StoreSweepBucket unopened = new StoreSweepBucket(entry.DisplayName);
-                                unopened.Skipped = DefaultSweepFolders.Length;
-                                skipped += DefaultSweepFolders.Length;
-                                buckets.Add(unopened);
-                                storesUnopened.Add(StoreOpenFailures.Line(entry.DisplayName, entry.OpenFailure));
+                                skipped += DefaultSweepFolders.Count;
                             }
 
                             continue;
@@ -2860,37 +2209,34 @@ namespace OutlookAI.Core.Com
 
                         // Gap G2. This used to be one try around both reads, and either
                         // failure abandoned the store: its four default folders were
-                        // added to the SKIPPED total and to no per-store bucket, so an
-                        // unscoped search lost that store's fresh mail with nothing in
-                        // the payload attributing the loss to anything. Both reads are
+                        // added to the SKIPPED total, so an unscoped search lost that
+                        // store's fresh mail. Both reads are
                         // separate now (HoldStoreEntries) and neither is fatal - the name falls back to a
                         // StoreNaming label, and the id falls back to empty, which the
                         // one-argument GetItemFromID overload handles wherever a swept
                         // hit is later re-opened.
-                        bool nameUnreadable = entry.NameUnreadable;
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
-                        if (onlyStoreDisplayName != null
-                            && (nameUnreadable
-                                || !string.Equals(storeName, onlyStoreDisplayName, StringComparison.OrdinalIgnoreCase)))
+                        if (!Covers(storeId))
                         {
-                            // A store that will not say its name can be neither matched
-                            // against the requested one nor ruled out of it, so a SCOPED
-                            // sweep leaves it alone - sweeping it would answer a
-                            // store-scoped search with another store's mail. It is not
-                            // counted as this store's skip either: the requested store's
-                            // own coverage is untouched by it.
+                            // Another store, whatever its name. One that will not say its id can be neither
+                            // matched nor ruled out, and sweeping it would answer a store-scoped search with
+                            // another store's mail. It is not counted as this store's skip either: the
+                            // requested store's own coverage is untouched by it.
                             continue;
                         }
 
-                        if (nameUnreadable)
-                        {
-                            storesUnnamed++;
-                        }
+                        // Until it is read, or proves not to be there.
+                        tally.DraftsNotRead.Add(storeId);
 
-                        StoreSweepBucket bucket = new StoreSweepBucket(storeName);
-                        buckets.Add(bucket);
+                        // Stop at a STORE boundary as well as at a folder one: on a profile
+                        // whose first store is the 110 000-item archive, every store after
+                        // it is what the budget runs out on.
+                        if (tally.CheckSweepDeadline())
+                        {
+                            continue;
+                        }
 
                         // One per store, so its ExchangeStoreType is read once. It
                         // borrows the store; HoldStoreEntries' dispose still releases it.
@@ -2902,18 +2248,34 @@ namespace OutlookAI.Core.Com
                             // next folder boundary and keep what is already collected,
                             // instead of letting the outer deadline turn a slow sweep
                             // into a host kill that throws all of it away. The folders
-                            // not reached are simply not counted as swept, and the
-                            // coverage code says the budget is why.
+                            // not reached are simply not counted as swept.
                             if (tally.CheckSweepDeadline())
                             {
                                 break;
                             }
 
+                            DefaultFolder? own = known.TryGetValue(k, out IReadOnlyDictionary<int, DefaultFolder>? itsOwn)
+                                && itsOwn.TryGetValue(folderId, out DefaultFolder? said) ? said : null;
+                            if (own?.Items == 0)
+                            {
+                                AddEmptyFolder(own, folderKind, storeName, storeId, sweptFolders, tally);
+                                continue;
+                            }
+
                             object? folder = null;
                             try
                             {
-                                DefaultFolderResolution resolution =
-                                    ResolveDefaultFolder(special, folderId, out folder);
+                                folder = own == null ? null : TryGetFolder(ns, own.EntryId, storeId);
+                                DefaultFolderResolution resolution = folder != null
+                                    ? DefaultFolderResolution.Resolved
+                                    : ResolveDefaultFolder(special, folderId, out folder);
+                                if (folderKind == DraftsFolderKind
+                                    && (resolution == DefaultFolderResolution.Absent
+                                        || (resolution == DefaultFolderResolution.Unreadable && entry.ExchangeStoreType is StoreTypes.DelegateMailbox or StoreTypes.PublicFolders)))
+                                {
+                                    tally.DraftsNotRead.Remove(storeId);
+                                }
+
                                 if (resolution == DefaultFolderResolution.Absent)
                                 {
                                     // This store HAS no such folder, so no mail can be
@@ -2921,7 +2283,6 @@ namespace OutlookAI.Core.Com
                                     // report. Counted only so the arithmetic still adds
                                     // up to the folder set this sweep set out to cover.
                                     absent++;
-                                    bucket.Absent++;
                                     continue;
                                 }
 
@@ -2930,67 +2291,45 @@ namespace OutlookAI.Core.Com
                                     // The folder is there and would not open - mail may
                                     // be sitting in it unseen, which IS a coverage gap.
                                     skipped++;
-                                    bucket.Skipped++;
                                     continue;
                                 }
 
-                                string label = DescribeSweptFolder(storeName, folder!, folderKind);
-
-                                // The folder as its hits print it, as read prints a mail's folder:
-                                // one read per folder, never one per item.
-                                string defaultFolderPath = ToStoreRelativeFolderPath(
-                                    TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
+                                string label = own != null ? storeName + "/" + own.Name : DescribeSweptFolder(storeName, folder!, folderKind);
                                 SweepOutcome outcome = SweepFolder(
-                                    ns, folder!, storeName, storeId, folderKind,
-                                    defaultFolderPath.Length == 0 ? null : defaultFolderPath,
-                                    WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, items,
+                                    ns, folder!, storeName, storeId, folderKind, null, own,
+                                    WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
                                     tally,
                                     out int rowsUnreadable,
-                                    out bool sortApplied,
                                     out bool sortRefused);
                                 tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
 
-                                // Counted whatever the outcome, and attributed to this
-                                // store: rows lost inside a folder are this store's
-                                // loss, and a folder that then FAILED can still have
-                                // dropped rows before it did.
+                                // Counted whatever the outcome: a folder that then FAILED
+                                // can still have dropped rows before it did.
                                 tally.RowsUnreadable += rowsUnreadable;
-                                bucket.RowsUnreadable += rowsUnreadable;
                                 if (outcome == SweepOutcome.Failed)
                                 {
                                     // A folder whose table could not be read has NO
                                     // freshness coverage - reporting it as swept was a
                                     // lie (section-12 no-silent-caps discipline).
                                     skipped++;
-                                    bucket.Skipped++;
                                     tally.Failed++;
-                                    bucket.Failed++;
                                     continue;
                                 }
 
                                 sweptFolders.Add(label);
-                                bucket.Swept++;
+                                tally.StoresRead.Add(storeId);
                                 if (outcome == SweepOutcome.ItemCapped)
                                 {
                                     tally.ItemCapped.Add(label);
-                                    if (!sortApplied)
-                                    {
-                                        // Only where BOTH happened: an unsorted folder
-                                        // that stayed under the cap lost nothing, and a
-                                        // sorted folder that hit it lost its oldest end,
-                                        // which is exactly what the advice already says.
-                                        tally.ItemCappedUnsorted.Add(label);
-                                    }
                                 }
                             }
-                            catch (Exception ex) when (IsComCallFailure(ex))
+                            catch (Exception ex) when (IsRefusal(ex))
                             {
                                 // The folder RESOLVED and then failed - it could not be
                                 // named or its table would not open. A folder that is
                                 // there but unreadable has no freshness coverage, so it
                                 // stays a skip (absence is handled above, at resolution).
                                 skipped++;
-                                bucket.Skipped++;
                             }
                             finally
                             {
@@ -3004,24 +2343,76 @@ namespace OutlookAI.Core.Com
                     Release(stores);
                 }
 
-                List<ComStoreSweepCounters> perStore = new List<ComStoreSweepCounters>(buckets.Count);
-                foreach (StoreSweepBucket bucket in buckets)
-                {
-                    perStore.Add(new ComStoreSweepCounters(
-                        bucket.StoreDisplayName, bucket.Swept, bucket.Skipped, bucket.Failed, bucket.Absent,
-                        bucket.RowsUnreadable));
-                }
-
                 return BuildSweepResult(
                     tally,
                     items,
                     sweptFolders,
                     foldersSkipped: skipped,
-                    foldersAbsent: absent,
-                    perStore: perStore,
-                    storesUnnamed: storesUnnamed,
-                    storesUnopened: storesUnopened);
+                    foldersAbsent: absent);
             });
+        }
+
+        /// <summary>
+        /// STA-side: the default folders of each mailbox as the mailboxes themselves have them, by the mailbox's place in the list, in one
+        /// question. Outlook is asked for the rest. Of a mailbox that is in the profile twice it is asked for all: an id does not say
+        /// through which of the two entries it opens. And of one that is read from its server, because a server that does not answer would
+        /// keep this question, and every one after it, waiting. A mailbox has a window in <paramref name="windows"/> when the index holds mail
+        /// of it.
+        /// </summary>
+        private IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> DefaultFoldersOf(
+            HeldStores held, IReadOnlyDictionary<string, DateTime> windows, Func<string, bool> covers, int timeBudgetMs)
+        {
+            Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = new Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>>();
+            string? profile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
+            List<int> asked = Enumerable.Range(0, held.Entries.Count)
+                .Where(k => held.Entries[k].OpenFailure == null && held.Entries[k].StoreId.Length > 0 && held.KeptEntryOf[k] < 0 && !held.KeptEntryOf.Contains(k)
+                    && covers(held.Entries[k].StoreId) && held.Entries[k].IsOnThisPc(windows.ContainsKey(held.Entries[k].StoreId)))
+                .ToList();
+            if (string.IsNullOrEmpty(profile) || asked.Count == 0)
+            {
+                return known;
+            }
+
+            IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> read = DefaultFolders.Read(
+                profile!, asked.Select(k => new ComMailboxToCount(held.Entries[k].StoreId, held.Entries[k].RootFolderEntryId)).ToList(),
+                DefaultSweepFolders.Select(f => f.FolderId).ToList(),
+                timeBudgetMs > 0 ? Math.Min(timeBudgetMs, MapiQuestions.TimeLimitMs) : MapiQuestions.TimeLimitMs);
+            for (int i = 0; i < asked.Count; i++)
+            {
+                known.Add(asked[i], read[i]);
+            }
+
+            return known;
+        }
+
+        /// <summary>A folder without an item counts as one a sweep read to its end.</summary>
+        private static void AddEmptyFolder(
+            DefaultFolder folder, string folderKind, string storeName, string storeId, List<string> sweptFolders, SweepTally tally)
+        {
+            sweptFolders.Add(storeName + "/" + folder.Name);
+            _ = tally.StoresRead.Add(storeId);
+            if (IsReadWhole(folderKind))
+            {
+                tally.ReadWhole.Add(folder.EntryId);
+            }
+
+            if (folderKind == DraftsFolderKind)
+            {
+                _ = tally.DraftsNotRead.Remove(storeId);
+            }
+        }
+
+        /// <summary>The folder with this id, or null when Outlook does not open it by that.</summary>
+        private static object? TryGetFolder(dynamic ns, string entryId, string storeId)
+        {
+            try
+            {
+                return ns.GetFolderFromID(entryId, storeId);
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -3055,10 +2446,7 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComMailBrief> items,
             IReadOnlyList<string> sweptFolders,
             int foldersSkipped,
-            int foldersAbsent,
-            IReadOnlyList<ComStoreSweepCounters> perStore,
-            int storesUnnamed = 0,
-            IReadOnlyList<string>? storesUnopened = null)
+            int foldersAbsent)
         {
             return new ComSweepResult(
                 items,
@@ -3067,27 +2455,20 @@ namespace OutlookAI.Core.Com
                 sweptFolders,
                 tally.Failed,
                 tally.ItemCapped,
-                tally.FolderCapReached,
-                tally.DepthLimitReached,
-                tally.TimeBudgetExceeded,
                 foldersAbsent,
-                perStore,
+                tally.StoresRead.ToList(),
                 tally.RowsUnreadable,
-                storesUnnamed,
-                tally.ItemCappedUnsorted,
-                tally.BodiesTruncated,
-                tally.BodyBudgetExhausted,
-                tally.SweepBudgetExpired,
                 tally.SortRefused,
-                storesUnopened);
+                tally.StoppedEarly,
+                tally.ReadWhole,
+                tally.DraftsNotRead.ToList());
         }
 
         /// <summary>
-        /// The per-store sweep windows, re-keyed case-insensitively. The map arrives over a
-        /// JSON boundary, so it comes back with an ORDINAL comparer whatever the sender used,
-        /// and store display names are compared case-insensitively everywhere else in this
-        /// server - an "Archive.PST" window that silently failed to match store "Archive.pst"
-        /// would hand that store the fallback window with nothing saying so.
+        /// The per-store sweep windows, by the stores' entry ids, re-keyed case-insensitively. The map
+        /// arrives over a JSON boundary, so it comes back with an ORDINAL comparer whatever the sender
+        /// used, and ids are compared case-insensitively everywhere else in this server - a window that
+        /// silently failed to match its store would hand that store the fallback with nothing saying so.
         /// <para>
         /// A duplicate that differs only in case keeps the EARLIER start. Two spellings of one
         /// store cannot both be right and the wider window is the one that cannot hide mail.
@@ -3132,14 +2513,14 @@ namespace OutlookAI.Core.Com
         /// a mailbox.
         /// </summary>
         public static DateTime WindowFor(
-            IReadOnlyDictionary<string, DateTime> windows, string storeDisplayName, DateTime fallbackUtc)
+            IReadOnlyDictionary<string, DateTime> windows, string storeEntryId, DateTime fallbackUtc)
         {
             if (windows == null)
             {
                 throw new ArgumentNullException(nameof(windows));
             }
 
-            return storeDisplayName != null && windows.TryGetValue(storeDisplayName, out DateTime since)
+            return storeEntryId != null && windows.TryGetValue(storeEntryId, out DateTime since)
                 ? since
                 : fallbackUtc;
         }
@@ -3148,35 +2529,10 @@ namespace OutlookAI.Core.Com
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// One store's running counters while the default-folder sweep walks it. The
-        /// bounds counters (folder cap, depth, time budget) are NOT per store: they belong
-        /// to a folder-scoped subtree walk, which by definition covers one store.
-        /// </summary>
-        private sealed class StoreSweepBucket
-        {
-            internal StoreSweepBucket(string storeDisplayName)
-            {
-                StoreDisplayName = storeDisplayName;
-            }
-
-            internal string StoreDisplayName { get; }
-
-            internal int Swept { get; set; }
-
-            internal int Skipped { get; set; }
-
-            internal int Failed { get; set; }
-
-            internal int Absent { get; set; }
-
-            internal int RowsUnreadable { get; set; }
-        }
-
-        /// <summary>
         /// Mutable counters a sweep collects so the caller can report partial coverage
         /// instead of implying complete coverage (section-12 no-silent-caps discipline).
         /// </summary>
-        private sealed class SweepTally
+        internal sealed class SweepTally
         {
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly int _timeBudgetMs;
@@ -3187,43 +2543,31 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Latched once the WHOLE sweep's soft budget is spent, so the walk stopped at a
-            /// store or folder boundary with folders left unvisited.
-            /// <para>
-            /// Distinct from <see cref="TimeBudgetExceeded"/>, which is the folder-scoped
-            /// subtree walk's own 2 s bound, because the two point at different remedies:
-            /// that one says "this subtree is wide, scope it narrower or drop
-            /// include_subfolders", this one says "this profile is big, name a store or a
-            /// folder". Same reason <c>item_cap</c> and <c>item_cap_unsorted</c> are two
-            /// codes over one cap.
-            /// </para>
+            /// The Outbox and Drafts of the store a folder-scoped sweep is in, by which it knows them when it comes to them, with
+            /// their kinds; a store-wide sweep asks the store for each. One the store has not, or did not name, is not here.
             /// </summary>
-            internal bool SweepBudgetExpired { get; private set; }
+            internal Dictionary<string, string> FoldersToReadWhole { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>See <see cref="ComSweepResult.FoldersReadWhole"/>.</summary>
+            internal List<string> ReadWhole { get; } = new List<string>();
+
+            /// <summary>See <see cref="ComSweepResult.DraftsNotRead"/>.</summary>
+            internal HashSet<string> DraftsNotRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>See <see cref="ComSweepResult.StoresRead"/>.</summary>
+            internal HashSet<string> StoresRead { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>
-            /// Latches <see cref="SweepBudgetExpired"/> once the budget is spent, and
-            /// answers whether the walk must stop. Called at every STORE and FOLDER
-            /// boundary - a folder
-            /// whose restriction matches nothing never reaches an inner loop, so
-            /// boundary-level checking is the only thing that bounds a wide low-yield
-            /// profile. The budget is spent only once
-            /// elapsed has PASSED it, never exactly at it.
+            /// Whether the WHOLE sweep's soft budget is spent, so that the walk must stop. Asked at every STORE and FOLDER
+            /// boundary - a folder whose restriction matches nothing never reaches an inner loop, so boundary-level checking is
+            /// the only thing that bounds a wide low-yield profile - and between two mails, each of which takes some tens of
+            /// milliseconds, and half a second when it is to many people. The budget is spent only once elapsed has PASSED it,
+            /// never exactly at it.
             /// </summary>
-            internal bool CheckSweepDeadline()
-            {
-                if (SweepBudgetExpired)
-                {
-                    return true;
-                }
+            internal bool CheckSweepDeadline() => SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds);
 
-                if (!SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds))
-                {
-                    return false;
-                }
-
-                SweepBudgetExpired = true;
-                return true;
-            }
+            /// <summary>The folders whose reading stopped before their last mail, at the cap or because the time was up, by entry id.</summary>
+            internal List<string> StoppedEarly { get; } = new List<string>();
 
             internal int Failed { get; set; }
 
@@ -3231,15 +2575,6 @@ namespace OutlookAI.Core.Com
             internal int RowsUnreadable { get; set; }
 
             internal List<string> ItemCapped { get; } = new List<string>();
-
-            /// <summary>
-            /// The subset of <see cref="ItemCapped"/> whose table Outlook would not sort, so
-            /// the cap cut an arbitrary slice of the window rather than its oldest end
-            /// (gap H2). Kept apart rather than folded in, because the two carry different
-            /// advice: one says what is missing, the other says that what is missing is
-            /// unknown.
-            /// </summary>
-            internal List<string> ItemCappedUnsorted { get; } = new List<string>();
 
             /// <summary>
             /// Folders where the date COLUMN was added and <c>Table.Sort</c> then threw
@@ -3258,14 +2593,6 @@ namespace OutlookAI.Core.Com
             /// </summary>
             internal int SortRefused { get; set; }
 
-            internal bool FolderCapReached { get; set; }
-
-            /// <summary>The subtree walk refused a folder deeper than the recursion guard.</summary>
-            internal bool DepthLimitReached { get; set; }
-
-            /// <summary>The subtree walk stopped on <see cref="ScopedSweepTimeBudgetMs"/>.</summary>
-            internal bool TimeBudgetExceeded { get; set; }
-
             /// <summary>
             /// Encoded body bytes this sweep may still spend
             /// (<see cref="SweepBodyBytesBudget"/>). Mutable state on the tally for the same
@@ -3275,119 +2602,20 @@ namespace OutlookAI.Core.Com
             /// </summary>
             internal long BodyBytesRemaining { get; set; } = SweepBodyBytesBudget;
 
-            /// <summary>Items whose body was cut by either body bound.</summary>
-            internal int BodiesTruncated { get; set; }
-
             /// <summary>
-            /// True once <see cref="BodyBytesRemaining"/> was the bound that cut, rather than
-            /// the per-item ceiling. Latched, like every other bound on this tally: it changes
-            /// what the advice tells the caller to do about it.
-            /// </summary>
-            internal bool BodyBudgetExhausted { get; set; }
-
-            /// <summary>
-            /// Applies both body bounds to one snapshot's body and records what it cost.
-            /// Kept on the tally so the spend and the counters cannot be updated in one place
-            /// and forgotten in another - which is exactly how a cap becomes silent.
+            /// Applies both body bounds to one snapshot's body and records what it cost. Whether it was cut goes with the mail
+            /// (<see cref="ComMailBrief.BodyTruncated"/>), and a search goes by that.
             /// </summary>
             internal string? SpendOnBody(string? body, out bool truncated)
             {
-                long before = BodyBytesRemaining;
-                string? kept = CapSweepBody(body, before, out long spent, out truncated);
-                BodyBytesRemaining = before - spent;
-                if (!truncated)
-                {
-                    return kept;
-                }
-
-                BodiesTruncated++;
-
-                // WHICH bound cut, from the one rule that decides it. Latched, not counted:
-                // once the budget has been the binding bound it stays reported, because the
-                // remedy it points at is about the sweep and not about any single item.
-                if (BodyCutByBudget(kept))
-                {
-                    BodyBudgetExhausted = true;
-                }
-
+                string? kept = CapSweepBody(body, BodyBytesRemaining, out long spent, out truncated);
+                BodyBytesRemaining -= spent;
                 return kept;
             }
         }
 
-        /// <summary>
-        /// Bounds state for ONE folder-scoped subtree walk: the visit counter and the
-        /// wall clock <see cref="DecideSweepWalk"/> is asked about. Every bound that
-        /// fires is LATCHED on the tally, so the search response reports why the
-        /// walk stopped instead of implying full freshness coverage (section-12
-        /// no-silent-caps).
-        /// </summary>
-        private sealed class ScopedSweepWalk
-        {
-            private readonly SweepTally _tally;
-            private readonly Stopwatch _clock;
-
-            internal ScopedSweepWalk(SweepTally tally)
-            {
-                _tally = tally;
-                _clock = Stopwatch.StartNew();
-            }
-
-            /// <summary>Folders REACHED so far - mail, non-mail and unreadable alike.</summary>
-            private int Visited { get; set; }
-
-            /// <summary>
-            /// Asks whether a folder at <paramref name="depth"/> may be visited WITHOUT
-            /// consuming a visit, latching the reason when it may not. Used to abandon
-            /// the remaining siblings of an already-bounded walk: reaching a child costs
-            /// two COM round trips (index + Name), so a refusal that is only made after
-            /// fetching it still pays for a folder it will never sweep.
-            /// </summary>
-            internal bool CanVisit(int depth) =>
-                !_tally.CheckSweepDeadline() && Record(DecideSweepWalk(Visited, depth, _clock.Elapsed));
-
-            /// <summary>
-            /// Admits the folder at <paramref name="depth"/> and counts the visit, or
-            /// latches the reason it was refused.
-            /// </summary>
-            internal bool TryVisit(int depth)
-            {
-                // The WHOLE sweep's budget outranks this walk's own: it is the outer of the
-                // two, and stopping on it is what keeps the answer partial instead of lost.
-                if (_tally.CheckSweepDeadline())
-                {
-                    return false;
-                }
-
-                if (!Record(DecideSweepWalk(Visited, depth, _clock.Elapsed)))
-                {
-                    return false;
-                }
-
-                Visited++;
-                return true;
-            }
-
-            private bool Record(SweepWalkVerdict verdict)
-            {
-                switch (verdict)
-                {
-                    case SweepWalkVerdict.TimeBudget:
-                        _tally.TimeBudgetExceeded = true;
-                        return false;
-                    case SweepWalkVerdict.DepthLimit:
-                        _tally.DepthLimitReached = true;
-                        return false;
-                    case SweepWalkVerdict.FolderCap:
-                        _tally.FolderCapReached = true;
-                        return false;
-                    default:
-                        return true;
-                }
-            }
-        }
-
         /// <summary>Why a single-folder sweep stopped.</summary>
-        private enum SweepOutcome
+        internal enum SweepOutcome
         {
             /// <summary>Every item in the window was collected.</summary>
             Complete = 0,
@@ -3395,89 +2623,23 @@ namespace OutlookAI.Core.Com
             /// <summary>The per-folder item cap cut the (newest-first) list short.</summary>
             ItemCapped = 1,
 
-            /// <summary>The folder's table could not be read - no coverage at all.</summary>
+            /// <summary>The folder's table could not be read, or stopped early without an order - no coverage at all.</summary>
             Failed = 2,
+
+            /// <summary>The time was up between two mails of the (newest-first) list (<see cref="SweepTally.StoppedEarly"/>).</summary>
+            OutOfTime = 3,
         }
 
         /// <summary>
-        /// STA-side folder-scoped sweep: walks to the requested folder and sweeps it,
-        /// plus its subfolders when <paramref name="includeSubfolders"/> is set (bounded
-        /// by <see cref="MaxScopedSweepFolders"/> visits, <see cref="FolderWalkDepthGuard"/>
-        /// levels and <see cref="ScopedSweepTimeBudgetMs"/> of wall clock - see
-        /// <see cref="DecideSweepWalk"/>). Only
-        /// mail folders (DefaultItemType 0) are swept, but non-mail folders still get
-        /// their subtrees visited, which is precisely why the walk is bounded by folders
-        /// VISITED rather than by folders swept.
+        /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when
+        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits and the time the
+        /// sweep has). Only the folders for mail are swept, which are the ones the count compares, and those below any other
+        /// folder are visited all the same: so the bound is on folders visited. The store - its name for showing, its id for its window and for re-opening
+        /// the hits - is read off the folder. A folder that will not open is one skipped folder.
         /// </summary>
-        private void SweepScopedFolder(
-            dynamic ns,
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            DateTime sinceUtc,
-            int perFolderCap,
-            bool includeBodies,
-            bool includeSubfolders,
-            List<ComMailBrief> items,
-            List<string> sweptFolders,
-            ref int skipped,
-            SweepTally tally)
-        {
-            string? storeId = null;
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
-            if (store != null)
-            {
-                try
-                {
-                    storeId = (string)store.StoreID;
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(store);
-                }
-            }
-
-            if (storeId == null)
-            {
-                skipped++;
-                return;
-            }
-
-            object? root = WalkToFolder(storeDisplayName, folderPath, out string? walkError);
-            if (root == null)
-            {
-                // Folder gone/renamed: the index tier still answers, so this degrades to
-                // "one folder could not be swept" rather than failing the search.
-                skipped++;
-                return;
-            }
-
-            try
-            {
-                SweepFolderTree(
-                    ns, root, storeDisplayName, storeId, string.Join("/", folderPath), string.Join("/", folderPath),
-                    sinceUtc, perFolderCap, includeBodies, includeSubfolders,
-                    0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
-                    items, sweptFolders, ref skipped, tally);
-            }
-            finally
-            {
-                Release(root);
-            }
-        }
-
-        /// <summary>
-        /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when asked. The
-        /// store - its name for the counters, its id for re-opening the hits - is read off the folder. A
-        /// folder that will not open is one skipped folder, exactly as a path that did not resolve was.
-        /// Returns the store's display name (the hint when the folder would not open).
-        /// </summary>
-        private string SweepScopedFolderById(
+        private void SweepScopedFolderById(
             dynamic ns,
             string folderEntryId,
-            string? storeNameHint,
             IReadOnlyDictionary<string, DateTime> windows,
             DateTime sinceUtc,
             int perFolderCap,
@@ -3492,7 +2654,7 @@ namespace OutlookAI.Core.Com
             if (folder == null)
             {
                 skipped++;
-                return storeNameHint ?? string.Empty;
+                return;
             }
 
             object? store = null;
@@ -3501,21 +2663,75 @@ namespace OutlookAI.Core.Com
                 object opened = folder;
                 store = ((dynamic)opened).Store;
                 object storeObject = store!;
-                // The caller's name for the store when it gave one - the name its search filters and counts
-                // under, which the index may spell differently (an ANSI PST, a store named in the profile only).
-                string storeName = storeNameHint ?? TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
+                string storeName = TryGetString(() => (string?)((dynamic)storeObject).DisplayName) ?? string.Empty;
                 string storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID) ?? string.Empty;
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
                 (List<string> segments, bool complete, _) = ReadPathSegments(opened, TryReadFolderEntryId(opened) ?? folderEntryId, rootEntryId);
+                ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, (object)ns, storeId);
+                foreach ((int folderId, string folderKind) in DefaultSweepFolders.Where(f => IsReadWhole(f.Kind)))
+                {
+                    if (SpecialFolderGuards.ResolveEntryId(special, folderId, out string? wholeEntryId) == DefaultFolderResolution.Resolved)
+                    {
+                        tally.FoldersToReadWhole[wholeEntryId!] = folderKind;
 
-                // The hits' folder path only from a walk that reached the store's top: a path cut short
-                // would print as a folder it is not.
-                SweepFolderTree(
-                    ns, opened, storeName, storeId, string.Join("/", segments), complete ? string.Join("/", segments) : null,
-                    WindowFor(windows, storeName, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
-                    0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
-                    items, sweptFolders, ref skipped, tally);
-                return storeName;
+                        // The folder is the top of the mailbox, so the walk has to come by Drafts.
+                        if (folderKind == DraftsFolderKind && includeSubfolders && complete && segments.Count == 0 && special.ExchangeStoreType is not (StoreTypes.DelegateMailbox or StoreTypes.PublicFolders))
+                        {
+                            tally.DraftsNotRead.Add(storeId);
+                        }
+                    }
+                }
+
+                int failed = 0;
+                FolderWalk walk = new FolderWalk(
+                    folder =>
+                    {
+                        string path = string.Join("/", segments.Concat(folder.Names));
+
+                        // The hits' folder path only from a walk that reached the store's top: a path cut short
+                        // would print as a folder it is not.
+                        string? hitFolderPath = complete ? path : null;
+
+                        // Of this folder a search says how many mails the index lacks. A mail that was read in part here would make it refuse.
+                        if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
+                        {
+                            return false;
+                        }
+
+                        if (folder.Facts.IsMailFolder)
+                        {
+                            string label = storeName + "/" + path;
+                            SweepOutcome outcome = SweepFolder(
+                                ns, folder.Folder, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath, null,
+                                WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
+                                tally,
+                                out int rowsUnreadable,
+                                out bool sortRefused);
+                            tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
+                            tally.RowsUnreadable += rowsUnreadable;
+                            if (outcome == SweepOutcome.Failed)
+                            {
+                                failed++;
+                            }
+                            else
+                            {
+                                sweptFolders.Add(label);
+                                tally.StoresRead.Add(storeId);
+                                if (outcome == SweepOutcome.ItemCapped)
+                                {
+                                    tally.ItemCapped.Add(label);
+                                }
+                            }
+                        }
+
+                        return includeSubfolders;
+                    },
+                    ScopedSweepBound(tally));
+                walk.From(opened);
+                tally.Failed += failed;
+
+                // A folder the walk does not reach counts as not read, and goes by the index's number.
+                skipped += failed + walk.NotRead.Count + walk.LeftOut;
             }
             finally
             {
@@ -3524,250 +2740,21 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <param name="relativePath">The folder's path for the swept-folder labels, as they always read.</param>
-        /// <param name="hitFolderPath">
-        /// The folder as every tool prints one, for its hits: names from the store's top joined by <c>/</c>,
-        /// empty for the top folder itself, null where a name on the way could not be read.
-        /// </param>
-        private void SweepFolderTree(
-            dynamic ns,
-            object folderObject,
-            string storeName,
-            string storeId,
-            string relativePath,
-            string? hitFolderPath,
-            DateTime sinceUtc,
-            int perFolderCap,
-            bool includeBodies,
-            bool includeSubfolders,
-            int depth,
-            ScopedSweepWalk walk,
-            List<ComMailBrief> items,
-            List<string> sweptFolders,
-            ref int skipped,
-            SweepTally tally)
+        /// <summary>
+        /// What ends the sweep of a folder and those below it: <see cref="MaxScopedSweepFolders"/> folders, the first one among
+        /// them, or its time. Every folder that is asked for counts, also one for something else than mail and one that does not
+        /// open. Internal for T1.
+        /// </summary>
+        internal static Func<bool> ScopedSweepBound(SweepTally tally)
         {
-            // Bounds are checked PER FOLDER, and against folders VISITED. The old check
-            // was `sweptFolders.Count >= MaxScopedSweepFolders`, which counted only
-            // SUCCESSFUL sweeps: a non-mail folder and a folder that failed to open were
-            // both walked - and recursed into - for free, so a wide subtree of them ran
-            // the walk with no bound at all, and no depth guard or clock behind it.
-            if (!walk.TryVisit(depth))
-            {
-                skipped++;
-                return;
-            }
-
-            dynamic folder = folderObject;
-
-            int defaultItemType = -1;
-            try
-            {
-                defaultItemType = (int)folder.DefaultItemType;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-
-            if (defaultItemType == 0)
-            {
-                string label = storeName + "/" + relativePath;
-                SweepOutcome outcome = SweepFolder(
-                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
-                    sinceUtc, perFolderCap, includeBodies, items,
-                    tally,
-                    out int rowsUnreadable,
-                    out bool sortApplied,
-                    out bool sortRefused);
-                tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
-
-                tally.RowsUnreadable += rowsUnreadable;
-                if (outcome == SweepOutcome.Failed)
-                {
-                    skipped++;
-                    tally.Failed++;
-                }
-                else
-                {
-                    sweptFolders.Add(label);
-                    if (outcome == SweepOutcome.ItemCapped)
-                    {
-                        tally.ItemCapped.Add(label);
-                        if (!sortApplied)
-                        {
-                            tally.ItemCappedUnsorted.Add(label); // gap H2, same pairing as above.
-                        }
-                    }
-                }
-            }
-
-            if (!includeSubfolders)
-            {
-                return;
-            }
-
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    // Once a bound has fired, the remaining siblings are refused HERE
-                    // rather than one call deeper: fetching a child and reading its Name
-                    // costs two COM round trips, and a folder with thousands of children
-                    // would otherwise pay them all just to reject each one. They are
-                    // still counted as skipped - an unvisited folder is a coverage hole,
-                    // not a non-event (soak fix 15).
-                    if (!walk.CanVisit(depth + 1))
-                    {
-                        skipped += count - i + 1;
-                        break;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        object childFolder = child!;
-                        string? readName = TryGetString(() => (string?)((dynamic)childFolder).Name);
-                        string childName = readName ?? "?";
-                        string? childHitPath = hitFolderPath == null || readName == null
-                            ? null
-                            : hitFolderPath.Length == 0 ? readName : hitFolderPath + "/" + readName;
-                        SweepFolderTree(
-                            ns, childFolder, storeName, storeId, relativePath + "/" + childName, childHitPath,
-                            sinceUtc, perFolderCap, includeBodies, includeSubfolders,
-                            depth + 1, walk,
-                            items, sweptFolders, ref skipped, tally);
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // A subtree we could not enumerate is a coverage hole, not a non-event:
-                // count it so foldersSkipped stops under-reporting (soak fix 15).
-                skipped++;
-            }
-            finally
-            {
-                Release(subFolders);
-            }
+            int folders = 1;
+            return () => ++folders <= MaxScopedSweepFolders && !tally.CheckSweepDeadline();
         }
 
         private static string DescribeSweptFolder(string storeName, object folderObject, string fallbackKind)
         {
             string? name = TryGetString(() => (string?)((dynamic)folderObject).Name);
             return storeName + "/" + (string.IsNullOrEmpty(name) ? fallbackKind : name!);
-        }
-
-        /// <summary>
-        /// COM conversation walk (thread tool fallback): opens the item, gets its
-        /// Conversation, and snapshots up to <paramref name="maxItems"/> members with
-        /// their real EntryIDs, ordered oldest-first.
-        /// </summary>
-        public IReadOnlyList<ComMailBrief>? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error)
-        {
-            EnsureNotDisposed();
-            if (maxItems < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxItems));
-            }
-
-            string? capturedError = null;
-            IReadOnlyList<ComMailBrief>? result = _runner.Run<IReadOnlyList<ComMailBrief>?>(() =>
-            {
-                dynamic ns = _namespace!;
-                object? itemObject = null;
-                object? conversation = null;
-                object? table = null;
-                try
-                {
-                    itemObject = OpenItem(entryIdHex, storeId);
-                    dynamic item = itemObject!;
-                    try
-                    {
-                        conversation = item.GetConversation();
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // A COM failure, or an item class the binder finds no GetConversation on - since gap B3
-                        // the index tier hands out appointments, tasks and contacts as hits too.
-                        conversation = null;
-                    }
-
-                    if (conversation == null)
-                    {
-                        // No conversation support/membership: the thread is the item itself.
-                        ComMailBrief only = SnapshotBrief(ns, item, null, null, includeBody: false);
-                        return (IReadOnlyList<ComMailBrief>)new List<ComMailBrief> { only };
-                    }
-
-                    table = ((dynamic)conversation!).GetTable();
-                    dynamic t = (dynamic)table!;
-                    int entryIdIndex = FindTableColumn(t, "EntryID");
-                    if (entryIdIndex < 0)
-                    {
-                        capturedError = "ConversationTableWithoutEntryId";
-                        return null;
-                    }
-
-                    List<ComMailBrief> briefs = new List<ComMailBrief>();
-                    while (!(bool)t.EndOfTable && briefs.Count < maxItems)
-                    {
-                        object? row = null;
-                        object? member = null;
-                        try
-                        {
-                            row = t.GetNextRow();
-                            object[] values = (object[])((dynamic)row!).GetValues();
-                            if (entryIdIndex >= values.Length || values[entryIdIndex] is not string memberId || memberId.Length == 0)
-                            {
-                                continue;
-                            }
-
-                            try
-                            {
-                                member = ns.GetItemFromID(memberId);
-                            }
-                            catch (COMException)
-                            {
-                                continue;
-                            }
-
-                            briefs.Add(SnapshotBrief(ns, member!, null, null, includeBody: false));
-                        }
-                        finally
-                        {
-                            Release(member);
-                            Release(row);
-                        }
-                    }
-
-                    briefs.Sort((a, b) => DateTime.Compare(
-                        a.ReceivedTime ?? DateTime.MinValue, b.ReceivedTime ?? DateTime.MinValue));
-                    return (IReadOnlyList<ComMailBrief>)briefs;
-                }
-                catch (COMException ex)
-                {
-                    capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                finally
-                {
-                    Release(table);
-                    Release(conversation);
-                    Release(itemObject);
-                }
-            });
-
-            error = capturedError;
-            return result;
         }
 
         // ------------------------------------------------------------------ show-me (Phase 3, v3.MD L3)
@@ -4064,7 +3051,7 @@ namespace OutlookAI.Core.Com
                         result.Add(new ComInspectorInfo(
                             TryGetString(() => (string?)current.EntryID),
                             TryGetString(() => (string?)current.Subject),
-                            TryReadNumber(() => (int)current.Class)));
+                            ComObjects.TryGetValue(() => (int)current.Class)));
                         return false;
                     });
                 }
@@ -4296,25 +3283,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>STA-side: a fresh <c>Explorers.Count</c>, or -1 when it cannot be read.</summary>
-        private static int CountExplorers(object app)
-        {
-            object? explorers = null;
-            try
-            {
-                explorers = ((dynamic)app).Explorers;
-                return (int)((dynamic)explorers!).Count;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return -1;
-            }
-            finally
-            {
-                Release(explorers);
-            }
-        }
-
         /// <summary>STA-side: the top folder of the store <paramref name="folder"/> is in, or null. Creates nothing.</summary>
         private static object? TryGetStoreRootFolder(object folder)
         {
@@ -4391,7 +3359,7 @@ namespace OutlookAI.Core.Com
                     // when it had to open the window on another folder, it is navigated back here.
                     explorer = ComposeSurface.AddShowMeExplorer(
                         f => ((dynamic)collection).Add(f, 0), // 0 = olFolderDisplayNormal
-                        () => CountExplorers((object)app),
+                        () => ComObjects.TryCount(() => app.Explorers) ?? -1,
                         target,
                         () => TryGetStoreRootFolder(target),
                         out bool rerouted,
@@ -4425,16 +3393,7 @@ namespace OutlookAI.Core.Com
             dynamic e = explorer!;
             OpenedWindows.Raise(() =>
             {
-                try
-                {
-                    if ((int)e.WindowState == 1) // olMinimized
-                    {
-                        e.WindowState = 2; // olNormalWindow
-                    }
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
+                ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer));
 
                 try
                 {
@@ -4641,7 +3600,7 @@ namespace OutlookAI.Core.Com
 
                     // Q157 (a): the signature is decided here, where the sending account and the profile
                     // Outlook runs on are known, and above the compose - a refusal leaves no draft.
-                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, replyOrForward: false);
+                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, mail!, replyOrForward: false);
                     if (signature.Refusal != null)
                     {
                         capturedError = ComErrorTokens.With(ComErrorTokens.SignatureRefused, signature.Refusal);
@@ -4651,7 +3610,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft is in the mailbox: the compose saves it first, then re-opens it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false);
+                        ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
                     List<string> unresolved = new List<string>();
@@ -4662,18 +3621,16 @@ namespace OutlookAI.Core.Com
 
                     // Attachments AFTER the composition closed the inspector (D46/C3):
                     // adding a file re-renders the item, and the Word edits must already
-                    // be committed by then. A per-file COM refusal is reported through the
-                    // saved-item snapshot below (requested count vs what is really there)
-                    // rather than losing the draft.
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    // be committed by then. A file Outlook refuses is named by the read-back
+                    // below, rather than losing the draft.
+                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
-                    // The draft is now a real item in the mailbox, and everything below can
-                    // still fail. Its id is captured HERE so the caller can register it for
-                    // cleanup even on the failure path - without this the caller never learns
-                    // it, discard_draft's registry gate can never match it, and a failed
-                    // new_draft leaves an orphan the product itself cannot remove.
-                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID);
+                    // The caller registers this id for cleanup, on the failure path too: without
+                    // it discard_draft's registry gate can never match it, and a failed new_draft
+                    // leaves an orphan the product itself cannot remove. It has been there since
+                    // the compose's first save, and is read again here.
+                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID) ?? capturedSavedEntryId;
 
                     // No hidden Inspector is left to close: the compose touched only the re-opened item's,
                     // and ReviseHeldDocument closed it. Display() below opens a fresh visible one when asked.
@@ -4686,6 +3643,22 @@ namespace OutlookAI.Core.Com
                     if (moved)
                     {
                         capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
+                    }
+
+                    // Read back before anybody sees it: a draft that is not what was asked is an error, never shown as done.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? deliveryStoreId, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Subject = subject,
+                        Recipients = before.CountsWith(
+                            toRecipients.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        RefusedFiles = failedToAttach,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
                     }
 
                     if (display)
@@ -4870,9 +3843,10 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    // Q157 (a) and Q160: decided with the account delivering to the source's store - none
-                    // for a delegate or shared mailbox - and above the compose, so a refusal leaves no draft.
-                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, replyOrForward: true);
+                    // Q157 (a) and Q160: decided with the account delivering to the source's store - for a
+                    // delegate or shared mailbox the one Outlook answers with - and above the compose, so a
+                    // refusal leaves no draft.
+                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, mail!, replyOrForward: true);
                     if (signature.Refusal != null)
                     {
                         capturedError = ComErrorTokens.With(ComErrorTokens.SignatureRefused, signature.Refusal);
@@ -4882,7 +3856,7 @@ namespace OutlookAI.Core.Com
                     // From here on a draft may be in the mailbox: the compose saves it.
                     draftMayExist = true;
                     (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
-                        ComposeReopened(ref mail, null, body, signature, justDerived: true);
+                        ComposeReopened(ref mail, null, body, signature, justDerived: true, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     List<string> unresolved = new List<string>();
                     if (kind == ComDerivedDraftKind.Forward)
@@ -4895,38 +3869,25 @@ namespace OutlookAI.Core.Com
                     AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
                     ApplyDraftOptions(draft, options);
 
-                    // A3: a subject override replaces Outlook's RE:/FW: subject. Outlook
-                    // recomputes PR_CONVERSATION_TOPIC from the new subject, which is the
-                    // grouping key whenever a conversation cannot be resolved from the
-                    // ConversationIndex GUID - so the SOURCE topic is written back after
-                    // the subject write and before Save(). ConversationIndex itself is
-                    // never touched: Reply()/Forward() already produced the correct child.
+                    // A3: a subject override replaces Outlook's RE:/FW: subject, and the draft
+                    // stays in the source's thread (MailTitle): the child index Reply()/Forward()
+                    // produced and the SOURCE topic are written back before Save().
                     bool? topicPreserved = null;
-                    if (!string.IsNullOrWhiteSpace(options?.SubjectOverride))
+                    string? subjectOverride = string.IsNullOrWhiteSpace(options?.SubjectOverride) ? null : options!.SubjectOverride;
+                    if (subjectOverride != null)
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
-                            ?? TryGetPropertyString(sourceItem, ConversationTopicDasl);
+                            ?? TryGetPropertyString(sourceItem, MailTitle.ConversationTopicProperty);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
-
-                        draft.Subject = options!.SubjectOverride;
-
-                        // Order matters: index first (it carries the GUID the desktop
-                        // groups by), topic second (the fallback grouping key).
-                        byte[]? indexBytes = Hex.TryDecode(childIndex, out byte[] childIndexBytes) ? childIndexBytes : null;
-                        bool indexRestored = indexBytes != null
-                            && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes);
-                        bool topicRestored = !string.IsNullOrEmpty(sourceTopic)
-                            && TrySetPropertyString(draft, ConversationTopicDasl, sourceTopic!);
-                        topicPreserved = indexRestored && topicRestored;
+                        topicPreserved = MailTitle.Set((object)draft, subjectOverride, sourceTopic, childIndex, answers: true);
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
-                    // Captured here for the same reason as the new-draft path: the draft is
-                    // real from this line on, and every step below it can still fail.
-                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID);
+                    // Read again, as on the new-draft path.
+                    capturedSavedEntryId = TryGetString(() => (string?)draft.EntryID) ?? capturedSavedEntryId;
 
                     // No hidden Inspector is left to close here either (ComposeReopened).
 
@@ -4962,6 +3923,25 @@ namespace OutlookAI.Core.Com
                             // A Move mints a new EntryID; the cleanup handle has to follow it.
                             capturedSavedEntryId = TryGetString(() => (string?)((dynamic)mail!).EntryID) ?? capturedSavedEntryId;
                         }
+                    }
+
+                    // Read back before anybody sees it, as in TryCreateNewDraft; the quoted mail is looked for too.
+                    capturedError = ReadBack(ref mail, capturedSavedEntryId, TryGetItemStoreId(mail!) ?? sourceStoreIdActual, new DraftExpectation
+                    {
+                        Text = CharactersOf(body),
+                        Signature = wordPlaced && (signatureInjected || overrideApplied),
+                        Quote = before.Everything,
+                        Subject = subjectOverride ?? before.Subject,
+                        Recipients = before.CountsWith(
+                            kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
+                            options?.CcRecipients?.Count ?? 0,
+                            options?.BccRecipients?.Count ?? 0),
+                        Attachments = options?.AttachmentPaths?.Count ?? 0,
+                        RefusedFiles = failedToAttach,
+                    });
+                    if (capturedError != null)
+                    {
+                        return null;
                     }
 
                     if (display)
@@ -5046,7 +4026,7 @@ namespace OutlookAI.Core.Com
                     {
                         itemObject = OpenItem(entryIdHex, storeId);
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         // Set at the OPEN and nowhere else - the token archive_mail's
                         // cross-store lookup keys on when it is handed a bare EntryID.
@@ -5056,7 +4036,7 @@ namespace OutlookAI.Core.Com
 
                     return SnapshotDraft(itemObject!);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -5094,7 +4074,7 @@ namespace OutlookAI.Core.Com
                     itemObject = OpenItem(entryIdHex, storeId);
                     return TryGetString(() => (string?)((dynamic)itemObject!).HTMLBody);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -5153,7 +4133,7 @@ namespace OutlookAI.Core.Com
                     dynamic f = folder!;
                     return new ComDefaultFolderInfo((string)f.EntryID, (string)f.Name);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -5391,7 +4371,8 @@ namespace OutlookAI.Core.Com
             string entryIdHex,
             string? storeId,
             string targetFolderEntryId,
-            out string? error)
+            out string? error,
+            bool anyClass = false)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(entryIdHex))
@@ -5413,9 +4394,10 @@ namespace OutlookAI.Core.Com
                 object? itemStore = null;
                 object? targetFolder = null;
                 object? targetStore = null;
+                bool started = false;
                 try
                 {
-                    capturedError = OpenMailItem(entryIdHex, storeId, out item);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out item, anyClass);
                     if (capturedError != null)
                     {
                         return null;
@@ -5458,11 +4440,11 @@ namespace OutlookAI.Core.Com
                     }
 
                     return ExecuteMove(
-                        mail, openedTarget, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId);
+                        mail, openedTarget, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId, ref started);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    capturedError = FailureOfChange(started, ex);
                     return null;
                 }
                 finally
@@ -5508,7 +4490,7 @@ namespace OutlookAI.Core.Com
                     capturedError = describeError;
                     return described;
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -5555,18 +4537,19 @@ namespace OutlookAI.Core.Com
             ComFolderDetail? result = _runner.Run<ComFolderDetail?>(() =>
             {
                 object session = _namespace!;
-                object? parent = OpenFolderByEntryId(_namespace!, parentFolderEntryId, null);
-                if (parent == null)
-                {
-                    capturedError = "ParentFolderNotFound";
-                    return null;
-                }
-
+                object? parent = null;
                 object? store = null;
                 object? children = null;
                 object? created = null;
                 try
                 {
+                    parent = OpenFolderByEntryId(_namespace!, parentFolderEntryId, null);
+                    if (parent == null)
+                    {
+                        capturedError = "ParentFolderNotFound";
+                        return null;
+                    }
+
                     object parentFolder = parent;
 
                     // An id no folder has opens on a cached Exchange store as an empty stand-in (DescribeFolderObject):
@@ -5578,15 +4561,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     string parentEntryId = TryReadFolderEntryId(parentFolder) ?? parentFolderEntryId;
-                    int? itemType = null;
-                    try
-                    {
-                        itemType = (int)((dynamic)parentFolder).DefaultItemType;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-
+                    int? itemType = ComObjects.TryGetValue(() => (int)((dynamic)parentFolder).DefaultItemType);
                     int? childType = ChildFolderType(parentFolder, itemType);
                     store = ((dynamic)parentFolder).Store;
                     string? refusal = TargetRefusal(store!, session, parentFolder, parentEntryId, childType.HasValue);
@@ -5604,6 +4579,8 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // From here on the folder is there, and whatever fails says so.
+                    capturedError = "CreatedUnreadable:" + madeAnyway;
                     created = made;
                     if (created == null)
                     {
@@ -5612,22 +4589,23 @@ namespace OutlookAI.Core.Com
                         created = OpenFolderByEntryId(_namespace!, madeAnyway!, null);
                         if (created == null)
                         {
-                            capturedError = "CreatedUnreadable:" + madeAnyway;
                             return null;
                         }
                     }
 
-                    ComFolderDetail? described = DescribeFolderObject(session, created!, out string? describeError);
-                    if (described == null)
+                    capturedError = "CreatedUnreadable:" + (TryReadFolderEntryId(created!) ?? madeAnyway);
+                    ComFolderDetail? described = DescribeFolderObject(session, created!, out _);
+                    if (described != null)
                     {
-                        capturedError = "CreatedUnreadable:" + (TryReadFolderEntryId(created!) ?? string.Empty);
+                        capturedError = null;
                     }
 
                     return described;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    // AddChildFolder answers for its own step, so this is a failure ahead of it, or one after it that was told above.
+                    capturedError ??= FailureOfChange(started: false, ex);
                     return null;
                 }
                 finally
@@ -5682,7 +4660,7 @@ namespace OutlookAI.Core.Com
                 {
                     return ns.GetFolderFromID(folderEntryId, storeEntryIdHint);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                 }
             }
@@ -5691,7 +4669,7 @@ namespace OutlookAI.Core.Com
             {
                 return ns.GetFolderFromID(folderEntryId);
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
 
@@ -5721,12 +4699,12 @@ namespace OutlookAI.Core.Com
                     {
                         return ns.GetFolderFromID(folderEntryId, storeId);
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex) && !ComGateway.IsDisconnectException(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
             finally
@@ -5765,14 +4743,7 @@ namespace OutlookAI.Core.Com
             }
 
             string name = TryGetString(() => (string?)((dynamic)folderObject).Name) ?? string.Empty;
-            int? defaultItemType = null;
-            try
-            {
-                defaultItemType = (int)((dynamic)folderObject).DefaultItemType;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+            int? defaultItemType = ComObjects.TryGetValue(() => (int)((dynamic)folderObject).DefaultItemType);
 
             long? itemCount = TryGetPropertyLong(folderObject, "http://schemas.microsoft.com/mapi/proptag/0x36020003");
             long? unread = TryGetPropertyLong(folderObject, "http://schemas.microsoft.com/mapi/proptag/0x36030003");
@@ -5791,11 +4762,36 @@ namespace OutlookAI.Core.Com
                 string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType == 0);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
-                    refused, complete, shared);
+                    refused, complete, shared,
+                    HoldsMailToSend(new ComSpecialFolderStore(storeObject, session, storeEntryId), folderObject, entryId, typeRead: defaultItemType != null, refused));
             }
             finally
             {
                 Release(store);
+            }
+        }
+
+        /// <summary>
+        /// STA-side: whether a folder is the Outbox, or Drafts or under it; null when that cannot be told.
+        /// <paramref name="refusedAsTarget"/> is the move guard's verdict on it, which has looked for the Outbox already, except
+        /// where the type is not a mail folder's or, by <paramref name="typeRead"/>, was not read.
+        /// </summary>
+        private static bool? HoldsMailToSend(ISpecialFolderStore special, object folderObject, string entryId, bool typeRead, string? refusedAsTarget)
+        {
+            if (refusedAsTarget == SpecialFolderGuards.TargetIsOutbox)
+            {
+                return true;
+            }
+
+            switch (SpecialFolderGuards.DraftsFolderRefusal(
+                special, draftsEntryId => SpecialFolderGuards.IsOrIsUnder(special, folderObject, entryId, draftsEntryId)))
+            {
+                case null:
+                    return true;
+                case SpecialFolderGuards.NotInDraftsFolder when typeRead && refusedAsTarget != SpecialFolderGuards.TargetGuardUnreadable:
+                    return false;
+                default:
+                    return null;
             }
         }
 
@@ -5809,25 +4805,8 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private static bool? FolderHasRecordKey(object folderObject)
         {
-            object? accessor = null;
-            try
-            {
-                accessor = ((dynamic)folderObject).PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(RecordKeySchema);
-                return value != null;
-            }
-            catch (Exception ex) when (SpecialFolders.IsMapiNotFound(ex))
-            {
-                return false;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                Release(accessor);
-            }
+            PropertyRead key = ComSpecialFolderStore.ReadProperty(folderObject, RecordKeySchema);
+            return key.Status == PropertyReadStatus.Failed ? (bool?)null : key.Value != null;
         }
 
         /// <summary>
@@ -5863,7 +4842,7 @@ namespace OutlookAI.Core.Com
                     {
                         up = ((dynamic)here).Parent;
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         up = null;
                     }
@@ -5929,7 +4908,7 @@ namespace OutlookAI.Core.Com
                             return true;
                         }
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                     }
                     finally
@@ -5940,7 +4919,7 @@ namespace OutlookAI.Core.Com
 
                 return false;
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 return false;
             }
@@ -6106,6 +5085,7 @@ namespace OutlookAI.Core.Com
                 object? parent = null;
                 object? itemStore = null;
                 object? targetFolder = null;
+                bool started = false;
                 try
                 {
                     capturedError = OpenMailItem(entryIdHex, storeId, out item);
@@ -6132,18 +5112,18 @@ namespace OutlookAI.Core.Com
                     {
                         targetFolder = ns.GetFolderFromID(targetFolderEntryId, targetStoreId);
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         capturedError = "TargetFolderNotFound";
                         return null;
                     }
 
                     return ExecuteMove(
-                        mail, targetFolder!, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId);
+                        mail, targetFolder!, entryIdHex, origin.StoreName, origin.FolderPath, Array.Empty<string>(), origin.FolderEntryId, ref started);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    capturedError = FailureOfChange(started, ex);
                     return null;
                 }
                 finally
@@ -6171,7 +5151,8 @@ namespace OutlookAI.Core.Com
         /// ask <c>GetDefaultFolder(3)</c> and <c>(4)</c>, which may make the folder on a store
         /// that lacks it, and it skipped a check whose lookup failed - letting the move through.
         /// A folder the store does not have cannot be the target; a lookup that cannot be
-        /// completed now refuses the move (<c>TargetGuardUnreadable</c>).
+        /// completed now refuses the move (<c>TargetGuardUnreadable</c>), and so does a folder above
+        /// the target that does not read (<c>TargetPathUnreadable</c>).
         /// </para>
         /// </summary>
         private static string? VerifyMoveTarget(dynamic store, object session, object targetFolderObject, string sourceParentEntryId)
@@ -6217,77 +5198,16 @@ namespace OutlookAI.Core.Com
             return SpecialFolderGuards.MoveTargetRefusal(
                 special,
                 targetEntryId,
-                deletedItemsEntryId => IsOrIsUnder(targetFolderObject, targetEntryId, deletedItemsEntryId));
+                deletedItemsEntryId => SpecialFolderGuards.IsOrIsUnder(special, targetFolderObject, targetEntryId, deletedItemsEntryId));
         }
 
-        /// <summary>
-        /// STA-side: true when <paramref name="folder"/> itself, or any folder above it, has the
-        /// EntryID <paramref name="wantedEntryId"/> - compared by EntryID, never by name. Walks up
-        /// through <c>Parent</c> at most <see cref="FolderWalkDepthGuard"/> levels and ends at the
-        /// store root, whose parent (the NameSpace) has no EntryID. <paramref name="folderEntryId"/>
-        /// is the start folder's EntryID when the caller already read it, or null to read it here.
-        /// Releases every folder it acquires and never <paramref name="folder"/>, which the caller
-        /// owns.
-        /// </summary>
-        private static bool IsOrIsUnder(object folder, string? folderEntryId, string wantedEntryId)
-        {
-            object? above = null;
-            try
-            {
-                object current = folder;
-                string? currentEntryId = folderEntryId ?? TryReadFolderEntryId(current);
-                for (int depth = 0; depth < FolderWalkDepthGuard && currentEntryId != null; depth++)
-                {
-                    if (string.Equals(currentEntryId, wantedEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    object? up;
-                    try
-                    {
-                        up = ((dynamic)current).Parent;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        return false;
-                    }
-
-                    Release(above);
-                    above = up;
-                    if (up == null)
-                    {
-                        return false;
-                    }
-
-                    current = up;
-                    currentEntryId = TryReadFolderEntryId(current); // null at the namespace/store level
-                }
-
-                return false;
-            }
-            finally
-            {
-                Release(above);
-            }
-        }
-
-        private static string? TryReadFolderEntryId(object folder)
-        {
-            try
-            {
-                return (string?)((dynamic)folder).EntryID;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
-        }
+        private static string? TryReadFolderEntryId(object folder) => TryGetString(() => (string?)((dynamic)folder).EntryID);
 
         /// <summary>
         /// STA-side: performs the actual <c>MailItem.Move</c> and snapshots the result.
         /// The returned moved item carries the NEW EntryID (EntryIDs change on any
         /// move); the original RCW is stale afterwards and released by the caller.
+        /// <paramref name="started"/> turns true right before the move, so a failure ahead of it can say nothing was moved.
         /// </summary>
         private static ComMoveItemResult ExecuteMove(
             dynamic mail,
@@ -6296,7 +5216,8 @@ namespace OutlookAI.Core.Com
             string storeDisplayName,
             string fromFolderPath,
             IReadOnlyList<string> createdPaths,
-            string? fromFolderEntryId)
+            string? fromFolderEntryId,
+            ref bool started)
         {
             dynamic target = targetFolderObject;
             string toFolderPath = ToStoreRelativeFolderPath((string?)target.FolderPath, storeDisplayName);
@@ -6304,6 +5225,7 @@ namespace OutlookAI.Core.Com
             object? moved = null;
             try
             {
+                started = true;
                 moved = mail.Move(target);
                 string newEntryId = (string)((dynamic)moved!).EntryID;
                 return new ComMoveItemResult(
@@ -6320,6 +5242,80 @@ namespace OutlookAI.Core.Com
             {
                 Release(moved);
             }
+        }
+
+        /// <summary>
+        /// Saves the mail in the window the person has this draft open in, so that a send shows and sends what stands there
+        /// (2026-12-29): until then it went by the draft as it was last saved, and what the person had corrected in the window
+        /// and not saved stayed behind.
+        /// </summary>
+        public bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error)
+        {
+            EnsureNotDisposed();
+            if (string.IsNullOrWhiteSpace(entryIdHex))
+            {
+                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+            }
+
+            string? capturedError = null;
+            bool saved = _runner.Run(() =>
+            {
+                object? item = null;
+                object? inWindow = null;
+                try
+                {
+                    item = OpenItem(entryIdHex, storeId);
+                    bool savedNow = false;
+                    if (IsMailItem(item!) && !ReadsSentOrSubmitted(item!))
+                    {
+                        capturedError = SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out savedNow);
+                    }
+
+                    return savedNow;
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                    capturedError = DescribeComFailure(ex);
+                    return false;
+                }
+                finally
+                {
+                    Release(inWindow);
+                    Release(item);
+                }
+            });
+
+            error = capturedError;
+            return saved;
+        }
+
+        /// <summary>
+        /// The same inside another operation: <paramref name="inWindow"/> is the mail of the window that shows
+        /// <paramref name="item"/>, the caller's to release, or null when none does. When that window held something unsaved it
+        /// is saved, <paramref name="saved"/> is true, and <paramref name="item"/> is opened again, for it is the mail as it was.
+        /// Null when nothing is left unsaved, else why Outlook would not save it.
+        /// </summary>
+        private string? SaveItsWindow(string entryIdHex, string? storeId, ref object? item, out object? inWindow, out bool saved)
+        {
+            saved = false;
+            inWindow = OpenDraftWindow.MailIn(_application!, item!, out _, out object? mainWindow);
+            Release(mainWindow);
+            if (inWindow == null || !OpenDraftWindow.HoldsUnsaved(item!, inWindow))
+            {
+                return null;
+            }
+
+            string? error = OpenDraftWindow.Save(inWindow);
+            if (error != null)
+            {
+                return error;
+            }
+
+            Release(item);
+            item = null;
+            item = OpenItem(entryIdHex, storeId);
+            saved = true;
+            return null;
         }
 
         /// <summary>
@@ -6369,7 +5365,7 @@ namespace OutlookAI.Core.Com
 
                     return ReadSendable(item!, info, isSent, accountSmtp, !isSent && IsInDeletedItems(item!, _namespace!));
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return null;
@@ -6394,9 +5390,9 @@ namespace OutlookAI.Core.Com
         {
             // Not SnapshotDraft's subject: that reads a refused one as none. The text is what the preview shows and the
             // HTML the hash covers, and a refusal of either is the text's.
-            bool subjectRead = TryReadString(() => (string?)((dynamic)item).Subject, out string? subject);
-            bool textRead = TryReadString(() => (string?)((dynamic)item).Body, out string? body)
-                & TryReadString(() => (string?)((dynamic)item).HTMLBody, out string? html);
+            bool subjectRead = ComObjects.TryRead(() => (string?)((dynamic)item).Subject, out string? subject);
+            bool textRead = ComObjects.TryRead(() => (string?)((dynamic)item).Body, out string? body)
+                & ComObjects.TryRead(() => (string?)((dynamic)item).HTMLBody, out string? html);
             IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(item, out bool attachmentsComplete);
             return new ComSendableDraftState(
                 info.EntryId,
@@ -6463,7 +5459,7 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Executes the APPROVED send of a saved draft (Phase 5, v3.MD D4/L5; Q257) as ONE
         /// STA operation so nothing can change between the checks and <c>Send()</c>:
-        /// re-opens the draft, re-verifies it is unsent mail (neither sent nor submitted),
+        /// re-opens the draft, and saves the window a person has it open in (<see cref="SaveItsWindow"/>), re-verifies it is unsent mail (neither sent nor submitted),
         /// RECOMPUTES the content hash against <paramref name="expectedContentHash"/> (which
         /// covers the validate-to-send gap), resolves the sending account FROM THE DRAFT'S OWN
         /// STORE (never from caller input - the send can never touch another account),
@@ -6496,6 +5492,7 @@ namespace OutlookAI.Core.Com
             ComSendResult? result = _runner.Run<ComSendResult?>(() =>
             {
                 object? item = null;
+                object? inWindow = null;
                 object? account = null;
                 try
                 {
@@ -6510,6 +5507,14 @@ namespace OutlookAI.Core.Com
                     if (ReadsSentOrSubmitted(item!))
                     {
                         capturedError = "AlreadySent";
+                        return null;
+                    }
+
+                    // What the person typed in the draft's own window since it was read goes with it or stops it, by the hash.
+                    string? notSaved = SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out _);
+                    if (notSaved != null)
+                    {
+                        capturedError = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, notSaved);
                         return null;
                     }
 
@@ -6538,15 +5543,19 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // The mail of the window goes, not a second object of it: that one would leave the window standing, with a
+                    // draft that was sent and that its next save would put back.
+                    object toSend = inWindow ?? item!;
+
                     // ⚠ Phase-4 footgun: SendUsingAccount is PROPERTYPUTREF - use the
                     // explicit putref accessor, then HARD-VERIFY by in-session getter
                     // readback. A mismatch means the DEFAULT account would send: abort.
-                    SetSendUsingAccount(item!, account);
+                    SetSendUsingAccount(toSend, account);
                     string? readback = null;
                     object? pinned = null;
                     try
                     {
-                        pinned = ((dynamic)item!).SendUsingAccount;
+                        pinned = ((dynamic)toSend).SendUsingAccount;
                         if (pinned != null)
                         {
                             readback = TryGetString(() => (string?)((dynamic)pinned!).SmtpAddress);
@@ -6568,7 +5577,7 @@ namespace OutlookAI.Core.Com
                     string? onBehalfOf = OnBehalfOfToApply(sentOnBehalfOfName);
                     if (onBehalfOf != null)
                     {
-                        ((dynamic)item!).SentOnBehalfOfName = onBehalfOf;
+                        ((dynamic)toSend).SentOnBehalfOfName = onBehalfOf;
                     }
 
                     // Capture the outcome BEFORE Send() - the EntryID dies with it.
@@ -6582,14 +5591,14 @@ namespace OutlookAI.Core.Com
 
                     try
                     {
-                        ((dynamic)item!).Send();
+                        ((dynamic)toSend).Send();
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
                         // What Outlook refused to send is read again on the spot: a draft that still
                         // reads as neither sent nor submitted was not handed to the transport, and the
                         // caller can say so - and name the usual causes - instead of only "unknown".
-                        capturedError = (ReadsSentOrSubmitted(item!) ? SendCallFailedPrefix : SendCallFailedDraftUnsentPrefix)
+                        capturedError = (ReadsSentOrSubmitted(toSend) ? SendCallFailedPrefix : SendCallFailedDraftUnsentPrefix)
                             + DescribeComFailure(ex);
                         return null;
                     }
@@ -6604,6 +5613,7 @@ namespace OutlookAI.Core.Com
                 finally
                 {
                     Release(account);
+                    Release(inWindow);
                     Release(item);
                 }
             });
@@ -6708,6 +5718,7 @@ namespace OutlookAI.Core.Com
                 dynamic ns = _namespace!;
                 object? item = null;
                 object? fresh = null;
+                object? mainWindow = null;
                 try
                 {
                     try
@@ -6733,11 +5744,34 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
+                    // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
+                    // It is a window of the draft's own, or the main one with the draft in its reading pane.
+                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
+                    DraftBefore? stored = null;
+                    if (inWindow != null)
+                    {
+                        stored = DraftBefore.Read(item!);
+                        Release(item);
+                        item = inWindow;
+                    }
+
                     List<string> changed = new List<string>();
                     List<string> unresolved = new List<string>();
+
+                    if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))
+                    {
+                        LoadWordUnseen(ref item, entryIdHex, storeId);
+                    }
+
+                    // What the draft holds now, for the read-back at the end.
+                    DraftBefore before = DraftBefore.Read(item!);
+                    before.QuotedByAnotherProgram |= stored?.QuotedByAnotherProgram == true;
+                    DraftExpectation expected = new DraftExpectation();
+                    DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
                     bool wordPlaced = false;
                     bool overrideApplied = false;
+                    DraftWriteReport objects = DraftWriteReport.Nothing;
 
                     // ⚠ THE ORDERING HERE COST TWO LIVE RUNS TO GET RIGHT, and neither of
                     // the two obvious shapes works on an ALREADY-SAVED item:
@@ -6797,19 +5831,25 @@ namespace OutlookAI.Core.Com
                     {
                         (bool ok, string? composeError) = ReviseHeldDocument(
                             item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false);
+                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
+                            before, mainWindow, out opened, out bool saveStarted, out objects);
                         if (!ok)
                         {
-                            capturedError = composeError ?? "BodyReplaceFailed";
+                            capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
                             return null;
                         }
 
                         wordPlaced = true;
-                        bodyReplaced = body != null;
+                        bodyReplaced = body is { LeavesText: false };
                         overrideApplied = toInsert != null;
-                        if (body != null)
+                        if (bodyReplaced)
                         {
                             changed.Add("body");
+                        }
+
+                        if (objects.Removed.Count > 0)
+                        {
+                            changed.Add("objectsRemoved");
                         }
 
                         if (toInsert != null || signatureRemoved)
@@ -6822,12 +5862,37 @@ namespace OutlookAI.Core.Com
                             signatureOutcome = ComSignatureOutcome.From(
                                 signature, toInsert?.Name, signature.RemoveExisting ? signatureRemoved : (bool?)null);
                         }
+
+                        // Without a new text the old one has to be there still, without a new signature the old one, and the
+                        // quoted mail always.
+                        expected = DraftExpectation.OfAnUpdate(
+                            bodyReplaced ? CharactersOf(body!) : null, toInsert != null, signature?.RemoveExisting == true, before, opened!,
+                            objects);
                     }
 
                     // Re-open AFTER the inspector committed: this instance carries the Word
-                    // edits, so saving it cannot undo them.
-                    fresh = OpenItem(entryIdHex, storeId);
+                    // edits, so saving it cannot undo them. The mail in an open window has them itself.
+                    if (inWindow != null)
+                    {
+                        fresh = item;
+                        item = null;
+                    }
+                    else
+                    {
+                        fresh = OpenItem(entryIdHex, storeId);
+                    }
+
                     dynamic draft = fresh!;
+                    if (inWindow != null || opened?.OnScreen == true)
+                    {
+                        if (!wordPlaced)
+                        {
+                            // A name typed in the window's To line is a recipient once the mail is saved.
+                            draft.Save();
+                        }
+
+                        before.TakeHeadOf(fresh!);
+                    }
 
                     // Attachments: ADDITIONS FIRST, then removals, and both from a plan
                     // computed against what the draft carries right now.
@@ -6845,12 +5910,16 @@ namespace OutlookAI.Core.Com
                     // empty request is empty whatever the draft holds.
                     IReadOnlyList<string> namesNow = attachmentsToAdd.Count == 0 && attachmentsToRemove.Count == 0
                         ? Array.Empty<string>()
-                        : AttachmentFileNames(draft);
+                        : AttachmentFileNames((object)draft) ?? Array.Empty<string>();
                     DraftAttachmentWork plan = DraftAttachmentPlan.BuildForAttempt(
                         resume, namesNow, attachmentsToAdd, attachmentsToRemove);
 
-                    (List<string> added, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, plan.PathsToAdd);
-                    List<string> removed = RemoveAttachments(draft, plan.Removals);
+                    // What the new text or signature left of the files the draft had, unless a picture was to go with either.
+                    int lost = toInsert == null && signature?.RemoveExisting != true && objects.Removed.Count == 0 && objects.ShapesRemoved == 0
+                        ? before.FilesLostIn(AttachmentFileNames(fresh!))
+                        : 0;
+                    (List<string> added, List<string> failedToAttach, List<string> removed) = ApplyAttachments((object)draft, plan);
+                    expected.Attachments = Math.Max(added.Count, lost + (AttachmentFileNames(fresh!)?.Count ?? 0));
 
                     // What an interrupted attempt already applied is reported as applied.
                     // The caller asked for an end state; telling it the file was "not
@@ -6887,10 +5956,9 @@ namespace OutlookAI.Core.Com
                         changed.Add("bcc");
                     }
 
-                    // Subject, with the A3 threading restore: assigning Subject makes
-                    // Outlook REGENERATE PR_CONVERSATION_INDEX, detaching the draft from
-                    // its thread - capture the draft's OWN index/topic and write them back
-                    // afterwards (live-proven on this build in batch A).
+                    // Subject: a reply or a forward stays in its thread, by the draft's OWN
+                    // index and topic, and a new mail keeps nothing of its earlier title
+                    // (MailTitle).
                     bool? topicPreserved = null;
                     if (subject != null)
                     {
@@ -6902,22 +5970,12 @@ namespace OutlookAI.Core.Com
                         string? currentTopic = ComDraftUpdateResume.ThreadTopicFor(
                             resume,
                             TryGetString(() => (string?)draft.ConversationTopic)
-                                ?? TryGetPropertyString(draft, ConversationTopicDasl));
+                                ?? TryGetPropertyString(draft, MailTitle.ConversationTopicProperty));
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        draft.Subject = subject;
+                        topicPreserved = MailTitle.Set((object)draft, subject, currentTopic, currentIndex);
                         changed.Add("subject");
-
-                        byte[]? indexBytes = Hex.TryDecode(currentIndex, out byte[] currentIndexBytes) ? currentIndexBytes : null;
-                        if (indexBytes != null || !string.IsNullOrEmpty(currentTopic))
-                        {
-                            bool indexRestored = indexBytes != null
-                                && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes!);
-                            bool topicRestored = !string.IsNullOrEmpty(currentTopic)
-                                && TrySetPropertyString(draft, ConversationTopicDasl, currentTopic!);
-                            topicPreserved = indexRestored && topicRestored;
-                        }
                     }
 
                     // Plain item properties.
@@ -6947,25 +6005,56 @@ namespace OutlookAI.Core.Com
 
                     draft.Save();
 
+                    expected.Subject = subject ?? before.Subject;
+                    expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
+
                     bool displayed = false;
                     if (display)
                     {
+                        object draftToShow = fresh!;
                         try
                         {
-                            OpenedWindows.Open(() => draft.Display());
-                            displayed = true;
+                            if (openWindow == IntPtr.Zero)
+                            {
+                                displayed = OpenedWindows.Open(() => ((dynamic)draftToShow).Display());
+                            }
+                            else
+                            {
+                                ComposeSurface.ShowAgainWhereItStood(openWindow);
+
+                                // Shown by itself, a reply in the reading pane would leave it for a window of its own.
+                                object? main = mainWindow;
+                                if (main == null)
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)draftToShow).Display());
+                                }
+                                else
+                                {
+                                    OpenedWindows.Raise(() => ((dynamic)main).Activate());
+                                }
+                            }
                         }
                         catch (Exception ex) when (IsComCallFailure(ex))
                         {
                         }
                     }
 
+                    // The window he had open is there all along, also when he did not want it brought forward.
+                    displayed |= openWindow != IntPtr.Zero && NativeWindows.IsWindowVisible(openWindow);
+
                     int imagesDropped = 0;
                     if (countImages)
                     {
                         int imagesAfter = OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(
                             TryGetString(() => (string?)((dynamic)fresh!).HTMLBody));
-                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter);
+
+                        // What was asked to go did not get lost.
+                        imagesDropped = Math.Max(0, imagesBefore - imagesAfter - objects.ShapesRemoved);
                     }
 
                     ComDraftInfo info = SnapshotDraft(fresh!);
@@ -6985,7 +6074,8 @@ namespace OutlookAI.Core.Com
                         null,
                         topicPreserved,
                         imagesDropped,
-                        signatureOutcome);
+                        signatureOutcome,
+                        body == null ? null : objects);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -6996,6 +6086,7 @@ namespace OutlookAI.Core.Com
                 {
                     Release(fresh);
                     Release(item);
+                    Release(mainWindow);
                 }
             });
 
@@ -7030,6 +6121,7 @@ namespace OutlookAI.Core.Com
             {
                 dynamic ns = _namespace!;
                 object? item = null;
+                object? inWindow = null;
                 object? parent = null;
                 object? parentStore = null;
 
@@ -7055,6 +6147,16 @@ namespace OutlookAI.Core.Com
                     capturedError = CheckEditableDraft(item!, (object)ns);
                     if (capturedError != null)
                     {
+                        return null;
+                    }
+
+                    // The person is at work in it: what he typed since the last save would be nowhere, not in Deleted Items either.
+                    inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr window, out object? mainWindow);
+                    bool ownWindow = inWindow != null && mainWindow == null;
+                    Release(mainWindow);
+                    if (inWindow != null && OpenDraftWindow.HoldsUnsaved(item!, inWindow))
+                    {
+                        capturedError = ComErrorTokens.OpenWithUnsavedChanges;
                         return null;
                     }
 
@@ -7106,12 +6208,18 @@ namespace OutlookAI.Core.Com
 
                     // THE soft delete. Never PermanentlyDelete - S1 v3 allows a draft to be
                     // put in the bin, never to be destroyed. From here on the draft may be gone.
+                    // The mail of its window goes, so that no window is left with a draft that is not there any more.
+                    object toDelete = inWindow ?? item!;
                     deleteStarted = true;
-                    ((dynamic)item!).Delete();
+                    ((dynamic)toDelete).Delete();
 
                     string? newEntryId = deletedItemsEntryId == null
                         ? null
                         : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, info.EntryId, exchangeStore);
+                    if (ownWindow && NativeWindows.IsWindowVisible(window))
+                    {
+                        CloseDiscarding(inWindow!);
+                    }
 
                     return new ComDraftDiscardResult(
                         info.EntryId,
@@ -7124,19 +6232,32 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DiscardFailure(deleteStarted, ex);
+                    capturedError = FailureOfChange(deleteStarted, ex);
                     return null;
                 }
                 finally
                 {
                     Release(parentStore);
                     Release(parent);
+                    Release(inWindow);
                     Release(item);
                 }
             });
 
             error = capturedError;
             return result;
+        }
+
+        /// <summary>Closes the window of a draft that was thrown away, which held nothing unsaved. One that will not close stays.</summary>
+        private static void CloseDiscarding(object mail)
+        {
+            try
+            {
+                ((dynamic)mail).Close(1); // olDiscard
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+            }
         }
 
         /// <summary>
@@ -7153,17 +6274,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The error discard_draft's catch-all leaves: the bare COM failure once the delete was
-        /// issued - whether the draft is gone is then unknown, as it always was - and
-        /// <see cref="ComErrorTokens.DiscardNotStarted"/> before it (Q96 question 4 (b)), so the
-        /// caller is told the draft was NOT deleted instead of being sent to look in Deleted
-        /// Items. Internal so T1 pins both halves; the marker that feeds it is pinned in the source.
+        /// The error left by the catch-all of a call whose change is one step - discard_draft's delete, a move, a new folder: the
+        /// bare COM failure once that step began, since whether it happened is then unknown, and
+        /// <see cref="ComErrorTokens.NotStarted"/> before it (Q96 question 4 (b)), so the caller is told that nothing was changed.
+        /// Internal so T1 pins both halves; the marker that feeds it is pinned in the source.
         /// </summary>
-        internal static string DiscardFailure(bool deleteStarted, Exception failure)
+        internal static string FailureOfChange(bool started, Exception failure)
         {
-            return deleteStarted
+            return started
                 ? DescribeComFailure(failure)
-                : ComErrorTokens.With(ComErrorTokens.DiscardNotStarted, DescribeComFailure(failure));
+                : ComErrorTokens.With(ComErrorTokens.NotStarted, DescribeComFailure(failure));
         }
 
         /// <summary>
@@ -7203,16 +6323,17 @@ namespace OutlookAI.Core.Com
         /// Drafts is looked up WITHOUT creating it (<see cref="SpecialFolderGuards.DraftsFolderRefusal"/>,
         /// Q84 decision A). This used to ask <c>GetDefaultFolder(16)</c>, which makes a Drafts
         /// folder on a store that lacks one. A store with no Drafts folder holds no draft
-        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder - or the item's own folder or
-        /// store - cannot be read is refused as <c>DraftsFolderUnreadable</c>, where it used to
-        /// be refused with the claim that the item was not in Drafts.
+        /// (<c>NotInDraftsFolder</c>); one whose Drafts folder or store cannot be read is refused
+        /// as <c>DraftsFolderUnreadable</c>, and an item whose own folder, or one above it, cannot
+        /// be as <c>ItemFolderUnreadable</c>, where both used to be refused with the claim that the
+        /// item was not in Drafts.
         /// </para>
         /// </summary>
         private static string? CheckInDraftsFolder(object itemObject, object session)
         {
             return AskOfItemFolder<string?>(
                 itemObject, session, (store, isOrIsUnder) => SpecialFolderGuards.DraftsFolderRefusal(store, isOrIsUnder),
-                noFolder: SpecialFolderGuards.NotInDraftsFolder, unreadable: SpecialFolderGuards.DraftsFolderUnreadable);
+                noFolder: SpecialFolderGuards.ItemFolderUnreadable, unreadable: SpecialFolderGuards.DraftsFolderUnreadable);
         }
 
         /// <summary>Whether the item lies in its store's Deleted Items or in a folder under it (<see cref="SpecialFolderGuards.IsInDeletedItems"/>).</summary>
@@ -7223,10 +6344,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Asks one question of the store an item lives in and of the folders above it: the store, and whether the
-        /// item's folder, or any folder above it, has a given EntryID.
+        /// item's folder, or any folder above it, has a given EntryID, null when that is not known.
         /// </summary>
         private static T AskOfItemFolder<T>(
-            object itemObject, object session, Func<ISpecialFolderStore, Func<string, bool>, T> question, T noFolder, T unreadable)
+            object itemObject, object session, Func<ISpecialFolderStore, Func<string, bool?>, T> question, T noFolder, T unreadable)
         {
             object? folder = null;
             object? store = null;
@@ -7248,7 +6369,7 @@ namespace OutlookAI.Core.Com
                 object itemFolder = folder;
                 string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);
                 ComSpecialFolderStore special = new ComSpecialFolderStore(storeObject, session, storeId);
-                return question(special, entryId => IsOrIsUnder(itemFolder, null, entryId));
+                return question(special, entryId => SpecialFolderGuards.IsOrIsUnder(special, itemFolder, null, entryId));
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -7262,17 +6383,41 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// The error update_draft answers a failed <see cref="ReviseHeldDocument"/> with: marked
+        /// <see cref="ComErrorTokens.RevisionNotSaved"/> while nothing had been saved, unless it is one that already says
+        /// the draft is unchanged; as it stands once the save had begun. Pure.
+        /// </summary>
+        internal static string RevisionFailure(bool saveStarted, string error)
+        {
+            bool saysSoItself = error == "SignatureFileMissing" || error == "NoInspector" || error == ComErrorTokens.EditNotKept
+                || ComErrorTokens.TryRead(error, ComErrorTokens.NoWordEditor, out _)
+                || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _)
+                || ComErrorTokens.TryRead(error, ComErrorTokens.PartNotInEditor, out _);
+
+            // The editor's own mail could not be had, which is asked before every save.
+            bool saved = saveStarted && !error.StartsWith("NoCurrentItem", StringComparison.Ordinal);
+            return saved || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
+        }
+
+        /// <summary>
         /// The held-Inspector revision every compose goes through (update_draft, and the creators by
         /// <see cref="ComposeReopened"/>): acquire the inspector ONCE, have its Word editor by the route
-        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark the quoted mail of a plain-text or
-        /// rich-text draft where Outlook marked none (<see cref="AddIn.UnmarkedQuote"/>; <paramref name="justDerived"/>: a
-        /// reply or forward Outlook has just made, with nothing of the person's in it yet), optionally swap the signature
+        /// <see cref="ComposeSurface.ObtainWordEditor"/> decides (Q208 B), mark a quoted mail and a signature Outlook
+        /// marked nothing at (<see cref="UnmarkedQuote"/>, <see cref="UnmarkedSignature"/>; <paramref name="justDerived"/>: a
+        /// reply or forward Outlook has just made, with nothing of the person's in it yet), refuse an update whose
+        /// document still does not show where one of them is (<see cref="DraftBefore.NotShownIn"/>), optionally swap the signature
         /// region, optionally REPLACE the draft region with the new body, then commit the way that route
         /// was measured to keep the edit - the open mail changed and <c>Close(olSave)</c> (direct), or
         /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c> (promoted) - and open the draft again to see
         /// that it did (<see cref="DraftEdit.WasKept"/>). Any failure closes the
         /// inspector with <c>olDiscard</c> so a half-written document never reaches the
         /// item, and reports the error instead of falling back to an appending splice.
+        /// <para>
+        /// The one inspector that is never closed is the window a person has the draft open in: the edit is one step that his
+        /// Ctrl+Z takes back, the mail in the window is saved, and the window stays. After a failure that step is taken back
+        /// here, because what he typed since the draft was last saved is nowhere else. The same goes for a reply in the reading
+        /// pane of <paramref name="mainWindow"/>, which has no inspector at all (<see cref="OpenDraftWindow.InReadingPane"/>).
+        /// </para>
         /// <para>
         /// <b>That guarantee holds only while this process lives.</b> It is a
         /// <c>finally</c>, and the failure update_draft is most often killed by -
@@ -7295,18 +6440,29 @@ namespace OutlookAI.Core.Com
             out bool signatureRemoved,
             out bool promotedWindowless,
             DraftEditorGate editorGate,
-            bool justDerived)
+            bool justDerived,
+            DraftBefore? stored,
+            object? mainWindow,
+            out DraftAsOpened? opened,
+            out bool saveStarted,
+            out DraftWriteReport objects)
         {
+            saveStarted = false;
+            objects = DraftWriteReport.Nothing;
             textBeforeTouch = 0;
             textAfterTouch = 0;
             accountDefaultApplied = false;
             signatureRemoved = false;
             promotedWindowless = false;
+            opened = null;
             dynamic draft = draftObject;
             object? inspector = null;
             object? document = null;
             string? error = null;
             bool flushed = false;
+            bool openOnScreen = false;
+            bool wrote = false;
+            bool takenBack = false;
             string? storedBefore = null;
             string wordBefore = string.Empty;
             string wordAfter = string.Empty;
@@ -7342,7 +6498,7 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    inspector = draft.GetInspector;
+                    inspector = mainWindow == null ? draft.GetInspector : OpenDraftWindow.InReadingPane(mainWindow);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -7352,6 +6508,10 @@ namespace OutlookAI.Core.Com
                 {
                     return (false, "NoInspector");
                 }
+
+                // The window the person has the draft open in, when there is one (OpenDraftWindow). Only an update can meet
+                // one: nobody has seen a draft its creator is still writing.
+                openOnScreen = mainWindow != null || (stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector)));
 
                 if (measureSignatureInjection)
                 {
@@ -7376,7 +6536,12 @@ namespace OutlookAI.Core.Com
                 //    window and hides it again - the one moment a window can show - and commits the old way.
                 // The per-user registry records the promotion, so every OutlookAI process of the user reads directly
                 // after it, and makes the decision under its lock (ComposeSurface.ObtainWordEditor).
-                document = ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out bool windowless, out string? editorError);
+                //  - IN THE WINDOW A PERSON HAS IT OPEN IN: read, and nothing more. A promotion activates, which would take the
+                //    keyboard to that window, and it is for a window nobody has open.
+                bool windowless = false;
+                document = openOnScreen
+                    ? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)
+                    : ComposeSurface.ObtainWordEditor(inspector!, editorGate, out route, out windowless, out editorError);
                 if (document == null)
                 {
                     error = editorError ?? ComErrorTokens.NoWordEditor;
@@ -7392,70 +6557,67 @@ namespace OutlookAI.Core.Com
                 // Outlook marks no quoted mail in a plain-text draft, and without a mark all of it counts as the text that is
                 // replaced below. A mail that was written in Outlook brings Outlook's marks along in its HTML, which are not
                 // the draft's. In a reply or forward Outlook has just made, all there is is the quoted mail; in a saved draft
-                // the person's text stands above it, so only the line Outlook puts above a quote tells. Before the first write.
+                // the person's text stands above it, so only the line Outlook puts above a quote tells, and a signature is
+                // known by its words. Before the first write.
                 if (error == null && justDerived)
                 {
                     _ = UnmarkedQuote.MarkWhatIsThere(document!);
                 }
-                else if (error == null && DraftFormat.Of(draftObject) is DraftFormat.Plain or DraftFormat.RichText)
+                else if (error == null)
                 {
-                    _ = UnmarkedQuote.MarkFromItsHeader(document!);
+                    UnmarkedDraft.Mark(document!, draftObject);
                 }
 
-                if (error == null && removeSignature)
+                if (error == null && stored != null)
                 {
-                    // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
-                    // own, on a new draft whatever Outlook injected itself.
-                    (bool removedOk, bool removed, string? removeError) = ComposeDocument.RemoveSignature(document!);
-                    signatureRemoved = removed;
-                    error = removedOk ? null : removeError ?? "SignatureRemoveFailed";
-                }
+                    // An update keeps what it does not replace: this is what that was, for the read-back after the save and for
+                    // an update that fails, which has to have left it all.
+                    opened = DraftAsOpened.Read(document!, openOnScreen);
 
-                if (error == null && signatureOverride != null)
-                {
-                    (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document!, signatureOverride.FilePath);
-                    error = sigOk ? null : sigError ?? "SignatureInsertFailed";
-                    accountDefaultApplied = sigOk && signatureIsAccountDefault;
-                }
-
-                if (error == null && body != null)
-                {
-                    // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
-                    // body even when the draft carries neither a signature nor a quoted
-                    // original to bound the region.
-                    (bool bodyOk, string? bodyError) = body.IsHtml
-                        ? ComposeDocument.WriteDraftHtml(document!, body.Html, replaceToEndWhenNoBoundary: true)
-                        : ComposeDocument.WriteDraftText(document!, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
-                    error = bodyOk ? null : bodyError ?? "BodyInsertFailed";
+                    // A part that is not marked is still there, and the writing below would take its place.
+                    string? notShown = stored.NotShownIn(opened);
+                    error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
                 }
 
                 if (error == null)
                 {
-                    // D47, belt to the create-path braces: any picture still LINKED in this
-                    // document (an older draft, or a signature just re-inserted by the
-                    // override above) is embedded now, so this re-render is the last one
-                    // that could drop it.
-                    _ = ComposeDocument.EmbedLinkedPictures(document!);
-                    wordAfter = ComposeDocument.ReadWholeText(document!);
+                    wrote = true;
+                    object written = document!;
+                    ComSignatureOverride? signature = signatureOverride;
+                    (error, signatureRemoved, accountDefaultApplied, objects) = openOnScreen
+                        ? AsOneStep(
+                            written, opened!, signature == null && !removeSignature,
+                            () => WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature), out takenBack)
+                        : WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
+                    wordAfter = ComposeDocument.ReadWholeText(written);
+                    if (error == null && opened != null && body != null)
+                    {
+                        opened.TextAfter = DraftAsOpened.Read(written, openOnScreen).TextAsStored;
+                    }
                 }
 
-                if (error == null && route == DraftEditorRoute.Direct)
+                if (error == null && openOnScreen)
+                {
+                    // His window stays open, so there is no close to commit with: the mail in it is saved.
+                    error = DraftEdit.MarkChanged(inspector!);
+                    if (error == null)
+                    {
+                        saveStarted = true;
+                        error = DraftEdit.Save(inspector!);
+                        flushed = error == null;
+                    }
+                }
+                else if (error == null && route == DraftEditorRoute.Direct)
                 {
                     // ⚠ THE DIRECT ROUTE'S COMMIT: Close(olSave), which keeps the edit only because the inspector's own
                     // item was changed first (DraftEdit.MarkChanged). Without that the same close keeps nothing (B2,
                     // 0 of 40), and neither does CurrentItem.Save() on an inspector never activated (B1, W6: 0 of 100).
-                    try
+                    error = DraftEdit.MarkChanged(inspector!);
+                    if (error == null)
                     {
-                        error = DraftEdit.MarkChanged(inspector!);
-                        if (error == null)
-                        {
-                            ((dynamic)inspector!).Close(ComposeSurface.OlSave);
-                            flushed = true;
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        error = DescribeComFailure(ex);
+                        saveStarted = true;
+                        ((dynamic)inspector!).Close(ComposeSurface.OlSave);
+                        flushed = true;
                     }
                 }
                 else if (error == null)
@@ -7470,29 +6632,9 @@ namespace OutlookAI.Core.Com
                     // olDiscard on purpose: the save already happened, and a second
                     // save-on-close would re-render the document from the item (the D37
                     // footgun) for no gain. Every promoted draft of W6 and W7 committed this way.
-                    object? currentItem = null;
-                    try
-                    {
-                        currentItem = ((dynamic)inspector!).CurrentItem;
-                        if (currentItem != null)
-                        {
-                            ((dynamic)currentItem!).Save();
-                            flushed = true;
-                        }
-                        else
-                        {
-                            error = "NoCurrentItem";
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        error = DescribeComFailure(ex);
-                    }
-                    finally
-                    {
-                        Release(currentItem);
-                    }
-
+                    saveStarted = true;
+                    error = DraftEdit.Save(inspector!);
+                    flushed = error == null;
                     if (flushed)
                     {
                         try
@@ -7505,7 +6647,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                if (flushed && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
+                if (flushed && !openOnScreen && !DraftEdit.WasKept(wordBefore, wordAfter, storedBefore, ReadStoredText(draftObject)))
                 {
                     if (route == DraftEditorRoute.Direct)
                     {
@@ -7515,18 +6657,18 @@ namespace OutlookAI.Core.Com
                     return (false, ComErrorTokens.EditNotKept);
                 }
 
-                return (flushed, error);
+                return (flushed, flushed ? error : error + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
             }
             catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
                 // Only while nothing is saved: past that, the one step left is reading the draft back, and when that fails
                 // nobody knows whether the text is in it. The caller then answers with an error; "not placed" would have a
                 // creator put the text in a second time.
-                return (false, DescribeComFailure(ex));
+                return (false, DescribeComFailure(ex) + AsLeft(document!, wrote && openOnScreen && !takenBack ? opened : null));
             }
             finally
             {
-                if (!flushed && inspector != null)
+                if (!flushed && inspector != null && !openOnScreen)
                 {
                     // Discard, never save: the draft must survive a failed revision
                     // untouched rather than half-rewritten. (On the success path the
@@ -7550,6 +6692,126 @@ namespace OutlookAI.Core.Com
                 Release(inspector);
             }
         }
+
+        /// <summary>
+        /// <paramref name="write"/> (<see cref="WriteInto"/>) in a window the person has open: all of it is one step there, for
+        /// his Ctrl+Z, and it is taken back whole when a part of it is refused (<paramref name="takenBack"/>). So it is when he
+        /// typed there meanwhile: what is written goes to the places read before, and the signature's mark with it.
+        /// </summary>
+        internal static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) AsOneStep(
+            object document,
+            DraftAsOpened opened,
+            bool signatureStays,
+            Func<(string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects)> write,
+            out bool takenBack)
+        {
+            (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) written = default;
+            OneUndoStep.Outcome step = OneUndoStep.Run(document, "OutlookAI", () =>
+            {
+                written = write();
+                return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? null : TypedMeanwhile);
+            });
+            takenBack = step.Error != null && !step.PartlyChanged;
+            return (step.Error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
+        }
+
+        private const string TypedMeanwhile =
+            "the user typed in the draft's open window while it was being changed. Ask them to leave it for a moment, and try again";
+
+        /// <summary>
+        /// Everything a revision writes in the draft's document, in this order: the signature that goes, the one that comes,
+        /// the text around what the draft holds, or, without one, only what is to go of that. Whether a signature went, whether
+        /// the account's default came and what became of the draft's objects is said with it.
+        /// </summary>
+        private static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) WriteInto(
+            object document,
+            ComDraftBody? body,
+            ComSignatureOverride? signature,
+            bool signatureIsAccountDefault,
+            bool removeSignature)
+        {
+            bool removed = false;
+            DraftWriteReport objects = DraftWriteReport.Nothing;
+            if (removeSignature)
+            {
+                // signature="none" (Q157 (a)): the _MailAutoSig region goes - on update_draft the draft's
+                // own, on a new draft whatever Outlook injected itself.
+                (bool removedOk, bool wasThere, string? removeError) = ComposeDocument.RemoveSignature(document);
+                removed = wasThere;
+                if (!removedOk)
+                {
+                    return (removeError ?? "SignatureRemoveFailed", removed, false, objects);
+                }
+            }
+
+            if (signature != null)
+            {
+                (bool sigOk, string? sigError) = ComposeDocument.ApplySignature(document, signature.FilePath);
+                if (!sigOk)
+                {
+                    return (sigError ?? "SignatureInsertFailed", removed, false, objects);
+                }
+            }
+
+            bool defaultApplied = signature != null && signatureIsAccountDefault;
+            if (body != null)
+            {
+                // replaceWholeDocumentWhenNoBoundary: an update must clear the PREVIOUS
+                // body even when the draft carries neither a signature nor a quoted
+                // original to bound the region.
+                (bool bodyOk, string? bodyError) = body.LeavesText
+                    ? ComposeDocument.TakeOutOfDraft(document, body.Options, out objects)
+                    : body.IsHtml
+                    ? ComposeDocument.WriteDraftHtml(document, body.Html, replaceToEndWhenNoBoundary: true, body.Options, out objects)
+                    : ComposeDocument.WriteDraftText(
+                        document, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
+                if (!bodyOk)
+                {
+                    return (bodyError ?? "BodyInsertFailed", removed, defaultApplied, objects);
+                }
+            }
+
+            // D47, belt to the create-path braces: any picture still LINKED above the
+            // quoted mail (an older draft, or a signature just re-inserted by the
+            // override above) is embedded now, so this re-render is the last one
+            // that could drop it.
+            _ = ComposeDocument.EmbedLinkedPictures(document);
+            return (null, removed, defaultApplied, objects);
+        }
+
+        /// <summary>
+        /// Before the first text is written in an Outlook that shows no window: Word loaded through <paramref name="draft"/>
+        /// with nothing shown (<see cref="ComposeSurface.LoadWordUnseen"/>), and the draft opened again from the mailbox. Nothing
+        /// here holds the draft while it has the page. Not without an Explorer, a pin or a window: Outlook would end with the
+        /// close of its only inspector, before the text is in.
+        /// </summary>
+        private void LoadWordUnseen(ref object? draft, string entryId, string? storeId)
+        {
+            object? held = draft;
+            bool opened = ComObjects.TryCount(() => ((dynamic)_application!).Explorers) > 0 && ComposeSurface.LoadWordUnseen(
+                EditorGate(),
+                () =>
+                {
+                    Release(held);
+                    held = null;
+                    return OpenItem(entryId, storeId);
+                });
+            draft = held;
+            if (opened)
+            {
+                draft = OpenItem(entryId, storeId);
+            }
+        }
+
+        /// <summary>
+        /// Takes back what a failed revision wrote in the window that held <paramref name="opened"/>, null when nothing is
+        /// left there of it, and returns what the failure adds when that did not work.
+        /// </summary>
+        private static string AsLeft(object document, DraftAsOpened? opened) =>
+            opened == null || OpenDraftWindow.PutBack(document, opened) ? string.Empty : NotPutBack;
+
+        private const string NotPutBack =
+            "; the draft is open in a window, which now shows a part of the change; none of it is saved";
 
         /// <summary>The text of <paramref name="item"/>'s saved draft, from the item opened again by its EntryID - never from the held object.</summary>
         private string? ReadStoredText(object item)
@@ -7621,11 +6883,24 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Carries out a plan: the additions first, then the removals - except of a name whose new file Outlook
+        /// refused, so that a replace that did not happen leaves the old file on the draft.
+        /// </summary>
+        internal static (List<string> Added, List<string> Failed, List<string> Removed) ApplyAttachments(
+            object draft, DraftAttachmentWork plan)
+        {
+            (List<string> added, List<string> failed) = AddAttachmentsToDraft(draft, plan.PathsToAdd);
+            List<string> removed = RemoveAttachments(
+                draft, plan.Removals.Where(r => !failed.Contains(r.FileName, StringComparer.OrdinalIgnoreCase)).ToList());
+            return (added, failed, removed);
+        }
+
+        /// <summary>
         /// Attaches already-validated absolute paths to a draft and returns the names that
-        /// went on. The paths were existence/readability-checked PRE-COM
-        /// (<c>DraftAttachments.Validate</c>); a COM refusal here is surfaced by throwing,
-        /// because a draft that silently misses a file the agent believes it attached is
-        /// exactly the failure mode the fail-closed validation exists to prevent.
+        /// went on, and the names Outlook refused. The paths were existence/readability-checked
+        /// PRE-COM (<c>DraftAttachments.Validate</c>); every caller has to report what was
+        /// refused, because a draft that silently misses a file the agent believes it attached
+        /// is exactly the failure mode the fail-closed validation exists to prevent.
         /// </summary>
         private static (List<string> Added, List<string> Failed) AddAttachmentsToDraft(dynamic mail, IReadOnlyList<string>? paths)
         {
@@ -7652,7 +6927,8 @@ namespace OutlookAI.Core.Com
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
                         // A COM refusal here is rare (every path was existence- and
-                        // readability-checked pre-COM), but it must NOT abort a draft that
+                        // readability-checked pre-COM; what is left is a file over the 20 MB
+                        // an internet account takes), but it must NOT abort a draft that
                         // already exists - that would leave the caller with a saved draft
                         // and an error claiming nothing happened. Report the file instead,
                         // loudly, in the outcome and the audit line.
@@ -7678,16 +6954,16 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// A name that cannot be read is kept as an empty entry rather than dropped: the
         /// plan counts POSITIONS as well as names, and silently shortening the list would
-        /// make a later removal delete the wrong one.
+        /// make a later removal delete the wrong one. Null when Outlook does not give the list at all.
         /// </para>
         /// </summary>
-        private static IReadOnlyList<string> AttachmentFileNames(dynamic mail)
+        internal static IReadOnlyList<string>? AttachmentFileNames(object mail)
         {
             List<string> names = new List<string>();
             object? attachments = null;
             try
             {
-                attachments = mail.Attachments;
+                attachments = ((dynamic)mail).Attachments;
                 dynamic collection = (dynamic)attachments!;
                 int count = collection.Count;
                 for (int i = 1; i <= count; i++)
@@ -7698,7 +6974,7 @@ namespace OutlookAI.Core.Com
                         attachment = collection[i];
                         names.Add(TryGetString(() => (string?)((dynamic)attachment!).FileName) ?? string.Empty);
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         names.Add(string.Empty);
                     }
@@ -7708,8 +6984,9 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
+                return null;
             }
             finally
             {
@@ -7835,22 +7112,17 @@ namespace OutlookAI.Core.Com
                         attachment = collection[i];
                         dynamic a = (dynamic)attachment!;
                         string? fileName = TryGetString(() => (string?)a.FileName);
-                        long? size = null;
-                        try
-                        {
-                            size = (long)(int)a.Size;
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
-
-                        infos.Add(new ComAttachmentInfo(i, fileName, size));
+                        long? size = ComObjects.TryGetValue(() => (int)a.Size);
+                        string? shownAs = string.IsNullOrEmpty(fileName) && ComObjects.TryRead(() => (string?)a.DisplayName, out string? shown)
+                            ? shown ?? string.Empty
+                            : null;
+                        infos.Add(new ComAttachmentInfo(i, fileName, size, shownAs));
                         if (fileName == null && size == null)
                         {
                             unread++;
                         }
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         unread++;
                     }
@@ -7862,7 +7134,7 @@ namespace OutlookAI.Core.Com
 
                 complete = unread == 0;
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 complete = attachments == null && MailRecipients.IsNoMail(itemObject);
             }
@@ -8017,22 +7289,23 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: opens the mail item a call acts on, or says why it cannot: <c>ItemNotFound</c> when
         /// the open fails - set at the OPEN and nowhere else, the token the cross-store retry keys on -
-        /// and <c>NotAMailItem</c> for anything but a mail item. Whatever was opened comes back in
-        /// <paramref name="item"/> either way, for the caller's finally to release.
+        /// and <c>NotAMailItem</c> for anything but a mail item, unless the call acts on items of
+        /// <paramref name="anyClass"/>. Whatever was opened comes back in <paramref name="item"/>
+        /// either way, for the caller's finally to release.
         /// </summary>
-        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item)
+        private string? OpenMailItem(string entryIdHex, string? storeId, out object? item, bool anyClass = false)
         {
             item = null;
             try
             {
                 item = OpenItem(entryIdHex, storeId);
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 return ComErrorTokens.ItemNotFound;
             }
 
-            return IsMailItem(item) ? null : "NotAMailItem";
+            return anyClass || IsMailItem(item) ? null : "NotAMailItem";
         }
 
         /// <summary>Where a mail item a move starts from is now: its folder and that folder's store.</summary>
@@ -8073,17 +7346,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>STA-side: true when the object reports OlObjectClass 43 (olMail).</summary>
-        private static bool IsMailItem(object itemObject)
-        {
-            try
-            {
-                return (int)((dynamic)itemObject).Class == OlMailItemClass;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return false;
-            }
-        }
+        private static bool IsMailItem(object itemObject) => ComObjects.TryGetValue(() => (int)((dynamic)itemObject).Class) == OlMailItemClass;
 
         /// <summary>
         /// ⚠ LIVE-VERIFIED FOOTGUN (Phase 4): <c>MailItem.SendUsingAccount</c> is a
@@ -8147,7 +7410,8 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// The returned text counts are measured across the re-opened item's inspector touch, where
         /// Outlook may inject a signature of its own; SignatureInjected is that growth, or the default
-        /// OutlookAI inserted because Outlook did not.
+        /// OutlookAI inserted because Outlook did not. <paramref name="savedEntryId"/> is the draft's id from its first save
+        /// on, also when this throws.
         /// </para>
         /// </summary>
         private (bool SignatureInjected, long TextBefore, long TextAfter, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
@@ -8155,11 +7419,16 @@ namespace OutlookAI.Core.Com
             string? storeId,
             ComDraftBody body,
             AddIn.SignatureDecision signature,
-            bool justDerived)
+            bool justDerived,
+            ref string? savedEntryId,
+            out DraftBefore before)
         {
             dynamic created = mail!;
             created.Save();
             string? entryId = TryGetString(() => (string?)created.EntryID);
+
+            // From here on there is a draft in the mailbox, and whatever fails below, the caller has to be able to name it.
+            savedEntryId = entryId;
             string? reopenStoreId = storeId ?? TryGetItemStoreId(mail!);
             object? reopened = null;
             if (entryId != null)
@@ -8178,6 +7447,7 @@ namespace OutlookAI.Core.Com
             {
                 // No id came back, or it did not open: the body still goes in - by the HTML splice, on the
                 // object as it stands, and never through an inspector on it.
+                before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
                 return (false, 0, 0, false, "DraftNotReopenable", false, false,
                     ComSignatureOutcome.From(signature, null));
@@ -8185,7 +7455,9 @@ namespace OutlookAI.Core.Com
 
             Release(mail);
             mail = reopened;
+            LoadWordUnseen(ref mail, entryId!, reopenStoreId);
             dynamic draft = mail!;
+            before = DraftBefore.Read(mail!);
 
             // The signature DecideSignature chose: the agent's, or the effective default. Outlook would
             // inject a default only into a compose inspector on the creator's object - the inspector this
@@ -8198,7 +7470,8 @@ namespace OutlookAI.Core.Com
             (bool placed, string? error) = ReviseHeldDocument(
                 mail!, body, toInsert, measureSignatureInjection: true,
                 out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived);
+                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null, mainWindow: null,
+                out DraftAsOpened? _, out bool _, out DraftWriteReport _);
             if (!placed)
             {
                 // The fallback the in-place compose had: the agent's text is not lost because the editor
@@ -8217,29 +7490,52 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The signature decision for a draft (Q155 (c), Q156, Q157 (a), Q160), made on the STA with
-        /// everything only this process knows: the sending account Outlook resolved (null for a store no
-        /// account delivers to) and the profile Outlook runs on - read fresh, as are the policy, the
-        /// roaming state and the signature folder.
+        /// everything only this process knows: the account <paramref name="mail"/> goes out from
+        /// (<see cref="SignatureAccountOf"/>) and the profile Outlook runs on - read fresh, as are the policy,
+        /// the roaming state and the signature folder.
         /// </summary>
-        private AddIn.SignatureDecision DecideSignature(ComSignatureOverride? requested, object? account, bool? replyOrForward)
+        private AddIn.SignatureDecision DecideSignature(ComSignatureOverride? requested, object? delivering, object mail, bool? replyOrForward)
         {
             AddIn.SignatureRequest request = requested == null
                 ? AddIn.SignatureRequest.AccountDefault
                 : requested.None ? AddIn.SignatureRequest.NoSignature : AddIn.SignatureRequest.Named(requested.Name);
-            AddIn.SignatureSendingAccount? sending = account == null
-                ? null
-                : new AddIn.SignatureSendingAccount(
-                    TryGetString(() => (string?)((dynamic)account).SmtpAddress),
-                    TryGetString(() => (string?)((dynamic)account).DisplayName));
             string? runningProfile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
             return AddIn.SignatureSelector.Decide(
-                AddIn.SignatureEnvironment.ReadCurrent(), request, sending, replyOrForward, runningProfile);
+                AddIn.SignatureEnvironment.ReadCurrent(), request, SignatureAccountOf(delivering, mail), replyOrForward, runningProfile);
         }
 
         /// <summary>
+        /// The account whose signatures a mail gets: <paramref name="delivering"/>, the one that delivers to the mailbox the
+        /// mail answers or lies in. For a mailbox that is somebody else's, where no account does, it is the account Outlook
+        /// itself gave the mail, because Outlook puts in that account's own default there (Q160, Q203 (d); measured
+        /// 2026-12-29, <c>Docs/live-tier-on-the-vm.md</c> section 4.21). Null when Outlook names none. Internal for T1.
+        /// </summary>
+        internal static AddIn.SignatureSendingAccount? SignatureAccountOf(object? delivering, object mail)
+        {
+            object? outlooks = delivering == null ? TryGetSendUsingAccount(mail) : null;
+            try
+            {
+                object? account = delivering ?? outlooks;
+                return account == null
+                    ? null
+                    : new AddIn.SignatureSendingAccount(
+                        TryGetString(() => (string?)((dynamic)account).SmtpAddress),
+                        TryGetString(() => (string?)((dynamic)account).DisplayName));
+            }
+            finally
+            {
+                Release(outlooks);
+            }
+        }
+
+        /// <summary>The account Outlook sends an item from (caller releases), or null when it names none.</summary>
+        private static object? TryGetSendUsingAccount(object item) =>
+            ComObjects.TryRead(() => (object?)((dynamic)item).SendUsingAccount, out object? account) ? account : null;
+
+        /// <summary>
         /// <see cref="DecideSignature"/> for an existing draft: its sending account is the one delivering
-        /// to the draft's store - the identity send verifies - and whether it is a reply is not known, so
-        /// a policy forcing either default is honoured.
+        /// to the draft's store - the identity send verifies - or, in somebody else's mailbox, the one the
+        /// draft names; and whether it is a reply is not known, so a policy forcing either default is honoured.
         /// </summary>
         private AddIn.SignatureDecision DecideSignatureForDraft(object draft, ComSignatureOverride requested)
         {
@@ -8261,13 +7557,65 @@ namespace OutlookAI.Core.Com
                 string? storeId = store == null ? null : TryGetString(() => (string?)((dynamic)store!).StoreID);
                 string? storeName = store == null ? null : TryGetString(() => (string?)((dynamic)store!).DisplayName);
                 account = storeId != null || storeName != null ? FindAccountByDeliveryStore(storeId, storeName) : null;
-                return DecideSignature(requested, account, replyOrForward: null);
+                return DecideSignature(requested, account, draft, replyOrForward: null);
             }
             finally
             {
                 Release(account);
                 Release(store);
                 Release(parent);
+            }
+        }
+
+        /// <summary>The characters a draft's own text has to have when it is read back.</summary>
+        private static string CharactersOf(ComDraftBody body)
+        {
+            // What a text calls the draft's own pictures and tables by is not written.
+            return body.IsHtml ? DraftCharacters.OfHtml(body.Html)
+                : DraftCharacters.Of(body.Options.ReadsTokens ? ObjectTokens.Any.Replace(body.Text, string.Empty) : body.Text);
+        }
+
+        /// <summary>The pauses before a draft that read back differently is read again, in milliseconds.</summary>
+        private static readonly int[] ReadBackPauses = { 250, 500, 1000 };
+
+        /// <summary>
+        /// Opens a draft again from the mailbox after its last save and compares it with what was asked
+        /// (<see cref="DraftReadBack"/>; question 223 (a)): null when it is that, else <see cref="ComErrorTokens.DraftNotAsAsked"/>
+        /// with the parts that differ. The object the draft was written through is released first, so that nothing it still
+        /// held in memory is read in the mailbox's place, and <paramref name="draft"/> is the one opened again. An Outlook that
+        /// is still starting gives empty answers for a moment, so a difference is read three times more, over 1.75
+        /// seconds, before it counts. A draft that cannot be opened again by then fails as every call after its save does.
+        /// </summary>
+        private string? ReadBack(ref object? draft, string? entryId, string? storeId, DraftExpectation expected)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                bool last = attempt == ReadBackPauses.Length;
+                try
+                {
+                    if (entryId != null)
+                    {
+                        Release(draft);
+                        draft = null;
+                        draft = OpenItem(entryId, storeId);
+                    }
+
+                    IReadOnlyList<string> parts = DraftReadBack.Differences(expected, DraftBefore.ReadStored(draft!));
+                    if (parts.Count == 0)
+                    {
+                        return null;
+                    }
+
+                    if (last)
+                    {
+                        return ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, DraftReadBack.Write(parts, expected.RefusedFiles));
+                    }
+                }
+                catch (Exception ex) when (!last && IsComCallFailure(ex))
+                {
+                }
+
+                PumpedStaRunner.PumpedWait(ReadBackPauses[attempt]);
             }
         }
 
@@ -8417,51 +7765,6 @@ namespace OutlookAI.Core.Com
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
                 }
-            }
-        }
-
-        /// <summary>
-        /// PropertyAccessor WRITE (MAPI proptag DASL). Mirrors
-        /// <see cref="TryGetPropertyString"/>'s failure handling: a store/provider that
-        /// refuses the write is reported as false, never thrown - callers degrade
-        /// gracefully and report the fact.
-        /// </summary>
-        private static bool TrySetPropertyString(dynamic comObject, string schemaName, string value)
-        {
-            return TrySetProperty(comObject, schemaName, value);
-        }
-
-        /// <summary>PropertyAccessor write of a PT_BINARY MAPI property.</summary>
-        private static bool TrySetPropertyBinary(dynamic comObject, string schemaName, byte[] value)
-        {
-            return TrySetProperty(comObject, schemaName, value);
-        }
-
-        private static bool TrySetProperty(dynamic comObject, string schemaName, object value)
-        {
-            try
-            {
-                SetProperty((object)comObject, schemaName, value);
-                return true;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return false;
-            }
-        }
-
-        /// <summary>STA-side: the same write, which throws what Outlook answers.</summary>
-        private static void SetProperty(object comObject, string schemaName, object value)
-        {
-            object? accessor = null;
-            try
-            {
-                accessor = ((dynamic)comObject).PropertyAccessor;
-                ((dynamic)accessor!).SetProperty(schemaName, value);
-            }
-            finally
-            {
-                Release(accessor);
             }
         }
 
@@ -8665,40 +7968,15 @@ namespace OutlookAI.Core.Com
             string? conversationIndex = TryGetString(() => (string?)item.ConversationIndex);
             string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
             string? conversationTopic = TryGetString(() => (string?)item.ConversationTopic)
-                ?? TryGetPropertyString(item, ConversationTopicDasl);
-            int? importance = null;
-            bool readReceiptRequested = false;
-            try
-            {
-                importance = (int)item.Importance;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-
-            try
-            {
-                readReceiptRequested = (bool)item.ReadReceiptRequested;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
+                ?? TryGetPropertyString(item, MailTitle.ConversationTopicProperty);
+            int? importance = ComObjects.TryGetValue(() => (int)item.Importance);
+            bool readReceiptRequested = ComObjects.TryGetValue(() => (bool)item.ReadReceiptRequested) ?? false;
 
             string? sendUsingSmtp = null;
-            object? sendUsingAccount = null;
-            try
+            object? sendUsingAccount = TryGetSendUsingAccount(itemObject);
+            if (sendUsingAccount != null)
             {
-                sendUsingAccount = item.SendUsingAccount;
-                if (sendUsingAccount != null)
-                {
-                    sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount!).SmtpAddress);
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-            finally
-            {
+                sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount).SmtpAddress);
                 Release(sendUsingAccount);
             }
 
@@ -8723,7 +8001,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
             finally
@@ -8830,7 +8108,7 @@ namespace OutlookAI.Core.Com
                             }
                         }
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                     }
                     finally
@@ -9194,31 +8472,19 @@ namespace OutlookAI.Core.Com
         /// "exactly 200 existed" - and the table is sorted newest-first, so the OLDEST
         /// items in the freshness window were the ones silently dropped).
         /// <para>
+        /// <paramref name="own"/> is what the mailbox itself said of the folder, null when it was not asked: then Outlook is.
+        /// </para>
+        /// <para>
         /// <paramref name="rowsUnreadable"/> closes the last silent drop in here (gap H1):
         /// a row with no usable EntryID column, or one <c>GetItemFromID</c> refuses, is
-        /// skipped AND does not count toward <paramref name="cap"/>, so a folder where every
-        /// row fails returns <see cref="SweepOutcome.Complete"/> with zero items and is
-        /// counted as fully swept. The outcome cannot say this - the folder really was
-        /// enumerated - so it is counted separately and reported as its own coverage code.
+        /// skipped, so a folder where every row fails returns
+        /// <see cref="SweepOutcome.Complete"/> with zero items and is counted as swept. The
+        /// outcome cannot say this - the folder really was enumerated - so it is counted
+        /// separately.
         /// </para>
         /// <para>
-        /// <paramref name="sortApplied"/> closes gap H2, and it is the ONE fact that decides
-        /// whether the cap's advice sentence is true. The table is sorted newest-first so
-        /// that <see cref="SweepOutcome.ItemCapped"/> means "the OLDEST of this window was
-        /// dropped", which is what the caller is told and what makes narrowing with 'after'
-        /// a real remedy. The sort can fail - the property has to exist as a column and
-        /// late-bound COM maps E_INVALIDARG to ArgumentException - and that failure used to
-        /// be swallowed with the note that an unsorted sweep still works and "the cap just
-        /// cuts arbitrarily". It does work; the SENTENCE stops being true, because an
-        /// arbitrary cut leaves an arbitrary hole, and an agent told the oldest is missing
-        /// reasons about the wrong gap rather than merely an incomplete one. So the caller
-        /// gets the fact instead of the assumption.
-        /// </para>
-        /// <para>
-        /// It reports what was ASKED FOR and not refused: a <c>Sort</c> that returns without
-        /// throwing is the only evidence a table is ordered that COM offers. It matters only
-        /// where the cap also fired - an uncapped folder yields its whole window whatever
-        /// order it came in - so the two are only ever paired at the call sites.
+        /// Whether the table was sorted matters only where the reading stops before its end (gap H2, <see cref="StopEarly"/>). A
+        /// <c>Sort</c> that returns without throwing is the only evidence of an order that COM offers.
         /// </para>
         /// </summary>
         /// <param name="folderPath">
@@ -9232,21 +8498,45 @@ namespace OutlookAI.Core.Com
             string storeId,
             string? folderKind,
             string? folderPath,
+            DefaultFolder? own,
             DateTime sinceUtc,
             int cap,
             bool includeBodies,
             List<ComMailBrief> results,
             SweepTally tally,
             out int rowsUnreadable,
-            out bool sortApplied,
             out bool sortRefused)
         {
             rowsUnreadable = 0;
-            sortApplied = false;
             sortRefused = false;
             dynamic folder = folderObject;
-            string? folderName = TryGetString(() => (string?)folder.Name);
-            string? sweptFolderEntryId = TryReadFolderEntryId(folderObject);
+            string? sweptFolderEntryId = own?.EntryId ?? TryReadFolderEntryId(folderObject);
+
+            // The folder as its hits print it, as read prints a mail's folder: one read per folder, and only of one with a hit.
+            string? PathForHits()
+            {
+                string path = folderPath ?? ToStoreRelativeFolderPath(TryGetString(() => (string?)folder.FolderPath), storeName);
+                return path.Length == 0 ? null : path;
+            }
+
+            string? wholeKind = IsReadWhole(folderKind) ? folderKind : null;
+            if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersToReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
+            {
+                SweepOutcome waiting = ReadWaitingMail(
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, PathForHits(), results, tally, out rowsUnreadable);
+                if (waiting == SweepOutcome.Complete && rowsUnreadable == 0 && sweptFolderEntryId != null)
+                {
+                    tally.ReadWhole.Add(sweptFolderEntryId);
+                }
+
+                if (wholeKind == DraftsFolderKind)
+                {
+                    _ = waiting == SweepOutcome.Failed ? tally.DraftsNotRead.Add(storeId) : tally.DraftsNotRead.Remove(storeId);
+                }
+
+                return waiting;
+            }
+
             // Year-first UTC literal (DaslDateLiteral). This one is the dangerous one to get
             // wrong: a sweep whose window is misparsed into the future selects nothing while
             // the caller still reports foldersSwept and freshness "live" - a silent empty
@@ -9259,6 +8549,14 @@ namespace OutlookAI.Core.Com
             {
                 table = folder.GetTable(filter);
                 dynamic t = (dynamic)table!;
+                if ((bool)t.EndOfTable)
+                {
+                    // Nothing came in, as in nearly every folder: the some twenty calls below would find the same.
+                    return SweepOutcome.Complete;
+                }
+
+                string? folderName = own?.Name ?? TryGetString(() => (string?)folder.Name);
+                folderPath = PathForHits();
 
                 // Until 2026-08-23 both calls below passed a NAMESPACE reference, which
                 // Microsoft's Table.Sort reference documents as invalid ("by their explicit
@@ -9276,11 +8574,7 @@ namespace OutlookAI.Core.Com
                 //
                 // Late-bound COM maps E_INVALIDARG to ArgumentException, hence the broad
                 // catch on each half inside the helper.
-                TryOrderSweptTable(t, SweepSortProperties(folderKind), out bool columnAdded, out sortApplied);
-
-                // The sweep still works unsorted - every row in the window is read until the
-                // cap fires. What stops working is the CLAIM attached to the cap, so the
-                // failure is reported instead of swallowed (H2).
+                TryOrderSweptTable(t, SweepSortProperties(folderKind), out bool columnAdded, out bool sortApplied);
                 sortRefused = SweepSortWasRefused(columnAdded, sortApplied);
 
                 int entryIdIndex = FindTableColumn(t, "EntryID");
@@ -9289,9 +8583,18 @@ namespace OutlookAI.Core.Com
                     return SweepOutcome.Failed;
                 }
 
-                int taken = 0;
-                while (!(bool)t.EndOfTable && taken < cap)
+                // Every row counts, one that gives no mail as well: a folder of mails that do not open would
+                // otherwise be tried to its end, whatever the cap.
+                int rowsTried = 0;
+                int readBefore = results.Count;
+                while (!(bool)t.EndOfTable && rowsTried < cap)
                 {
+                    if (rowsTried > 0 && tally.CheckSweepDeadline())
+                    {
+                        return StopEarly(SweepOutcome.OutOfTime, results, readBefore, sortApplied, sweptFolderEntryId, tally);
+                    }
+
+                    rowsTried++;
                     object? row = null;
                     object? member = null;
                     try
@@ -9310,7 +8613,7 @@ namespace OutlookAI.Core.Com
                         {
                             member = ns.GetItemFromID(entryId, storeId);
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             rowsUnreadable++;
                             continue;
@@ -9326,14 +8629,13 @@ namespace OutlookAI.Core.Com
                             brief = SnapshotBrief(
                                 ns, member!, folderKind, folderName, includeBodies, storeName, storeId, tally, sweptFolderEntryId, folderPath);
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             rowsUnreadable++;
                             continue;
                         }
 
                         results.Add(brief);
-                        taken++;
                     }
                     finally
                     {
@@ -9342,10 +8644,12 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                // The cap is only a truncation when the table still had rows to give.
-                return taken >= cap && !(bool)t.EndOfTable ? SweepOutcome.ItemCapped : SweepOutcome.Complete;
+                // At the cap that is only a truncation when the table still has rows to give.
+                return (bool)t.EndOfTable
+                    ? SweepOutcome.Complete
+                    : StopEarly(SweepOutcome.ItemCapped, results, readBefore, sortApplied, sweptFolderEntryId, tally);
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 // GetTable/filter unsupported on this folder: NO freshness coverage here.
                 return SweepOutcome.Failed;
@@ -9356,13 +8660,31 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// Ends the reading of a folder before its last mail, at the cap or because the time is up. Newest first, what was read is whole
+        /// from the oldest of it on. Some mails of an unsorted table say nothing about which are missing: that folder was not read.
+        /// </summary>
+        private static SweepOutcome StopEarly(
+            SweepOutcome why, List<ComMailBrief> results, int readBefore, bool sorted, string? folderEntryId, SweepTally tally)
+        {
+            if (sorted && folderEntryId != null)
+            {
+                tally.StoppedEarly.Add(folderEntryId);
+                return why;
+            }
+
+            results.RemoveRange(readBefore, results.Count - readBefore);
+            return SweepOutcome.Failed;
+        }
+
         /// <param name="folderPathHint">
         /// The containing folder as every tool prints one - store-relative names joined by <c>/</c> - when
         /// the caller's walk knows it already (a sweep, a scan): one value per folder, never a read per
         /// item. Without it the snapshot reads the parent's <c>FolderPath</c>, but only where it reads the
         /// parent anyway (the conversation walk), so a sweep's per-item cost is unchanged.
         /// </param>
-        private ComMailBrief SnapshotBrief(
+        /// <param name="receivedHint">The time to give a draft, which was never received.</param>
+        internal static ComMailBrief SnapshotBrief(
             dynamic ns,
             object itemObject,
             string? folderKind,
@@ -9372,7 +8694,8 @@ namespace OutlookAI.Core.Com
             string? storeIdHint = null,
             SweepTally? bodyBudget = null,
             string? folderEntryIdHint = null,
-            string? folderPathHint = null)
+            string? folderPathHint = null,
+            DateTime? receivedHint = null)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
@@ -9392,48 +8715,14 @@ namespace OutlookAI.Core.Com
             // 200 x 4 x N worst case is ~60 s at eight reads before this one is counted. So
             // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
-            string? subject = TryGetString(() => (string?)item.Subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
+            bool subjectRead = ComObjects.TryRead(() => (string?)item.Subject, out string? subject);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
-            bool? isRead = null;
-            try
-            {
-                isRead = !(bool)item.UnRead;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
+            bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
+            long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
-            long? size = null;
-            try
-            {
-                size = (long)(int)item.Size;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-
-            bool? hasAttachments = null;
-            object? attachments = null;
-            try
-            {
-                attachments = item.Attachments;
-                hasAttachments = (int)((dynamic)attachments!).Count > 0;
-            }
-            catch (COMException)
-            {
-            }
-            finally
-            {
-                Release(attachments);
-            }
+            int? attachmentCount = ComObjects.TryCount(() => item.Attachments);
+            bool? hasAttachments = attachmentCount.HasValue ? attachmentCount > 0 : null;
 
             string? storeName = storeNameHint;
             string? storeId = storeIdHint;
@@ -9472,7 +8761,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
                 }
-                catch (COMException)
+                catch (Exception ex) when (IsRefusal(ex))
                 {
                 }
                 finally
@@ -9489,9 +8778,16 @@ namespace OutlookAI.Core.Com
             // never silent: it rides on the item as BodyTruncated and is counted on the sweep.
             string? body = null;
             bool? bodyTruncated = null;
+            ComSearchFields? searchFields = null;
+            DateTime? deliveredUtc = null;
             if (includeBody)
             {
-                body = TryGetString(() => (string?)item.Body);
+                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out body);
+                bool attachmentsRead = true;
+                IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
+                    ? Array.Empty<ComAttachmentInfo>()
+                    : SnapshotAttachments(itemObject, out attachmentsRead);
+                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out deliveredUtc);
                 if (bodyBudget != null)
                 {
                     body = bodyBudget.SpendOnBody(body, out bool cut);
@@ -9508,7 +8804,7 @@ namespace OutlookAI.Core.Com
                 subject,
                 senderName,
                 senderAddress,
-                received,
+                receivedHint ?? deliveredUtc ?? ReceivedUtc(itemObject),
                 isRead,
                 hasAttachments,
                 size,
@@ -9516,55 +8812,36 @@ namespace OutlookAI.Core.Com
                 messageClass,
                 bodyTruncated,
                 folderEntryId,
-                string.IsNullOrEmpty(folderPath) ? null : folderPath);
+                string.IsNullOrEmpty(folderPath) ? null : folderPath,
+                searchFields,
+                TryGetNonEmptyString(() => (string?)item.ConversationID));
         }
 
-        private ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
+        /// <summary>When a mail came in, in UTC; null for one that never did.</summary>
+        private static DateTime? ReceivedUtc(object item) => MomentOf(item, DeliveryTimeColumn, () => (DateTime)((dynamic)item).ReceivedTime);
+
+        /// <summary>
+        /// A moment of an opened item in UTC, from the property itself. The names Outlook has for it give the clock on the wall, which shows
+        /// one hour twice when summer time ends: <paramref name="onTheClock"/> is asked only when the item does not have the property.
+        /// </summary>
+        private static DateTime? MomentOf(object item, string property, Func<DateTime> onTheClock)
+        {
+            return ComDateValue.FromTableValue(TryGetProperty(item, property)) ?? ComDateValue.FromItemValue(TryGetDateTime(onTheClock));
+        }
+
+        internal static ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
         {
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
-            int? itemClass = null;
-            try
-            {
-                itemClass = (int)item.Class;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-
+            int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
             string? subject = TryGetString(() => (string?)item.Subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
-            DateTime? sent = TryGetDateTime(() => (DateTime)item.SentOn);
+            DateTime? received = ReceivedUtc(itemObject);
+            DateTime? sent = MomentOf(itemObject, SubmitTimeProperty, () => (DateTime)item.SentOn);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
             string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
-
-            bool? isRead = null;
-            try
-            {
-                isRead = !(bool)item.UnRead;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-
-            long? size = null;
-            try
-            {
-                size = (long)(int)item.Size;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
+            bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
+            long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
             // Body: Outlook maintains .Body as the plain-text rendering of HTML/RTF
             // mail; fall back to converting .HTMLBody ourselves when it is empty. The
@@ -9574,7 +8851,7 @@ namespace OutlookAI.Core.Com
             string bodyOrigin = "none";
             if (includeBody)
             {
-                string? nativeBody = TryGetString(() => (string?)item.Body);
+                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out string? nativeBody);
                 if (!string.IsNullOrEmpty(nativeBody))
                 {
                     body = nativeBody!;
@@ -9587,6 +8864,10 @@ namespace OutlookAI.Core.Com
                     {
                         body = OutlookAI.Core.AddIn.HtmlToText.Convert(html);
                         bodyOrigin = "html-converted";
+                    }
+                    else if (!bodyRead)
+                    {
+                        bodyOrigin = ComItemDetail.BodyUnreadable;
                     }
                 }
             }
@@ -9622,10 +8903,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
             finally
@@ -9666,12 +8944,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Store-relative folder PATHS of one store, names only - no PR_CONTENT_COUNT /
-        /// PR_CONTENT_UNREAD reads, no child counts, no sorting. Deliberately much cheaper
-        /// than <see cref="ListFolders"/>, because the index tier calls it to learn a
-        /// DELEGATE store's real nesting: the delegate index namespace is FLAT, so mapping
-        /// a requested subtree onto the leaf names it contains (and spotting leaf-name
-        /// collisions) needs the COM tree, and only Outlook has it.
+        /// The folders of one store by their names, for a search in a shared mailbox and for an item the index files under its
+        /// folder's own name: the index leaves out the folders above it there, and only Outlook has them.
         /// </summary>
         public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap)
         {
@@ -9688,278 +8962,53 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
-                List<string> result = new List<string>();
-                List<IReadOnlyList<string>> segments = new List<IReadOnlyList<string>>();
-                FolderWalkBounds bounds = new FolderWalkBounds();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
-                if (store == null)
-                {
-                    return new ComFolderPathList(result, segments: segments);
-                }
-
+                object? store = null;
                 object? root = null;
                 try
                 {
-                    root = store.GetRootFolder();
-                    CollectFolderPaths(root!, string.Empty, new List<string>(), 1, absoluteWalkCap, result, segments, bounds);
+                    store = FindStoreByDisplayName(storeDisplayName);
+                    root = store == null ? null : ((dynamic)store).GetRootFolder();
+                    return root == null ? new ComFolderPathList(Array.Empty<string>()) : PathsFrom(root, absoluteWalkCap);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
+                    return new ComFolderPathList(Array.Empty<string>(), incomplete: true);
                 }
                 finally
                 {
                     Release(root);
-                    Release((object?)store);
+                    Release(store);
                 }
-
-                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached, segments);
             });
         }
 
-        /// <summary>
-        /// Store-relative folder paths, as SEGMENTS, whose LEAF name equals
-        /// <paramref name="leafName"/>.
-        /// <para>
-        /// Exists because the delegate index namespace is FLAT (D42): a delegate item in
-        /// <c>Archive/AliExpress</c> is indexed as <c>&lt;host&gt;/1/&lt;delegate&gt;/AliExpress</c>,
-        /// so walking that path from the delegate store root hits nothing and every such
-        /// hit was unopenable. Resolving the leaf against the real COM tree restores them.
-        /// Names-only walk, same cost as <see cref="ListFolderPaths"/>; several matches are
-        /// possible (leaf collisions are a documented delegate reality) and all are
-        /// returned, shallowest first, for the caller to probe in order.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<IReadOnlyList<string>> FindFolderPathsByLeafName(
-            string storeDisplayName, string leafName, int absoluteWalkCap)
+        /// <summary>STA-side: the folders below this one by their names. Internal so T1 can hand it folders of its own.</summary>
+        internal static ComFolderPathList PathsFrom(object root, int absoluteWalkCap)
         {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(storeDisplayName))
-            {
-                throw new ArgumentException("Store display name must not be blank.", nameof(storeDisplayName));
-            }
-
-            if (string.IsNullOrWhiteSpace(leafName))
-            {
-                throw new ArgumentException("Leaf name must not be blank.", nameof(leafName));
-            }
-
-            return _runner.Run(() =>
-            {
-                List<IReadOnlyList<string>> matches = new List<IReadOnlyList<string>>();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
-                if (store == null)
+            List<string> paths = new List<string>();
+            List<IReadOnlyList<string>> names = new List<IReadOnlyList<string>>();
+            FolderWalk walk = new FolderWalk(
+                folder =>
                 {
-                    return (IReadOnlyList<IReadOnlyList<string>>)matches;
-                }
-
-                object? root = null;
-                try
-                {
-                    root = store.GetRootFolder();
-                    CollectFolderSegmentsByLeaf(
-                        root!, new List<string>(), leafName, 1, absoluteWalkCap, matches);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(root);
-                    Release((object?)store);
-                }
-
-                matches.Sort((a, b) => a.Count.CompareTo(b.Count));
-                return (IReadOnlyList<IReadOnlyList<string>>)matches;
-            });
-        }
-
-        private void CollectFolderSegmentsByLeaf(
-            object folderObject,
-            List<string> parentSegments,
-            string leafName,
-            int depth,
-            int absoluteWalkCap,
-            List<IReadOnlyList<string>> matches)
-        {
-            if (depth > FolderWalkDepthGuard || matches.Count >= absoluteWalkCap)
-            {
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = TryGetString(() => (string?)((dynamic)child!).Name) ?? string.Empty;
-                        if (name.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        List<string> segments = new List<string>(parentSegments) { name };
-                        if (string.Equals(name, leafName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            matches.Add(segments);
-                        }
-
-                        CollectFolderSegmentsByLeaf(child!, segments, leafName, depth + 1, absoluteWalkCap, matches);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
-        }
-
-        private void CollectFolderPaths(
-            object folderObject,
-            string parentPath,
-            List<string> parentSegments,
-            int depth,
-            int absoluteWalkCap,
-            List<string> result,
-            List<IReadOnlyList<string>> segmentsResult,
-            FolderWalkBounds bounds)
-        {
-            if (depth > FolderWalkDepthGuard)
-            {
-                bounds.DepthLimitReached = true;
-                return;
-            }
-
-            if (result.Count >= absoluteWalkCap)
-            {
-                bounds.WalkCapReached = true;
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    if (result.Count >= absoluteWalkCap)
-                    {
-                        bounds.WalkCapReached = true;
-                        return;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = TryGetString(() => (string?)((dynamic)child!).Name) ?? string.Empty;
-                        if (name.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        // The joined path for reading, and the names themselves beside it: a name may
-                        // hold '/', which the joined path cannot tell from nesting.
-                        string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
-                        List<string> segments = new List<string>(parentSegments) { name };
-                        result.Add(path);
-                        segmentsResult.Add(segments);
-                        CollectFolderPaths(child!, path, segments, depth + 1, absoluteWalkCap, result, segmentsResult, bounds);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
+                    paths.Add(folder.Path);
+                    names.Add(folder.Names);
+                    return true;
+                },
+                () => paths.Count < absoluteWalkCap);
+            walk.Below(root);
+            return new ComFolderPathList(paths, walk.LeftOut > 0 || walk.NotRead.Count > 0, names);
         }
 
         /// <summary>
-        /// Recursion guard for the full-tree folder walk (real trees are a handful of levels).
-        /// Public since 2026-08-18 because the walk now REPORTS hitting it, and the sentence
-        /// that says so has to quote the number rather than restate it - a cap named in prose
-        /// beside a constant nobody compares it with is how the two drift.
+        /// How deep a <see cref="FolderWalk"/> goes; real trees are a handful of levels. A tree without an end would otherwise
+        /// end the process, because nothing can catch an overflow of the stack.
         /// </summary>
         public const int FolderWalkDepthGuard = 64;
 
         /// <summary>
-        /// One folder's children in the walk's STABLE ORDER: by name, case-insensitive
-        /// ordinal, with the provider's own collection position breaking ties. Returns the
-        /// (name, 1-based index) pairs so the caller re-fetches each child by index rather
-        /// than holding COM references across the sort.
-        /// <para>
-        /// ONE helper, called by every walk that needs a reproducible traversal, and that
-        /// sharing is the point rather than tidiness. Microsoft documents no ordering at all
-        /// for <c>Folder.Folders</c>, so the order is reproducible only because this code
-        /// makes it so - and a second copy of the comparator could drift into another order.
-        /// </para>
-        /// <para>
-        /// The price of ordering by NAME is that renaming a folder moves it in the walk.
-        /// Sorting on an EntryID nobody can read would make <c>list_folders</c>' promised order
-        /// meaningless to a human.
-        /// </para>
-        /// </summary>
-        private List<(string Name, int Index)> OrderSiblingsByName(dynamic folderCollection, int count)
-        {
-            List<(string Name, int Index)> order = new List<(string, int)>(count < 0 ? 0 : count);
-            for (int i = 1; i <= count; i++)
-            {
-                object? probe = null;
-                try
-                {
-                    probe = folderCollection[i];
-                    order.Add(((string)((dynamic)probe!).Name, i));
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(probe);
-                }
-            }
-
-            order.Sort(CompareSiblings);
-            return order;
-        }
-
-        /// <summary>
-        /// The walk order itself, as a pure comparison: folder name first
+        /// The order of a walk by name (<see cref="FolderWalk"/>), as a pure comparison: folder name first
         /// (<see cref="StringComparison.OrdinalIgnoreCase"/>), the provider's own collection
-        /// position second. Public and static so T1 can pin the order every walk promises,
-        /// over a rule that otherwise only exists inside a COM loop no test can run.
+        /// position second.
         /// <para>
         /// The tiebreak is not decoration. Two sibling folders may legitimately share a name
         /// (Outlook allows it in some stores, and a repaired PST can produce it), and without
@@ -9971,92 +9020,6 @@ namespace OutlookAI.Core.Com
         {
             int byName = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             return byName != 0 ? byName : a.Index.CompareTo(b.Index);
-        }
-
-        private void CollectFolders(
-            object folderObject,
-            string storeDisplayName,
-            string parentPath,
-            int depth,
-            int absoluteWalkCap,
-            List<ComFolderInfo> result,
-            FolderWalkBounds bounds)
-        {
-            if (depth > FolderWalkDepthGuard)
-            {
-                bounds.DepthLimitReached = true;
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-
-                // Stable order leg 2: siblings sorted by name (case-insensitive
-                // ordinal; collection position breaks ties) so the flattened
-                // depth-first list - and with it any offset paging - is deterministic
-                // regardless of the provider's enumeration order.
-                List<(string Name, int Index)> order = OrderSiblingsByName(folderCollection, count);
-
-                foreach ((string name, int index) in order)
-                {
-                    if (result.Count >= absoluteWalkCap)
-                    {
-                        bounds.WalkCapReached = true;
-                        return;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[index];
-                        dynamic c = (dynamic)child!;
-                        string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
-                        long? itemCount = TryGetPropertyLong(c, "http://schemas.microsoft.com/mapi/proptag/0x36020003");
-                        long? unread = TryGetPropertyLong(c, "http://schemas.microsoft.com/mapi/proptag/0x36030003");
-                        int childCount = 0;
-                        object? grandChildren = null;
-                        try
-                        {
-                            grandChildren = c.Folders;
-                            childCount = (int)((dynamic)grandChildren!).Count;
-                        }
-                        catch (COMException)
-                        {
-                        }
-                        finally
-                        {
-                            Release(grandChildren);
-                        }
-
-                        result.Add(new ComFolderInfo(
-                            storeDisplayName, path, name, itemCount, unread, childCount, TryReadFolderEntryId(child!)));
-                        if (childCount > 0)
-                        {
-                            CollectFolders(child, storeDisplayName, path, depth + 1, absoluteWalkCap, result, bounds);
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
         }
 
         private static string? TryGetSenderSmtp(dynamic item)
@@ -10072,9 +9035,6 @@ namespace OutlookAI.Core.Com
             return TryGetString(() => (string?)item.SenderEmailAddress);
         }
 
-        /// <summary>OlExchangeStoreType.olNotExchange - a PST or any other non-Exchange store.</summary>
-        private const int OlNotExchange = 3;
-
         /// <summary>PR_MAPPING_SIGNATURE (PT_BINARY 0x0FF8).</summary>
         private const string MappingSignatureSchema = "http://schemas.microsoft.com/mapi/proptag/0x0FF80102";
 
@@ -10086,174 +9046,19 @@ namespace OutlookAI.Core.Com
         /// The object model hands binary values back as a byte array, or as an array of single
         /// bytes (<see cref="BinaryValue"/>); anything else is absent.
         /// </summary>
-        private static string? TryGetPropertyBinaryHex(dynamic comObject, string schemaName)
+        private static string? TryGetPropertyBinaryHex(object owner, string schemaName)
         {
-            object? accessor = null;
-            try
-            {
-                accessor = comObject.PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(schemaName);
-                byte[]? bytes = BinaryValue(value);
-                return bytes == null || bytes.Length == 0 ? null : Hex.Upper(bytes);
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                Release(accessor);
-            }
+            byte[]? bytes = BinaryValue(TryGetProperty(owner, schemaName));
+            return bytes == null || bytes.Length == 0 ? null : Hex.Upper(bytes);
         }
 
-        private static string? TryGetPropertyString(dynamic comObject, string schemaName)
+        private static string? TryGetPropertyString(object owner, string schemaName) => TryGetProperty(owner, schemaName) as string;
+
+        private static long? TryGetPropertyLong(object owner, string schemaName) => TryGetProperty(owner, schemaName) as int?;
+
+        private static object? TryGetProperty(object owner, string schemaName)
         {
-            object? accessor = null;
-            try
-            {
-                accessor = comObject.PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(schemaName);
-                return value as string;
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                return null;
-            }
-            finally
-            {
-                Release(accessor);
-            }
-        }
-
-        private static long? TryGetPropertyLong(dynamic comObject, string schemaName)
-        {
-            object? accessor = null;
-            try
-            {
-                accessor = comObject.PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(schemaName);
-                if (value == null)
-                {
-                    return null;
-                }
-
-                return Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                return null;
-            }
-            catch (FormatException)
-            {
-                return null;
-            }
-            catch (InvalidCastException)
-            {
-                return null;
-            }
-            catch (OverflowException)
-            {
-                return null;
-            }
-            finally
-            {
-                Release(accessor);
-            }
-        }
-
-        private ComOpenResult? TryProbeViaGetTable(dynamic folder, string daslFilter, DateTime? indexReceivedUtc, int toleranceSeconds)
-        {
-            object? table = null;
-            object? storeObject = null;
-            try
-            {
-                string? storeId = null;
-                try
-                {
-                    storeObject = folder.Store;
-                    if (storeObject != null)
-                    {
-                        storeId = (string)((dynamic)storeObject).StoreID;
-                    }
-                }
-                catch (COMException)
-                {
-                }
-
-                table = folder.GetTable(daslFilter);
-                dynamic t = (dynamic)table!;
-                int entryIdIndex = FindTableColumn(t, "EntryID");
-                if (entryIdIndex < 0)
-                {
-                    return null;
-                }
-
-                int scanned = 0;
-                ClosestByTime<ComOpenResult> nearest = new ClosestByTime<ComOpenResult>(toleranceSeconds);
-                while (!(bool)t.EndOfTable && scanned < GetTableProbeMaxRows)
-                {
-                    scanned++;
-                    object? row = null;
-                    object? itemObject = null;
-                    try
-                    {
-                        row = t.GetNextRow();
-                        object[] values = (object[])((dynamic)row!).GetValues();
-                        if (entryIdIndex >= values.Length || values[entryIdIndex] is not string entryId || entryId.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        try
-                        {
-                            itemObject = OpenItem(entryId, storeId);
-                        }
-                        catch (COMException)
-                        {
-                            continue;
-                        }
-
-                        ComOpenResult snapshot = Snapshot(itemObject);
-                        if (!indexReceivedUtc.HasValue)
-                        {
-                            return snapshot;
-                        }
-
-                        // The NEAREST within the tolerance, not the first: items of one subject made in one
-                        // batch sit tenths of a second apart (measured on the Exchange guest, 2026-11-18).
-                        if (nearest.Offer(snapshot, HitLocator.SecondsApart(IndexTimeOf(itemObject!, snapshot), indexReceivedUtc.Value)))
-                        {
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        Release(itemObject);
-                        Release(row);
-                    }
-                }
-
-                return nearest.Best;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // GetTable unsupported / filter rejected here (late-bound COM maps
-                // E_INVALIDARG to ArgumentException) - the caller falls back.
-                return null;
-            }
-            finally
-            {
-                Release(table);
-                Release(storeObject);
-            }
+            return ComObjects.TryRead(() => ComObjects.GetProperty(owner, schemaName), out object? value) ? value : null;
         }
 
         /// <summary>
@@ -10261,6 +9066,9 @@ namespace OutlookAI.Core.Com
         /// which holds the rule, kept under this name for the code that has always called it so.
         /// </summary>
         public static bool IsComCallFailure(Exception ex) => ComObjects.IsCallFailure(ex);
+
+        /// <summary>Whether Outlook refused one call and is still there: <see cref="ComObjects.IsRefusal"/>.</summary>
+        internal static bool IsRefusal(Exception ex) => ComObjects.IsRefusal(ex);
 
         private static int FindTableColumn(dynamic table, string columnName)
         {
@@ -10290,7 +9098,7 @@ namespace OutlookAI.Core.Com
 
                 return -1;
             }
-            catch (Exception ex) when (IsComCallFailure(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
                 return -1;
             }
@@ -10737,7 +9545,17 @@ namespace OutlookAI.Core.Com
                 try
                 {
                     root = store.GetRootFolder();
-                    WalkFolder(root!, string.Empty, result);
+                    FolderWalk walk = new FolderWalk(folder =>
+                    {
+                        AddMails(folder, result);
+                        return true;
+                    });
+                    walk.From(root!);
+                    if (walk.NotRead.Count > 0)
+                    {
+                        throw new InvalidOperationException(
+                            "Outlook did not open every folder: " + ComNotRead.Join(walk.NotRead));
+                    }
                 }
                 finally
                 {
@@ -10749,13 +9567,12 @@ namespace OutlookAI.Core.Com
             });
         }
 
-        private void WalkFolder(object folderObject, string path, List<ComWalkedItem> result)
+        private static void AddMails(WalkedFolder folder, List<ComWalkedItem> result)
         {
-            dynamic folder = folderObject;
             object? items = null;
             try
             {
-                items = folder.Items;
+                items = ((dynamic)folder.Folder).Items;
                 dynamic itemCollection = items!;
                 int itemCount = itemCollection.Count;
                 for (int i = 1; i <= itemCount; i++)
@@ -10764,27 +9581,17 @@ namespace OutlookAI.Core.Com
                     try
                     {
                         item = itemCollection[i];
-                        dynamic mail = item!;
-                        int itemClass;
-                        try
-                        {
-                            itemClass = (int)mail.Class;
-                        }
-                        catch (COMException)
+                        if (!IsMailItem(item!))
                         {
                             continue;
                         }
 
-                        if (itemClass != OlMailItemClass)
-                        {
-                            continue;
-                        }
+                        dynamic mail = item!;
 
                         string entryId = (string)mail.EntryID;
                         string? subject = TryGetString(() => (string?)mail.Subject);
                         string? body = TryGetString(() => (string?)mail.Body);
-                        DateTime? received = TryGetDateTime(() => (DateTime)mail.ReceivedTime);
-                        result.Add(new ComWalkedItem(entryId, subject, body, received, path, itemClass));
+                        result.Add(new ComWalkedItem(entryId, subject, body, ReceivedUtc(item), folder.Path, OlMailItemClass));
                     }
                     finally
                     {
@@ -10792,44 +9599,9 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (COMException)
-            {
-                // Folders whose items cannot be enumerated (e.g. search folders) are skipped.
-            }
             finally
             {
                 Release(items);
-            }
-
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = subFolders!;
-                int folderCount = folderCollection.Count;
-                for (int i = 1; i <= folderCount; i++)
-                {
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = (string)((dynamic)child!).Name;
-                        string childPath = path.Length == 0 ? name : path + "/" + name;
-                        WalkFolder(child, childPath, result);
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-                // No subfolders / inaccessible.
-            }
-            finally
-            {
-                Release(subFolders);
             }
         }
 
@@ -10862,42 +9634,9 @@ namespace OutlookAI.Core.Com
             dynamic item = itemObject;
             string entryId = (string)item.EntryID;
             string? subject = TryGetString(() => (string?)item.Subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
-            int? itemClass = null;
-            try
-            {
-                itemClass = (int)item.Class;
-            }
-            catch (COMException)
-            {
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-            }
-
+            DateTime? received = ReceivedUtc(itemObject);
+            int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
             return new ComOpenResult(entryId, subject, received, itemClass);
-        }
-
-        /// <summary>
-        /// Compares a COM ReceivedTime (local wall time) against an index UTC timestamp,
-        /// accepting both the UTC interpretation and the raw-local interpretation within
-        /// the tolerance (the live tests record which interpretation actually holds).
-        /// </summary>
-        public static bool ReceivedTimeMatches(DateTime? comReceivedLocal, DateTime indexUtc, int toleranceSeconds)
-        {
-            double? apart = HitLocator.SecondsApart(comReceivedLocal, indexUtc);
-            return apart.HasValue && apart.Value <= toleranceSeconds;
-        }
-
-        /// <summary>
-        /// STA-side: the time an item is matched on against its index row (<see cref="HitLocator.IndexTimeOf"/>) -
-        /// its ReceivedTime from <paramref name="snapshot"/>, else its CreationTime, read only then.
-        /// </summary>
-        private static DateTime? IndexTimeOf(object itemObject, ComOpenResult snapshot)
-        {
-            return HitLocator.IndexTimeOf(
-                snapshot.ReceivedTime,
-                snapshot.ReceivedTime.HasValue ? null : TryGetDateTime(() => (DateTime)((dynamic)itemObject).CreationTime));
         }
 
         /// <summary>
@@ -10914,53 +9653,13 @@ namespace OutlookAI.Core.Com
             return string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
-        /// <summary>A text and whether Outlook gave it, for a caller to whom a refused one is not an empty one.</summary>
-        private static bool TryReadString(Func<string?> getter, out string? value)
-        {
-            try
-            {
-                value = getter();
-                return true;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                value = null;
-                return false;
-            }
-        }
+        /// <summary><see cref="ComObjects.TryGetString"/>, under the name this class has always read a text by.</summary>
+        internal static string? TryGetString(Func<string?> getter) => ComObjects.TryGetString(getter);
 
-        private static string? TryGetString(Func<string?> getter)
-        {
-            try
-            {
-                return getter();
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                return null;
-            }
-        }
-
+        /// <summary>A moment; null when Outlook refuses it, and for 4501-01-01, which is Outlook's "no value".</summary>
         private static DateTime? TryGetDateTime(Func<DateTime> getter)
         {
-            try
-            {
-                DateTime value = getter();
-                // Outlook uses 4501-01-01 as "no value".
-                return value.Year >= 4500 ? (DateTime?)null : value;
-            }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                return null;
-            }
+            return ComObjects.TryRead(getter, out DateTime value) && value.Year < 4500 ? value : (DateTime?)null;
         }
 
         /// <summary>
@@ -11132,6 +9831,7 @@ namespace OutlookAI.Core.Com
                     // session that heard Outlook's Quit closes it regardless, so the user's exit wins for every session.
                     LeaveRegistry();
 
+                    _folderTable.Close();
                     ComposeSurface.ForgetPin(_composeSurfacePin);
                     Release(_composeSurfacePin);
                     _composeSurfacePin = null;
@@ -11146,6 +9846,8 @@ namespace OutlookAI.Core.Com
                 // Dispose must not throw; the RCWs are finalized by the GC below.
             }
 
+            // Only now: it may take most of the time this program has left, and Outlook's hidden window has to be closed within it.
+            MapiQuestions.LetGo();
             _runner.Dispose();
             GC.Collect();
             GC.WaitForPendingFinalizers();

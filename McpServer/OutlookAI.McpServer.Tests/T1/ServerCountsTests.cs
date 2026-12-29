@@ -1,0 +1,134 @@
+using OutlookAI.Core.Com;
+using OutlookAI.Core.SearchCheck;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// The server's number of items per folder against Outlook's (question 260): what the server has more is on the server alone, a folder that
+/// was whole once is not held to it again for a day, and what nobody said is not known.
+/// </summary>
+public sealed class ServerCountsTests
+{
+    private const string Store = "0A";
+    private static readonly DateTime Noon = new(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
+    private readonly ServerCounts _counts = new();
+
+    [Fact]
+    public void AsManyHereAsOnTheServer_IsWhole_AndIsNotAskedAgainForADay()
+    {
+        OutlookFolderCount[] here = { Here("Inbox", 1, 40), Here("Inbox/2025", 2, 7) };
+        Assert.False(_counts.WasWhole(Store, here, wholeMailbox: true, Noon));
+
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: true, staysHere: true, Answer(There("Inbox", 1, 40), There("Inbox/2025", 2, 7)), Noon)!);
+
+        Assert.True(_counts.WasWhole(Store, here, wholeMailbox: true, Noon.AddDays(1).AddTicks(-1)));
+        Assert.True(_counts.WasWhole(Store, here[1..], wholeMailbox: false, Noon.AddHours(1)));
+        Assert.False(_counts.WasWhole(Store, here, wholeMailbox: true, Noon.AddDays(1)));
+        Assert.False(_counts.WasWhole("0B", here, wholeMailbox: true, Noon));
+        Assert.False(_counts.WasWhole(Store, here.Append(Here("New", 3, 1)).ToArray(), wholeMailbox: true, Noon));
+    }
+
+    [Fact]
+    public void WhatTheServerHasMore_IsNamedFolderByFolder_AndMoreHereMakesUpForNothing()
+    {
+        IReadOnlyList<ServerShortFolder> found = _counts.Take(
+            Store,
+            new[] { Here("Inbox", 1, 1), Here("Sent Items", 2, 32), Here("Drafts", 3, 5) },
+            wholeMailbox: true, staysHere: true,
+            Answer(There("Inbox", 1, 21), There("Sent Items", 2, 32), There("Drafts", 3, 1)),
+            Noon)!;
+
+        ServerShortFolder inbox = Assert.Single(found);
+        Assert.Equal(("Inbox", 1L, 21L, 20L), (inbox.Path, inbox.Here, inbox.OnServer, inbox.Missing));
+        Assert.False(_counts.WasWhole(Store, new[] { Here("Inbox", 1, 1) }, wholeMailbox: false, Noon));
+        Assert.True(_counts.WasWhole(Store, new[] { Here("Sent Items", 2, 32), Here("Drafts", 3, 5) }, wholeMailbox: false, Noon));
+    }
+
+    [Fact]
+    public void AFolderThatWasWhole_IsNotShortForTheNextMailTheServerHasFirst()
+    {
+        OutlookFolderCount[] here = { Here("Inbox", 1, 40) };
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 1, 40)), Noon)!);
+
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 1, 41)), Noon.AddHours(2))!);
+        Assert.Single(_counts.Take(Store, here, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 1, 41)), Noon.AddDays(2))!);
+    }
+
+    [Fact]
+    public void WhereMailCanLeaveThisPcAgain_AFolderThatWasWholeIsShortAtOnce()
+    {
+        OutlookFolderCount[] here = { Here("Inbox", 1, 40) };
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: false, staysHere: false, Answer(There("Inbox", 1, 40)), Noon)!);
+
+        Assert.Single(_counts.Take(Store, here, wholeMailbox: false, staysHere: false, Answer(There("Inbox", 1, 41)), Noon.AddHours(2))!);
+    }
+
+    [Fact]
+    public void AFolderOnTheServerAlone_CountsWhenTheWholeMailboxIsSearched_AndOnlyWhenItIsForMailAndShown()
+    {
+        ComServerFolders answer = Answer(
+            There("Inbox", 1, 2), There("Old", 2, 9), There("Contacts", 3, 4, isMail: false), There("Settings", 4, 3, isHidden: true), There("Empty", 5, 0));
+        OutlookFolderCount[] here = { Here("Inbox", 1, 2) };
+
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: false, staysHere: true, answer, Noon)!);
+        ServerShortFolder old = Assert.Single(_counts.Take(Store, here, wholeMailbox: true, staysHere: true, answer, Noon)!);
+        Assert.Equal(("Old", 0L, 9L), (old.Path, old.Here, old.OnServer));
+        Assert.False(_counts.WasWhole(Store, here, wholeMailbox: true, Noon));
+        Assert.True(_counts.WasWhole(Store, here, wholeMailbox: false, Noon));
+    }
+
+    [Fact]
+    public void WhatIsNoMailToBeFoundInTheMailbox_IsNotCompared()
+    {
+        OutlookFolderCount[] here =
+        {
+            Here("Inbox", 1, 2), new("Outbox", "Outbox", Id(2), 0, isOutbox: true), new("Sync Issues", "Sync Issues", Id(3), 1, isSyncIssues: true),
+            new("Contacts", "Contacts", Id(4), 1, isMailFolder: false),
+        };
+
+        Assert.Empty(_counts.Take(Store, here, wholeMailbox: true, staysHere: true, Answer(There("Inbox", 1, 2), There("Outbox", 2, 1), There("Sync Issues", 3, 8), There("Contacts", 4, 9)), Noon)!);
+        Assert.True(_counts.WasWhole(Store, here, wholeMailbox: true, Noon));
+    }
+
+    [Fact]
+    public void ANumberThatIsNotSaid_LeavesTheAnswerOpen()
+    {
+        Assert.Null(_counts.Take(Store, new[] { Here("Inbox", 1, 2) }, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 1, null)), Noon));
+        Assert.Null(_counts.Take(Store, new[] { Here("Inbox", 1, null) }, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 1, 2)), Noon));
+        Assert.False(_counts.WasWhole(Store, new[] { Here("Inbox", 1, 2) }, wholeMailbox: false, Noon));
+    }
+
+    [Fact]
+    public void AServerThatGaveNoAnswer_IsLeftAloneForAWhile()
+    {
+        Assert.False(_counts.IsLeftAlone(Store, Noon));
+        Assert.Null(_counts.Take(Store, new[] { Here("Inbox", 1, 2) }, wholeMailbox: true, staysHere: true, new ComServerFolders(Array.Empty<ComServerFolder>(), "OpenMsgStore answered 0x80040115"), Noon));
+
+        Assert.True(_counts.IsLeftAlone(Store, Noon + ServerCounts.AskAgainAfter - TimeSpan.FromTicks(1)));
+        Assert.False(_counts.IsLeftAlone(Store, Noon + ServerCounts.AskAgainAfter));
+        Assert.Empty(_counts.Take(Store, new[] { Here("Inbox", 1, 2) }, wholeMailbox: true, staysHere: true, Answer(There("Inbox", 1, 2)), Noon.AddMinutes(1))!);
+        Assert.False(_counts.IsLeftAlone(Store, Noon.AddMinutes(2)));
+    }
+
+    [Fact]
+    public void AFolderIsFoundByItsKey_AlsoUnderAnotherName_AndByItsPathOnlyWhereThereIsNoKey()
+    {
+        Assert.Single(_counts.Take(Store, new[] { Here("Renamed here", 1, 2) }, wholeMailbox: false, staysHere: true, Answer(There("Old name", 1, 3)), Noon)!);
+
+        // Another folder of the same name is not this one.
+        Assert.Empty(_counts.Take(Store, new[] { Here("Inbox", 2, 2) }, wholeMailbox: false, staysHere: true, Answer(There("Inbox", 9, 50)), Noon)!);
+        Assert.Single(_counts.Take(Store, new[] { Here("Sent Items", 3, 2) }, wholeMailbox: false, staysHere: true, Answer(new ComServerFolder(null, "sent items", 3, true, false)), Noon)!);
+    }
+
+    private static ComServerFolders Answer(params ComServerFolder[] folders) => new(folders, null);
+
+    private static OutlookFolderCount Here(string path, byte number, long? items) => new(path, path.Split('/')[^1], Id(number), items);
+
+    private static ComServerFolder There(string path, byte number, long? items, bool isMail = true, bool isHidden = false) => new(Key(number), path, items, isMail, isHidden);
+
+    private static string Key(byte number) => new string('0', 42) + number.ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>An Exchange folder's id: 22 bytes, the 22 the server knows too, and two zero bytes.</summary>
+    private static string Id(byte number) => new string('1', 44) + Key(number) + "0000";
+}

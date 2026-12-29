@@ -115,7 +115,7 @@ public sealed class LiveStaleIndexRowTests
             return;
         }
 
-        SearchOutcome outcome = _fixture.Service.Search(new SearchRequest
+        SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(_fixture.Service, probe.StoreDisplayName),
             FolderId = LiveIds.FolderIdByName(_fixture.Service, probe.StoreDisplayName, probe.FolderName),
@@ -135,7 +135,7 @@ public sealed class LiveStaleIndexRowTests
         using OutlookComSession verify = OutlookComSession.Connect(allowStartingOutlook: true);
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(NestedListingWaitSeconds);
         NestedListingWait listing = WaitForNestedListing(
-            () => verify.FindFolderPathsByLeafName(probe.StoreDisplayName, probe.FolderName, HitLocator.DelegateLeafWalkCap),
+            () => HitLocator.PathsTo(verify.ListFolderPaths(probe.StoreDisplayName, HitLocator.DelegateLeafWalkCap), probe.FolderName),
             wait.Budget,
             TimeSpan.FromSeconds(NestedListingPollSeconds),
             () => wait.Elapsed,

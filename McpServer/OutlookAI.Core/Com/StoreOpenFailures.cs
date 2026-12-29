@@ -58,8 +58,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each: the
-        /// search sweep's, list_folders' and find_folder's <c>storesUnopened</c>.
+        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each:
+        /// list_folders' and find_folder's <c>storesUnopened</c>.
         /// </summary>
         public static string Line(string label, string? failure)
         {
@@ -138,8 +138,8 @@ namespace OutlookAI.Core.Com
             {
                 lines.Add("Store " + PositionText(store, total) + " of the profile would not open: " + Describe(store.OpenFailure)
                     + (account != null ? ". It is the mailbox of the account '" + account + "'" : string.Empty)
-                    + ". Until Outlook can open it again, mail only that store holds cannot be opened, and none of it newer "
-                    + "than the search index is found.");
+                    + ". Until Outlook can open it again, mail only that store holds cannot be opened, and a search that covers it is "
+                    + "refused unless the user has it left out of searches.");
             }
 
             IReadOnlyList<string> candidates = AccountsWithUnopenedMailbox(accounts);

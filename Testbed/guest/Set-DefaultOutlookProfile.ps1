@@ -25,12 +25,6 @@
                              DeliveryStore 'tier@vm.invalid'), and one store: 'tier@vm.invalid'
                              <- C:\OutlookAI-Tier\Outlook.pst.
 
-    ONE THING THE RUN FOUND IN THIS SCRIPT, AND FIXED. The listing printed "other real Outlook
-    hive(s) here: 8.0 - use -OfficeVersion if this one is wrong". On this guest
-    HKCU\...\Office\8.0\Outlook holds exactly one value, First-Run, and nothing else; the shape
-    rule rightly calls that a hive, and the old line then offered Office 97's hive as the fix.
-    Format-OtherHiveNote names an unsupported major without offering it, and -SelfTest pins that.
-
     TWO THINGS IT FOUND ABOUT THE TIER PROFILE, not about this script - recorded here because this
     is the step that makes the tier profile the one Outlook opens:
       * every start of the tier profile raises the POP3 logon dialog ('Internet Email - tier',
@@ -107,16 +101,6 @@
     it wrong and Outlook prompts, which is loud rather than silent, and which the next COM call
     reports as a hang rather than as a wrong answer.
 
-    WHICH OFFICE HIVE. Detected, never hardcoded. The rule is this project's own, from
-    OfficeVersions.IsOutlookHive: a real Outlook key has at least one VALUE, or at least one
-    subkey that is not 'Resiliency'. That rule exists because Installer.iss writes a resiliency
-    exemption under 15.0, 16.0 AND 17.0 on every install, so on any machine this product has
-    touched, all three keys exist and a bare key-exists probe answers 16.0 just as confidently on
-    an Outlook 2013 machine. The PROBE ORDER is OfficeVersions.Supported's - 16.0, then 17.0, then
-    15.0 - and NOT "highest number first": a machine with two Office majors must be read the way
-    the shipped product reads it, or this script and the add-in disagree about which profile set
-    is real. -OfficeVersion overrides the detection, and still applies the shape rule.
-
     OUTLOOK MUST NOT BE RUNNING. The script refuses when it is, and does NOT kill it: mailbox
     safety rule 7 forbids taskkill on OUTLOOK.EXE outright. A running Outlook also writes its own
     view of the profile back when it closes, so killing it would trade a clean refusal for a
@@ -126,10 +110,9 @@
     verifies, and the prompt setting is written on every -Execute run regardless. Run it twice and
     the second run reports 'already'.
 
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision in this script - the hive
-    shape rule, the hive probe order, the -OfficeVersion override, the listing, and the profile
-    resolution with every one of its refusals - against synthetic inputs. It reads no registry,
-    starts no process and
+    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision in this script - the
+    listing, and the profile resolution with every one of its refusals - against synthetic inputs.
+    It reads no registry, starts no process and
     is safe to run on any machine, the maintainer's workstation included. What it cannot cover is
     the registry reads and writes themselves; those are guest-only, and the self-test prints the
     list of them so nobody mistakes a green run for full coverage.
@@ -161,10 +144,6 @@
     Set the default but do not touch PickLogonProfile. For the rare case where you want the prompt
     - which on this machine is never, so it is a switch rather than the default.
 
-.PARAMETER OfficeVersion
-    Force the Office major whose hive is read and written, e.g. '16.0'. Only for a machine the
-    detection reads wrongly; the named key must still be a real Outlook hive.
-
 .PARAMETER Execute
     Without it, nothing is written.
 
@@ -180,23 +159,11 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [Parameter(ParameterSetName = 'Set')] [switch] $CreateEmpty,
     [Parameter(ParameterSetName = 'Set')] [switch] $LeavePromptAlone,
-    [string] $OfficeVersion,
     [string[]] $ExpectedUser = @('vmadmin'),
     [switch] $Execute
 )
 
 $ErrorActionPreference = 'Stop'
-
-# The Office majors this product supports, IN PROBE ORDER, mirrored from OfficeVersions.Supported.
-# "Newest first" is what the comment there says; 16.0-then-17.0-then-15.0 is what the array there
-# does, and the array is what ships.
-$script:SupportedOfficeVersions = @('16.0', '17.0', '15.0')
-
-# The subkey this product's own installer creates under every supported major, which is why a
-# bare key-exists probe proves nothing. OfficeVersions.InstallerFootprintSubKeyName.
-$script:InstallerFootprintSubKeyName = 'Resiliency'
-
-$script:OfficeRootKeyPath = 'HKCU:\Software\Microsoft\Office'
 
 # =============================================================================================
 # PURE DECISIONS. No registry, no processes, no Outlook, no output. Everything this script
@@ -383,90 +350,6 @@ function Invoke-SelfTest {
 
     Write-Host 'Set-DefaultOutlookProfile self-test. Nothing is read and nothing is written.'
     Write-Host ''
-    Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
-
-    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
-    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
-    Assert-SelfTestEqual 'a used hive is a hive' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile', 'PickLogonProfile') -SubKeyNames @('Profiles', 'Options', 'Setup', 'Resiliency'))
-
-    Write-Host ''
-    Write-Host '== which hive gets chosen =='
-
-    $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
-    $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real15 = New-OutlookHiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
-    $real14 = New-OutlookHiveCandidate -Version '14.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $shell15 = New-OutlookHiveCandidate -Version '15.0' -SubKeyNames @('Resiliency')
-    $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
-    $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
-
-    $pick = Select-OutlookHive -Candidates @($shell15, $real16, $shell17)
-    Assert-SelfTestEqual '16.0 wins over the installer footprint keys' '16.0' $pick.Chosen.Version
-    Assert-SelfTestEqual 'and only the real one is counted as real' 1 $pick.RealHives.Count
-
-    # The order is OfficeVersions.Supported's, NOT "highest number first". A sort-descending probe
-    # would answer 17.0 here and disagree with the shipped add-in on the same machine.
-    $pick = Select-OutlookHive -Candidates @($real16, $real17)
-    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $real17)
-    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $shell17, $real15)
-    Assert-SelfTestEqual '15.0 is chosen when it is the only real one' '15.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell15, $shell16, $shell17)
-    Assert-SelfTestEqual 'all-footprint refuses' $null $pick.Chosen
-    Assert-SelfTestEqual 'and says what that means' $true ($pick.Problem -like '*classic Outlook is not installed*')
-    Assert-SelfTestEqual 'and names the probe order it used' $true ($pick.Problem -like '*16.0, 17.0, 15.0*')
-
-    $pick = Select-OutlookHive -Candidates @()
-    Assert-SelfTestEqual 'no version keys at all refuses' $null $pick.Chosen
-
-    $pick = Select-OutlookHive -Candidates $null
-    Assert-SelfTestEqual 'a null candidate list refuses, and does not throw' $null $pick.Chosen
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $real14)
-    Assert-SelfTestEqual 'an unsupported major is never chosen for you' $null $pick.Chosen
-    Assert-SelfTestEqual 'but it is named, with the flag that would use it' $true ($pick.Problem -like '*-OfficeVersion 14.0*')
-
-    $pick = Select-OutlookHive -Candidates @($real16, $real15) -RequestedVersion '15.0'
-    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '15.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($shell16, $real14) -RequestedVersion '14.0'
-    Assert-SelfTestEqual '-OfficeVersion reaches an unsupported major' '14.0' $pick.Chosen.Version
-
-    $pick = Select-OutlookHive -Candidates @($real16) -RequestedVersion '15.0'
-    Assert-SelfTestEqual '-OfficeVersion naming an absent key refuses' $null $pick.Chosen
-    Assert-SelfTestEqual 'and lists the version keys that are present' $true ($pick.Problem -like '*Version keys present: 16.0*')
-
-    $pick = Select-OutlookHive -Candidates @($real16, $shell15) -RequestedVersion '15.0'
-    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null $pick.Chosen
-    Assert-SelfTestEqual 'and says why that key is not real' $true ($pick.Problem -like '*silent no-op*')
-
-    Write-Host ''
-    Write-Host '== the note under the chosen hive =='
-
-    # The measured shape: 8.0\Outlook holding one value, First-Run, beside a real 16.0.
-    $stray8 = New-OutlookHiveCandidate -Version '8.0' -ValueNames @('First-Run')
-    $pick = Select-OutlookHive -Candidates @($real16, $stray8)
-    Assert-SelfTestEqual 'the 8.0 First-Run shell does not displace 16.0' '16.0' $pick.Chosen.Version
-    $note = Format-OtherHiveNote -ChosenVersion $pick.Chosen.Version -RealHives $pick.RealHives
-    Assert-SelfTestEqual 'it is still named - one line' 1 $note.Count
-    Assert-SelfTestEqual 'but as unsupported, never as the fix' $true ($note[0].Contains('unsupported major(s) 8.0 - never chosen'))
-    Assert-SelfTestEqual 'and -OfficeVersion is NOT offered for it' $false ($note[0].Contains('-OfficeVersion'))
-    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16, $real15)
-    Assert-SelfTestEqual 'a second SUPPORTED hive still gets the -OfficeVersion hint' $true ($note[0].Contains('other supported Outlook hive(s) here: 15.0 - use -OfficeVersion'))
-    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives @($real16)
-    Assert-SelfTestEqual 'the chosen hive alone prints nothing' 0 $note.Count
-    $note = Format-OtherHiveNote -ChosenVersion '16.0' -RealHives $null
-    Assert-SelfTestEqual 'a null list prints nothing, and does not throw' 0 $note.Count
-
-    Write-Host ''
     Write-Host '== the prompt setting, as printed =='
 
     Assert-SelfTestEqual 'absent reads as Outlook default' 'absent (Outlook default: always use the default profile)' (Format-PromptSetting $null)
@@ -478,7 +361,7 @@ function Invoke-SelfTest {
     Write-Host '== the profile listing, as printed =='
 
     $profiles = @('Outlook', 'CorpusProfile', 'TierProfile')
-    $profilesKey = "$script:OfficeRootKeyPath\16.0\Outlook\Profiles"
+    $profilesKey = 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Profiles'
 
     $listing = Format-ProfileListing -ProfileNames $profiles -CurrentDefault 'CorpusProfile' -ProfilesKeyPath $profilesKey
     Assert-SelfTestEqual 'header, three profiles, no warning' 4 $listing.Count
@@ -581,19 +464,13 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # mailboxes. Refusing early costs nothing and is the whole point of the guard.
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
-$selection = Select-OutlookHive -Candidates (Get-OutlookHiveCandidate) -RequestedVersion $OfficeVersion
-if ($null -eq $selection.Chosen) { throw $selection.Problem }
+$outlookKeyPath = Get-OutlookKeyPath
+$profilesKeyPath = "$outlookKeyPath\Profiles"
 
-$root = $selection.Chosen
-$profilesKeyPath = "$($root.Path)\Profiles"
+Write-Host "outlook hive : $outlookKeyPath"
 
-Write-Host "outlook hive : $($root.Path)   (Office $($root.Version); $($root.ValueNames.Count) value(s), $($root.SubKeyNames.Count) subkey(s))"
-foreach ($line in (Format-OtherHiveNote -ChosenVersion $root.Version -RealHives $selection.RealHives)) {
-    Write-Host "               $line"
-}
-
-$currentDefault = (Get-ItemProperty -Path $root.Path -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
-$currentPrompt = (Get-ItemProperty -Path $root.Path -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
+$currentDefault = (Get-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
+$currentPrompt = (Get-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
 
 Write-Host "DefaultProfile   : $currentDefault"
 Write-Host "PickLogonProfile : $(Format-PromptSetting $currentPrompt)"
@@ -663,16 +540,16 @@ if ($decision.Decision -eq 'AlreadyDefault') {
     Write-Host $decision.Message
 }
 else {
-    Set-ItemProperty -Path $root.Path -Name 'DefaultProfile' -Value $decision.ResolvedName -Type String
+    Set-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -Value $decision.ResolvedName -Type String
 
     # READ IT BACK, ORDINALLY. A registry write cannot fail visibly - that is the whole hazard of
     # this route - so the only evidence anything happened is the value itself, compared
     # case-sensitively against the profile's own spelling.
-    $readBack = (Get-ItemProperty -Path $root.Path -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
+    $readBack = (Get-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
     if ($readBack -cne $decision.ResolvedName) {
         throw "DefaultProfile was set to '$($decision.ResolvedName)' and reads back as '$readBack'. Do not continue - something else is writing this key."
     }
-    Write-Host "DefaultProfile = '$readBack' (written to $($root.Path), and read back)."
+    Write-Host "DefaultProfile = '$readBack' (written to $outlookKeyPath, and read back)."
 }
 
 # And the profile is STILL there afterwards. Cheap, and it catches the one ordering that would
@@ -683,8 +560,8 @@ if ($profilesAfter -notcontains $decision.ResolvedName) {
 }
 
 if (-not $LeavePromptAlone) {
-    Set-ItemProperty -Path $root.Path -Name 'PickLogonProfile' -Value 0 -Type DWord
-    $readBack = (Get-ItemProperty -Path $root.Path -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
+    Set-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -Value 0 -Type DWord
+    $readBack = (Get-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
     if ($readBack -ne 0) {
         throw "PickLogonProfile was set to 0 and reads back as '$readBack'. Outlook will prompt for a profile, and a prompting profile cannot be driven over COM."
     }

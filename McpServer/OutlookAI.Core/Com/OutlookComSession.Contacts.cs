@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
 
@@ -67,11 +68,9 @@ namespace OutlookAI.Core.Com
         public ComContact? TryCreateContact(string folderEntryId, IReadOnlyDictionary<string, string> values, out string? savedEntryId, out string? error)
         {
             Require(folderEntryId, nameof(folderEntryId));
-            string? saved = null;
-            ComContact? created = OnContacts(
-                (ContactWork work, out string? failure) => work.Create(folderEntryId, values, out saved, out failure), out error);
-            savedEntryId = saved;
-            return created;
+            return OnContacts(
+                (ContactWork work, out string? saved, out string? failure) => work.Create(folderEntryId, values, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <inheritdoc />
@@ -85,23 +84,38 @@ namespace OutlookAI.Core.Com
 
         /// <inheritdoc />
         public ComContact? TryMoveContact(
-            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? error)
+            string entryIdHex, string? storeId, DateTime? expectedModifiedUtc, string? targetFolderEntryId, out string? savedEntryId, out string? error)
         {
             Require(entryIdHex, nameof(entryIdHex));
             return OnContacts(
-                (ContactWork work, out string? failure) => work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out failure), out error);
+                (ContactWork work, out string? saved, out string? failure) =>
+                    work.Move(entryIdHex, storeId, expectedModifiedUtc, targetFolderEntryId, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <inheritdoc />
-        public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? error)
+        public ComContact? TryRestoreContact(string messageFile, string folderEntryId, out string? savedEntryId, out string? error)
         {
             Require(folderEntryId, nameof(folderEntryId));
-            return OnContacts((ContactWork work, out string? failure) => work.Restore(messageFile, folderEntryId, out failure), out error);
+            return OnContacts(
+                (ContactWork work, out string? saved, out string? failure) => work.Restore(messageFile, folderEntryId, out saved, out failure),
+                out savedEntryId, out error);
         }
 
         /// <summary>One operation that says in <paramref name="error"/> why it gives nothing.</summary>
         private delegate T? ContactCall<T>(ContactWork work, out string? error)
             where T : class;
+
+        /// <summary>One operation that puts a contact somewhere, and gives the id it has there as soon as it has one.</summary>
+        private delegate ComContact? ContactPut(ContactWork work, out string? savedEntryId, out string? error);
+
+        private ComContact? OnContacts(ContactPut call, out string? savedEntryId, out string? error)
+        {
+            string? saved = null;
+            ComContact? put = OnContacts((ContactWork work, out string? failure) => call(work, out saved, out failure), out error);
+            savedEntryId = saved;
+            return put;
+        }
 
         private T? OnContacts<T>(ContactCall<T> call, out string? error)
             where T : class
@@ -115,7 +129,7 @@ namespace OutlookAI.Core.Com
         private T OnContacts<T>(Func<ContactWork, T> call)
         {
             EnsureNotDisposed();
-            return _runner.Run(() => call(new ContactWork(_namespace!, _application!, DeliversInto)));
+            return _runner.Run(() => call(new ContactWork(_namespace!, _application!, DeliversInto, _folderTable)));
         }
 
         /// <summary>STA-side: whether an account of the profile delivers its mail into this store.</summary>
@@ -148,11 +162,6 @@ namespace OutlookAI.Core.Com
             /// <summary><c>OlObjectClass</c> of a contact and of a contact group.</summary>
             internal const int OlContact = 40;
             internal const int OlDistributionList = 69;
-
-            /// <summary><c>OlExchangeStoreType</c>: the user's own mailbox, another person's opened beside it, and public folders.</summary>
-            private const int OwnMailbox = 0;
-            private const int DelegateMailbox = 1;
-            private const int PublicFolders = 2;
 
             private const string AddressProperty = "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/";
             private const string CommonProperty = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
@@ -197,13 +206,16 @@ namespace OutlookAI.Core.Com
             private readonly object _session;
             private readonly object _application;
             private readonly Func<string?, string?, bool> _deliversInto;
+            private readonly FolderTable _table;
 
             /// <summary>Creates the work.</summary>
             /// <param name="session">Outlook's <c>NameSpace</c>.</param>
             /// <param name="application">Outlook's <c>Application</c>.</param>
             /// <param name="deliversInto">Whether an account of the profile delivers into the store of this id and name.</param>
-            internal ContactWork(object session, object application, Func<string?, string?, bool> deliversInto)
+            /// <param name="table">The folder table the session keeps open between two pages; null for one of its own.</param>
+            internal ContactWork(object session, object application, Func<string?, string?, bool> deliversInto, FolderTable? table = null)
             {
+                _table = table ?? new FolderTable();
                 _session = session;
                 _application = application;
                 _deliversInto = deliversInto;
@@ -213,10 +225,10 @@ namespace OutlookAI.Core.Com
 
             /// <summary>The contacts folders of these stores, in their order, or of the one with this id.</summary>
             /// <param name="entries">What is known of each store.</param>
-            /// <param name="stores">The stores themselves; null for one that did not open.</param>
+            /// <param name="opened">The stores themselves; null for one that did not open.</param>
             /// <param name="keptEntryOf"><see cref="StoreTwins.KeptEntryOf"/>: the second view of a mailbox is left out.</param>
             internal ComContactFolders ListFolders(
-                IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> stores, int[] keptEntryOf, int? connectionMode, string? storeEntryId)
+                IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> opened, int[] keptEntryOf, int? connectionMode, string? storeEntryId)
             {
                 FolderList list = new FolderList();
                 bool found = false;
@@ -233,27 +245,27 @@ namespace OutlookAI.Core.Com
                     list.Shared = false;
                     if (entry.OpenFailure != null)
                     {
-                        list.AddNotRead(string.Empty, StoreOpenFailures.Describe(entry.OpenFailure));
+                        list.AddNotRead(StoreOpenFailures.Describe(entry.OpenFailure));
                     }
-                    else if (entry.ExchangeStoreType == PublicFolders)
+                    else if (entry.ExchangeStoreType == StoreTypes.PublicFolders)
                     {
-                        list.AddNotRead(string.Empty, "public folders are read only when their folder is given by id");
+                        list.AddNotRead("public folders are read only when their folder is given by id");
                     }
                     else if (!ReadsTopFolder(entry.ExchangeStoreType, entry.IsCachedExchange, connectionMode))
                     {
-                        list.AddNotRead(string.Empty, "Outlook has no connection to its server and keeps no copy of it on this PC");
+                        list.AddNotRead("Outlook has no connection to its server and keeps no copy of it on this PC");
                     }
                     else
                     {
                         list.Shared = IsShared(entry.ExchangeStoreType, entry.StoreId, entry.DisplayName);
-                        AddFoldersOf(stores[k]!, list);
+                        AddFoldersOf(opened[k]!, list);
                     }
                 }
 
                 if (!found && storeEntryId != null)
                 {
                     list.Store = null;
-                    list.AddNotRead(string.Empty, "Outlook has no mailbox open with this id");
+                    list.AddNotRead("Outlook has no mailbox open with this id");
                 }
 
                 return new ComContactFolders(list.Folders, list.NotRead);
@@ -274,11 +286,8 @@ namespace OutlookAI.Core.Com
 
                 internal string? DeletedItems { get; set; }
 
-                /// <summary>Adds what is not read; an empty path is the whole mailbox.</summary>
-                internal void AddNotRead(string path, string reason)
-                {
-                    NotRead.Add(new ComNotRead(Store?.DisplayName, path.Length == 0 ? null : path, reason));
-                }
+                /// <summary>Adds the whole mailbox as not read.</summary>
+                internal void AddNotRead(string reason) => NotRead.Add(new ComNotRead(Store?.DisplayName, null, reason));
             }
 
             private void AddFoldersOf(object store, FolderList list)
@@ -291,15 +300,17 @@ namespace OutlookAI.Core.Com
                     list.DeletedItems = entryId;
                     if (deletedItems == DefaultFolderResolution.Unreadable)
                     {
-                        list.AddNotRead(string.Empty, "Outlook does not say which folder is its Deleted Items, so a deleted contacts folder can be in this list");
+                        list.AddNotRead("Outlook does not say which folder is its Deleted Items, so a deleted contacts folder can be in this list");
                     }
 
                     top = ((dynamic)store).GetRootFolder();
-                    AddBelow(top!, string.Empty, 1, list);
+                    FolderWalk walk = new FolderWalk(folder => AddFolder(folder, list), mailbox: list.Store?.DisplayName);
+                    walk.Below(top!);
+                    list.NotRead.AddRange(walk.NotRead);
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
-                    list.AddNotRead(string.Empty, StoreOpenFailures.Describe(DescribeComFailure(ex)));
+                    list.AddNotRead(StoreOpenFailures.Describe(DescribeComFailure(ex)));
                 }
                 finally
                 {
@@ -308,62 +319,25 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Adds every contacts folder below this one. Nothing is read below a folder Outlook hides, a search folder and
-            /// Deleted Items.
+            /// Adds a folder that holds contacts, and says whether the folders below it are read: not below one Outlook hides, a
+            /// search folder and Deleted Items.
             /// </summary>
-            private static void AddBelow(object folder, string path, int depth, FolderList list)
+            private static bool AddFolder(WalkedFolder folder, FolderList list)
             {
-                if (depth > FolderWalkDepthGuard)
+                FolderFacts facts = folder.Facts;
+                if (facts.Hidden || facts.IsSearchFolder || SameId(facts.EntryId, list.DeletedItems))
                 {
-                    list.AddNotRead(path, "its folders are nested too deep to read");
-                    return;
+                    return false;
                 }
 
-                object? children = null;
-                try
+                if (facts.IsContactsFolder)
                 {
-                    children = ((dynamic)folder).Folders;
-                    int count = ((dynamic)children!).Count;
-                    for (int i = 1; i <= count; i++)
-                    {
-                        string reached = path;
-                        object? child = null;
-                        try
-                        {
-                            child = ((dynamic)children!)[i];
-                            FolderFacts facts = ReadFolderFacts(child!);
-                            if (facts.Hidden || facts.IsSearchFolder || SameId(facts.EntryId, list.DeletedItems))
-                            {
-                                continue;
-                            }
-
-                            reached = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                            if (facts.IsContactsFolder)
-                            {
-                                list.Folders.Add(new ComContactFolder(
-                                    facts.EntryId ?? throw new COMException("Outlook gives no id for the folder."),
-                                    reached, list.StoreEntryId, list.Store!.DisplayName, list.Shared, hidden: false, facts.Items));
-                            }
-
-                            if (facts.HasFolders)
-                            {
-                                AddBelow(child!, reached, depth + 1, list);
-                            }
-                        }
-                        catch (Exception ex) when (IsRefusal(ex))
-                        {
-                            list.AddNotRead(reached, "Outlook does not open it, or a folder in it (" + DescribeComFailure(ex) + ")");
-                        }
-                        finally
-                        {
-                            Release(child);
-                        }
-                    }
+                    list.Folders.Add(new ComContactFolder(
+                        facts.EntryId ?? throw new COMException("Outlook gives no id for the folder."),
+                        folder.Path, list.StoreEntryId, list.Store!.DisplayName, list.Shared, hidden: false, facts.Items));
                 }
-                finally
-                {
-                    Release(children);
-                }
+
+                return true;
             }
 
             /// <summary>
@@ -374,11 +348,11 @@ namespace OutlookAI.Core.Com
             {
                 switch (storeType)
                 {
-                    case OwnMailbox:
-                    case OlNotExchange:
+                    case StoreTypes.OwnMailbox:
+                    case StoreTypes.NotExchange:
                         return false;
-                    case DelegateMailbox:
-                    case PublicFolders:
+                    case StoreTypes.DelegateMailbox:
+                    case StoreTypes.PublicFolders:
                         return true;
                     default:
                         return !_deliversInto(storeId, storeDisplayName);
@@ -447,12 +421,19 @@ namespace OutlookAI.Core.Com
                     object own = store!;
                     string? storeId = TryGetString(() => (string?)((dynamic)own).StoreID);
                     string? storeName = TryGetString(() => (string?)((dynamic)own).DisplayName);
-                    int? storeType = TryReadNumber(() => (int)((dynamic)own).ExchangeStoreType);
+                    int? storeType = ComObjects.TryGetValue(() => (int)((dynamic)own).ExchangeStoreType);
                     TryReadRootFolder(own, out _, out string? topEntryId);
                     string entryId = facts.EntryId ?? throw new COMException("Outlook gives no id for the folder.");
                     (List<string> names, _, _) = ReadPathSegments(folder, entryId, topEntryId);
+                    string? deletedItems = null;
+                    if (!facts.IsContactsFolder)
+                    {
+                        SpecialFolderGuards.DeletedItems(new ComSpecialFolderStore(own, _session, storeId), out deletedItems);
+                    }
+
                     return new ComContactFolder(
-                        entryId, string.Join("/", names), storeId, storeName, IsShared(storeType, storeId, storeName), facts.Hidden, facts.Items);
+                        entryId, string.Join("/", names), storeId, storeName, IsShared(storeType, storeId, storeName), facts.Hidden, facts.Items,
+                        facts.IsContactsFolder, SameId(entryId, deletedItems));
                 }
                 finally
                 {
@@ -465,7 +446,7 @@ namespace OutlookAI.Core.Com
             /// <summary>One page of a contacts folder's table.</summary>
             internal ComContactRows ReadRows(string folderEntryId, string? storeEntryId, int skipRows)
             {
-                (List<ComContactRow> rows, int? next) = ReadFolderTable(
+                (List<ComContactRow> rows, int? next) = _table.Read(
                     _session, folderEntryId, storeEntryId, RowColumns, skipRows, RowsOf, EncodedRowByteCeiling);
                 return new ComContactRows(rows, next);
             }
@@ -522,13 +503,13 @@ namespace OutlookAI.Core.Com
             private static bool Has(bool isGroup, ContactField field) => isGroup ? field.OnGroup : field.OnContact;
 
             /// <summary>
-            /// The last change as a mark that two readings can be compared by: to the whole second, because the table and the
-            /// contact may round the rest differently.
+            /// The last change as a mark that two readings can be compared by: to the thousandth of a second, which is what the table
+            /// and the contact both give (measured 2026-12-29).
             /// </summary>
             private static DateTime? Mark(object? value)
             {
                 DateTime? moment = ComDateValue.FromTableValue(value);
-                return moment?.AddTicks(-(moment.Value.Ticks % TimeSpan.TicksPerSecond));
+                return moment?.AddTicks((TimeSpan.TicksPerMillisecond / 2) - ((moment.Value.Ticks + (TimeSpan.TicksPerMillisecond / 2)) % TimeSpan.TicksPerMillisecond));
             }
 
             /// <summary>The address of a field, or for an Exchange colleague, whose field holds Outlook's internal one, the ordinary one.</summary>
@@ -583,7 +564,7 @@ namespace OutlookAI.Core.Com
 
             private static bool IsContact(object item, out bool isGroup)
             {
-                int? kind = TryReadNumber(() => (int)((dynamic)item).Class);
+                int? kind = ComObjects.TryGetValue(() => (int)((dynamic)item).Class);
                 isGroup = kind == OlDistributionList;
                 return isGroup || kind == OlContact;
             }
@@ -605,6 +586,8 @@ namespace OutlookAI.Core.Com
 
                 int? photo = null;
                 ReadPart(ContactFields.Photo, unread, () => Release(OpenPhoto(item, out photo)));
+                string? formatted = null;
+                ReadPart("RTFBody", unread, () => formatted = HashOfFormatting(ReadFormattedNotes(item)));
                 return new ComContact(
                     (string)((dynamic)item).EntryID,
                     TryReadFolderOf(item),
@@ -614,7 +597,14 @@ namespace OutlookAI.Core.Com
                     ReadOwnFields(item, unread),
                     attachments,
                     photo,
-                    unread);
+                    unread,
+                    formatted);
+            }
+
+            /// <summary>The hash of notes that have formatting, which RTF says in ASCII alone; null for plain ones and for none.</summary>
+            private static string? HashOfFormatting(byte[]? notes)
+            {
+                return notes != null && SignatureRtf.HasFormatting(Encoding.ASCII.GetString(notes)) ? Hex.Sha256Lower(notes) : null;
             }
 
             private static void Keep(Dictionary<string, string> values, string name, string? text)
@@ -790,12 +780,6 @@ namespace OutlookAI.Core.Com
                     Release(folder);
                 }
             }
-
-            /// <summary>
-            /// Whether Outlook refused one call. An Outlook that went away is none: that goes on to the gateway, which connects again
-            /// and reads once more.
-            /// </summary>
-            private static bool IsRefusal(Exception ex) => IsComCallFailure(ex) && !ComGateway.IsDisconnectException(ex);
         }
     }
 }

@@ -18,8 +18,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// <para>
 /// <b>B2</b> pins that <c>read include_html=true</c> hands that same HTML back for a
-/// freshly created draft addressed by its EntryID - drafts are not in the search index,
-/// so the direct-EntryID path is the only way in - with true totals and truncation flags.
+/// freshly created draft addressed by its EntryID - no search finds it first - with true totals and truncation flags.
 /// </para>
 /// Everything runs in the hub store only, tagged with the run marker, deleted through the
 /// tested helpers (S3); the one screenshot shows agent-authored content only (S5).
@@ -86,6 +85,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void NewDraft_BodyHtml_RichStructuresSurviveInTheDraftRegion_AboveAnIntactSignature()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -190,6 +190,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void PlainTextBody_IsUnchanged_ByTheHtmlOption()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -223,6 +224,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void MalformedBodyHtml_IsRepaired_AndTheAdjustmentsAreReported()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -270,7 +272,7 @@ public sealed class LiveHtmlDraftTests
             bodyHtml: RichLetterHtml(token));
         try
         {
-            // Drafts are not in the search index: this exercises the direct-EntryID path.
+            // By the EntryID the draft tool gave, without a search before it.
             // The DEFAULT html budget must be big enough to carry a real draft past
             // Outlook's ~40 KB leading stylesheet - that is the whole point of the option.
             ReadOutcome full = Service.Read(outcome.EntryId, includeHtml: true);

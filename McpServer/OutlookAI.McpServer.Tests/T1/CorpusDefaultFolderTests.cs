@@ -247,7 +247,7 @@ public sealed class CorpusDefaultFolderTests
 
         public List<object?> Released { get; } = new();
 
-        public int? ExchangeStoreType { get; set; } = SpecialFolders.OlNotExchange;
+        public int? ExchangeStoreType { get; set; } = StoreTypes.NotExchange;
 
         public static FakeStore PstWithInbox() => new()
         {
@@ -306,6 +306,12 @@ public sealed class CorpusDefaultFolderTests
         public IReadOnlyList<string>? ListRootChildEntryIds() => Array.Empty<string>();
 
         public string? EntryIdOf(object folder) => null;
+
+        public object? ParentOf(object folder) => null;
+
+        public bool IsSession(object parent) => false;
+
+        public string? RootEntryId => null;
 
         public SpecialFolderFacts Describe(object folder) => new(null, null, null, null, null);
 

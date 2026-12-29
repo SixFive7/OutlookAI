@@ -72,6 +72,9 @@ namespace OutlookAI.Core.Services
                         Mark = MarkOf(row.ModifiedUtc),
                         Group = row.IsGroup ? true : (bool?)null,
                         Fields = ContactFieldsForAnswer(row.Values),
+                        CutOff = row.Values.Any(v => v.Value.Length >= OutlookComSession.TableTextLimit)
+                            ? row.Values.Where(v => v.Value.Length >= OutlookComSession.TableTextLimit).Select(v => v.Key).ToList()
+                            : null,
                     });
                 }
 
@@ -94,9 +97,7 @@ namespace OutlookAI.Core.Services
                 Offset = offset > 0 ? offset : (int?)null,
                 NextOffset = nextOffset,
                 Folders = folders,
-                NotRead = notRead.Count == 0
-                    ? null
-                    : notRead.Select(n => new ContactNotReadView { Store = n.StoreDisplayName, Folder = n.FolderPath, Reason = n.Reason }).ToList(),
+                NotRead = NotReadView.Of(notRead),
                 Advice = notRead.Count == 0 ? null : ContactsNotReadAdvice,
             };
         }
@@ -297,6 +298,7 @@ namespace OutlookAI.Core.Services
                 StoreId = StoreIdForEntries(contact.Folder?.StoreEntryId, contact.Folder?.EntryId ?? contact.EntryId),
                 Shared = contact.Folder?.Shared == true ? true : (bool?)null,
                 Fields = ContactFieldsForAnswer(contact.Values),
+                NotesHaveFormatting = contact.FormattedNotes != null ? true : (bool?)null,
                 OwnFields = contact.OwnFields?.Count > 0 ? contact.OwnFields : null,
                 Attachments = contact.Attachments.Count == 0
                     ? null
@@ -374,10 +376,15 @@ namespace OutlookAI.Core.Services
         {
             return 500
                 + CharsInAnswer(view.Error) + CharsInAnswer(view.Folder) + CharsInAnswer(view.Store)
-                + (view.Fields ?? new Dictionary<string, object>()).Sum(f => f.Key.Length + 6
-                    + (f.Value is string[] items ? items.Sum(item => CharsInAnswer(item) + 3) : CharsInAnswer(f.Value.ToString())))
+                + (view.Fields ?? new Dictionary<string, object>()).Sum(f => f.Key.Length + 6 + CharsOfValue(f.Value))
                 + (view.OwnFields ?? new Dictionary<string, string>()).Sum(f => CharsInAnswer(f.Key) + CharsInAnswer(f.Value) + 6)
                 + (view.Attachments ?? Array.Empty<ContactAttachmentView>()).Sum(a => CharsInAnswer(a.Name) + 50);
+        }
+
+        /// <summary>The same for a field's value: a text, a list or yes.</summary>
+        private static int CharsOfValue(object? value)
+        {
+            return value is string[] items ? items.Sum(item => CharsInAnswer(item) + 3) : CharsInAnswer(value?.ToString());
         }
 
         /// <summary>About how long a text is as JSON, which writes most characters outside plain English as a code of six.</summary>

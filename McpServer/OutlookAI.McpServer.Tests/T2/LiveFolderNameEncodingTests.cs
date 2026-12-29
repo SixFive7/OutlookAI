@@ -29,8 +29,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// <b>What it asserts.</b> For every name Outlook accepted: the URL spells it exactly as
 /// <see cref="MapiUrlSegment.EncodePath"/> does; a folder-scoped search through the product finds
-/// the item in the index tier, recursive and not, says nothing about an unresolved folder, and
-/// reports the folder by its real name; and <c>read</c> opens it by the URL route. A name Outlook
+/// the item in the index tier, recursive and not, and reports the folder by its real name; and <c>read</c> opens it by the URL route. A name Outlook
 /// refuses is reported, not failed - that is Outlook's property - but a run in which no name with
 /// one of the characters got as far as the index proves nothing and fails.
 /// </para>
@@ -228,8 +227,9 @@ public sealed class LiveFolderNameEncodingTests
     /// Outlook keeps each name, and whether every tool that prints a folder prints it as its names joined
     /// by <c>/</c> - list_folders, find_folder (by its name), read and a move's
     /// <c>fromFolder</c> and <c>toFolder</c> - with its own ID beside it. The move goes out to the parent
-    /// and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A hit of the
-    /// check of recent mail is recorded too, and held to the same print where one comes back.
+    /// and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A search of
+    /// the folder finds the draft where the index holds the hub, and a hit read from Outlook is held to
+    /// the same print; without an index that search is refused, which is asserted.
     /// find_folder must offer each folder as an EXACT match of its own name, edge spaces included (it
     /// trimmed the name until 2026-12-15, and offered the three space names as partial matches), and
     /// create_folder asked for a name the parent already has must refuse, naming that folder's ID, for
@@ -261,7 +261,7 @@ public sealed class LiveFolderNameEncodingTests
                 c.ReadFolder = read.Folder;
                 c.ReadFolderId = read.FolderId;
 
-                c.SweepHit = FindHit(c);
+                c.SearchHit = FindHit(c);
 
                 // The name again under the same parent: refused, naming the folder that is there. Only for the
                 // names the live tier's create_folder makes (they start with the test-folder prefix); a second
@@ -326,9 +326,14 @@ public sealed class LiveFolderNameEncodingTests
                     problems.Add(c.Label + ": create_folder for the name the parent has did not refuse naming the folder: " + c.SecondCreate);
                 }
 
-                if (c.SweepHit != null && string.Equals(c.SweepHit.Source, "live", StringComparison.Ordinal))
+                if (c.SearchHit == null && LiveSearches.IndexHoldsTheHub(_fixture.Settings))
                 {
-                    ExpectPrint(problems, c, "the check of recent mail's hit", c.SweepHit.Folder, c.SweepHit.FolderId);
+                    problems.Add(c.Label + ": the search of its folder was answered, without the mail in it");
+                }
+
+                if (string.Equals(c.SearchHit?.Source, "live", StringComparison.Ordinal))
+                {
+                    ExpectPrint(problems, c, "the hit read from Outlook", c.SearchHit!.Folder, c.SearchHit.FolderId);
                 }
             }
 
@@ -461,26 +466,17 @@ public sealed class LiveFolderNameEncodingTests
         }
     }
 
-    /// <summary>The case's item as a search of its folder, by the folder's ID, finds it.</summary>
+    /// <summary>The case's item as a search of its folder, by the folder's ID, finds it; null without an index, which refuses that search.</summary>
     private HitSummary? FindHit(EdgeCase c)
     {
-        try
+        SearchRequest request = new() { Query = c.Term, FolderId = c.FolderId, IncludeSubfolders = false, Top = 10, SnippetChars = 0 };
+        if (!LiveSearches.IndexHoldsTheHub(_fixture.Settings))
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
-            {
-                Query = c.Term,
-                FolderId = c.FolderId,
-                IncludeSubfolders = false,
-                Top = 10,
-                SnippetChars = 0,
-            });
-            return outcome.Hits.FirstOrDefault(h => h.Subject == c.Subject);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            c.Notes.Add("search THREW " + ex.GetType().Name + ": " + ex.Message);
+            LiveSearches.AssertRefusedWithoutAnIndex(() => Service.Search(request), Hub);
             return null;
         }
+
+        return Service.SearchWhenReady(request).Hits.FirstOrDefault(h => h.Subject == c.Subject);
     }
 
     /// <summary>A tool printed the case's folder as its names joined by '/', with the folder's own ID beside it.</summary>
@@ -761,7 +757,7 @@ public sealed class LiveFolderNameEncodingTests
             {
                 Scope = scope,
                 FolderPathsAnyOf = folderPaths,
-                Terms = new[] { term },
+                Words = SearchWords.Parse(term, "query"),
                 Kinds = KindFilter.MessagesAndAttachments,
                 Top = 10,
             });
@@ -778,7 +774,7 @@ public sealed class LiveFolderNameEncodingTests
     /// <summary>
     /// The product end to end, index tier only - the sweep would find a just-filed item whatever
     /// the scope, which is exactly how a wrong scope stayed invisible: a folder search, recursive
-    /// and not, the folder the hit reports, the zero-row guard, and how <c>read</c> located it.
+    /// and not, the folder the hit reports, and how <c>read</c> located it.
     /// A name holding <c>/</c> could not be asked for while folders were named by path - every path split
     /// on it - so its item is searched for through its parent too; since Q131-Q136 the folder is named by
     /// its ID like any other, and the direct request must find it.
@@ -817,7 +813,7 @@ public sealed class LiveFolderNameEncodingTests
         SearchOutcome outcome;
         try
         {
-            outcome = Service.Search(new SearchRequest
+            outcome = Service.SearchWhenReady(new SearchRequest
             {
                 Query = term,
                 StoreId = LiveIds.StoreId(Service, Hub),
@@ -830,16 +826,14 @@ public sealed class LiveFolderNameEncodingTests
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return new ProductProbe(folder, includeSubfolders, false, null, null, null, false, "THREW " + ex.GetType().Name + ": " + ex.Message);
+            return new ProductProbe(folder, includeSubfolders, false, null, null, null, "THREW " + ex.GetType().Name + ": " + ex.Message);
         }
 
-        // The guard's flag or its sentence, the sentence found as the product's own words (question 11 (b)).
-        bool unresolved = outcome.Index?.FolderNotIndexed == true || ZeroRowGuard.Spoke(outcome);
         string? foundVia = outcome.Scope?.FolderFoundVia;
         HitSummary? hit = outcome.Hits.FirstOrDefault(h => h.Subject == subject);
         if (hit == null)
         {
-            return new ProductProbe(folder, includeSubfolders, false, null, null, null, unresolved, null, foundVia);
+            return new ProductProbe(folder, includeSubfolders, false, null, null, null, null, foundVia);
         }
 
         string? locatedVia;
@@ -852,7 +846,7 @@ public sealed class LiveFolderNameEncodingTests
             locatedVia = "THREW " + ex.GetType().Name + ": " + ex.Message;
         }
 
-        return new ProductProbe(folder, includeSubfolders, true, hit.Folder, hit.Source, locatedVia, unresolved, null, foundVia);
+        return new ProductProbe(folder, includeSubfolders, true, hit.Folder, hit.Source, locatedVia, null, foundVia);
     }
 
     // ------------------------------------------------------------------ the verdict
@@ -904,7 +898,7 @@ public sealed class LiveFolderNameEncodingTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    private static void Check(List<string> problems, FolderCase c, string shape, ProductProbe? probe, string reportedFolder)
+    private void Check(List<string> problems, FolderCase c, string shape, ProductProbe? probe, string reportedFolder)
     {
         if (probe == null || !probe.Found)
         {
@@ -917,14 +911,17 @@ public sealed class LiveFolderNameEncodingTests
             problems.Add(c.Label + ": " + shape + " hit reports folder '" + probe.HitFolder + "', expected '" + reportedFolder + "'");
         }
 
-        if (probe.Unresolved)
+        if (probe.LocatedVia is not ("entryId" or "urlSegments"))
         {
-            problems.Add(c.Label + ": " + shape + " search called the folder unresolved although it found the item");
+            problems.Add(c.Label + ": " + shape + " hit was located via '" + probe.LocatedVia + "', neither by its id nor by the URL's own folder path");
         }
 
-        if (!string.Equals(probe.LocatedVia, "urlSegments", StringComparison.Ordinal))
+        // A data file opens a hit by its id. Exchange does not, and the folder names in the address are the only way there.
+        Assert.True(MapiItemUrl.TryParse(c.ItemUrl, out MapiItemUrl? address));
+        int found = _fixture.VerifySession.FindMails(Hub, null, address!.FolderSegments, new ComMailMarks(c.Subject, null, null, null, null), out string? error).Count;
+        if (found != 1)
         {
-            problems.Add(c.Label + ": " + shape + " hit was located via '" + probe.LocatedVia + "', not the URL's own folder path");
+            problems.Add(c.Label + ": " + found + " of its mail in the folder that the names in its address lead to (" + error + ")");
         }
     }
 
@@ -940,7 +937,7 @@ public sealed class LiveFolderNameEncodingTests
     /// </summary>
     private sealed record ProductProbe(
         string Folder, bool IncludeSubfolders, bool Found, string? HitFolder, string? Source, string? LocatedVia,
-        bool Unresolved, string? Error, string? FolderFoundVia = null)
+        string? Error, string? FolderFoundVia = null)
     {
         public override string ToString()
         {
@@ -948,8 +945,7 @@ public sealed class LiveFolderNameEncodingTests
                 + (Error ?? (Found
                     ? "FOUND, hit folder='" + HitFolder + "' source=" + Source + " locatedVia=" + LocatedVia
                     : "not found"))
-                + (FolderFoundVia != null ? " [folder found via " + FolderFoundVia + "]" : string.Empty)
-                + (Unresolved ? " [the zero-row guard spoke: the index has no rows for the folder]" : string.Empty);
+                + (FolderFoundVia != null ? " [folder found via " + FolderFoundVia + "]" : string.Empty);
         }
     }
 
@@ -1051,13 +1047,12 @@ public sealed class LiveFolderNameEncodingTests
 
         public string? ReadFolderId { get; set; }
 
-        public HitSummary? SweepHit { get; set; }
+        /// <summary>What a search of the folder found; null without an index.</summary>
+        public HitSummary? SearchHit { get; set; }
 
         public MoveItemView? MoveOut { get; set; }
 
         public MoveItemView? MoveBack { get; set; }
-
-        public List<string> Notes { get; } = new();
 
         public string Describe()
         {
@@ -1069,10 +1064,9 @@ public sealed class LiveFolderNameEncodingTests
                 + Environment.NewLine + "    by ID: recursive " + (Recursive?.ToString() ?? "-") + "; non-recursive " + (NonRecursive?.ToString() ?? "-")
                 + Environment.NewLine + "    list_folders '" + (Listed ?? "-") + "'; find_folder " + (FindFolderMatch ?? "-")
                 + "; read '" + (ReadFolder ?? "-") + "' (" + (ReadFolderId ?? "-") + ")"
-                + Environment.NewLine + "    check of recent mail hit " + DescribeHit(SweepHit)
+                + Environment.NewLine + "    search hit " + DescribeHit(SearchHit)
                 + Environment.NewLine + "    move out: " + DescribeMove(MoveOut) + "; move back: " + DescribeMove(MoveBack)
-                + (SecondCreate != null ? Environment.NewLine + "    create_folder again: " + SecondCreate : string.Empty)
-                + (Notes.Count > 0 ? Environment.NewLine + "    notes: " + string.Join("; ", Notes) : string.Empty);
+                + (SecondCreate != null ? Environment.NewLine + "    create_folder again: " + SecondCreate : string.Empty);
         }
 
         private static string DescribeHit(HitSummary? hit) =>

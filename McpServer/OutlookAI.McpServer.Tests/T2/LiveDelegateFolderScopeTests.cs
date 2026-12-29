@@ -163,7 +163,7 @@ public sealed class LiveDelegateFolderScopeTests
             // --- (c) end to end through the product, with the flag both ways.
             foreach (bool includeSubfolders in new[] { false, true })
             {
-                SearchOutcome outcome = Service.Search(new SearchRequest
+                SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
                 {
                     StoreId = LiveIds.StoreId(Service, delegateStore),
                     FolderId = LiveIds.FolderId(Service, delegateStore, nested.Path),
@@ -182,7 +182,7 @@ public sealed class LiveDelegateFolderScopeTests
 
                 _output.WriteLine(
                     $"[{delegateStore}] search include_subfolders={includeSubfolders}: hits={outcome.Hits.Count} "
-                    + $"shape={outcome.Scope.Shape} widened={outcome.Scope.Widened} "
+                    + $"shape={outcome.Scope.Shape} "
                     + $"folderNames={outcome.Scope.FolderNamesMatched}");
             }
 
@@ -207,7 +207,7 @@ public sealed class LiveDelegateFolderScopeTests
                 .FirstOrDefault();
             Assert.True(topLevel != null, $"no populated first-level folder in '{delegateStore}'");
 
-            SearchOutcome folderScoped = Service.Search(new SearchRequest
+            SearchOutcome folderScoped = Service.SearchWhenReady(new SearchRequest
             {
                 StoreId = LiveIds.StoreId(Service, delegateStore),
                 FolderId = LiveIds.FolderId(Service, delegateStore, topLevel!.Path),
@@ -220,7 +220,7 @@ public sealed class LiveDelegateFolderScopeTests
 
             // The whole delegate mailbox needs no folder filter at all - its root scope
             // already covers every flat folder.
-            SearchOutcome wholeStore = Service.Search(new SearchRequest
+            SearchOutcome wholeStore = Service.SearchWhenReady(new SearchRequest
             {
                 StoreId = LiveIds.StoreId(Service, delegateStore),
                 IndexOnly = true,

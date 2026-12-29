@@ -33,6 +33,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>An OutlookAI connection has waited on Outlook in one start-up step past the starting limit.</summary>
         ConnectStuck = 3,
+
+        /// <summary>It has closed its windows, and its process has not ended within the same limit.</summary>
+        NotClosed = 4,
     }
 
     /// <summary>
@@ -63,6 +66,7 @@ namespace OutlookAI.Core.Com
         /// was seen, or a connection got past the settle wait in it. One with no windows then is closing,
         /// not stuck starting.
         /// </param>
+        /// <param name="closingMilliseconds">For how long it has been seen closing; null when it is not, or nobody counted.</param>
         public OutlookStartFacts(
             OutlookLivenessState liveness,
             long? ageMilliseconds,
@@ -70,7 +74,8 @@ namespace OutlookAI.Core.Com
             bool? mainThreadIdle,
             bool connectLockHeldElsewhere,
             long? connectStepMilliseconds,
-            bool finishedStartingBefore = false)
+            bool finishedStartingBefore = false,
+            long? closingMilliseconds = null)
         {
             Liveness = liveness;
             AgeMilliseconds = ageMilliseconds;
@@ -79,6 +84,7 @@ namespace OutlookAI.Core.Com
             ConnectLockHeldElsewhere = connectLockHeldElsewhere;
             ConnectStepMilliseconds = connectStepMilliseconds;
             FinishedStartingBefore = finishedStartingBefore;
+            ClosingMilliseconds = closingMilliseconds;
         }
 
         /// <summary>Windows' view of Outlook.</summary>
@@ -101,6 +107,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Whether this Outlook got through its start once already.</summary>
         public bool FinishedStartingBefore { get; }
+
+        /// <summary>For how long it has been seen closing; null when it is not, or nobody counted.</summary>
+        public long? ClosingMilliseconds { get; }
     }
 
     /// <summary>One start decision: the state, why, and when a caller should come back.</summary>
@@ -154,7 +163,9 @@ namespace OutlookAI.Core.Com
     /// <see cref="StartingLimitMilliseconds"/> after it started, or an OutlookAI connection that has waited
     /// that long in one step, is reported as not responding, where it used to read as "starting" for ever.
     /// An Outlook that responds but has not met every settle condition by then - its add-in disabled, say -
-    /// is used anyway: the conditions narrow a start-up race, and there is no start-up left to race.
+    /// is used anyway: the conditions narrow a start-up race, and there is no start-up left to race. An Outlook that
+    /// closes gets the same limit: one that hung on its way out used to be waited for by every call, and nobody was
+    /// told of the process that kept a new Outlook from starting.
     /// </para>
     /// </summary>
     public static class OutlookStartPolicy
@@ -204,6 +215,9 @@ namespace OutlookAI.Core.Com
         /// <summary>The reason code of an Outlook that counts as settled because it started long enough ago.</summary>
         public const string SettledByAgeCode = "settled-by-age";
 
+        /// <summary>The reason code of an Outlook that is shutting down.</summary>
+        public const string ClosingCode = "closing";
+
         /// <summary>The reason code of an Outlook that met every settle condition.</summary>
         public const string SettledCode = "settled";
 
@@ -249,7 +263,10 @@ namespace OutlookAI.Core.Com
             {
                 // Windows gone from an Outlook that had them: it is shutting down, as after the user closes
                 // it. Wait for it to go; the request after that starts or finds the next one.
-                return Settling("closing", "Outlook has closed its windows and is shutting down", 10);
+                return facts.ClosingMilliseconds is long closing && closing >= StartingLimitMilliseconds
+                    ? Stuck(OutlookStuckKind.NotClosed, "not-closed",
+                        "it closed its windows at least " + Seconds(closing) + " s ago and its process still runs")
+                    : Settling(ClosingCode, "Outlook has closed its windows and is shutting down", 10);
             }
 
             if (facts.AgeMilliseconds is long age && age >= StartingLimitMilliseconds)

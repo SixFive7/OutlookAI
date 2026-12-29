@@ -6,7 +6,6 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>The runs of changes on the disk: their names, their journal, and how long they stay.</summary>
-[Collection(ContactRunsCollection.Name)]
 public sealed class ContactCopiesTests
 {
     private DateTime _now = new(2030, 3, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -33,7 +32,8 @@ public sealed class ContactCopiesTests
             Directory.CreateDirectory(Path.Combine(ContactCopyFolder.Root, other));
         }
 
-        _now = _now.AddDays(ContactCopies.KeptDays);
+        // The last day counts to its end, whatever time of the day the run was.
+        _now = new DateTime(2030, 5, 30, 23, 59, 59, DateTimeKind.Utc);
         _copies.RemoveOld();
         Assert.NotNull(_copies.Read(run));
 
@@ -95,6 +95,7 @@ public sealed class ContactCopiesTests
         Assert.True(back.Before!.IsLike(entry.Before));
         Assert.Equal(entry.Before.Facts, back.Before.Facts);
         Assert.Equal(new[] { "Spouse" }, back.Before.Unread);
+        Assert.Equal((false, (int?)2048, "a hash"), (back.Before.InDeletedItems, back.Before.PhotoBytes, back.Before.FormattedNotes));
 
         entry.Outcome = MutationOutcome.Applied;
         entry.After = State("A2", "other");
@@ -104,6 +105,28 @@ public sealed class ContactCopiesTests
         Assert.Equal("A2", back.After!.EntryId);
         Assert.False(back.After.IsLike(back.Before!));
         Assert.Equal(new[] { "Body" }, back.After.DifferencesFrom(back.Before!));
+        Assert.Null(back.WrittenEntryId);
+
+        entry.After = null;
+        entry.WrittenEntryId = "A3";
+        _copies.Append(run, ContactJournal.AfterLine(entry));
+        back = Assert.Single(_copies.Read(run)!.Entries);
+        Assert.Equal((null, "A3"), (back.After, back.WrittenEntryId));
+    }
+
+    [Fact]
+    public void APictureAndFormatting_AreComparedOnlyWhereTheEntrySetThem()
+    {
+        ContactState left = State("A1", "notes");
+        ContactState other = State("A1", "notes");
+        other.PhotoBytes = 300;
+        other.FormattedNotes = null;
+        bool AsLeft(params string[] asked) => other.IsAsLeft(left, asked.ToDictionary(name => name, _ => string.Empty));
+        Assert.True(AsLeft("JobTitle"));
+        Assert.False(AsLeft("Photo"));
+        Assert.False(AsLeft("Body"));
+        Assert.False(AsLeft("NotesFile"));
+        Assert.True(State("A1", "notes").IsAsLeft(left, new Dictionary<string, string> { ["Photo"] = string.Empty, ["Body"] = string.Empty }));
     }
 
     private static ContactState State(string entryId, string body)
@@ -116,6 +139,8 @@ public sealed class ContactCopiesTests
             Folder = "Contacts",
             Store = "Work",
             HasPhoto = true,
+            PhotoBytes = 2048,
+            FormattedNotes = "a hash",
             Facts = new Dictionary<string, string> { ["Body"] = body, ["ownFields.Shoe size"] = "38" },
             Unread = new[] { "Spouse" },
         };

@@ -365,14 +365,11 @@ if ($dialogs.Count -gt 0) {
     exit 16
 }
 
-foreach ($name in @('OutlookAISetup', 'Global\OutlookAISetup')) {
-    $m = $null
-    $held = $false
-    # TryOpenExisting throws only when the mutex EXISTS and cannot be opened - which is held.
-    try { $held = [System.Threading.Mutex]::TryOpenExisting($name, [ref] $m) } catch { $held = $true }
-    if ($m) { $m.Dispose() }
-    if ($held) { Out-Line "REFUSING: the add-in installer mutex '$name' is held - an add-in update is running (v3 S7)"; exit 14 }
-}
+$m = $null
+# TryOpenExisting throws only when the mutex EXISTS and cannot be opened - which is held.
+try { $held = [System.Threading.Mutex]::TryOpenExisting('OutlookAISetup', [ref] $m) } catch { $held = $true }
+if ($m) { $m.Dispose() }
+if ($held) { Out-Line "REFUSING: the add-in installer mutex 'OutlookAISetup' is held - an add-in update is running (v3 S7)"; exit 14 }
 
 # ATTACHING. The Running Object Table first - it cannot start anything. But Office registers its
 # Application object there only once its window has LOST focus (Microsoft KB 238610), and on an

@@ -17,8 +17,17 @@ public sealed class WsSqlBuilderTests
     private static IndexQuery BaseQuery() => new()
     {
         Scope = SyntheticScope,
-        Terms = new[] { "factuur" },
+        Words = Words("factuur"),
+        WordLanguage = Language,
     };
+
+    /// <summary>Not a number any of these machines has by itself, so that one that appears is the one handed over.</summary>
+    private const int Language = 1031;
+
+    private static SearchWords Words(string typed) => SearchWords.Parse(typed, "query")!;
+
+    /// <summary>What stands before every condition when the words are looked for everywhere.</summary>
+    private static readonly string Group = "WITH (" + string.Join(", ", WsSqlBuilder.SearchedColumns) + ") AS #G0 ";
 
     /// <summary>Everything after FROM SystemIndex WHERE - System.Kind is a legal SELECT column.</summary>
     private static string WhereClause(string sql)
@@ -35,8 +44,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(BaseQuery());
 
         Assert.StartsWith("SELECT TOP 25 ", sql, StringComparison.Ordinal);
-        Assert.Contains(" FROM SystemIndex WHERE ", sql, StringComparison.Ordinal);
-        Assert.Contains($"SCOPE='{SyntheticScope}'", sql, StringComparison.Ordinal);
+        Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND " + Word("factuur") + " ORDER BY", WhereClause(sql), StringComparison.Ordinal);
 
         // Soak fix 16: under a mapi SCOPE the default (attachment-bearing) shape emits NO
         // Kind predicate at all. An attachment-content row carries the ATTACHMENT's kind,
@@ -44,20 +52,33 @@ public sealed class WsSqlBuilderTests
         // / video); IndexRowFilter decides admission on the URL after the rows come back.
         // (System.Kind stays in the SELECT list - it is the filter's input.)
         Assert.DoesNotContain("System.Kind=", WhereClause(sql), StringComparison.Ordinal);
-        Assert.Contains(
-            "(CONTAINS(System.Subject, '\"factuur\"') OR CONTAINS(System.Search.Contents, '\"factuur\"'))",
-            sql,
-            StringComparison.Ordinal);
         Assert.EndsWith(" ORDER BY System.Message.DateReceived DESC", sql, StringComparison.Ordinal);
     }
 
     // --------------------------------------------- search_in scopes (D40 / SF-6, user 2026-07-26)
 
     [Fact]
-    public void Build_DefaultSearchIn_IsSubjectAndBody()
+    public void Build_DefaultSearchIn_IsEverywhere()
     {
-        Assert.Equal(SearchIn.SubjectAndBody, new IndexQuery().SearchIn);
-        Assert.Equal(SearchIn.SubjectAndBody, SearchInValues.Default);
+        Assert.Equal(SearchIn.Everywhere, new IndexQuery().SearchIn);
+        Assert.Equal(SearchIn.Everywhere, SearchInValues.Default);
+    }
+
+    /// <summary>
+    /// The seventeen properties are Outlook's own, read out of the statement its search box sends (question 260). One that
+    /// falls out of the list is mail the box shows and this search misses, and no other test would see it.
+    /// </summary>
+    [Fact]
+    public void TheSearchedColumns_AreTheOnesOutlooksBoxLooksIn()
+    {
+        Assert.Equal(
+            "System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, "
+            + "System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, "
+            + "System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, "
+            + "System.Message.AttachmentNames, System.Keywords, System.Calendar.Location, System.Message.ToDoTitle",
+            string.Join(", ", WsSqlBuilder.SearchedColumns));
+        Assert.Subset(WsSqlBuilder.SearchedColumns.ToHashSet(), WsSqlBuilder.SenderColumns.ToHashSet());
+        Assert.Subset(WsSqlBuilder.SearchedColumns.ToHashSet(), WsSqlBuilder.RecipientColumns.ToHashSet());
     }
 
     [Fact]
@@ -68,165 +89,260 @@ public sealed class WsSqlBuilderTests
         // System.Search.Contents alone - the contents stream carries no subject text, so
         // mail whose term appears only in the subject was invisible (~3.4% of items
         // store-wide; the 140-item monitoring alert population was the discovery case).
-        // Every term predicate must name its column(s).
-        foreach (SearchIn scope in new[] { SearchIn.SubjectAndBody, SearchIn.SubjectOnly, SearchIn.BodyOnly })
+        // Every condition must name where it looks.
+        foreach (SearchIn scope in new[] { SearchIn.Everywhere, SearchIn.SubjectOnly, SearchIn.BodyOnly })
         {
             var query = BaseQuery();
             query.SearchIn = scope;
-            query.Terms = new[] { "factuur", "betaling" };
+            query.Words = Words("factuur betaling");
 
             string sql = WsSqlBuilder.Build(query);
 
             Assert.DoesNotContain("CONTAINS('", sql, StringComparison.Ordinal);
-            Assert.Contains("CONTAINS(System.", sql, StringComparison.Ordinal);
+            Assert.Contains(scope == SearchIn.Everywhere ? "CONTAINS(#G0" : "CONTAINS(System.", sql, StringComparison.Ordinal);
         }
     }
 
-    [Fact]
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void Build_SubjectOnlySearchIn_QueriesSubjectColumnAlone()
+    [InlineData(SearchIn.SubjectOnly, "CONTAINS(System.Subject, '{0}')", "System.Search.Contents")]
+    [InlineData(
+        SearchIn.BodyOnly,
+        "(CONTAINS(System.Search.Contents, '{0}') OR CONTAINS(System.Message.AttachmentContents, '{0}'))",
+        "CONTAINS(System.Subject")]
+    public void Build_NarrowedSearchIn_LooksInTheSubjectOrInTheTextAndThatOfTheAttachments(SearchIn searchIn, string condition, string other)
     {
+        // Text was the contents alone until the review of 2026-12-28. A mail's own row has the text of its attachments in a
+        // property of its own, so without attachment hits a word in an attachment found nothing.
         var query = BaseQuery();
-        query.SearchIn = SearchIn.SubjectOnly;
+        query.SearchIn = searchIn;
+        query.Words = Words("balans energie");
 
         string sql = WsSqlBuilder.Build(query);
 
-        Assert.Contains("CONTAINS(System.Subject, '\"factuur\"')", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Search.Contents", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_BodyOnlySearchIn_QueriesContentsColumnAlone()
-    {
-        var query = BaseQuery();
-        query.SearchIn = SearchIn.BodyOnly;
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.Contains("CONTAINS(System.Search.Contents, '\"factuur\"')", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("CONTAINS(System.Subject", sql, StringComparison.Ordinal);
-
-        // Contents stays query-only - never in the SELECT list (section 12).
-        int selectEnd = sql.IndexOf(" FROM SystemIndex", StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Search.Contents", sql.Substring(0, selectEnd), StringComparison.OrdinalIgnoreCase);
-    }
-
-    // ------------------------------------- cross-column AND (soak fix 13, user 2026-07-26)
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_MultipleTerms_AndAcrossTheColumns_NotInsideOne()
-    {
-        // The shipped shape until soak fix 13 ANDed the terms INSIDE each column and ORed
-        // the columns, so mail with one term only in the subject and another only in the
-        // body matched nothing. Each term now gets its own Subject-OR-Contents pair.
-        var query = BaseQuery();
-        query.Terms = new[] { "balans", "energie" };
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.Contains(
-            "(CONTAINS(System.Subject, '\"balans\"') OR CONTAINS(System.Search.Contents, '\"balans\"')) "
-            + "AND (CONTAINS(System.Subject, '\"energie\"') OR CONTAINS(System.Search.Contents, '\"energie\"'))",
+        Assert.EndsWith(
+            " AND " + In(Language, condition.Replace("{0}", "\"balans*\"", StringComparison.Ordinal)) + " AND "
+            + In(Language, condition.Replace("{0}", "\"energie*\"", StringComparison.Ordinal)) + " ORDER BY System.Message.DateReceived DESC",
             sql,
             StringComparison.Ordinal);
-
-        // The regressed shape must not come back.
-        Assert.DoesNotContain("\"balans\" AND \"energie\"", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("WITH (", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain(other, sql, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// One CONTAINS a word (soak fix 13): two words in one CONTAINS over one column missed the mail with one of them in
+    /// the subject and the other in the text.
+    /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_ThreeTerms_EmitOnePairPerTerm()
+    public void Build_EveryWordIsAskedByItself_SoTheWordsMayStandApart()
     {
         var query = BaseQuery();
-        query.Terms = new[] { "factuur", "betaling", "bedrag" };
-
-        string sql = WsSqlBuilder.Build(query);
-
-        foreach (string term in new[] { "factuur", "betaling", "bedrag" })
-        {
-            Assert.Contains(
-                "(CONTAINS(System.Subject, '\"" + term + "\"') OR CONTAINS(System.Search.Contents, '\"" + term + "\"'))",
-                sql,
-                StringComparison.Ordinal);
-        }
-
-        // Three pairs, ANDed: the term predicate contributes exactly two ' AND ' joins on
-        // top of the WHERE-level ones (scope, kind).
-        Assert.Equal(3, CountOccurrences(sql, "CONTAINS(System.Subject"));
-        Assert.Equal(3, CountOccurrences(sql, "CONTAINS(System.Search.Contents"));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_SingleTerm_ShapeUnchangedByTheCrossColumnFix()
-    {
-        string sql = WsSqlBuilder.Build(BaseQuery());
+        query.Words = Words("factuur betaling \"laatste herinnering\"");
 
         Assert.Contains(
-            "(CONTAINS(System.Subject, '\"factuur\"') OR CONTAINS(System.Search.Contents, '\"factuur\"'))",
-            sql,
+            " AND " + Word("factuur") + " AND " + Word("betaling") + " AND CONTAINS(#G0, '\"laatste herinnering\"', 1031) ORDER BY",
+            WsSqlBuilder.Build(query),
             StringComparison.Ordinal);
-        Assert.Equal(1, CountOccurrences(sql, "CONTAINS(System.Subject"));
     }
 
-    [Fact]
+    /// <summary>
+    /// A word that marks cut: its pieces, or the word as typed, in brackets so that the OR cannot widen the statement. With an
+    /// apostrophe it is asked with the straight and with the curly one, whichever was typed, because the index has the two as two words.
+    /// </summary>
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void Build_NarrowedSearchIn_StaysSingleColumn_WithMultipleTerms()
-    {
-        // Narrowed scopes need no OR pair: an in-column AND is equivalent and cheaper.
-        var subject = BaseQuery();
-        subject.SearchIn = SearchIn.SubjectOnly;
-        subject.Terms = new[] { "balans", "energie" };
-        string subjectSql = WsSqlBuilder.Build(subject);
-
-        Assert.Contains("CONTAINS(System.Subject, '\"balans\" AND \"energie\"')", subjectSql, StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Search.Contents", subjectSql, StringComparison.Ordinal);
-
-        var body = BaseQuery();
-        body.SearchIn = SearchIn.BodyOnly;
-        body.Terms = new[] { "balans", "energie" };
-        string bodySql = WsSqlBuilder.Build(body);
-
-        Assert.Contains("CONTAINS(System.Search.Contents, '\"balans\" AND \"energie\"')", bodySql, StringComparison.Ordinal);
-        Assert.DoesNotContain("CONTAINS(System.Subject", bodySql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_PrefixStar_SurvivesInBothColumns()
+    [InlineData("o'brien.txt walnut")]
+    [InlineData("o\u2019brien.txt walnut")]
+    public void Build_AWordWithAMark_AsksItsPiecesOrItself(string typed)
     {
         var query = BaseQuery();
-        query.Terms = new[] { "factu*" };
+        query.Words = Words(typed);
+
+        Assert.Contains(
+            " AND " + InFour(
+                "((" + Asked("o*") + " AND " + Asked("brien*") + " AND " + Asked("txt*") + ") OR ("
+                + Asked("o''brien.txt*") + " OR " + Asked("o\u2019brien.txt*") + "))")
+            + " AND " + Word("walnut") + " ORDER BY",
+            WsSqlBuilder.Build(query),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The group stands before every condition, the kinds of a search without a scope included: Windows Search refuses it
+    /// anywhere else.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_TheGroupStandsFirst_AndOnlyWhereItIsUsed()
+    {
+        var query = BaseQuery();
+        query.Scope = null;
+        Assert.StartsWith(Group + "(System.Kind=", WhereClause(WsSqlBuilder.Build(query)), StringComparison.Ordinal);
+
+        query.Words = null;
+        query.Sender = Words("alice");
+        Assert.DoesNotContain("WITH (", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The language decides where Windows cuts a word with a digit, an underscore or a mark, and Windows cuts each mail in its own
+    /// (question 260, QL). So such a word is asked in the language handed over, without one, in English and with 0, and a word
+    /// of letters once.
+    /// </summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("\"annual report\"", "CONTAINS(#G0, '\"annual report\"')", 1)]
+    [InlineData("invoices", "CONTAINS(#G0, '\"invoices*\"')", 1)]
+    [InlineData("3.5", "CONTAINS(#G0, '\"3.5*\"')", 4)]
+    [InlineData("2026", "CONTAINS(#G0, '\"2026*\"')", 4)]
+    [InlineData("part_number", "CONTAINS(#G0, '\"part_number*\"')", 4)]
+    [InlineData("\"zebra-finch\"", "(CONTAINS(#G0, '\"zebra finch\"') OR CONTAINS(#G0, '\"zebra-finch\"'))", 4)]
+    public void Build_AsksInAsManyLanguagesAsAWordDependsOn(string typed, string condition, int languages)
+    {
+        var query = BaseQuery();
+        query.Words = Words(typed);
+        string asked = languages == 1 ? In(Language, condition) : InFour(condition);
+        Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+
+        // English is asked once where it is the language handed over.
+        query.WordLanguage = 1033;
+        asked = languages == 1 ? In(1033, condition) : "(" + In(1033, condition) + " OR " + condition + " OR " + In(0, condition) + ")";
+        Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_PeopleAreAskedInTheSameLanguages()
+    {
+        var query = BaseQuery();
+        query.Words = null;
+        query.Sender = Words("alice");
+        query.Recipient = Words("bob7");
 
         string sql = WsSqlBuilder.Build(query);
 
-        Assert.Contains("CONTAINS(System.Subject, '\"factu*\"')", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Search.Contents, '\"factu*\"')", sql, StringComparison.Ordinal);
+        Assert.Equal(4, CountOccurrences(sql, "'\"alice*\"', 1031)"));
+        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1031)"));
+        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"')"));
+        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1033)"));
+        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 0)"));
+        Assert.Equal(28, CountOccurrences(sql, "CONTAINS("));
     }
 
-    [Fact]
+    /// <summary>Without a number Windows takes the user's regional format, and 0 is another language again: neither goes by itself.</summary>
+    [Theory]
     [Trait("TimeZone", "Machine")]
-    public void Build_PrefixStar_WorksInEveryTermPosition()
+    [InlineData(null)]
+    [InlineData(0)]
+    public void Build_WordsWithoutALanguage_AreRefused_AndAQueryWithoutWordsNeedsNone(int? language)
     {
-        var query = BaseQuery();
-        query.Terms = new[] { "bala*", "energie", "fact*" };
-
-        string sql = WsSqlBuilder.Build(query);
-
-        foreach (string term in new[] { "bala*", "energie", "fact*" })
+        foreach (Action<IndexQuery> ask in new Action<IndexQuery>[] { q => q.Words = Words("alice"), q => q.Sender = Words("alice"), q => q.Recipient = Words("alice") })
         {
-            Assert.Contains(
-                "(CONTAINS(System.Subject, '\"" + term + "\"') OR CONTAINS(System.Search.Contents, '\"" + term + "\"'))",
-                sql,
-                StringComparison.Ordinal);
+            IndexQuery query = new() { Scope = SyntheticScope, WordLanguage = language };
+            Assert.DoesNotContain("CONTAINS", WsSqlBuilder.Build(query), StringComparison.Ordinal);
+            ask(query);
+            Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
+        }
+    }
+
+    /// <summary>A condition without a language.</summary>
+    private static string Asked(string what) => "CONTAINS(#G0, '\"" + what + "\"')";
+
+    /// <summary>A word of letters outside quotes: by its beginning, in the language handed over alone.</summary>
+    private static string Word(string word) => In(Language, Asked(word + "*"));
+
+    private static string In(int language, string condition) => condition.Replace("')", "', " + language + ")", StringComparison.Ordinal);
+
+    /// <summary>A condition written without a language, as a word is asked that depends on it.</summary>
+    private static string InFour(string condition)
+        => "(" + In(Language, condition) + " OR " + condition + " OR " + In(1033, condition) + " OR " + In(0, condition) + ")";
+
+    // --------------------------------------------- how much one statement may ask
+
+    /// <summary>
+    /// Windows answers "Catastrophic failure" to a statement whose conditions lie a hundred deep, which 99 words, 95 with
+    /// four filters, 97 words with a mark, or 60 words with 40 folder paths came to on a PC. Each of those is refused here
+    /// before it is sent, with something to do.
+    /// </summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(99, false, false, 0)]
+    [InlineData(95, true, false, 0)]
+    [InlineData(97, false, true, 0)]
+    [InlineData(60, false, false, 40)]
+    public void Build_WhatWindowsFailedOn_IsRefusedWithWhatToDo(int words, bool filters, bool marked, int folders)
+    {
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(Long(words, filters, marked, folders)));
+        Assert.Contains("fewer words", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(80, false, false, 0)]
+    [InlineData(80, true, false, 0)]
+    [InlineData(40, true, true, 0)] // Twelve conditions each, for the four languages.
+    [InlineData(30, false, false, 40)]
+    [InlineData(20, true, false, 60)]
+    public void Build_AsManyWordsAsAnybodyTypes_AreAsked(int words, bool filters, bool marked, int folders)
+    {
+        Assert.Contains("word" + (words - 1) + "x", WsSqlBuilder.Build(Long(words, filters, marked, folders)), StringComparison.Ordinal);
+    }
+
+    /// <summary>A search that ran is asked again with one condition more, and may not fail then.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_AStatementThatRuns_AlsoRunsWithTheOrderKey()
+    {
+        int most = Enumerable.Range(1, 200).TakeWhile(words => Runs(Long(words, false, false, 0), false)).Last();
+        Assert.InRange(most, 80, 98);
+        Assert.True(Runs(Long(most, false, false, 0), true));
+        Assert.False(Runs(Long(most + 1, false, false, 0), false));
+
+        // One word that marks cut into as many pieces is no way around it.
+        var link = BaseQuery();
+        link.Words = Words(string.Join("/", Enumerable.Repeat("page", 98)));
+        Assert.False(Runs(link, false));
+    }
+
+    /// <summary>How deep conditions lie counts, not how many stand side by side: a name is looked for in six properties.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_ManyNamesInEveryProperty_AreAsked()
+    {
+        var query = BaseQuery();
+        query.Recipient = Words(string.Join(" ", Enumerable.Range(0, 70).Select(i => "name" + (char)('a' + (i % 26)) + (char)('a' + (i / 26)))));
+        Assert.True(Runs(query, false));
+    }
+
+    private static bool Runs(IndexQuery query, bool withTheOrderKey)
+    {
+        try
+        {
+            WsSqlBuilder.Build(query, null, withTheOrderKey);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static IndexQuery Long(int words, bool filters, bool marked, int folders)
+    {
+        IndexQuery query = BaseQuery();
+        string Letters(int i) => string.Concat(i.ToString(System.Globalization.CultureInfo.InvariantCulture).Select(digit => (char)('a' + (digit - '0'))));
+        query.Words = Words(string.Join(" ", Enumerable.Range(0, words).Select(i => marked ? Letters(i) + "x.word" + i + "x" : i == words - 1 ? "word" + i + "x" : "word" + Letters(i) + "x")));
+        query.FolderPathsAnyOf = folders == 0 ? null : Enumerable.Range(0, folders).Select(i => "/alice@example.com/f" + i).ToArray();
+        if (filters)
+        {
+            query.ReceivedOnOrAfterUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+            query.ReceivedBeforeUtc = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
+            query.IsRead = false;
+            query.HasAttachments = true;
         }
 
-        // Still no bare CONTAINS('*') anywhere (section 12: 0x80041605).
-        Assert.DoesNotContain("CONTAINS('", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("'\"*\"'", sql, StringComparison.Ordinal);
+        return query;
     }
 
     private static int CountOccurrences(string haystack, string needle)
@@ -244,19 +360,6 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_EscapesSingleQuotesInBothColumns()
-    {
-        var query = BaseQuery();
-        query.Terms = new[] { "o'brien" };
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.Contains("CONTAINS(System.Subject, '\"o''brien\"')", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Search.Contents, '\"o''brien\"')", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
     public void Build_RejectsUnknownSearchIn()
     {
         var query = BaseQuery();
@@ -266,11 +369,12 @@ public sealed class WsSqlBuilderTests
     }
 
     [Theory]
-    [InlineData(null, SearchIn.SubjectAndBody)]
-    [InlineData("", SearchIn.SubjectAndBody)]
-    [InlineData("   ", SearchIn.SubjectAndBody)]
-    [InlineData("subject_and_body", SearchIn.SubjectAndBody)]
-    [InlineData(" Subject_And_Body ", SearchIn.SubjectAndBody)]
+    [InlineData(null, SearchIn.Everywhere)]
+    [InlineData("", SearchIn.Everywhere)]
+    [InlineData("   ", SearchIn.Everywhere)]
+    [InlineData("everywhere", SearchIn.Everywhere)]
+    [InlineData("subject_and_body", SearchIn.Everywhere)] // The default's name until 2026-12.
+    [InlineData(" Subject_And_Body ", SearchIn.Everywhere)]
     [InlineData("subject", SearchIn.SubjectOnly)]
     [InlineData("SUBJECT", SearchIn.SubjectOnly)]
     [InlineData("subject_only", SearchIn.SubjectOnly)]
@@ -300,7 +404,7 @@ public sealed class WsSqlBuilderTests
     [Fact]
     public void SearchInValues_WireNames_RoundTrip()
     {
-        Assert.Equal(new[] { "subject_and_body", "subject", "body" }, SearchInValues.WireNames);
+        Assert.Equal(new[] { "everywhere", "subject", "body" }, SearchInValues.WireNames);
         foreach (string wireName in SearchInValues.WireNames)
         {
             Assert.Equal(wireName, SearchInValues.ToWireName(SearchInValues.Parse(wireName)));
@@ -439,9 +543,10 @@ public sealed class WsSqlBuilderTests
         var query = new IndexQuery
         {
             Scope = SyntheticScope,
-            Terms = new[] { "factuur", "betaling" },
-            SenderContains = "billing@example.com",
-            RecipientContains = "alice@example.com",
+            Words = Words("factuur betaling"),
+            WordLanguage = Language,
+            Sender = Words("billing"),
+            Recipient = Words("alice"),
             ReceivedOnOrAfterUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc),
             ReceivedBeforeUtc = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc),
             IsRead = false,
@@ -466,9 +571,10 @@ public sealed class WsSqlBuilderTests
         var query = new IndexQuery
         {
             Scope = SyntheticScope,
-            Terms = new[] { "factuur", "betaling" },
-            SenderContains = "billing@example.com",
-            RecipientContains = "alice@example.com",
+            Words = Words("factuur betaling"),
+            WordLanguage = Language,
+            Sender = Words("billing"),
+            Recipient = Words("alice"),
             ReceivedOnOrAfterUtc = new DateTime(2026, 7, 1, 12, 30, 45, DateTimeKind.Utc),
             ReceivedBeforeUtc = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc),
             IsRead = false,
@@ -479,14 +585,17 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(query);
 
         Assert.StartsWith("SELECT TOP 100 ", sql, StringComparison.Ordinal);
-        Assert.Contains(
-            "(CONTAINS(System.Subject, '\"factuur\"') OR CONTAINS(System.Search.Contents, '\"factuur\"')) "
-            + "AND (CONTAINS(System.Subject, '\"betaling\"') OR CONTAINS(System.Search.Contents, '\"betaling\"'))",
-            sql,
-            StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Message.FromAddress, '\"billing@example.com\"')", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Message.ToAddress, '\"alice@example.com\"')", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Message.CcAddress, '\"alice@example.com\"')", sql, StringComparison.Ordinal);
+        Assert.Contains(Word("factuur") + " AND " + Word("betaling"), sql, StringComparison.Ordinal);
+        foreach (string column in WsSqlBuilder.SenderColumns)
+        {
+            Assert.Contains("CONTAINS(" + column + ", '\"billing*\"', 1031)", sql, StringComparison.Ordinal);
+        }
+
+        foreach (string column in WsSqlBuilder.RecipientColumns)
+        {
+            Assert.Contains("CONTAINS(" + column + ", '\"alice*\"', 1031)", sql, StringComparison.Ordinal);
+        }
+
         Assert.Contains("System.Message.DateReceived >= '2026-07-01 12:30:45'", sql, StringComparison.Ordinal);
         Assert.Contains("System.Message.DateReceived < '2026-07-20 00:00:00'", sql, StringComparison.Ordinal);
         Assert.Contains("System.IsRead=FALSE", sql, StringComparison.Ordinal);
@@ -494,29 +603,55 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// Gap B1: the index tier's <c>from</c> predicate names BOTH sender columns. It named
-    /// the address alone while <c>System.Message.FromName</c> sat in the SELECT list unused,
-    /// so a name-fragment filter - which the tool description promises and which the
-    /// freshness sweep has always honoured - matched nothing in the
-    /// index and the answer was whatever the sweep window caught, reported as complete.
+    /// The filters read names and addresses, and the words of one may stand in both: <c>from: "smith example.com"</c>
+    /// (gap B1, where the filter read the address alone and a name found nothing).
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_SenderFilter_MatchesAddressOrDisplayName()
+    public void Build_SenderAndRecipientFilters_LookInNamesAndAddresses_WordByWord()
     {
         var query = BaseQuery();
-        query.SenderContains = "example";
+        query.Sender = Words("alice smith");
+        query.Recipient = Words("bob");
 
         string sql = WsSqlBuilder.Build(query);
 
+        static string Any(string word, params string[] columns) =>
+            "(" + string.Join(" OR ", columns.Select(c => "CONTAINS(System.Message." + c + ", '\"" + word + "*\"', 1031)")) + ")";
         Assert.Contains(
-            "(CONTAINS(System.Message.FromAddress, '\"example\"') OR CONTAINS(System.Message.FromName, '\"example\"'))",
+            " AND " + Any("alice", "FromName", "FromAddress", "SenderName", "SenderAddress")
+            + " AND " + Any("smith", "FromName", "FromAddress", "SenderName", "SenderAddress")
+            + " AND " + Any("bob", "ToName", "ToAddress", "CcName", "CcAddress", "BccName", "BccAddress"),
             sql,
             StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// The two sender columns are ORed with each other and ANDed with everything else: an
+    /// An address stands whole in one property, or its pieces stand in the names, as Outlook's own <c>from:</c> asks.
+    /// Pieces free over names and addresses would find Alice's mail from bob@example.com by alice@example.com.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void Build_AnAddressInAFilter_StandsWholeInOneProperty_OrItsPiecesInTheNames()
+    {
+        var query = BaseQuery();
+        query.Sender = Words("alice@example.com \"Alice.Smith\"");
+
+        string sql = WsSqlBuilder.Build(query);
+
+        static string Any(string asked, params string[] columns) =>
+            "(" + string.Join(" OR ", columns.Select(c => "CONTAINS(System.Message." + c + ", '\"" + asked + "\"')")) + ")";
+        string[] all = { "FromName", "FromAddress", "SenderName", "SenderAddress" };
+        Assert.Contains(
+            " AND " + InFour("(" + Any("alice@example.com*", all) + " OR (" + Any("alice*", "FromName", "SenderName") + " AND "
+            + Any("example*", "FromName", "SenderName") + " AND " + Any("com*", "FromName", "SenderName") + "))")
+            + " AND " + InFour("(" + Any("Alice Smith", all) + " OR " + Any("Alice.Smith", all) + ")"),
+            sql,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The sender columns are ORed with each other and ANDed with everything else: an
     /// OR that escaped its own parentheses would widen the whole statement to "any mail from
     /// this sender", dropping the term and date bounds - the over-return that looks like a
     /// recall fix and is a correctness bug.
@@ -526,7 +661,7 @@ public sealed class WsSqlBuilderTests
     public void Build_SenderFilter_IsParenthesisedSoItCannotWidenTheStatement()
     {
         var query = BaseQuery();
-        query.SenderContains = "example";
+        query.Sender = Words("example");
         query.ReceivedOnOrAfterUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
 
         string sql = WsSqlBuilder.Build(query);
@@ -543,62 +678,25 @@ public sealed class WsSqlBuilderTests
         Assert.Contains("System.Message.DateReceived >= '2026-07-01 00:00:00'", sql, StringComparison.Ordinal);
     }
 
-    /// <summary>Both sender columns go through the same term validation - one escape, not two.</summary>
+    /// <summary>
+    /// Whatever is typed stays inside its literal: a quote is doubled and marks reach the statement only between letters.
+    /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_SenderFilter_EscapesQuotesInBothColumns()
+    public void Build_WhatIsTyped_NeverLeavesItsLiteral()
     {
-        var query = BaseQuery();
-        query.SenderContains = "o'brien";
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.Contains("CONTAINS(System.Message.FromAddress, '\"o''brien\"')", sql, StringComparison.Ordinal);
-        Assert.Contains("CONTAINS(System.Message.FromName, '\"o''brien\"')", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void Build_SubjectAndBodySearchIn_UsesColumnScopedContains()
-    {
-        var query = BaseQuery();
-        query.SearchIn = SearchIn.SubjectAndBody;
-
-        string sql = WsSqlBuilder.Build(query);
-
-        Assert.Contains("(CONTAINS(System.Subject, '\"factuur\"') OR CONTAINS(System.Search.Contents, '\"factuur\"'))", sql, StringComparison.Ordinal);
-        // Contents may be queried but never selected.
-        int selectEnd = sql.IndexOf(" FROM SystemIndex", StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Search.Contents", sql.Substring(0, selectEnd), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Theory]
-    [Trait("TimeZone", "Machine")]
-    [InlineData("*")]
-    [InlineData("  *  ")]
-    public void Build_RejectsBareStarTerm_ContainsStarIsInvalid(string term)
-    {
-        var query = BaseQuery();
-        query.Terms = new[] { term };
-
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
-    }
-
-    [Theory]
-    [Trait("TimeZone", "Machine")]
-    [InlineData("fac*tuur")]
-    [InlineData("*factuur")]
-    [InlineData("fac\"tuur")]
-    [InlineData("fac;DROP TABLE x")]
-    [InlineData("fac(tuur")]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Build_RejectsUnsafeTerms(string term)
-    {
-        var query = BaseQuery();
-        query.Terms = new[] { term };
-
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
+        foreach ((string typed, string condition) in new[]
+        {
+            ("fac;DROP TABLE x", InFour("((" + Asked("fac*") + " AND " + Asked("DROP*") + ") OR " + Asked("fac;DROP*") + ")") + " AND " + Word("TABLE")),
+            ("a')--b", "(((" + Word("a") + " AND " + Word("b") + ") OR (CONTAINS(#G0, '\"a'')--b*\"', 1031) OR CONTAINS(#G0, '\"a\u2019)--b*\"', 1031))) OR "),
+            ("fac\"tuur", Word("fac") + " AND " + Word("tuur")),
+            ("*factuur", Word("factuur")),
+        })
+        {
+            var query = BaseQuery();
+            query.Words = Words(typed);
+            Assert.Contains("' AND " + condition, WsSqlBuilder.Build(query), StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -759,16 +857,13 @@ public sealed class WsSqlBuilderTests
         // MEASURED: the provider executes a 95-literal OR-set and FAILS OUTRIGHT
         // ("Catastrophic failure", 0x8000FFFF) at 100. The builder's ceiling is the
         // last-resort guard; callers widen long before it.
-        Assert.Equal(64, WsSqlBuilder.MaxFolderPaths);
+        const string scope = "mapi16://{sid}/host@example.com($ab12)/1/Someone Else";
+        static string[] Paths(int count) => Enumerable.Range(0, count).Select(i => "/host@example.com/Someone Else/f" + i).ToArray();
 
-        var query = BaseQuery();
-        query.Scope = "mapi16://{sid}/host@example.com($ab12)/1/Someone Else";
-        query.FolderPathsAnyOf = Enumerable
-            .Range(0, WsSqlBuilder.MaxFolderPaths + 1)
-            .Select(i => "/host@example.com/Someone Else/f" + i)
-            .ToArray();
-
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
+        Assert.True(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(80) }, false));
+        Assert.False(Runs(new IndexQuery { Scope = scope, FolderPathsAnyOf = Paths(95) }, false));
+        Assert.Contains("f79'", WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(80)), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, Paths(95)));
     }
 
     [Fact]
@@ -818,19 +913,6 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_RejectsUnsafeSenderAndRecipientFilters()
-    {
-        var withBadSender = BaseQuery();
-        withBadSender.SenderContains = "*";
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(withBadSender));
-
-        var withBadRecipient = BaseQuery();
-        withBadRecipient.RecipientContains = "a\"b";
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(withBadRecipient));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
     public void Build_NoAggregatesOrJoinsEverEmitted()
     {
         string sql = WsSqlBuilder.Build(BaseQuery());
@@ -842,14 +924,17 @@ public sealed class WsSqlBuilderTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void BuildNewestReceivedProbe_ShapesWithAndWithoutScope()
     {
-        string unscoped = WsSqlBuilder.BuildNewestReceivedProbe(null);
+        DateTime now = new(2026, 12, 29, 4, 5, 6, DateTimeKind.Utc);
+        string unscoped = WsSqlBuilder.BuildNewestReceivedProbe(null, now);
         Assert.Equal(
-            "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE System.Kind='email' ORDER BY System.Message.DateReceived DESC",
+            "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE System.Kind='email' AND System.Message.DateReceived < '2026-12-29 04:05:06' "
+            + "ORDER BY System.Message.DateReceived DESC",
             unscoped);
 
-        string scoped = WsSqlBuilder.BuildNewestReceivedProbe(SyntheticScope);
+        string scoped = WsSqlBuilder.BuildNewestReceivedProbe(SyntheticScope, now);
         Assert.Contains($"SCOPE='{SyntheticScope}' AND System.Kind='email'", scoped, StringComparison.Ordinal);
     }
 

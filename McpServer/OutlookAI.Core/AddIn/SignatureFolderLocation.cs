@@ -1,15 +1,13 @@
 using System;
 using System.IO;
 
-using Microsoft.Win32;
-
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// WHERE OUTLOOK KEEPS THE SIGNATURE FILES, IN ONE PLACE.
     /// <para>
     /// Outlook does not always use <c>%APPDATA%\Microsoft\Signatures</c>. It records the folder it
-    /// uses in <c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Common\General</c>, value
+    /// uses in <c>HKCU\Software\Microsoft\Office\16.0\Common\General</c>, value
     /// <c>Signatures</c> (REG_SZ), as a path RELATIVE TO <c>%APPDATA%\Microsoft</c>; every profile of
     /// the Windows user shares that one folder. A localized Office names it in its own language
     /// (<c>Handtekeningen</c>, <c>Signaturen</c>), and an administrator or a deployment tool can point
@@ -40,11 +38,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The folder name when no value is recorded - what an English Outlook creates.</summary>
         public const string DefaultFolderName = "Signatures";
 
-        /// <summary>HKCU path of the key holding <see cref="ValueName"/> for one Office major.</summary>
-        public static string GeneralKeyPath(string officeVersion)
-        {
-            return OfficeVersions.CommonKeyPath(officeVersion) + @"\" + GeneralSubKeyName;
-        }
+        /// <summary>HKCU path of the key holding <see cref="ValueName"/>.</summary>
+        public const string GeneralKeyPath = OfficeSettingKeys.UserRoot + @"\Common\" + GeneralSubKeyName;
 
         /// <summary>
         /// The folder a recorded value names, or the default folder when the value is blank or not a
@@ -77,56 +72,6 @@ namespace OutlookAI.Core.AddIn
 
             fromRecordedValue = false;
             return Path.Combine(microsoftDirectory, DefaultFolderName);
-        }
-
-        /// <summary>
-        /// The recorded value as it stands in the registry, read now. False, with
-        /// <paramref name="value"/> empty, when the key or the value is absent, blank or unreadable -
-        /// a REG_EXPAND_SZ value comes back expanded, as Outlook would use it.
-        /// </summary>
-        public static bool TryReadRecordedValue(string officeVersion, out string value)
-        {
-            value = string.Empty;
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(GeneralKeyPath(officeVersion), false))
-                {
-                    if (key == null)
-                    {
-                        return false;
-                    }
-
-                    var text = key.GetValue(ValueName) as string;
-                    if (text == null || text.Trim().Length == 0)
-                    {
-                        return false;
-                    }
-
-                    value = text;
-                    return true;
-                }
-            }
-            catch (System.Security.SecurityException)
-            {
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return false;
-            }
-            catch (IOException)
-            {
-                return false;
-            }
-        }
-
-        /// <summary>The folder Outlook uses for this Office major, resolved now.</summary>
-        public static string CurrentFolder(string officeVersion, out bool fromRecordedValue)
-        {
-            string recorded;
-            TryReadRecordedValue(officeVersion, out recorded);
-            return Resolve(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), recorded, out fromRecordedValue);
         }
     }
 }

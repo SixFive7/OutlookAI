@@ -52,6 +52,9 @@ namespace OutlookAI.Core.Contacts
 
         /// <summary>The contact as the entry left it; null when it did not write, or that is not known.</summary>
         public ContactState? After { get; set; }
+
+        /// <summary>The id it has since, when it was written and could not be read back, so that <see cref="After"/> is not known.</summary>
+        public string? WrittenEntryId { get; set; }
     }
 
     /// <summary>What an entry of a run does.</summary>
@@ -108,6 +111,7 @@ namespace OutlookAI.Core.Contacts
                 ["entry"] = entry.Entry,
                 ["outcome"] = entry.Outcome,
                 ["after"] = Fields(entry.After),
+                ["writtenEntryId"] = entry.WrittenEntryId,
             });
         }
 
@@ -148,6 +152,7 @@ namespace OutlookAI.Core.Contacts
                 {
                     entry.Outcome = JsonTree.Text(values, "outcome") ?? MutationOutcome.Unknown;
                     entry.After = State(JsonTree.Member(values, "after"));
+                    entry.WrittenEntryId = JsonTree.Text(values, "writtenEntryId");
                 }
             }
 
@@ -165,7 +170,10 @@ namespace OutlookAI.Core.Contacts
                     ["folderEntryId"] = state.FolderEntryId,
                     ["folder"] = state.Folder,
                     ["store"] = state.Store,
+                    ["inDeletedItems"] = state.InDeletedItems,
                     ["photo"] = state.HasPhoto,
+                    ["photoBytes"] = state.PhotoBytes,
+                    ["formattedNotes"] = state.FormattedNotes,
                     ["facts"] = state.Facts,
                     ["unread"] = state.Unread,
                 };
@@ -182,7 +190,10 @@ namespace OutlookAI.Core.Contacts
                     FolderEntryId = JsonTree.Text(values, "folderEntryId"),
                     Folder = JsonTree.Text(values, "folder"),
                     Store = JsonTree.Text(values, "store"),
+                    InDeletedItems = JsonTree.Member(values, "inDeletedItems") is true,
                     HasPhoto = JsonTree.Member(values, "photo") is true,
+                    PhotoBytes = JsonTree.Integer(values, "photoBytes"),
+                    FormattedNotes = JsonTree.Text(values, "formattedNotes"),
                     Facts = Texts(JsonTree.Member(values, "facts")),
                     Unread = JsonTree.Items(values, "unread").OfType<string>().ToList(),
                 };
@@ -211,7 +222,7 @@ namespace OutlookAI.Core.Contacts
                 case int number:
                     return number.ToString(CultureInfo.InvariantCulture);
                 default:
-                    return "\"" + McpConfigEditor.EscapeJsonString((string)value!) + "\"";
+                    return "\"" + JsonText.Escape((string)value!) + "\"";
             }
         }
     }

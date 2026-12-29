@@ -27,9 +27,10 @@ public sealed class OutlookStartPolicyTests
         bool? idle = null,
         bool lockElsewhere = false,
         long? stepMs = null,
-        bool finishedBefore = false)
+        bool finishedBefore = false,
+        long? closing = null)
     {
-        return OutlookStartPolicy.Decide(new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, stepMs, finishedBefore));
+        return OutlookStartPolicy.Decide(new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, stepMs, finishedBefore, closing));
     }
 
     // ------------------------------------------------------------------ the decided numbers
@@ -126,6 +127,18 @@ public sealed class OutlookStartPolicyTests
         Assert.Equal("closing", verdict.ReasonCode);
     }
 
+    [Fact]
+    public void AnOutlookThatIsClosing_IsStuck_OnceThatHasTakenAsLongAsAStartMay()
+    {
+        // One that hung on its way out was "closing" for as long as it stood there: every call waited eleven minutes for it,
+        // and nobody was told which process kept a new Outlook from starting.
+        Assert.Equal("closing", Decide(OutlookLivenessState.Starting, age: Old * 10, finishedBefore: true, closing: Old - 1).ReasonCode);
+
+        OutlookStartVerdict stuck = Decide(OutlookLivenessState.Starting, age: Old * 10, finishedBefore: true, closing: Old);
+        Assert.Equal((OutlookStartState.NotResponding, OutlookStuckKind.NotClosed), (stuck.State, stuck.Stuck));
+        Assert.Contains("120 s ago", stuck.Reason, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(OutlookStartSteps.Namespace, true)]
     [InlineData(OutlookStartSteps.Logon, true)]
@@ -155,6 +168,89 @@ public sealed class OutlookStartPolicyTests
     {
         OutlookStartVerdict verdict = Decide(age: Old * 10, lockElsewhere: true, stepMs: OutlookStartPolicy.StartingLimitMilliseconds - 1);
         Assert.Equal(OutlookStartState.Ready, verdict.State);
+    }
+
+    // ------------------------------------------------------------------ a clock that is set back
+
+    private static readonly DateTime Now = new(2026, 12, 29, 9, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A look at an Outlook that started at <paramref name="started"/> by the clock of the PC, which says <see cref="Now"/>.</summary>
+    private static OutlookStartObservation Look(
+        OutlookSeenClock clock,
+        DateTime? started,
+        OutlookLivenessState liveness = OutlookLivenessState.Responsive,
+        int processId = 4711,
+        bool hadWindows = false,
+        OutlookConnectRecord? elsewhere = null)
+    {
+        OutlookStartObservation look = new(
+            Now,
+            new OutlookLivenessSnapshot(liveness, "what a test saw", processId, 1, IntPtr.Zero, false),
+            started,
+            AddInStartupStamp.Evaluate(processId, started, null, null, null, null),
+            connectLockHeldElsewhere: elsewhere != null,
+            connectLockAbandoned: false,
+            elsewhere,
+            hadWindows ? new OutlookProcessNote(processId, started, Now, null) : null);
+        look.Seen = clock.Count(look);
+        return look;
+    }
+
+    [Fact]
+    public void AnOutlookThatRanWhenTheClockWasSetBack_IsOldEnough_OnceItWasSeenForTwentySeconds()
+    {
+        // It started in an hour from now, says the clock, and was "0 s old" for that hour: no tool reached it.
+        DateTime time = Now;
+        OutlookSeenClock clock = new(() => time);
+        Assert.Equal("young", OutlookStartPolicy.Decide(Look(clock, Now.AddHours(1)).ToFacts()).ReasonCode);
+
+        time += TimeSpan.FromMilliseconds(Settled);
+        Assert.Equal(OutlookStartState.Ready, OutlookStartPolicy.Decide(Look(clock, Now.AddHours(1)).ToFacts()).State);
+
+        // Another Outlook counts anew, and one that is older by the clock than it was seen is as old as the clock says.
+        Assert.Equal(0, Look(clock, Now.AddHours(1), processId: 4712).AgeMilliseconds);
+        Assert.Equal(60_000, Look(clock, Now.AddMinutes(-1)).AgeMilliseconds);
+    }
+
+    [Fact]
+    public void AnOutlookWhoseStartCannotBeRead_IsAsOldAsItWasSeen()
+    {
+        DateTime time = Now;
+        OutlookSeenClock clock = new(() => time);
+        Assert.Equal(OutlookStartState.Settling, OutlookStartPolicy.Decide(Look(clock, null, OutlookLivenessState.Starting).ToFacts()).State);
+
+        time += TimeSpan.FromMilliseconds(Old);
+        Assert.Equal(OutlookStuckKind.NoWindows, OutlookStartPolicy.Decide(Look(clock, null, OutlookLivenessState.Starting).ToFacts()).Stuck);
+    }
+
+    [Fact]
+    public void AnOutlookThatCloses_CountsFromTheFirstLookThatSawIt_AndAnewWhenItWasNotSo()
+    {
+        DateTime time = Now;
+        OutlookSeenClock clock = new(() => time);
+        OutlookStartVerdict Closing() => OutlookStartPolicy.Decide(
+            Look(clock, Now.AddHours(-1), OutlookLivenessState.Starting, hadWindows: true).ToFacts());
+        Assert.Equal(OutlookStartPolicy.ClosingCode, Closing().ReasonCode);
+        time += TimeSpan.FromMilliseconds(Old);
+        Assert.Equal(OutlookStuckKind.NotClosed, Closing().Stuck);
+
+        _ = Look(clock, Now.AddHours(-1), hadWindows: true);
+        Assert.Equal(OutlookStartPolicy.ClosingCode, Closing().ReasonCode);
+    }
+
+    [Fact]
+    public void AConnectionElsewhereThatStandsInOneStep_IsStuckPastTheLimit_AlsoWhenTheClockWasSetBack()
+    {
+        DateTime time = Now;
+        OutlookSeenClock clock = new(() => time);
+        OutlookConnectRecord In(string step) => new(4711, null, false, 1, 2, step, Now.AddHours(1), Now.AddHours(1));
+        OutlookStuckKind Stuck(string step) =>
+            OutlookStartPolicy.Decide(Look(clock, Now.AddHours(1), elsewhere: In(step)).ToFacts()).Stuck;
+        Assert.Equal(OutlookStuckKind.None, Stuck(OutlookStartSteps.Settle));
+        time += TimeSpan.FromMilliseconds(Old - 1);
+        Assert.Equal(OutlookStuckKind.None, Stuck(OutlookStartSteps.Logon));
+        time += TimeSpan.FromMilliseconds(Old);
+        Assert.Equal(OutlookStuckKind.ConnectStuck, Stuck(OutlookStartSteps.Logon));
     }
 
     // ------------------------------------------------------------------ settling (Q175 (a))
@@ -270,7 +366,8 @@ public sealed class OutlookStartPolicyTests
             from lockElsewhere in new[] { false, true }
             from step in new long?[] { null, 0, Old }
             from finishedBefore in new[] { false, true }
-            select new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, step, finishedBefore);
+            from closing in new long?[] { null, 0, Old }
+            select new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, step, finishedBefore, closing);
 
         int decided = 0;
         foreach (OutlookStartFacts facts in everyCombination)
@@ -284,7 +381,7 @@ public sealed class OutlookStartPolicyTests
             decided++;
         }
 
-        Assert.Equal(4 * 5 * 3 * 3 * 2 * 3 * 2, decided);
+        Assert.Equal(4 * 5 * 3 * 3 * 2 * 3 * 2 * 3, decided);
     }
 
     // ------------------------------------------------------------------ the supervisor's reading of it

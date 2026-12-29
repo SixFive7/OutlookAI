@@ -15,6 +15,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         public bool IsDark { get; private set; }
+
+        /// <summary>
+        /// Buttons are plain areas in this palette's colours, not Windows' own. Its own are light in the dark look; and in a
+        /// contrast theme it lights up the one with the keyboard, on which the text we colour ourselves was white on light blue.
+        /// </summary>
+        public bool PlainButtons { get; private set; }
+
         public Color Background { get; private set; }
         public Color TextBoxBackground { get; private set; }
         public Color Text { get; private set; }
@@ -26,6 +33,9 @@ namespace OutlookAI.Core.AddIn
         public Color LinkError { get; private set; }
         public Color ButtonFace { get; private set; }
         public Color ButtonText { get; private set; }
+
+        /// <summary>The caption of a button that is switched off: fainter than <see cref="ButtonText"/>, and still to be read.</summary>
+        public Color SwitchedOffText { get; private set; }
 
         /// <summary>
         /// A tab that is not selected: the button face pushed towards the border colour. In the light look the background
@@ -49,12 +59,14 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = Color.DarkGreen,
             LinkError = Color.Firebrick,
             ButtonFace = SystemColors.ButtonFace,
-            ButtonText = SystemColors.ControlText
+            ButtonText = SystemColors.ControlText,
+            SwitchedOffText = SystemColors.GrayText
         };
 
         public static readonly ThemePalette Dark = new ThemePalette
         {
             IsDark = true,
+            PlainButtons = true,
             Background = Color.FromArgb(32, 32, 32),
             TextBoxBackground = Color.FromArgb(51, 51, 55),
             Text = Color.FromArgb(230, 230, 230),
@@ -65,7 +77,8 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = Color.FromArgb(120, 220, 120),
             LinkError = Color.FromArgb(255, 140, 140),
             ButtonFace = Color.FromArgb(55, 55, 60),
-            ButtonText = Color.FromArgb(230, 230, 230)
+            ButtonText = Color.FromArgb(230, 230, 230),
+            SwitchedOffText = Color.FromArgb(140, 140, 140)
         };
 
         /// <summary>
@@ -74,6 +87,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static readonly ThemePalette Contrast = new ThemePalette
         {
+            PlainButtons = true,
             Background = SystemColors.Window,
             TextBoxBackground = SystemColors.Window,
             Text = SystemColors.WindowText,
@@ -84,7 +98,8 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = SystemColors.WindowText,
             LinkError = SystemColors.HotTrack,
             ButtonFace = SystemColors.Window,
-            ButtonText = SystemColors.WindowText
+            ButtonText = SystemColors.WindowText,
+            SwitchedOffText = SystemColors.GrayText
         };
 
         /// <summary>A contrast theme of Windows comes before what Office or Windows says of light and dark.</summary>

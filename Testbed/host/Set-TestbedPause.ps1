@@ -128,6 +128,21 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unreadable switch counts as ON, naming its file' $true ($why.Contains('X:\gate\paused.json') -and $why.Contains('counts as ON'))
     $since = [DateTime]::new(2026, 11, 18, 20, 15, 3)
     Assert-SelfTestEqual 'the first line of a wait says what for' 'waiting: x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $true -Now $since)
+    Assert-SelfTestEqual 'a run that gives up its place says first that nothing was tested' 'NOT TESTED: gave up its place in the line after 480 minutes. No test ran and nothing is red: queue it again. It waited last because x' (Format-TestbedGaveUp 480 'x')
+    $giveUps = @(foreach ($runner in 'Invoke-TestsOnBuildVm.ps1', 'Invoke-LiveTierOnGuest.ps1', 'Invoke-ReleaseRehearsal.ps1') {
+        $runnerText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $runner))
+        '{0} {1}' -f [regex]::Match($runnerText, '(?m)^.*\[int\]\s+\$(?:QueueTimeoutMinutes|LeaseWaitMinutes) = (\d+),').Groups[1].Value, $runnerText.Contains('Format-TestbedGaveUp $') })
+    Assert-SelfTestEqual 'every runner waits eight hours unless told otherwise, and says that line when it gives up' '480 True|480 True|480 True' ($giveUps -join '|')
+    $ownProcess = [System.Diagnostics.Process]::GetCurrentProcess()
+    $ownBefore = $ownProcess.PriorityClass
+    try {
+        $seen = @(foreach ($case in @('BelowNormal', 'Normal', 'AboveNormal')) {
+                $ownProcess.PriorityClass = $case
+                foreach ($holds in @($true, $false, $false)) { Set-TestbedRunnerPriority $holds; $ownProcess.Refresh(); [string]$ownProcess.PriorityClass }
+            })
+        Assert-SelfTestEqual 'a runner started low is at normal priority while it holds a machine and low again after it; one started at normal or above stays there' 'Normal,BelowNormal,BelowNormal,Normal,Normal,Normal,AboveNormal,AboveNormal,AboveNormal' ($seen -join ',')
+    }
+    finally { $ownProcess.PriorityClass = $ownBefore }
     Assert-SelfTestEqual 'every later one since when' '  still waiting, since 20:15:03 (12 min): x' (Format-TestbedWaitLine -Since $since -Why 'x' -First $false -Now $since.AddMinutes(12.5))
     $open = Format-TestbedGateOpen -Look ([pscustomobject]@{ BusyPercent = 97.3; NormalPercent = 41.7; Seconds = 30.2; Note = '' }) -PendingPercent 12.5 -PendingCount 1
     Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 97 % busy over the last 30 s, 41 % at normal priority or above and 56 % at low priority, which does not count, and 1 VM(s) other runs took in the last 120 s count 12 % more: 54 % is under the 70 % limit" $open
@@ -311,6 +326,11 @@ function Invoke-SelfTest {
     $script:TestbedGateDirectoryOverride = $scratch
     try {
         Assert-SelfTestEqual 'the gate lives where it is pointed' $scratch (Get-TestbedGateDirectory)
+        $firstLineLog = Join-Path $scratch 'gave-up.log'
+        New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+        [System.IO.File]::WriteAllText($firstLineLog, "[20:00:00] waiting`r`n")
+        Add-LogFirstLine $firstLineLog 'NOT TESTED'
+        Assert-SelfTestEqual 'a run that gave up its place puts that line in front of all its log says' "NOT TESTED`r`n[20:00:00] waiting`r`n" ([System.IO.File]::ReadAllText($firstLineLog))
         Assert-SelfTestEqual 'no file: the switch is off' $true ($null -eq (Get-TestbedPause))
         $on = Set-TestbedPauseOn -Reason 'gaming'
         Assert-SelfTestEqual 'on: read back with its reason' 'True|gaming' "$($on.paused)|$($on.reason)"

@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
 using Xunit;
@@ -142,17 +143,43 @@ public sealed class SignatureSelectionTests : IDisposable
     }
 
     [Fact]
-    public void LeftOut_ADelegateOrSharedMailbox_GetsNone_AndTheResultSaysWhy()
+    public void LeftOut_WhereNoAccountIsKnown_GetsNone_AndTheResultSaysWhy()
     {
         SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Home")));
 
         SignatureDecision decision = SignatureSelector.Decide(environment, SignatureRequest.AccountDefault, null, true, "Outlook");
 
         Assert.Null(decision.Name);
-        Assert.Contains("delegate or shared mailbox", decision.Reason, StringComparison.Ordinal);
-        Assert.Contains("Q160", decision.Reason, StringComparison.Ordinal);
+        Assert.Contains("Outlook names none that the draft goes out from", decision.Reason, StringComparison.Ordinal);
+        Assert.Contains("name one with signature to add it", decision.Reason, StringComparison.Ordinal);
         Assert.Null(decision.Refusal);
     }
+
+    [Fact]
+    public void MailInSomebodyElsesMailbox_GetsTheSignaturesOfTheAccountOutlookAnswersWith()
+    {
+        // Q160, Q203 (d), measured 2026-12-29: no account delivers to such a mailbox, and Outlook puts in the own default of the
+        // account it gave the reply.
+        SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, replySignature: "Office short")));
+        StandInAccount own = new(Jan, "Jan Modaal");
+        StandInAccount other = new("other@example.com", "Other");
+
+        SignatureSendingAccount? shared = OutlookComSession.SignatureAccountOf(null, new StandInMail(own));
+        SignatureDecision decision = SignatureSelector.Decide(environment, SignatureRequest.AccountDefault, shared, true, "Outlook");
+
+        Assert.Equal((Jan, "Jan Modaal"), (shared!.SmtpAddress, shared.DisplayName));
+        Assert.Equal("Office short", decision.Name);
+        Assert.Equal(SignatureDecision.SourceAccountDefault, decision.Source);
+        Assert.Equal(Jan, OutlookComSession.SignatureAccountOf(own, new StandInMail(other))!.SmtpAddress);
+        Assert.Null(OutlookComSession.SignatureAccountOf(null, new StandInMail(null)));
+        Assert.Null(OutlookComSession.SignatureAccountOf(null, new object()));
+    }
+
+    /// <summary>An account and a mail as the product asks Outlook's objects about them.</summary>
+    public sealed record StandInAccount(string SmtpAddress, string DisplayName);
+
+    /// <inheritdoc cref="StandInAccount"/>
+    public sealed record StandInMail(StandInAccount? SendUsingAccount);
 
     // ------------------------------------------------------------------ named
 
@@ -210,7 +237,7 @@ public sealed class SignatureSelectionTests : IDisposable
     }
 
     [Fact]
-    public void Named_ForADelegateMailbox_ADeviceSignatureGoesIn()
+    public void Named_WhereNoAccountIsKnown_ADeviceSignatureGoesIn()
     {
         SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan)));
 
@@ -365,7 +392,7 @@ public sealed class SignatureSelectionTests : IDisposable
 
     private SignatureEnvironment Environment(FakeProfileAccountRegistry accounts, FakeSignatureSettings? settings = null)
     {
-        return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, "16.0", _folder.Root, _folder.Directory);
+        return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, _folder.Root, _folder.Directory);
     }
 
     private static SignatureDecision Decide(SignatureEnvironment environment, SignatureRequest request, bool? reply, string? running)

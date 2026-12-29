@@ -147,8 +147,7 @@ namespace OutlookAI.ComHost.Supervision
     {
         /// <summary>Creates the exception.</summary>
         public ComHostTimeoutException(string operation, long deadlineMilliseconds)
-            : base($"Outlook did not respond to '{operation}' within {deadlineMilliseconds} ms. "
-                 + "The COM host was restarted to recover; Outlook itself may be busy or not responding.")
+            : base($"Outlook did not answer '{operation}' within {deadlineMilliseconds} ms.")
         {
             Operation = operation;
             DeadlineMilliseconds = deadlineMilliseconds;
@@ -165,13 +164,12 @@ namespace OutlookAI.ComHost.Supervision
     /// Raised immediately, without contacting Outlook, while Outlook is known to be
     /// unresponsive.
     /// </summary>
-    public sealed class ComHostUnresponsiveException : OutlookNotReadyException
+    public sealed class ComHostUnresponsiveException : OutlookNotReadyException, IOutlookAway
     {
         /// <summary>Creates the exception after repeated timeouts.</summary>
         public ComHostUnresponsiveException(int consecutiveTimeouts, int retryAfterSeconds)
-            : base($"Outlook has failed to answer {consecutiveTimeouts} request(s) in a row, so requests that need it "
-                 + "are being refused immediately instead of waiting. Outlook is being re-checked periodically and this "
-                 + "clears by itself once it responds; restarting Outlook fixes it immediately.")
+            : base($"Outlook did not answer {consecutiveTimeouts} call(s) in a row, so a call that needs it is refused at "
+                 + "once instead of waiting. That ends by itself as soon as Outlook answers again.")
         {
             ConsecutiveTimeouts = consecutiveTimeouts;
             RetryAfterSeconds = retryAfterSeconds;
@@ -182,15 +180,17 @@ namespace OutlookAI.ComHost.Supervision
         /// Outlook's windows as hung - rather than from accumulated timeouts.
         /// </summary>
         public ComHostUnresponsiveException(string observation, int retryAfterSeconds)
-            : base($"Outlook is running but not responding ({observation}), so requests that need it are being refused "
-                 + "immediately rather than waiting for a call that would not return. This is detected directly from "
-                 + "Windows, not guessed. It clears by itself once Outlook responds; restarting Outlook fixes it now.")
+            : base($"Outlook is running but not responding ({observation}; Windows says so), so a call that needs it is "
+                 + "refused at once instead of waiting. That ends by itself as soon as Outlook answers again.")
         {
             RetryAfterSeconds = retryAfterSeconds;
         }
 
         /// <summary>How many consecutive timeouts led to this, when that is what led to it.</summary>
         public int ConsecutiveTimeouts { get; }
+
+        /// <inheritdoc />
+        public string? NextStep => OutlookNextSteps.LookAtIt;
 
         /// <summary>How long the caller should wait before retrying.</summary>
         public int RetryAfterSeconds { get; }
@@ -201,7 +201,7 @@ namespace OutlookAI.ComHost.Supervision
     /// tries again (<c>ComHostSupervisor.InvokeWhenReadyAsync</c>), so an agent sees this only where that wait came to its
     /// end. outlook_health, which has to answer within seconds, reports it at once.
     /// </summary>
-    public sealed class ComHostStartingException : OutlookNotReadyException
+    public sealed class ComHostStartingException : OutlookNotReadyException, IOutlookAway
     {
         /// <summary>Creates the exception.</summary>
         public ComHostStartingException(int retryAfterSeconds, string reason)
@@ -209,6 +209,9 @@ namespace OutlookAI.ComHost.Supervision
         {
             RetryAfterSeconds = retryAfterSeconds;
         }
+
+        /// <summary>None: Outlook is on its way.</summary>
+        public string? NextStep => null;
 
         /// <summary>After how many seconds the start is worth looking at again, for a caller that does not wait for it.</summary>
         public int RetryAfterSeconds { get; }

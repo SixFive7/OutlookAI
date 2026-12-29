@@ -14,10 +14,6 @@ using OutlookAI.Core.Com;
 // Core's AddIn\AddInServerContract.cs, which the add-in takes them from too (Q163 (a), Q167 (a)),
 // so these are not copies of the add-in's constants - they are the add-in's constants.
 using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
-// And the Office majors, plus the hive paths built from whichever one this machine has.
-// Core's AddIn\OfficeVersions.cs is the add-in's too, so the Outlook Search key this file reads is
-// built by the same expression the add-in writes it with - see OutlookSearchUserKeyPath below.
-using OfficeVersions = global::OutlookAI.Core.AddIn.OfficeVersions;
 using AddInServerContract = global::OutlookAI.Core.AddIn.AddInServerContract;
 
 namespace OutlookAI.Core.Services
@@ -47,61 +43,11 @@ namespace OutlookAI.Core.Services
             Contract.DisableServerAssistedSearchValueName;
 
         /// <summary>
-        /// User-hive Outlook search key carrying DisableServerAssistedSearch (D22; the tuning
-        /// Search group writes here). Aimed at the Office major this machine actually has - it
-        /// was a hardcoded 16.0, which read a non-existent hive on Outlook 2013 or a future 17.0
-        /// and reported the resulting nothing as "server-assisted", the default.
+        /// The keys Outlook takes DisableServerAssistedSearch from (D22), for the Office major this machine has. The user's own
+        /// is the one OutlookAI Settings writes. A policy comes before it, so a report that passed a policy over would call a
+        /// machine tuned whose organization has turned local search off.
         /// </summary>
-        public static readonly string OutlookSearchUserKeyPath =
-            BuildOutlookSearchUserKeyPath(OutlookProfileRegistry.OfficeVersion);
-
-        /// <summary>Policy-hive Outlook search key - authoritative over the user hive when its value exists (ADMX-managed).</summary>
-        public static readonly string OutlookSearchPolicyKeyPath =
-            BuildOutlookSearchPolicyKeyPath(OutlookProfileRegistry.OfficeVersion);
-
-        /// <summary>
-        /// The user-hive search key for an arbitrary Office major (pure, so the 15.0 and 17.0
-        /// shapes are assertable on a machine that has neither).
-        /// <para>
-        /// Built by the SHARED <c>OfficeVersions.OutlookSearchKeyPath</c>, which the add-in's
-        /// <c>OutlookTuningService</c> also builds its Search key from. Sharing that file used to
-        /// settle only the VERSION in this path: the add-in concatenated the rest of it by hand,
-        /// so one address had two spellings across a boundary no compiler crosses, and a typo in
-        /// either aimed at a key Outlook never touches with both halves still compiling.
-        /// </para>
-        /// </summary>
-        public static string BuildOutlookSearchUserKeyPath(string officeVersion)
-        {
-            if (officeVersion == null)
-            {
-                throw new ArgumentNullException(nameof(officeVersion));
-            }
-
-            return OfficeVersions.OutlookSearchKeyPath(officeVersion);
-        }
-
-        /// <summary>
-        /// The policy-hive mirror of the key above, from the same shared file: a policy value
-        /// outranks the user hive, so a report that ignored it would call a policy-disabled
-        /// machine tuned.
-        /// <para>
-        /// READ HERE AND NOWHERE ELSE, and that asymmetry is deliberate rather than an omission:
-        /// the add-in sets a user preference, not search policy, so it has no reason to write
-        /// this key. It is NOT true that the add-in leaves the Policies hive alone in general -
-        /// its tuning service writes five values under
-        /// <c>...\Policies\...\Outlook\Cached Mode</c> (D25's sync-slider settings), which is why
-        /// the policy ROOT is built by <c>OfficeVersions.PolicyOutlookKeyPath</c> on both sides.
-        /// </para>
-        /// </summary>
-        public static string BuildOutlookSearchPolicyKeyPath(string officeVersion)
-        {
-            if (officeVersion == null)
-            {
-                throw new ArgumentNullException(nameof(officeVersion));
-            }
-
-            return OfficeVersions.PolicyOutlookSearchKeyPath(officeVersion);
-        }
+        public static readonly OfficeSettingKeys OutlookSearchKeys = OfficeSettingKeys.OutlookSearch();
 
         /// <summary>uiSearchBackend value: Outlook UI search queries the local SystemIndex - the same corpus agent search uses.</summary>
         public const string UiSearchBackendLocal = "local";
@@ -195,29 +141,20 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps the DisableServerAssistedSearch DWORDs to the effective UI search backend
-        /// (pure, T1-pinned). The policy-hive value is authoritative when present; with
-        /// neither hive set (or an explicit 0) Outlook uses its server-assisted default.
+        /// Which search Outlook's own search box uses (D22 coupling made visible, D35): "local" when
+        /// DisableServerAssistedSearch is in force - the box then queries the same SystemIndex corpus agent search uses -
+        /// "server-assisted" when it is absent or 0, Outlook's default (UI results server-capped and differently ranked, so
+        /// they can diverge from agent search). <paramref name="readDword"/> reads a number by key and value name.
         /// </summary>
-        public static string DescribeUiSearchBackend(int? policyValue, int? userValue)
+        public static string ReadUiSearchBackend(Func<string, string, int?> readDword)
         {
-            int effective = (policyValue ?? userValue) ?? 0;
-            return effective != 0 ? UiSearchBackendLocal : UiSearchBackendServerAssisted;
+            return (OutlookSearchKeys.Effective(readDword, Contract.DisableServerAssistedSearchValueName) ?? 0) != 0
+                ? UiSearchBackendLocal
+                : UiSearchBackendServerAssisted;
         }
 
-        /// <summary>
-        /// EFFECTIVE Outlook UI search backend from the live registry (D22 coupling made
-        /// visible, D35): "local" when DisableServerAssistedSearch is in force - Outlook's
-        /// search box then queries the same SystemIndex corpus agent search uses -
-        /// "server-assisted" when the value is absent/0 (UI results server-capped and
-        /// differently ranked, so they can diverge from agent search). Never throws.
-        /// </summary>
-        public static string ReadUiSearchBackendFromRegistry()
-        {
-            return DescribeUiSearchBackend(
-                TryReadCurrentUserDword(OutlookSearchPolicyKeyPath, Contract.DisableServerAssistedSearchValueName),
-                TryReadCurrentUserDword(OutlookSearchUserKeyPath, Contract.DisableServerAssistedSearchValueName));
-        }
+        /// <summary>The same from the live registry. Never throws.</summary>
+        public static string ReadUiSearchBackendFromRegistry() => ReadUiSearchBackend(TryReadCurrentUserDword);
 
         /// <summary>HKCU DWORD read that treats absent keys/values/non-DWORD data and failures as null.</summary>
         private static int? TryReadCurrentUserDword(string keyPath, string valueName)
@@ -252,14 +189,20 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>Whether a process with the given image name (no extension) is running (null = probe failed).</summary>
-        public static bool? TryIsProcessRunning(string processName)
+        public static bool? TryIsProcessRunning(string processName) => TryProcessIds(processName) is int[] ids ? ids.Length > 0 : (bool?)null;
+
+        /// <summary>The process with the given image name (no extension); null when there is none, more than one, or the probe failed.</summary>
+        public static int? TryProcessId(string processName) => TryProcessIds(processName) is int[] ids && ids.Length == 1 ? ids[0] : (int?)null;
+
+        /// <summary>The ids of the processes with the given image name (no extension), of every session; null when the probe failed.</summary>
+        internal static int[]? TryProcessIds(string processName)
         {
             try
             {
                 Process[] processes = Process.GetProcessesByName(processName);
                 try
                 {
-                    return processes.Length > 0;
+                    return processes.Select(p => p.Id).ToArray();
                 }
                 finally
                 {
@@ -464,57 +407,18 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        // ===== Office major version =====
-        // Not the same fact as TryGetOutlookVersion above, and the two are worth telling apart.
-        // That one is the installed BUILD (OUTLOOK.EXE's file version, e.g. 16.0.14332.20255);
-        // this one is the registry HIVE MAJOR - which Software\Microsoft\Office\<major>\ subtree
-        // every registry-backed answer in this server is read out of. The server used to assume
-        // 16.0 for all of them, so a 15.0 or 17.0 machine got empty accounts, empty signature
-        // defaults and a default-looking search setting, with nothing anywhere saying why.
-
         /// <summary>
-        /// The Office major this machine has, or null when NONE of the supported majors is
-        /// registered. Detected once per process (see
-        /// <see cref="OutlookProfileRegistry.DetectedOfficeVersion"/>); never throws.
+        /// The <c>problems</c> line for an Outlook older than OutlookAI supports, by the version its own program carries; null for
+        /// one it supports, and when the version could not be read. Outlook 2013 keeps its accounts, signatures and settings where
+        /// nothing here looks, so the answers about them would come back empty without a word.
         /// </summary>
-        public static string? DetectedOfficeVersion()
+        public static string? UnsupportedOutlook(string? version)
         {
-            try
-            {
-                return OutlookProfileRegistry.DetectedOfficeVersion;
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
+            return Version.TryParse(version, out Version? read) && read < new Version(OfficeSettingKeys.OfficeVersion)
+                ? "OutlookAI does not support this Outlook, version " + version + ": Outlook 2016 (16.0) is the oldest it supports. What "
+                    + "OutlookAI says about accounts, signatures and Outlook's settings can be empty or wrong."
+                : null;
         }
-
-        /// <summary>
-        /// The same detection driven by a caller-supplied "does this HKCU key exist?" predicate
-        /// (pure, T1-tested exactly the way <see cref="ReadTuningState"/> is). This machine has a
-        /// single Office version installed, so the 15.0, 17.0 and nothing-found branches have no
-        /// other way of being exercised without a second Outlook.
-        /// </summary>
-        public static string? DetectOfficeVersion(Func<string, bool> outlookKeyExists)
-        {
-            return OutlookProfileRegistry.DetectOfficeVersion(outlookKeyExists);
-        }
-
-        /// <summary>
-        /// The <c>problems</c> line for a machine where none of the supported Office majors is
-        /// registered. Assembled from the supported list and the hive actually being read, so it
-        /// cannot go stale when a version is added, and it says the one thing this tool exists to
-        /// say: the empty answers are not a broken profile, they are the wrong hive.
-        /// </summary>
-        public static readonly string NoOfficeVersionProblem =
-            "No supported Office version is registered on this machine: none of "
-            + string.Join(", ", OutlookProfileRegistry.SupportedOfficeVersions)
-            + @" has an HKCU\Software\Microsoft\Office\<version>\Outlook key. Everything this server reads from "
-            + "the registry (accounts, per-account signature defaults, the Outlook search settings reported here) "
-            + "is therefore being read from " + OutlookProfileRegistry.OutlookRootKeyPath + " as a fallback and can "
-            + "come back EMPTY even though Outlook itself is working. If this Outlook is newer than the versions "
-            + "listed above, this product needs that version added; otherwise Outlook has not written its profile "
-            + "key yet, which a normal Outlook start fixes.";
 
         // ===== The registration in the AI apps =====
 

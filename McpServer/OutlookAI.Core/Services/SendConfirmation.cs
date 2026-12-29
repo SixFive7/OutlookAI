@@ -143,19 +143,8 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            if (line.Length > UserDirectionMaxChars)
-            {
-                int keep = UserDirectionMaxChars - 3;
-                if (char.IsHighSurrogate(line[keep - 1]))
-                {
-                    keep--;
-                }
-
-                line.Length = keep;
-                line.Append("...");
-            }
-
-            return line.ToString();
+            string said = line.ToString();
+            return said.Length <= UserDirectionMaxChars ? said : TextCut.Start(said, UserDirectionMaxChars - 3) + "...";
         }
 
         private static string DraftPart(string draftEntryId)

@@ -42,7 +42,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <c>WsSqlBuilder.FormatUtc</c>, <c>DaslDateLiteral.FormatUtc</c>, <c>IndexRowMapper.AsUtcDateTime</c>,
 /// <c>IndexSearchService.GetStaleness</c> and <c>ComDateValue.FromTableValue</c> - four since the code-sharing
 /// refactor's stage S6, when <c>WsSqlBuilder</c> began rendering its dates through
-/// <c>DaslDateLiteral.FormatUtc</c>. Running such a test
+/// <c>DaslDateLiteral.FormatUtc</c>, and two since 2026-12-29, when the two of the index stopped asking for the kind of a value that never
+/// has one. Running such a test
 /// in a second zone costs milliseconds and proves nothing wrong; missing one is what the second pass
 /// exists to prevent.
 /// </para>

@@ -14,7 +14,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// every field they share once, in one base, and the JSON an agent reads keeps today's key order for each - set by the
 /// tool layer's JSON settings (DraftResultKeyOrder), since the two orders differ. This holds the order: each result is
 /// filled in completely and written with the tool layer's own settings (OutlookTools.Json), and its keys must come out
-/// exactly as they did before the base existed, read off master's two classes on 2026-11-30.
+/// exactly as they did before the base existed, read off master's two classes on 2026-11-30; what a result has gained
+/// since stands at its end.
 /// </summary>
 public sealed class DraftOutcomeOrderTests
 {
@@ -28,7 +29,7 @@ public sealed class DraftOutcomeOrderTests
 
     private static readonly string[] UpdateOrder =
     {
-        "status", "resumed", "resumedAdvice", "id", "entryId", "store", "folder", "account", "subject", "changed", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "signature", "signatureApplied", "signatureRemoved", "signatureReason", "signatureSuggestion", "bodyFormat", "bodyPlacement", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsAdded", "attachmentsRemoved", "attachmentsNotFound", "attachmentsFailed", "inlineImagesDropped", "inlineImagesAdvice",
+        "status", "resumed", "resumedAdvice", "id", "entryId", "store", "folder", "account", "subject", "changed", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "signature", "signatureApplied", "signatureRemoved", "signatureReason", "signatureSuggestion", "bodyFormat", "bodyPlacement", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsAdded", "attachmentsRemoved", "attachmentsNotFound", "attachmentsFailed", "attachmentsKept", "inlineImagesDropped", "inlineImagesAdvice", "objectsKept", "objectsRemoved", "objectsAdvice",
     };
 
     [Fact]

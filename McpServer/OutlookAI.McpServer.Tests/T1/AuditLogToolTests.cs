@@ -442,7 +442,6 @@ public sealed class AuditLogToolTests
     private static FileStream LockTheThrowawayLog()
     {
         RequireIsolation();
-        AuditLog.Append("q93_lock_probe");
-        return AuditIsolation.HoldTheLog();
+        return AuditLines.Lock();
     }
 }

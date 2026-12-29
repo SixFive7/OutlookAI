@@ -62,16 +62,16 @@ namespace OutlookAI.Core.Com
         public const string DraftsFolderUnavailable = "DraftsFolderUnavailable";
 
         /// <summary>
-        /// discard_draft failed BEFORE its delete was issued - so the draft was NOT deleted (Q96
-        /// question 4 (b), 2026-10-03). Written as <c>DiscardNotStarted:&lt;COM failure&gt;</c>.
+        /// A call whose change is one step failed BEFORE that step - so nothing was changed (Q96
+        /// question 4 (b), 2026-10-03). Written as <c>NotStarted:&lt;COM failure&gt;</c>.
         /// <para>
-        /// The line it marks is <c>MailItem.Delete()</c>, the one call that moves the draft: above
-        /// it the discard only reads the draft, its folder and its store, and looks up Deleted
-        /// Items. A failure there used to share the catch-all's "whether the draft was deleted is
-        /// UNKNOWN", which cannot be true of it, and its advice to go looking in Deleted Items.
+        /// The step is <c>MailItem.Delete()</c> of discard_draft, <c>MailItem.Move()</c> of move_mail
+        /// and archive_mail, and <c>Folders.Add()</c> of create_folder: above it the call only reads.
+        /// A failure there used to share the catch-all's "whether it happened is UNKNOWN", which
+        /// cannot be true of it.
         /// </para>
         /// </summary>
-        public const string DiscardNotStarted = "DiscardNotStarted";
+        public const string NotStarted = "NotStarted";
 
         /// <summary>
         /// Outlook would not hand over a compose inspector's Word editor, even after the invisible
@@ -88,6 +88,30 @@ namespace OutlookAI.Core.Com
         /// failure&gt;</c>; it is the error only when no editor was had afterwards either.
         /// </summary>
         public const string ActivateFailed = "ActivateFailed";
+
+        /// <summary>
+        /// update_draft's edit failed or was refused BEFORE anything of it was saved: an unseen editor was closed with
+        /// olDiscard, a person's open window got its text back (or the detail ends in what says it did not), and the text
+        /// is the first thing the call writes, so the saved draft is as it was - its recipients, subject and attachments
+        /// too. Written as <c>RevisionNotSaved:&lt;why&gt;</c>; the detail is a
+        /// sentence for the agent or a COM failure, never mail content. The line it marks is the save: from there on a
+        /// failure keeps the catch-all's "whether it was applied is unknown".
+        /// </summary>
+        public const string RevisionNotSaved = "RevisionNotSaved";
+
+        /// <summary>
+        /// update_draft wrote nothing, because the draft's editor does not show where its quoted mail or its signature is,
+        /// which the stored draft has: a new text would have taken its place (question 223, 2026-12-28). Written as
+        /// <c>PartNotInEditor:&lt;part&gt;</c>, the part being "quoted mail" or "signature" (<c>DraftPart</c>).
+        /// </summary>
+        public const string PartNotInEditor = "PartNotInEditor";
+
+        /// <summary>
+        /// A draft was written and saved, and reading it back showed that it is not what was asked (question 223 (a),
+        /// 2026-12-28). Written as <c>DraftNotAsAsked:&lt;parts&gt;</c>, the parts being names such as "text, recipients"
+        /// (<c>DraftPart</c>), never mail content. The draft exists.
+        /// </summary>
+        public const string DraftNotAsAsked = "DraftNotAsAsked";
 
         /// <summary>
         /// The text written in Word did not reach the saved draft: the draft, opened again, held what it held before
@@ -114,6 +138,18 @@ namespace OutlookAI.Core.Com
         /// folder asked for and the download folder - paths, never mail content.
         /// </summary>
         public const string SaveFolderRefused = "SaveFolderRefused";
+
+        /// <summary>
+        /// The person has the draft open with changes that Outlook would not save when it was asked to, and the reason follows:
+        /// what would go out is not what stands in the window, so nothing is sent.
+        /// </summary>
+        public const string OpenWindowNotSaved = "OpenWindowNotSaved";
+
+        /// <summary>
+        /// The person has the draft open with changes that are not saved, so it is not thrown away: the copy in Deleted Items
+        /// would not have them.
+        /// </summary>
+        public const string OpenWithUnsavedChanges = "OpenWithUnsavedChanges";
 
         /// <summary>
         /// A token with its detail, in the <c>Token:detail</c> shape the service layer reads back

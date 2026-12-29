@@ -19,8 +19,9 @@
       -Step Diff -From <a> -To <b> Which values differ between two exports: section, value name and
                                    property tag, the old and new value - in full when 8 bytes or fewer.
       -Step Read                   Opens Account Settings > the test account > Change, reads the slider's
-                                   position and label, and closes the dialog unchanged (WM_CLOSE, the
-                                   dialog's Cancel) and Account Settings with its Close button.
+                                   position and label and, under More Settings > Advanced, the box
+                                   "Download shared folders", and closes each dialog unchanged (WM_CLOSE,
+                                   its Cancel) and Account Settings with its Close button.
       -Step Set -Position <1..11>  The same, but sets the slider to that position through UI Automation,
                                    reads the label Outlook shows for it, and confirms with Next and the
                                    finish page's own button. Every page's texts are printed.
@@ -178,8 +179,15 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue ('whose only callers are the two write steps: ' + ($callers -join ', ')) ((@($callers | Sort-Object) -join ',') -eq 'Invoke-WriteMonths,Invoke-WritePair')
     Assert-SelfTestTrue 'each takes its sections from Get-HubSections, which keeps only the hub''s' ($fns['Invoke-WriteMonths'].Contains('Get-HubSections') -and $fns['Invoke-WritePair'].Contains('Get-HubSections') -and $fns['Get-HubSections'].Contains('Test-SectionIsTheHubs'))
     Assert-SelfTestTrue 'and each checks whether Outlook runs before it writes' ($fns['Invoke-WriteMonths'].Contains('Get-Process -Name OUTLOOK') -and $fns['Invoke-WritePair'].Contains('Get-Process -Name OUTLOOK'))
-    $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default|More Settings)$' }, $true))
-    Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s and Close is ever looked for' ($strings.Count -eq 0)
+    $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default)$' }, $true))
+    Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s, Close and More Settings is ever looked for' ($strings.Count -eq 0)
+    Assert-SelfTestTrue 'and More Settings only to read the box, never to set it: what is clicked there is a tab' ($fns['Read-SharedFoldersBox'].Contains("Read-TabBox 'Microsoft Exchange' 'Advanced' 'Download shared folders'") -and -not ($fns['Read-SharedFoldersBox'] + $fns['Read-TabBox'] -match 'Toggle\(|Invoke\(|PostMessage|ClickChild\(\$button'))
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        # ps51-native-stderr-ok: a function of this script, defined below the self-test - no program
+        . ([scriptblock]::Create($fns['Initialize-Ui']))
+        Initialize-Ui
+        Assert-SelfTestTrue 'the calls into the dialogs compile, and find no dialog that is not there' (@([OaiQ145]::Dialogs('OutlookAI: no such dialog')).Count -eq 0)
+    }
     $opener = $fns['Open-ChangeDialog']
     Assert-SelfTestTrue 'the process that opens Account Settings attaches through the shared Connect-RunningOutlook, handed to it as text' ($opener.Contains('(Get-RunningOutlookAttachText) + @') -and $opener.Contains('$attach = Connect-RunningOutlook') -and -not $opener.Contains('GetActiveObject') -and -not $opener.Contains('StartWithNoWindow'))
     exit (Complete-SelfTest)
@@ -260,8 +268,9 @@ function Invoke-Diff {
 function Initialize-Ui {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, Accessibility
     if (-not ('OaiQ145' -as [type])) {
-        Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
-using System; using System.Runtime.InteropServices; using Accessibility;
+        # Core's window calls are compiled with it (ScriptHelpers.ps1's Get-NativeWindowsSource says how).
+        Add-Type -ReferencedAssemblies Accessibility, System.Drawing -TypeDefinition (@'
+using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices; using System.Text; using Accessibility; using OutlookAI.Core.AddIn;
 public static class OaiQ145 {
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object acc);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -269,9 +278,38 @@ public static class OaiQ145 {
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, NativeWindows.EnumWindowsProc callback, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] static extern IntPtr SendText(IntPtr h, uint m, IntPtr w, StringBuilder text, uint flags, uint ms, out IntPtr r);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendNumber(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr r);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    // What a window or a control is called, without the mark before its underlined letter.
+    public static string Text(IntPtr h) { StringBuilder b = new StringBuilder(512); IntPtr r; SendText(h, 0x000D, (IntPtr)b.Capacity, b, 2, 2000, out r); return b.ToString().Replace("&", ""); }
+    // The dialogs on screen, those with this title or, with an empty one, all: PowerShell hands a null over as empty.
+    public static IntPtr[] Dialogs(string title) {
+        List<IntPtr> found = new List<IntPtr>();
+        NativeWindows.EnumWindows(delegate(IntPtr h, IntPtr l) { string c = NativeWindows.ClassNameOf(h); if (NativeWindows.IsWindowVisible(h) && (c == "#32770" || c == "NUIDialog") && (title == "" || Text(h) == title)) found.Add(h); return true; }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    // The controls that show in a window, those of this class or all.
+    public static IntPtr[] Controls(IntPtr window, string name) {
+        List<IntPtr> found = new List<IntPtr>();
+        EnumChildWindows(window, delegate(IntPtr h, IntPtr l) { if (NativeWindows.IsWindowVisible(h) && (name == "" || NativeWindows.ClassNameOf(h) == name)) found.Add(h); return true; }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    // A check box: 1 ticked, 0 not, 2 neither (BM_GETCHECK), -1 when it did not answer.
+    public static int Ticked(IntPtr box) { IntPtr r; return SendNumber(box, 0x00F0, IntPtr.Zero, IntPtr.Zero, 2, 2000, out r) == IntPtr.Zero ? -1 : (int)r; }
+    // The window by itself, whatever stands over it, as a PNG in base64.
+    public static string Picture(IntPtr window) {
+        NativeWindows.RECT at; NativeWindows.GetWindowRect(window, out at);
+        using (Bitmap picture = new Bitmap(Math.Max(1, at.Right - at.Left), Math.Max(1, at.Bottom - at.Top))) {
+            using (Graphics g = Graphics.FromImage(picture)) { IntPtr dc = g.GetHdc(); try { PrintWindow(window, dc, 2); } finally { g.ReleaseHdc(dc); } }
+            using (MemoryStream png = new MemoryStream()) { picture.Save(png, ImageFormat.Png); return Convert.ToBase64String(png.ToArray()); }
+        }
+    }
     static IAccessible Client(IntPtr hwnd) { Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o; return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref iid, out o) == 0 ? (IAccessible)o : null; }
     public static string[] Names(IntPtr hwnd) {
-        IAccessible a = Client(hwnd); int n = a.accChildCount; string[] r = new string[n];
+        IAccessible a = Client(hwnd); if (a == null) return new string[0];
+        int n = a.accChildCount; string[] r = new string[n];
         for (int i = 1; i <= n; i++) { try { r[i - 1] = a.get_accName(i); } catch { r[i - 1] = null; } }
         return r;
     }
@@ -280,12 +318,15 @@ public static class OaiQ145 {
         IAccessible a = Client(hwnd); int x, y, w, h;
         a.accLocation(out x, out y, out w, out h, child);
         if (w <= 0 || h <= 0) return false;
-        SetCursorPos(x + w / 2, y + h / 2);
-        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        Click(x + w / 2, y + h / 2);
         return true;
     }
+    public static void Click(int x, int y) {
+        SetCursorPos(x, y);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
 }
-'@
+'@ + (Get-NativeWindowsSource))
     }
 }
 
@@ -315,10 +356,12 @@ function Get-ById($Parent, [string] $Id) {
     return $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::AutomationIdProperty, $Id)))
 }
 
-function Get-Texts($Element) {
+function Get-Names($Element, $Type) {
     $ae = [System.Windows.Automation.AutomationElement]
-    return @($Element.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ })
+    return @($Element.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, $Type))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ })
 }
+
+function Get-Texts($Element) { return @(Get-Names $Element ([System.Windows.Automation.ControlType]::Text)) }
 
 function Close-Window($Element, [string] $What) { Close-Handle ([IntPtr]$Element.Current.NativeWindowHandle) $What }
 
@@ -387,11 +430,63 @@ function Read-Slider($Dialog) {
     return [pscustomobject]@{ Slider = $slider; Range = $range; Value = [int]$range.Current.Value; Min = [int]$range.Current.Minimum; Max = [int]$range.Current.Maximum; Label = $label }
 }
 
+# A box on a tab of a dialog: 'On' or 'Off'. A dialog stands before its tabs do, and Outlook can put a message of the same
+# title over it, so every dialog of that title is looked at until $DialogWaitSeconds are over, and its tab clicked as long as
+# the box does not show. Through the controls themselves: on the Exchange VM on 2026-12-29 one look through UI Automation
+# found no tab in this window. Throws with what stood there, and prints a picture of it, one line in base64.
+function Read-TabBox([string] $Title, [string] $Tab, [string] $Box) {
+    $until = (Get-Date).AddSeconds($DialogWaitSeconds)
+    while ((Get-Date) -lt $until) {
+        foreach ($dialog in [OaiQ145]::Dialogs($Title)) {
+            foreach ($button in [OaiQ145]::Controls($dialog, 'Button')) {
+                if ([OaiQ145]::Text($button) -ne $Box) { continue }
+                switch ([OaiQ145]::Ticked($button)) { 0 { return 'Off' } 1 { return 'On' } }
+            }
+            foreach ($tabs in [OaiQ145]::Controls($dialog, 'SysTabControl32')) {
+                $at = [Array]::IndexOf(@([OaiQ145]::Names($tabs)), $Tab) + 1
+                if ($at -gt 0) { [void][OaiQ145]::SetForegroundWindow($dialog); [void][OaiQ145]::ClickChild($tabs, $at) }
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    $stood = @([OaiQ145]::Dialogs($Title))
+    foreach ($dialog in $stood) {
+        Write-ReportLine ("  '{0}' holds: {1}" -f $Title, ((Get-ControlNames $dialog) -join ' | '))
+        Write-ReportLine ('  PICTURE ' + [OaiQ145]::Picture($dialog))
+    }
+    if ($stood.Count -eq 0) { Write-ReportLine ('  the dialogs on screen: ' + (@([OaiQ145]::Dialogs('') | ForEach-Object { [OaiQ145]::Text($_) }) -join ' | ')) }
+    throw "no box '$Box' on a tab '$Tab' of a dialog '$Title' within $DialogWaitSeconds s"
+}
+
+# The controls that show in a dialog: the class of each and what it is called, with the tabs of a row of tabs. What is typed
+# or listed in one is left out: that is not the dialog's own.
+function Get-ControlNames([IntPtr] $Dialog) {
+    foreach ($control in [OaiQ145]::Controls($Dialog, '')) {
+        $class = [OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($control)
+        if ($class -eq 'SysTabControl32') { $class + ': ' + (@([OaiQ145]::Names($control)) -join ', ') }
+        elseif ($class -match 'Edit|List|Combo') { $class }
+        else { $class + " '" + [OaiQ145]::Text($control) + "'" }
+    }
+}
+
+# The account's box "Download shared folders", under More Settings > Advanced. The button is clicked where it is on screen,
+# because a UI Automation Invoke does not come back while the dialog it opens is up.
+function Read-SharedFoldersBox($Open) {
+    $more = Find-In $Open.Dialog ([System.Windows.Automation.ControlType]::Button) 'More Settings'
+    if (-not $more) { throw "no 'More Settings' button on the Change dialog" }
+    [void][OaiQ145]::SetForegroundWindow($Open.DialogHandle)
+    $r = $more.Current.BoundingRectangle
+    [OaiQ145]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+    try { return Read-TabBox 'Microsoft Exchange' 'Advanced' 'Download shared folders' }
+    finally { foreach ($dialog in [OaiQ145]::Dialogs('Microsoft Exchange')) { Close-Handle $dialog 'More Settings' } }
+}
+
 function Invoke-Read {
     $open = Open-ChangeDialog
     try {
         $s = Read-Slider $open.Dialog
         Write-ReportLine ("READ: slider position {0} of {1}..{2}, label '{3}'" -f $s.Value, $s.Min, $s.Max, $s.Label)
+        Write-ReportLine ("READ: 'Download shared folders' is '{0}'" -f (Read-SharedFoldersBox $open))
     }
     finally {
         if ([OaiQ145]::IsWindow($open.DialogHandle)) { Close-Handle $open.DialogHandle 'the Change dialog' }
@@ -477,4 +572,4 @@ try {
     }
 }
 catch { Write-ReportLine ('FAILED: ' + $_.Exception.Message); Write-ReportLine ('  at ' + (($_.ScriptStackTrace -split "`n") -join ' <- ')) }
-finally { [System.IO.File]::WriteAllLines($resultPath, $ReportLines); [System.IO.File]::WriteAllLines((Join-Path $Root 'last.txt'), $lines) }
+finally { [System.IO.File]::WriteAllLines($resultPath, $ReportLines); [System.IO.File]::WriteAllLines((Join-Path $Root 'last.txt'), $ReportLines) }

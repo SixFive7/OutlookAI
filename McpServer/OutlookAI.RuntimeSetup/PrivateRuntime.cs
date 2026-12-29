@@ -95,6 +95,7 @@ namespace OutlookAI.RuntimeSetup
             UnpackFailed = 12,
             SwapFailed = 13,
             Failed = 14,
+            NoRoom = 15,
         }
 
         /// <summary>What <see cref="Ensure"/> did.</summary>
@@ -109,6 +110,9 @@ namespace OutlookAI.RuntimeSetup
             PackageRejected,
             UnpackFailed,
             SwapFailed,
+
+            /// <summary>The disk was full, while the package arrived or while it was unpacked.</summary>
+            NoRoom,
         }
 
         /// <summary>A package: where it comes from, and the length and SHA-512 it must have.</summary>
@@ -139,6 +143,7 @@ namespace OutlookAI.RuntimeSetup
         private readonly TimeSpan _nextByteLimit;
         private readonly StreamWriter _log;
         private long _arrived;
+        private bool _diskWasFull;
 
         /// <param name="root">The runtime folder: <see cref="ServerDotnetRuntime.DefaultRoot"/> in setup, a scratch folder in a test.</param>
         /// <param name="package">What to fetch, and what it must hash to.</param>
@@ -232,6 +237,8 @@ namespace OutlookAI.RuntimeSetup
                     return ExitCode.UnpackFailed;
                 case Outcome.SwapFailed:
                     return ExitCode.SwapFailed;
+                case Outcome.NoRoom:
+                    return ExitCode.NoRoom;
                 default:
                     return ExitCode.Failed;
             }
@@ -300,6 +307,9 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
+        /// <summary>Windows' two codes for a full disk, ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL, as .NET hands them on.</summary>
+        private static bool SaysDiskFull(Exception ex) => ex.HResult == unchecked((int)0x80070070) || ex.HResult == unchecked((int)0x80070027);
+
         /// <summary>
         /// Where an archive entry named <paramref name="entryName"/> lands under <paramref name="target"/>,
         /// or null when its name would put it anywhere else: outside the folder by <c>..</c> or a rooted
@@ -330,6 +340,8 @@ namespace OutlookAI.RuntimeSetup
         {
             for (int attempt = 1; !TryFetch(stagedPackage, package, cancel); attempt++)
             {
+                if (_diskWasFull)
+                    return Outcome.NoRoom;
                 if (_arrived == 0 || attempt == Tries || cancel.IsCancellationRequested)
                     return Outcome.DownloadFailed;
                 _say?.Invoke("The download of the mail server's .NET runtime broke off. Asking for it again...");
@@ -373,6 +385,7 @@ namespace OutlookAI.RuntimeSetup
                                        || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
                 Log("download failed: " + ex.GetType().Name + ": " + ex.Message);
+                _diskWasFull = SaysDiskFull(ex);
                 return false;
             }
         }
@@ -436,7 +449,7 @@ namespace OutlookAI.RuntimeSetup
                                        || ex is NotSupportedException || ex is ArgumentException)
             {
                 Log("unpack failed: " + ex.GetType().Name + ": " + ex.Message);
-                return Outcome.UnpackFailed;
+                return SaysDiskFull(ex) ? Outcome.NoRoom : Outcome.UnpackFailed;
             }
 
             if (!ServerDotnetRuntime.IsInstalled(target))

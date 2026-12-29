@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Contacts;
 using OutlookAI.RuntimeSetup;
 
 using Xunit;
@@ -82,7 +83,7 @@ public sealed class InstallerServerRuntimeTests
 
         Assert.Contains("if ResultCode = 0 then", routine, StringComparison.Ordinal);
         Assert.Equal(0, (int)PrivateRuntime.ExitCode.Ready);
-        foreach (PrivateRuntime.ExitCode code in new[] { PrivateRuntime.ExitCode.DownloadFailed, PrivateRuntime.ExitCode.PackageRejected, PrivateRuntime.ExitCode.UnpackFailed, PrivateRuntime.ExitCode.SwapFailed })
+        foreach (PrivateRuntime.ExitCode code in new[] { PrivateRuntime.ExitCode.DownloadFailed, PrivateRuntime.ExitCode.PackageRejected, PrivateRuntime.ExitCode.UnpackFailed, PrivateRuntime.ExitCode.SwapFailed, PrivateRuntime.ExitCode.NoRoom })
             Assert.Matches(@"(?m)^    " + (int)code + @": Reason := '", routine);
     }
 
@@ -103,6 +104,13 @@ public sealed class InstallerServerRuntimeTests
                 "Type: filesandordirs; Name: \"" + Own + "tmp\"",
                 "Type: dirifempty; Name: \"" + Own + "claude-work*\"",
                 "Type: files; Name: \"" + Own + OutlookSessionRegistry.FileName + "\"",
+                // What stands in people's address books, which OutlookAI itself deletes after ContactCopies.KeptDays.
+                "Type: filesandordirs; Name: \"" + Own + Path.GetFileName(ContactCopyFolder.Root) + "\"",
+                // What a setup that was ended by force left of its own folders, and the installer that a refused update left
+                // (InstallerKeepsThePreviousVersionTests).
+                "Type: filesandordirs; Name: \"{app}.previous\"",
+                "Type: filesandordirs; Name: \"{app}.unwanted\"",
+                "Type: files; Name: \"{app}.update.exe\"",
             },
             deletes);
     }

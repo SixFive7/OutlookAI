@@ -112,7 +112,7 @@ public sealed class LiveSearchCheckArrivalTests
     }
 
     private ComSweepResult Sweep(DateTime sinceUtc)
-        => _fixture.VerifySession.SweepFoldersNewerThan(sinceUtc, MailService.SweepPerFolderCap, includeBodies: false, onlyStoreDisplayName: Hub);
+        => _fixture.VerifySession.SweepFoldersNewerThan(sinceUtc, MailService.SweepPerFolderCap, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(_fixture.VerifySession, Hub)));
 
     private static HashSet<string> InboxIds(ComSweepResult sweep)
         => sweep.Items.Where(m => m.FolderKind == "inbox").Select(m => m.EntryId).ToHashSet(StringComparer.Ordinal);
@@ -142,7 +142,7 @@ public sealed class LiveSearchCheckArrivalTests
                 + $"waiting={check.WindowsSearch?.Waiting}";
             if (line != last)
             {
-                _output.WriteLine($"{stage} +{clock.Elapsed.TotalSeconds:F1} s: {line} askAgainIn={check.AskAgainInSeconds} ms={check.ElapsedMs}");
+                _output.WriteLine($"{stage} +{clock.Elapsed.TotalSeconds:F1} s: {line} ms={check.ElapsedMs}");
                 last = line;
             }
 

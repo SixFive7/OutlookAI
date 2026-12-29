@@ -107,7 +107,7 @@ public sealed class OutlookProcessesTests
         }
 
         Assert.Equal(
-            new[] { typeof(OutlookProcesses).FullName + "." + nameof(OutlookProcesses.InThisSession), typeof(HealthReporting).FullName + "." + nameof(HealthReporting.TryIsProcessRunning) }.OrderBy(n => n, StringComparer.Ordinal),
+            new[] { typeof(OutlookProcesses).FullName + "." + nameof(OutlookProcesses.InThisSession), typeof(HealthReporting).FullName + "." + nameof(HealthReporting.TryProcessIds) }.OrderBy(n => n, StringComparer.Ordinal),
             listers.Distinct().OrderBy(n => n, StringComparer.Ordinal));
         Assert.Equal(new[] { typeof(OutlookProcesses).FullName }, namers.Distinct());
     }

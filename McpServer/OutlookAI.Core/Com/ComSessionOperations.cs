@@ -54,19 +54,22 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.ListFolders),
             nameof(IOutlookSession.TryDescribeFolder),
             nameof(IOutlookSession.ListFolderPaths),
-            nameof(IOutlookSession.FindFolderPathsByLeafName),
             nameof(IOutlookSession.SweepFoldersNewerThan),
             nameof(IOutlookSession.TryReadItem),
             nameof(IOutlookSession.TryGetConversationItems),
             nameof(IOutlookSession.SnapshotAttachmentsById),
-            nameof(IOutlookSession.TryResolveByPath),
+            nameof(IOutlookSession.TryOpenItem),
+            nameof(IOutlookSession.FindMails),
             nameof(IOutlookSession.TryGetMailInfo),
             nameof(IOutlookSession.TryResolveArchiveFolder),
             nameof(IOutlookSession.TryGetSendableDraftState),
             nameof(IOutlookSession.ReadConnectionModes),
             nameof(IOutlookSession.CountStores),
             nameof(IOutlookSession.CountFolders),
+            nameof(IOutlookSession.CountMailboxes),
+            nameof(IOutlookSession.CountFoldersOnServer),
             nameof(IOutlookSession.ReadFolderRows),
+            nameof(IOutlookSession.ReadDrafts),
             nameof(IOutlookSession.ListContactFolders),
             nameof(IOutlookSession.TryDescribeContactFolder),
             nameof(IOutlookSession.ReadContactRows),
@@ -79,6 +82,8 @@ namespace OutlookAI.Core.Com
         /// <item><description><see cref="IOutlookSession.TrySendDraft"/> - a duplicate send
         /// cannot be recalled. This is the one that made the whole classification
         /// necessary.</description></item>
+        /// <item><description><see cref="IOutlookSession.TrySaveOpenDraft"/> - a re-run finds the window
+        /// saved and answers that nothing had changed there, over a change that had.</description></item>
         /// <item><description><see cref="IOutlookSession.TryCreateNewDraft"/>,
         /// <see cref="IOutlookSession.TryCreateDerivedDraft"/> - a re-run leaves a second
         /// draft in the mailbox, and the caller only learns the id of the second one, so
@@ -127,6 +132,7 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryCreateDerivedDraft),
             nameof(IOutlookSession.TryUpdateDraft),
             nameof(IOutlookSession.TryDiscardDraft),
+            nameof(IOutlookSession.TrySaveOpenDraft),
             nameof(IOutlookSession.TrySendDraft),
             nameof(IOutlookSession.TryCopyContact),
             nameof(IOutlookSession.TryCreateContact),
@@ -140,6 +146,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The mutating half of the contract, for the T1 completeness guard.</summary>
         public static IReadOnlyCollection<string> MutatingOperations => MutatingNames;
+
+        /// <summary>
+        /// Whether <paramref name="operationName"/> is one step of a longer reading, which began while Outlook ran and goes on beside
+        /// the tools: once the user has closed Outlook it ends there, and no step starts Outlook again.
+        /// </summary>
+        public static bool NeverStartsOutlook(string? operationName)
+        {
+            return operationName == nameof(IOutlookSession.ReadFolderRows);
+        }
 
         /// <summary>
         /// Whether <paramref name="operationName"/> may be re-run against a rebuilt session.

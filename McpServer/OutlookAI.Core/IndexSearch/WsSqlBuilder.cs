@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using OutlookAI.Core.Com;
 
@@ -18,15 +19,20 @@ namespace OutlookAI.Core.IndexSearch
     /// a folder named <c>O'Brien</c> must be searchable, not an exception.</item>
     /// <item>Never selects System.Message.MessageId (0x80040E55 in combined queries),
     /// System.Search.Contents (query-only) or System.Search.EntryID (not the MAPI id).</item>
-    /// <item>Rejects bare '*' terms (CONTAINS('*') = 0x80041605).</item>
-    /// <item>Term predicates always NAME their column(s): a bare CONTAINS('term') searches
-    /// System.Search.Contents alone (documented CONTAINS-predicate semantics), which
-    /// carries no subject text - the SF-6 recall bug. Default shape is the
-    /// Subject-OR-Contents pair; measured cost over the bare shape is ~0-2 ms on
-    /// agent-sized (TOP 26 + ORDER BY) queries.</item>
-    /// <item>Multi-term queries AND ACROSS the columns (one pair per term), never inside
-    /// one column - the in-column shape missed mail with one term in the subject and
-    /// another in the body (soak fix 13).</item>
+    /// <item>Every CONTAINS names where it looks: the group of the 17 properties of Outlook's own search box
+    /// (<see cref="SearchedColumns"/>), or one column. A bare CONTAINS('word') reads System.Search.Contents alone,
+    /// which carries no subject. What a word asks for is <see cref="SearchWords"/>'s; this file only writes it.</item>
+    /// <item>One CONTAINS a word, ANDed, never one CONTAINS for all of them in one column: the words may stand in
+    /// different properties.</item>
+    /// <item>Every CONTAINS names a language, its third argument (<see cref="IndexQuery.WordLanguage"/>), which decides
+    /// where Windows cuts the words asked for. Outlook sends that of its window's keyboard and misses mail by it; without
+    /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. A word of letters is asked in
+    /// the system's language, and one with a digit or a mark in more than that (<see cref="LanguagesOf"/>).</item>
+    /// <item>Nothing asks for other forms of a word. Outlook's box does, with an English or a Dutch keyboard
+    /// (<c>FORMSOF(INFLECTIONAL,"invoices")</c>), and finds nothing by it: in 24 of 24 cases the box, the beginning of the word,
+    /// and the beginning or its forms gave one list, and <c>invoices</c> did not find <c>invoice</c> (question 260, QF).</item>
+    /// <item>How deep the conditions lie is counted (<see cref="MaxDepth"/>): past what Windows takes it answers
+    /// "Catastrophic failure", which tells nobody to search for fewer words.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
     /// search shape emits NO Kind predicate under a mapi SCOPE (the namespace is the
     /// guard) and an enumerated kind list without one, because an attachment row carries
@@ -40,9 +46,7 @@ namespace OutlookAI.Core.IndexSearch
     /// to emit it, and the reasoning.</item>
     /// <item>No aggregates, no JOINs (unsupported in WS-SQL).</item>
     /// <item>Sender/recipient filters use per-column CONTAINS - Phase-1 probes measured
-    /// equality/LIKE on FromAddress at 1-10 s (property scan) vs ~60 ms for CONTAINS. The
-    /// sender filter names BOTH sender columns (address OR display name), because the other
-    /// two search tiers always did and the address alone silently under-returned.</item>
+    /// equality/LIKE on FromAddress at 1-10 s (property scan) vs ~60 ms for CONTAINS.</item>
     /// </list>
     /// </summary>
     public static class WsSqlBuilder
@@ -82,33 +86,59 @@ namespace OutlookAI.Core.IndexSearch
         public const int MaxTop = 5000;
 
         /// <summary>
-        /// Hard ceiling on <see cref="IndexQuery.FolderPathsAnyOf"/> literals in one
-        /// statement. MEASURED on this machine (read-only ADODB battery, 2026-07-27): a
-        /// folder-path OR-set of 95 literals executes, 100 fails outright with
-        /// "Catastrophic failure" (0x8000FFFF) - the provider has a hard restriction-count
-        /// limit, so an uncapped OR-set is a crash, not a slowdown. Cost is linear and
-        /// modest well below it (delegate store root + term, warm best-of-3: bare SCOPE
-        /// 43 ms, x10 53 ms, x20 59 ms, x40 71 ms, x80 101 ms), which is why callers cap
-        /// at a much lower value and WIDEN to the plain scope instead of truncating a set.
-        /// This constant is the builder's last-resort guard: exceeding it throws rather
-        /// than emitting a statement that would fail at execution time.
+        /// How deep the conditions of a statement may lie in one another. Windows reads <c>a AND b AND c</c> as
+        /// <c>(a AND b) AND c</c>, so the first of a hundred conditions lies a hundred deep, and at a hundred it fails
+        /// with 0x8000FFFF. That one limit explains every probe of the review of 2026-12-28 on a PC with 270,000 mails:
+        /// with a scope 98 words ran and 99 failed; with four filters more 94 and 95; words with one mark in them 96 and
+        /// 97; one word of 97 pieces ran and one of 98 failed; 40 folder paths went with 30 words and not with 60, and 95 of them
+        /// alone where 100 failed. So 99 is what Windows takes, and the nine below it are room for a mistake in that reading.
+        /// How many conditions there are side by side does not count: 96 words of three each ran.
         /// </summary>
-        public const int MaxFolderPaths = 64;
+        public const int MaxDepth = 90;
 
         /// <summary>The non-recursive folder column (see <see cref="IndexQuery.FolderPathsAnyOf"/>).</summary>
         private const string FolderPathColumn = "System.ItemFolderPathDisplay";
 
-        /// <summary>Subject column of the term predicate (query-only for CONTAINS, selectable).</summary>
+        /// <summary>Subject column.</summary>
         private const string SubjectColumn = "System.Subject";
 
-        /// <summary>Body/attachment-content stream. Query-only - never appears in a SELECT list.</summary>
+        /// <summary>The text: a mail's own, and on an attachment's row the attachment's. Query-only - never appears in a SELECT list.</summary>
         private const string ContentsColumn = "System.Search.Contents";
 
-        /// <summary>Sender SMTP address column of the <c>from</c> predicate.</summary>
-        private const string FromAddressColumn = "System.Message.FromAddress";
+        /// <summary>The text of a mail's attachments, on the mail's own row.</summary>
+        private const string AttachmentContentsColumn = "System.Message.AttachmentContents";
 
-        /// <summary>Sender DISPLAY NAME column of the <c>from</c> predicate (see <see cref="IndexQuery.SenderContains"/>).</summary>
-        private const string FromNameColumn = "System.Message.FromName";
+        /// <summary>
+        /// The properties Outlook's search box looks in, read out of the statements it sends (question 260). It
+        /// names eight more without a name of their own - a voice mail's notes, a shared folder's, the extension of an
+        /// attachment, which its name holds too - and gave the same lists without them.
+        /// </summary>
+        public static readonly IReadOnlyList<string> SearchedColumns = new[]
+        {
+            SubjectColumn,
+            "System.Message.FromName", "System.Message.FromAddress", "System.Message.SenderName", "System.Message.SenderAddress",
+            "System.Message.BccName", "System.Message.CcName", "System.Message.ToName",
+            AttachmentContentsColumn,
+            "System.Message.ToAddress", "System.Message.CcAddress", "System.Message.BccAddress",
+            ContentsColumn,
+            "System.Message.AttachmentNames", "System.Keywords", "System.Calendar.Location", "System.Message.ToDoTitle",
+        };
+
+        /// <summary>The four sender properties Outlook's <c>from:</c> looks in: From, and Sender where somebody sent on another's behalf.</summary>
+        public static readonly IReadOnlyList<string> SenderColumns = new[]
+        {
+            "System.Message.FromName", "System.Message.FromAddress", "System.Message.SenderName", "System.Message.SenderAddress",
+        };
+
+        /// <summary>The recipients: Outlook's <c>to:</c> looks in the first two; this product's <c>to</c> has always meant Cc as well.</summary>
+        public static readonly IReadOnlyList<string> RecipientColumns = new[]
+        {
+            "System.Message.ToName", "System.Message.ToAddress", "System.Message.CcName", "System.Message.CcAddress",
+            "System.Message.BccName", "System.Message.BccAddress",
+        };
+
+        /// <summary>The name <see cref="SearchedColumns"/> get in a statement.</summary>
+        private const string SearchedGroup = "#G0";
 
         /// <summary>Received-date column: the default ORDER BY key and the date-range filter column.</summary>
         private const string DateReceivedColumn = "System.Message.DateReceived";
@@ -155,9 +185,10 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public static string Build(IndexQuery query, int? topOverride, bool requireOrderKeyPresent)
         {
-            if (query == null)
+            Condition all = ConditionsOf(query, requireOrderKeyPresent);
+            if (!Fits(all, requireOrderKeyPresent))
             {
-                throw new ArgumentNullException(nameof(query));
+                throw new ArgumentException(TooMuchAsked);
             }
 
             if (query.Top < 1 || query.Top > MaxTop)
@@ -175,17 +206,54 @@ namespace OutlookAI.Core.IndexSearch
                     nameof(topOverride));
             }
 
+            StringBuilder sql = new StringBuilder();
+            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
+            sql.Append(' ').Append(string.Join(", ", SelectColumns));
+            sql.Append(" FROM SystemIndex WHERE ");
+            if (query.Words != null && query.SearchIn == SearchIn.Everywhere)
+            {
+                // The group has to stand before every condition: Windows Search accepts it nowhere else.
+                sql.Append("WITH (").Append(string.Join(", ", SearchedColumns)).Append(") AS " + SearchedGroup + " ");
+            }
+
+            sql.Append(all.Sql);
+            sql.Append(query.OrderBy == IndexOrder.SizeDescending
+                ? " ORDER BY " + SizeColumn + " DESC"
+                : " ORDER BY " + DateReceivedColumn + " DESC");
+            return sql.ToString();
+        }
+
+        /// <summary>Whether Windows takes a statement for <paramref name="query"/>, by <see cref="MaxDepth"/>.</summary>
+        public static bool Fits(IndexQuery query)
+        {
+            return Fits(ConditionsOf(query, requireOrderKeyPresent: false), withOrderKey: false);
+        }
+
+        /// <summary>One more is counted for the order key, so that a statement that runs can also be asked again with it.</summary>
+        private static bool Fits(Condition all, bool withOrderKey)
+        {
+            return all.Depth + (withOrderKey ? 0 : 1) <= MaxDepth;
+        }
+
+        /// <summary>Everything a statement asks of a row.</summary>
+        private static Condition ConditionsOf(IndexQuery query, bool requireOrderKeyPresent)
+        {
+            if (query == null)
+            {
+                throw new ArgumentNullException(nameof(query));
+            }
+
             if (query.ReceivedOnOrAfterUtc.HasValue && query.ReceivedBeforeUtc.HasValue
                 && query.ReceivedOnOrAfterUtc.Value >= query.ReceivedBeforeUtc.Value)
             {
                 throw new ArgumentException("ReceivedOnOrAfterUtc must lie before ReceivedBeforeUtc.", nameof(query));
             }
 
-            List<string> where = new List<string>();
+            List<Condition> where = new List<Condition>();
 
             if (query.Scope != null)
             {
-                where.Add("SCOPE='" + ValidateScope(query.Scope) + "'");
+                where.Add(new Condition("SCOPE='" + ValidateScope(query.Scope) + "'"));
             }
 
             if (query.FolderPathsAnyOf != null && query.FolderPathsAnyOf.Count > 0)
@@ -197,7 +265,7 @@ namespace OutlookAI.Core.IndexSearch
             {
                 case KindFilter.MailKindOnly:
                     // Store discovery only: 'email' is exactly the message-level mail kind.
-                    where.Add("System.Kind='email'");
+                    where.Add(new Condition("System.Kind='email'"));
                     break;
                 case KindFilter.AttachmentsOnly:
                 case KindFilter.MessagesAndAttachments:
@@ -221,62 +289,55 @@ namespace OutlookAI.Core.IndexSearch
                     throw new ArgumentException("Unknown KindFilter value.", nameof(query));
             }
 
-            if (query.Terms != null && query.Terms.Count > 0)
+            int language = query.Words == null && query.Sender == null && query.Recipient == null ? 0 : LanguageOf(query);
+            if (query.Words != null)
             {
-                where.Add(BuildTermsPredicate(query.Terms, query.SearchIn));
+                IReadOnlyList<string> columns = SearchedIn(query.SearchIn);
+                where.AddRange(query.Words.Words.Select(word =>
+                    Ask(LanguagesOf(word, language), number => BuildWord(word, columns, number))));
             }
 
-            if (query.SenderContains != null)
+            if (query.Sender != null)
             {
-                // ADDRESS *or* NAME, because that is what the tool promises and what the
-                // other two tiers do. Matching the address alone made a name-fragment
-                // filter return zero index rows and then report the sweep's few minutes of
-                // mail as the whole answer (gap B1). See IndexQuery.SenderContains for the
-                // measured recall gap; the added CONTAINS is index-backed and cheap
-                // (measured on this index: FromName alone 18 ms against FromAddress alone
-                // 42 ms for the same fragment; the OR pair costs +0-12 ms on agent-sized
-                // TOP 26 statements and is faster than address-only on some).
-                string sender = QuotedContainsValue(SearchTermRules.ValidateTerm(query.SenderContains, "SenderContains"));
-                where.Add("(CONTAINS(" + FromAddressColumn + ", '" + sender
-                    + "') OR CONTAINS(" + FromNameColumn + ", '" + sender + "'))");
+                where.AddRange(query.Sender.Words.Select(word =>
+                    Ask(LanguagesOf(word, language), number => BuildPerson(word, SenderColumns, number))));
             }
 
-            if (query.RecipientContains != null)
+            if (query.Recipient != null)
             {
-                string recipient = QuotedContainsValue(SearchTermRules.ValidateTerm(query.RecipientContains, "RecipientContains"));
-                where.Add("(CONTAINS(System.Message.ToAddress, '" + recipient
-                    + "') OR CONTAINS(System.Message.CcAddress, '" + recipient + "'))");
+                where.AddRange(query.Recipient.Words.Select(word =>
+                    Ask(LanguagesOf(word, language), number => BuildPerson(word, RecipientColumns, number))));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
             {
-                where.Add(DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(query.ReceivedOnOrAfterUtc.Value) + "'");
+                where.Add(new Condition(DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(query.ReceivedOnOrAfterUtc.Value) + "'"));
             }
 
             if (query.ReceivedBeforeUtc.HasValue)
             {
-                where.Add(DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(query.ReceivedBeforeUtc.Value) + "'");
+                where.Add(new Condition(DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(query.ReceivedBeforeUtc.Value) + "'"));
             }
 
             if (requireOrderKeyPresent)
             {
-                where.Add(BuildOrderKeyPresence(query.OrderBy));
+                where.Add(new Condition(BuildOrderKeyPresence(query.OrderBy)));
             }
 
             if (query.IsRead.HasValue)
             {
-                where.Add("System.IsRead=" + (query.IsRead.Value ? "TRUE" : "FALSE"));
+                where.Add(new Condition("System.IsRead=" + (query.IsRead.Value ? "TRUE" : "FALSE")));
             }
 
             if (query.HasAttachments.HasValue)
             {
-                where.Add("System.Message.HasAttachments=" + (query.HasAttachments.Value ? "TRUE" : "FALSE"));
+                where.Add(new Condition("System.Message.HasAttachments=" + (query.HasAttachments.Value ? "TRUE" : "FALSE")));
             }
 
             if (query.ConversationIdEquals != null)
             {
-                where.Add("System.Message.ConversationID='"
-                    + ValidateConversationId(query.ConversationIdEquals).Replace("'", "''") + "'");
+                where.Add(new Condition("System.Message.ConversationID='"
+                    + ValidateConversationId(query.ConversationIdEquals).Replace("'", "''") + "'"));
             }
 
             if (where.Count == 0)
@@ -286,15 +347,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("A search statement needs at least one predicate.", nameof(query));
             }
 
-            StringBuilder sql = new StringBuilder();
-            sql.Append("SELECT TOP ").Append(effectiveTop.ToString(CultureInfo.InvariantCulture));
-            sql.Append(' ').Append(string.Join(", ", SelectColumns));
-            sql.Append(" FROM SystemIndex WHERE ");
-            sql.Append(string.Join(" AND ", where));
-            sql.Append(query.OrderBy == IndexOrder.SizeDescending
-                ? " ORDER BY " + SizeColumn + " DESC"
-                : " ORDER BY " + DateReceivedColumn + " DESC");
-            return sql.ToString();
+            return Condition.Of(where, " AND ");
         }
 
         /// <summary>
@@ -345,13 +398,14 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped.
+        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped. Up to <paramref name="nowUtc"/>: new mail is
+        /// read from Outlook from that moment on, so that one mail with a date to come would have none read any more.
         /// </summary>
-        public static string BuildNewestReceivedProbe(string? scope)
+        public static string BuildNewestReceivedProbe(string? scope, DateTime nowUtc)
         {
             string where = scope != null ? "SCOPE='" + ValidateScope(scope) + "' AND " : string.Empty;
             return "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE " + where
-                + "System.Kind='email' ORDER BY System.Message.DateReceived DESC";
+                + "System.Kind='email' AND " + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(nowUtc) + "' ORDER BY System.Message.DateReceived DESC";
         }
 
         /// <summary>
@@ -400,6 +454,13 @@ namespace OutlookAI.Core.IndexSearch
 
             return "SELECT TOP " + top.ToString(CultureInfo.InvariantCulture) + " System.ItemUrl FROM SystemIndex WHERE SCOPE='"
                 + ValidateScope(scope) + "'";
+        }
+
+        /// <summary>Statement for all the index has of one item, by its address (<see cref="IndexHit.ItemUrl"/>), in the store it is in.</summary>
+        public static string BuildItemLookup(string storeScope, string itemUrl)
+        {
+            return "SELECT " + string.Join(", ", SelectColumns) + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(storeScope)
+                + "' AND System.ItemUrl='" + ValidateScope(itemUrl) + "'";
         }
 
         /// <summary>
@@ -453,14 +514,15 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Statement listing the items of ONE folder, by its whole folder path, with what pairs a mail with
-        /// Outlook's own row of it: arrival time, size, subject and last change (question 260). It is asked only by
-        /// the lookup that names a folder's missing mails.
+        /// Outlook's own row of it: arrival time, size, subject and last change (question 260). With
+        /// <paramref name="receivedFromUtc"/> only what arrived from then on.
         /// </summary>
-        public static string BuildFolderRows(string scope, string folderPath)
+        public static string BuildFolderRows(string scope, string folderPath, DateTime? receivedFromUtc = null)
         {
             return "SELECT System.ItemUrl, " + SubjectColumn + ", System.Message.DateReceived, System.Size, System.DateModified"
-                + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath })
-                + " AND " + MessageClassPresent;
+                + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(scope) + "' AND " + BuildFolderPathPredicate(new[] { folderPath }).Sql
+                + " AND " + MessageClassPresent
+                + (receivedFromUtc == null ? string.Empty : " AND " + DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(receivedFromUtc.Value) + "'");
         }
 
         /// <summary>True for an item and false for an attachment, which the index files as a row of its own.</summary>
@@ -473,17 +535,16 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement probing whether the index holds ANY row for a folder scope - the
-        /// non-silent zero-row guard (v3.MD probe block, constraint C7). Deliberately
+        /// Statement probing whether the index holds ANY row for a folder scope. Deliberately
         /// carries no term/date/sender predicates: it answers "does this folder scope
         /// resolve at all", never "does the search match".
         /// </summary>
         public static string BuildFolderScopeExistenceProbe(string? scope, IReadOnlyList<string>? folderPaths)
         {
-            List<string> where = new List<string>();
+            List<Condition> where = new List<Condition>();
             if (scope != null)
             {
-                where.Add("SCOPE='" + ValidateScope(scope) + "'");
+                where.Add(new Condition("SCOPE='" + ValidateScope(scope) + "'"));
             }
 
             if (folderPaths != null && folderPaths.Count > 0)
@@ -500,7 +561,10 @@ namespace OutlookAI.Core.IndexSearch
             // folder holding only meeting requests or only attachment rows resolves just as
             // well as one holding mail. Filtering here would re-create the silent zero the
             // guard exists to prevent.
-            return "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + string.Join(" AND ", where);
+            Condition all = Condition.Of(where, " AND ");
+            return all.Depth <= MaxDepth
+                ? "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE " + all.Sql
+                : throw new ArgumentException(TooMuchAsked, nameof(folderPaths));
         }
 
         /// <summary>
@@ -508,15 +572,9 @@ namespace OutlookAI.Core.IndexSearch
         /// on message-level and attachment-content rows (v3.MD block (q)); it keeps the
         /// provider selective, while <see cref="IndexRowFilter"/> supplies correctness.
         /// </summary>
-        private static string BuildUnscopedKindPredicate()
+        private static Condition BuildUnscopedKindPredicate()
         {
-            List<string> equalities = new List<string>(IndexRowFilter.UnscopedKinds.Count);
-            foreach (string kind in IndexRowFilter.UnscopedKinds)
-            {
-                equalities.Add("System.Kind='" + kind + "'");
-            }
-
-            return "(" + string.Join(" OR ", equalities) + ")";
+            return Condition.Either(IndexRowFilter.UnscopedKinds.Select(kind => new Condition("System.Kind='" + kind + "'")).ToList());
         }
 
         /// <summary>
@@ -535,19 +593,9 @@ namespace OutlookAI.Core.IndexSearch
         /// accordingly; nothing here encodes or decodes.
         /// </para>
         /// </summary>
-        private static string BuildFolderPathPredicate(IReadOnlyList<string> folderPaths)
+        private static Condition BuildFolderPathPredicate(IReadOnlyList<string> folderPaths)
         {
-            if (folderPaths.Count > MaxFolderPaths)
-            {
-                throw new ArgumentException(
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        "At most {0} folder paths may be ORed in one statement (the provider fails outright near 100).",
-                        MaxFolderPaths),
-                    nameof(folderPaths));
-            }
-
-            List<string> equalities = new List<string>(folderPaths.Count);
+            List<Condition> equalities = new List<Condition>(folderPaths.Count);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in folderPaths)
             {
@@ -557,7 +605,7 @@ namespace OutlookAI.Core.IndexSearch
                     continue; // Duplicate leaf names collapse to one equality.
                 }
 
-                equalities.Add(FolderPathColumn + "='" + EscapeSqlLiteral(validated) + "'");
+                equalities.Add(new Condition(FolderPathColumn + "='" + EscapeSqlLiteral(validated) + "'"));
             }
 
             if (equalities.Count == 0)
@@ -565,7 +613,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("Folder paths must contain at least one usable value.", nameof(folderPaths));
             }
 
-            return equalities.Count == 1 ? equalities[0] : "(" + string.Join(" OR ", equalities) + ")";
+            return Condition.Either(equalities);
         }
 
         private static string ValidateFolderPath(string folderPath)
@@ -607,42 +655,155 @@ namespace OutlookAI.Core.IndexSearch
             return trimmed;
         }
 
-        /// <summary>
-        /// Term predicate. Multi-term queries AND across the WHOLE matched text, not
-        /// inside one column: each term gets its own Subject-OR-Contents pair and the
-        /// pairs are ANDed, so mail carrying one term in the subject and another in the
-        /// body matches (the pair-per-column shape
-        /// <c>CONTAINS(Subject,'"a" AND "b"') OR CONTAINS(Contents,'"a" AND "b"')</c>
-        /// silently missed exactly those - soak fix 13). Narrowed scopes stay
-        /// single-column, where an in-column AND is equivalent and cheaper.
-        /// Measured cost of the per-term pairs on this machine (warm best-of-3,
-        /// agent-sized TOP 26 + ORDER BY): +0-2 ms over the old shape at 1-3 terms.
-        /// </summary>
-        private static string BuildTermsPredicate(IReadOnlyList<string> terms, SearchIn searchIn)
+        private static IReadOnlyList<string> SearchedIn(SearchIn searchIn)
         {
-            List<string> quoted = new List<string>(terms.Count);
-            for (int i = 0; i < terms.Count; i++)
-            {
-                quoted.Add(QuotedContainsValue(SearchTermRules.ValidateTerm(terms[i], "Terms[" + i.ToString(CultureInfo.InvariantCulture) + "]")));
-            }
-
             switch (searchIn)
             {
-                case SearchIn.SubjectAndBody:
-                    List<string> pairs = new List<string>(quoted.Count);
-                    foreach (string term in quoted)
-                    {
-                        pairs.Add("(CONTAINS(" + SubjectColumn + ", '" + term + "') OR CONTAINS("
-                            + ContentsColumn + ", '" + term + "'))");
-                    }
-
-                    return string.Join(" AND ", pairs);
+                case SearchIn.Everywhere:
+                    return new[] { SearchedGroup };
                 case SearchIn.SubjectOnly:
-                    return "CONTAINS(" + SubjectColumn + ", '" + string.Join(" AND ", quoted) + "')";
+                    return new[] { SubjectColumn };
                 case SearchIn.BodyOnly:
-                    return "CONTAINS(" + ContentsColumn + ", '" + string.Join(" AND ", quoted) + "')";
+                    // The attachments' text as well: on a mail's row it is not in the contents, so a mail was found by a
+                    // word of its attachment only through the attachment's own row, or not at all without those.
+                    return new[] { ContentsColumn, AttachmentContentsColumn };
                 default:
                     throw new ArgumentException("Unknown SearchIn value.", nameof(searchIn));
+            }
+        }
+
+        /// <summary>What a search is told that asks more than Windows takes: its words, as the callers let a list of folders give way to them.</summary>
+        internal const string TooMuchAsked = "This search has more words than Windows Search takes in one question, query, from and to "
+            + "together, so it was not run. Search for fewer words: the rarest ones find the mail.";
+
+        /// <summary>The number of the language the words are asked in; a query with words and without one is the caller's mistake.</summary>
+        private static int LanguageOf(IndexQuery query)
+        {
+            return query.WordLanguage > 0
+                ? query.WordLanguage.Value
+                : throw new ArgumentException("A query with words needs the language they are asked in.", nameof(query));
+        }
+
+        /// <summary>
+        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's, and a word of letters in
+        /// that alone. A word with a digit or a mark is cut in the language the mail was cut in, which Windows chooses for each mail,
+        /// by <c>lang</c> in its HTML or else by the language of its text, and no single number finds it in all of them
+        /// (question 260, QL: <c>1.234,56</c>, <c>2,75</c>, <c>v1.2.3</c>, <c>3.5</c> and <c>28.12.2026</c> in 19 mails). So it is asked
+        /// also without a number, which is the user's regional format, in English, and with 0. Those found every one of the 19, on a PC
+        /// with an English Windows and a Dutch regional format, in English, German and Dutch mail. Of a word with an apostrophe
+        /// (question 260, QA, 26 mails) English finds <c>O'Brien</c> and <c>l'école</c> in English and Dutch mail, with the apostrophe the
+        /// mail has, and 0 finds them in German, French and Italian mail, where both apostrophes are one.
+        /// </summary>
+        private static IEnumerable<int?> LanguagesOf(SearchWord word, int language)
+        {
+            yield return language;
+            if (!word.HoldsDigitOrMark)
+            {
+                yield break;
+            }
+
+            yield return null;
+            if (language != SearchLanguage.English)
+            {
+                yield return SearchLanguage.English;
+            }
+
+            // What the others missed: v1.2.3 in a German mail, and O'Brien whole in a German, French or Italian one. There its pieces find it
+            // too, with any number, but of an address in from and to only the whole is asked for.
+            yield return 0;
+        }
+
+        /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
+        private static Condition Ask(IEnumerable<int?> languages, Func<int?, Condition> build)
+        {
+            return Condition.Either(languages.Select(build).ToList());
+        }
+
+        /// <summary>
+        /// The condition that a row holds <paramref name="word"/> anywhere in <paramref name="columns"/>: every piece of
+        /// it, or the whole as typed. What it asks for comes from <see cref="SearchWord"/>.
+        /// </summary>
+        private static Condition BuildWord(SearchWord word, IReadOnlyList<string> columns, int? language)
+        {
+            Condition pieces = Condition.Every(word.AllOf.Select(asked => Contains(columns, asked, language)).ToList());
+            return word.OrInOnePiece == null ? pieces : Condition.Either(new[] { pieces, Contains(columns, word.OrInOnePiece, language) });
+        }
+
+        /// <summary>
+        /// The condition that the people in <paramref name="columns"/> hold <paramref name="word"/>, as Outlook asks for its
+        /// <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over names and
+        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
+        /// </summary>
+        private static Condition BuildPerson(SearchWord word, IReadOnlyList<string> columns, int? language)
+        {
+            Condition whole = Contains(columns, word.InOnePlace, language);
+            if (word.IsPhrase)
+            {
+                return word.OrInOnePiece == null ? whole : Condition.Either(new[] { Contains(columns, word.AllOf[0], language), whole });
+            }
+
+            if (word.Pieces.Count == 1)
+            {
+                return whole;
+            }
+
+            IReadOnlyList<string> names = columns.Where(column => column.EndsWith("Name", StringComparison.Ordinal)).ToList();
+            return Condition.Either(new[] { whole, Condition.Every(word.AllOf.Select(piece => Contains(names, piece, language)).ToList()) });
+        }
+
+        /// <summary>
+        /// The condition that one of the <paramref name="columns"/> holds <paramref name="asked"/>. A word with an apostrophe is asked with
+        /// both: in English, <c>O'Brien</c> does not find the name as Word writes it, with a curly one, nor the other way round
+        /// (question 260, Q8 and QA).
+        /// </summary>
+        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language)
+        {
+            string number = language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture);
+            IEnumerable<string> spellings = asked.IndexOfAny(SearchWords.Apostrophes) < 0
+                ? new[] { asked }
+                : SearchWords.Apostrophes.Select(one => string.Join(one.ToString(), asked.Split(SearchWords.Apostrophes)));
+            return Condition.Either(spellings.SelectMany(spelling => columns.Select(column =>
+                new Condition("CONTAINS(" + column + ", '\"" + EscapeSqlLiteral(spelling) + "\"'" + number + ")"))).ToList());
+        }
+
+        /// <summary>
+        /// A condition of a statement, with how deep the single ones in it lie in one another: what <see cref="MaxDepth"/> is
+        /// held against. A statement is put together from these alone, so none goes uncounted.
+        /// </summary>
+        private sealed class Condition
+        {
+            internal Condition(string sql, int depth = 1)
+            {
+                Sql = sql;
+                Depth = depth;
+            }
+
+            internal string Sql { get; }
+
+            internal int Depth { get; }
+
+            /// <summary>All of them, in brackets.</summary>
+            internal static Condition Every(IReadOnlyList<Condition> conditions) => InBrackets(conditions, " AND ");
+
+            /// <summary>One of them or more, in brackets.</summary>
+            internal static Condition Either(IReadOnlyList<Condition> conditions) => InBrackets(conditions, " OR ");
+
+            private static Condition InBrackets(IReadOnlyList<Condition> conditions, string joint)
+            {
+                Condition joined = Of(conditions, joint);
+                return conditions.Count == 1 ? joined : new Condition("(" + joined.Sql + ")", joined.Depth);
+            }
+
+            /// <summary>The conditions one after another, without brackets: Windows pairs the first two, then those with the third.</summary>
+            internal static Condition Of(IReadOnlyList<Condition> conditions, string joint)
+            {
+                int depth = conditions[0].Depth;
+                for (int i = 1; i < conditions.Count; i++)
+                {
+                    depth = 1 + Math.Max(depth, conditions[i].Depth);
+                }
+
+                return new Condition(string.Join(joint, conditions.Select(one => one.Sql)), depth);
             }
         }
 
@@ -693,12 +854,6 @@ namespace OutlookAI.Core.IndexSearch
         private static string EscapeSqlLiteral(string value)
         {
             return value.IndexOf('\'') < 0 ? value : value.Replace("'", "''");
-        }
-
-        /// <summary>Wraps a validated term in CONTAINS phrase quotes, escaping embedded single quotes for SQL.</summary>
-        private static string QuotedContainsValue(string validatedTerm)
-        {
-            return "\"" + validatedTerm.Replace("'", "''") + "\"";
         }
     }
 }

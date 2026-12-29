@@ -78,7 +78,7 @@ namespace OutlookAI.Core.AddIn
     public static class SignatureFolder
     {
         /// <summary>HKCU path of the key whose <c>Signatures</c> value names the folder, for the detected Office.</summary>
-        public static string RegistryKeyPath => SignatureFolderLocation.GeneralKeyPath(OutlookProfileRegistry.OfficeVersion);
+        public static string RegistryKeyPath => SignatureFolderLocation.GeneralKeyPath;
 
         /// <summary>The value name (<c>Signatures</c>).</summary>
         public const string RegistryValueName = SignatureFolderLocation.ValueName;
@@ -89,12 +89,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The folder Outlook uses now, with where that came from.</summary>
         public static SignatureFolderInfo Current()
         {
-            return Read(new LiveSignatureSettingsRegistry(), OutlookProfileRegistry.OfficeVersion,
+            return Read(new LiveSignatureSettingsRegistry(),
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
         }
 
-        /// <summary>The folder a registry names, for one Office major and one %APPDATA%. Pure over the seam.</summary>
-        public static SignatureFolderInfo Read(ISignatureSettingsRegistry registry, string officeVersion, string appDataRoaming)
+        /// <summary>The folder a registry names, for one %APPDATA%. Pure over the seam.</summary>
+        public static SignatureFolderInfo Read(ISignatureSettingsRegistry registry, string appDataRoaming)
         {
             if (registry == null)
             {
@@ -102,7 +102,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             string? recorded = registry.ReadValue(
-                SignatureRegistryHive.CurrentUser, SignatureFolderLocation.GeneralKeyPath(officeVersion), SignatureFolderLocation.ValueName) as string;
+                SignatureRegistryHive.CurrentUser, SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName) as string;
             string path = SignatureFolderLocation.Resolve(appDataRoaming, recorded ?? string.Empty, out bool fromRegistry);
             return new SignatureFolderInfo(path, fromRegistry, string.IsNullOrWhiteSpace(recorded) ? null : recorded);
         }
@@ -111,14 +111,14 @@ namespace OutlookAI.Core.AddIn
     /// <summary>Where a signature policy value came from, strongest first.</summary>
     public enum SignaturePolicySource
     {
-        /// <summary>Cloud Policy (<c>HKCU\Software\Policies\Microsoft\Cloud\Office\&lt;major&gt;</c>) - overrides Group Policy.</summary>
+        /// <summary>Cloud Policy (<c>HKCU\Software\Policies\Microsoft\Cloud\Office\16.0</c>) - overrides Group Policy.</summary>
         CloudPolicy,
 
-        /// <summary>Group Policy (<c>HKCU\Software\Policies\Microsoft\Office\&lt;major&gt;</c>).</summary>
+        /// <summary>Group Policy (<c>HKCU\Software\Policies\Microsoft\Office\16.0</c>).</summary>
         GroupPolicy,
 
         /// <summary>
-        /// A deployed preference (<c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Common\MailSettings</c>) - not a
+        /// A deployed preference (<c>HKCU\Software\Microsoft\Office\16.0\Common\MailSettings</c>) - not a
         /// policy, but Outlook's own Signatures dialog treats it as one: it shuts the dialog under it and rewrites every
         /// account's own defaults to it as it opens (measured 2026-11-18, <see cref="SignaturePolicy.LocksSignatures"/>).
         /// </summary>
@@ -293,21 +293,22 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>HKCU path of the MailSettings key of one source.</summary>
-        public static string KeyPath(SignaturePolicySource source, string officeVersion)
+        public static string KeyPath(SignaturePolicySource source)
         {
+            var keys = new OfficeSettingKeys(@"Common\MailSettings");
             switch (source)
             {
                 case SignaturePolicySource.CloudPolicy:
-                    return @"Software\Policies\Microsoft\Cloud\Office\" + officeVersion + @"\Common\MailSettings";
+                    return keys.CloudPolicy;
                 case SignaturePolicySource.GroupPolicy:
-                    return @"Software\Policies\Microsoft\Office\" + officeVersion + @"\Common\MailSettings";
+                    return keys.GroupPolicy;
                 default:
-                    return OfficeVersions.CommonKeyPath(officeVersion) + @"\MailSettings";
+                    return keys.User;
             }
         }
 
-        /// <summary>Reads the policy for one Office major. Never throws for an absent key: absent is no rule.</summary>
-        public static SignaturePolicy Read(ISignatureSettingsRegistry registry, string officeVersion)
+        /// <summary>Reads the policy. Never throws for an absent key: absent is no rule.</summary>
+        public static SignaturePolicy Read(ISignatureSettingsRegistry registry)
         {
             if (registry == null)
             {
@@ -323,7 +324,7 @@ namespace OutlookAI.Core.AddIn
             SignaturePolicySource? replySource = null;
             foreach (SignaturePolicySource source in order)
             {
-                string key = KeyPath(source, officeVersion);
+                string key = KeyPath(source);
 
                 // DisableSignatures is a POLICY: the preference location carries no such switch.
                 if (!disabled && source != SignaturePolicySource.Preference
@@ -373,7 +374,7 @@ namespace OutlookAI.Core.AddIn
 
         private static string? Name(object? value)
         {
-            string? text = SignatureCatalog.DecodeRegistryString(value);
+            string? text = OutlookProfileRegistry.Text(value);
             return string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
         }
     }
@@ -541,18 +542,14 @@ namespace OutlookAI.Core.AddIn
                 || (State == SignatureRoamingState.Evident && EvidentAccounts.Any(a => ProfileAccountEntries.AddressEquals(a, account)));
         }
 
-        /// <summary>HKCU paths of the two Setup keys that can carry the switch.</summary>
-        public static IReadOnlyList<string> SwitchKeyPaths(string officeVersion)
+        /// <summary>HKCU paths of the Setup keys that can carry the switch, the one that decides first.</summary>
+        public static IReadOnlyList<string> SwitchKeyPaths()
         {
-            return new[]
-            {
-                OfficeVersions.OutlookKeyPath(officeVersion) + @"\Setup",
-                OfficeVersions.PolicyOutlookKeyPath(officeVersion) + @"\Setup",
-            };
+            return new OfficeSettingKeys(@"Outlook\Setup").InOrder;
         }
 
-        /// <summary>Reads and decides for one Office major, before any evidence.</summary>
-        public static SignatureRoaming Read(ISignatureSettingsRegistry registry, string officeVersion)
+        /// <summary>Reads and decides, before any evidence.</summary>
+        public static SignatureRoaming Read(ISignatureSettingsRegistry registry)
         {
             if (registry == null)
             {
@@ -560,19 +557,20 @@ namespace OutlookAI.Core.AddIn
             }
 
             string? switchedOffAt = null;
-            foreach (string key in SwitchKeyPaths(officeVersion))
+            foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
             {
-                foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
+                foreach (string key in SwitchKeyPaths())
                 {
                     object? raw = registry.ReadValue(SignatureRegistryHive.CurrentUser, key, value);
-                    if (switchedOffAt == null && IsOne(raw))
+                    if (raw != null)
                     {
-                        switchedOffAt = "HKCU\\" + key + "\\" + value;
+                        switchedOffAt ??= IsOne(raw) ? "HKCU\\" + key + "\\" + value : null;
+                        break;
                     }
                 }
             }
 
-            return Decide(officeVersion, OfficeBuildInfo.Read(registry), switchedOffAt);
+            return Decide(OfficeBuildInfo.Read(registry), switchedOffAt);
         }
 
         private static bool IsOne(object? value)
@@ -583,7 +581,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The decision from the settings alone. Pure.</summary>
-        public static SignatureRoaming Decide(string officeVersion, OfficeBuildInfo build, string? switchedOffAt)
+        public static SignatureRoaming Decide(OfficeBuildInfo build, string? switchedOffAt)
         {
             if (build == null)
             {
@@ -595,12 +593,6 @@ namespace OutlookAI.Core.AddIn
                 return new SignatureRoaming(SignatureRoamingState.Off,
                     "roaming signatures are switched off (" + switchedOffAt + " = 1); the signature files on this machine are authoritative",
                     switchedOffAt, build);
-            }
-
-            if (string.Equals(officeVersion, "15.0", StringComparison.Ordinal))
-            {
-                return new SignatureRoaming(SignatureRoamingState.Off,
-                    "Outlook 2013 predates roaming signatures; the signature files on this machine are authoritative", null, build);
             }
 
             if (build.Build is int number && number < FirstRoamingBuild)
@@ -703,8 +695,7 @@ namespace OutlookAI.Core.AddIn
             SignaturePolicy policy,
             SignatureRoaming roaming,
             IReadOnlyList<SignatureInfo> signatures,
-            IReadOnlyList<string> problems,
-            string officeVersion)
+            IReadOnlyList<string> problems)
         {
             Folder = folder;
             Profiles = profiles;
@@ -713,7 +704,6 @@ namespace OutlookAI.Core.AddIn
             Roaming = roaming;
             Signatures = signatures;
             Problems = problems;
-            OfficeVersion = officeVersion;
         }
 
         /// <summary>The signature folder.</summary>
@@ -736,9 +726,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Parts that could not be read, in words (empty when everything was).</summary>
         public IReadOnlyList<string> Problems { get; }
-
-        /// <summary>The Office major the registry paths were built from.</summary>
-        public string OfficeVersion { get; }
 
         /// <summary>Every profile name the model knows: the list, plus any an entry names that the list lacks.</summary>
         public IReadOnlyList<string> ProfileNames
@@ -804,7 +791,6 @@ namespace OutlookAI.Core.AddIn
             return Read(
                 new LiveSignatureSettingsRegistry(),
                 new LiveProfileAccountRegistry(),
-                OutlookProfileRegistry.OfficeVersion,
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 directoryOverride);
         }
@@ -813,7 +799,6 @@ namespace OutlookAI.Core.AddIn
         public static SignatureEnvironment Read(
             ISignatureSettingsRegistry settings,
             IProfileAccountRegistry accounts,
-            string officeVersion,
             string appDataRoaming,
             string? directoryOverride = null)
         {
@@ -830,19 +815,19 @@ namespace OutlookAI.Core.AddIn
             List<string> problems = new List<string>();
             SignatureFolderInfo folder = directoryOverride != null
                 ? new SignatureFolderInfo(directoryOverride, false, null)
-                : Guard(() => SignatureFolder.Read(settings, officeVersion, appDataRoaming),
-                    SignatureFolder.Read(new EmptySettings(), officeVersion, appDataRoaming), "the signature folder value", problems);
+                : Guard(() => SignatureFolder.Read(settings, appDataRoaming),
+                    SignatureFolder.Read(new EmptySettings(), appDataRoaming), "the signature folder value", problems);
             ProfileList profiles = Guard(accounts.ReadProfiles, new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
             IReadOnlyList<ProfileAccountEntry> entries = Guard(
                 () => ProfileAccountEntries.ReadAll(accounts), Array.Empty<ProfileAccountEntry>(), "the profiles' account lists", problems);
-            SignaturePolicy policy = Guard(() => SignaturePolicy.Read(settings, officeVersion), SignaturePolicy.None, "the signature policy", problems);
+            SignaturePolicy policy = Guard(() => SignaturePolicy.Read(settings), SignaturePolicy.None, "the signature policy", problems);
             SignatureRoaming roaming = Guard(
-                () => SignatureRoaming.Read(settings, officeVersion),
-                SignatureRoaming.Decide(officeVersion, OfficeBuildInfo.Unknown, null), "the roaming-signature settings", problems);
+                () => SignatureRoaming.Read(settings),
+                SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null), "the roaming-signature settings", problems);
             IReadOnlyList<SignatureInfo> signatures = Guard(
                 () => SignatureCatalog.ListSignatures(folder.Path), Array.Empty<SignatureInfo>(), "the signature folder", problems);
             roaming = roaming.WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));
-            return new SignatureEnvironment(folder, profiles, entries, policy, roaming, signatures, problems, officeVersion);
+            return new SignatureEnvironment(folder, profiles, entries, policy, roaming, signatures, problems);
         }
 
         /// <summary>The addresses of every profile's Exchange accounts - the only ones whose signatures roam.</summary>

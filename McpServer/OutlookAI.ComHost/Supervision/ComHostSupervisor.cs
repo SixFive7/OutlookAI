@@ -37,6 +37,7 @@ namespace OutlookAI.ComHost.Supervision
 
         private readonly bool _allowStartingOutlook;
         private readonly Func<bool> _setupIsRunning;
+        private readonly Func<OutlookStartObservation> _look;
         private readonly IReadOnlyDictionary<string, string>? _childEnvironment;
 
         /// <summary>
@@ -81,13 +82,16 @@ namespace OutlookAI.ComHost.Supervision
         /// <param name="childEnvironment">Test seam: extra variables for the child, e.g. an injected fault. Production passes none.</param>
         /// <param name="forcedLiveness">Test seam: <see cref="LivenessOverrideVariable"/> for this supervisor alone.</param>
         /// <param name="setupIsRunning">Test seam: whether OutlookAI's setup is running. Production asks Windows.</param>
+        /// <param name="look">Test seam: what a look at Outlook finds. Production looks.</param>
         internal ComHostSupervisor(
             bool allowStartingOutlook,
             IReadOnlyDictionary<string, string>? childEnvironment = null,
             OutlookLivenessState? forcedLiveness = null,
-            Func<bool>? setupIsRunning = null)
+            Func<bool>? setupIsRunning = null,
+            Func<OutlookStartObservation>? look = null)
         {
             _setupIsRunning = setupIsRunning ?? OutlookComSession.IsInstallerMutexHeld;
+            _look = look ?? (() => OutlookStartObserver.Observe());
             _allowStartingOutlook = allowStartingOutlook;
             _childEnvironment = childEnvironment;
             ForcedLiveness = forcedLiveness ?? LivenessOverride;
@@ -96,7 +100,11 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>Test seam: the state Outlook is taken to be in, or null to ask Windows. A test changes it while a request waits.</summary>
         internal OutlookLivenessState? ForcedLiveness { get; set; }
 
-        /// <summary>Raised when the child reports its Outlook went away.</summary>
+        /// <summary>
+        /// Raised when what was read from Outlook may be about another one by the next call: the child reports that its Outlook
+        /// went away, or the child is gone, which then cannot tell. On the thread that reads the child's answers, so a
+        /// listener asks nothing of Outlook and waits for nothing that does.
+        /// </summary>
         internal event Action? OutlookGone;
 
         /// <summary>Current lifecycle state, for health reporting.</summary>
@@ -163,7 +171,7 @@ namespace OutlookAI.ComHost.Supervision
         /// Consults Windows about Outlook before spending anything on COM.
         /// <para>
         /// Three things fall out of one free check. A hung Outlook is refused instantly
-        /// instead of after a 30-120 s budget. A starting Outlook produces retry guidance
+        /// instead of after its whole time limit. A starting Outlook produces retry guidance
         /// instead of a long block. And a not-running Outlook is started at most once per
         /// cooldown, which is the anti-churn guard: the 2026-08-16 root-cause analysis
         /// found the wedged instance was one we had started, 39 seconds after starting a
@@ -190,7 +198,7 @@ namespace OutlookAI.ComHost.Supervision
             return Enum.TryParse(raw, ignoreCase: true, out OutlookLivenessState parsed) ? parsed : null;
         }
 
-        private void GateOutlookLiveness()
+        private void GateOutlookLiveness(string operation)
         {
             long sinceStart = MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
             LivenessVerdict verdict;
@@ -212,7 +220,7 @@ namespace OutlookAI.ComHost.Supervision
                 // Q175 (a) and Q176 (c): not only "is Outlook up", but has it settled since it started, is
                 // another OutlookAI connection starting it, and has its start run past the limit. Win32 and
                 // the registry only - nothing here can block on Outlook.
-                observation = OutlookStartObserver.Observe();
+                observation = _look();
                 start = OutlookStartPolicy.Decide(observation.ToFacts());
                 OutlookStartRecord.NoteWhatWasSeen(observation, start);
                 LogGateTransition(observation, start);
@@ -228,7 +236,23 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
-            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            bool closing = start?.ReasonCode == OutlookStartPolicy.ClosingCode;
+            if (closing && ChildProcessId != null && _turn.Wait(0))
+            {
+                // Told to quit by another program, Outlook does not end before the last one that uses it has let go, and
+                // nothing tells the child. While a request is with the child, the next look does this.
+                LetGoOfOutlook(OutlookStartPolicy.ClosingCode);
+            }
+
+            bool notRunning = verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed;
+
+            // An Outlook on its way out counts as starting: one that ends a moment later would be started again by the wait for it.
+            if ((notRunning || verdict == LivenessVerdict.Starting) && ComSessionOperations.NeverStartsOutlook(operation))
+            {
+                throw new OutlookUnavailableException("Outlook was closed, or is starting or closing, while a folder was read from it.");
+            }
+
+            if (notRunning && _setupIsRunning())
             {
                 // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
                 // but its answer never came out: this gate had already said "Outlook is being started", for as long
@@ -254,13 +278,17 @@ namespace OutlookAI.ComHost.Supervision
                     throw new ComHostUnresponsiveException(reason, retryAfter);
 
                 case LivenessVerdict.Starting:
-                    BeginWarmUp(startsOutlook: false);
+                    if (!closing)
+                    {
+                        BeginWarmUp(startsOutlook: false);
+                    }
+
                     throw new ComHostStartingException(retryAfter, reason);
 
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
+                        throw new OutlookUnavailableException(OutlookComSession.MayNotStartMessage);
                     }
 
                     if (Volatile.Read(ref _warmUpFailure) is string failure)
@@ -359,8 +387,8 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>
         /// One cheap liveness probe, used to decide whether a wedged Outlook has come
         /// back. Deliberately GetProfileName on the health budget rather than the caller's
-        /// real request: re-probing with a full 120 s operation would make every cooldown
-        /// expiry cost two minutes again, which is the cost this whole mechanism exists to
+        /// real request: re-probing with a full operation would make every cooldown expiry
+        /// cost its whole deadline again, which is the cost this whole mechanism exists to
         /// avoid.
         /// </summary>
         private async Task<bool> ProbeAliveAsync(CancellationToken cancellationToken)
@@ -452,7 +480,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (throughGates)
             {
-                GateOutlookLiveness();
+                GateOutlookLiveness(operation);
 
                 BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
@@ -495,11 +523,12 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             bool leftToWatchdog = false;
+            ComHostResponse? response = null;
             try
             {
                 if (queuedMilliseconds > 0)
                 {
-                    RecheckAfterTheQueue(throughGates);
+                    RecheckAfterTheQueue(operation, throughGates);
                 }
 
                 _runningOperation = operation;
@@ -513,17 +542,16 @@ namespace OutlookAI.ComHost.Supervision
                 // But ONLY when the caller expressed no opinion, or explicitly opted in. An
                 // explicit budget is a deliberate statement of intent and outranks the floor.
                 // This was wrong when first written and outlook_health paid for it: its
-                // explicit 5 s probe was silently widened to the 90 s floor, and because health
-                // makes two gateway calls it could block for ~180 s - against a wedged Outlook,
-                // measured at 200 s+ on 2026-08-16. The one tool that must always answer was
-                // the one made to wait longest.
+                // explicit 5 s probe was silently widened to the floor, 90 s then, and against a
+                // wedged Outlook health was measured at 200 s+ on 2026-08-16. The one tool that
+                // must always answer was the one made to wait longest.
                 //
                 // The opt-in exists because the OTHER explicit-budget caller wanted the
-                // opposite: the freshness sweep's 30 s is a budget for the SWEEP, and
-                // suppressing the floor meant that on a fresh host the first search had to fit
-                // the COM attach and the whole sweep into it. Where attaching to a large OST
-                // takes longer than 30 s that sweep could never succeed - every attempt timed
-                // out, killed the host, bumped the restart count and blamed the sweep.
+                // opposite: the freshness sweep's budget is for the SWEEP, and suppressing the
+                // floor meant that on a fresh host the first search had to fit the COM attach
+                // and the whole sweep into it. While that budget was 30 s, attaching to a large
+                // OST could take longer, and that sweep could never succeed - every attempt
+                // timed out, killed the host, bumped the restart count and blamed the sweep.
                 if ((deadlineOverrideMilliseconds is not > 0 || allowConnectFloor)
                     && !Volatile.Read(ref _childHasServed)
                     && deadline < ComHostPolicy.ConnectFloorMilliseconds)
@@ -589,10 +617,9 @@ namespace OutlookAI.ComHost.Supervision
                     _ = _pending.TryRemove(id, out _);
                     pending.Dispose();
                     throw new ComHostUnavailableException(
-                        "Could not send the request to the COM host.", MutationOutcome.ForInterrupted(operation), ex);
+                        "The request could not be sent to the helper process that drives Outlook.", MutationOutcome.ForInterrupted(operation), ex);
                 }
 
-                ComHostResponse response;
                 try
                 {
                     response = await pending.Completion.Task
@@ -617,7 +644,7 @@ namespace OutlookAI.ComHost.Supervision
                         {
                             _ = _pending.TryRemove(id, out PendingRequest? _);
                             pending.Dispose();
-                            ReleaseTurn();
+                            ReleaseTurnAfter(completed.IsCompletedSuccessfully ? completed.Result : null);
                         },
                         CancellationToken.None,
                         TaskContinuationOptions.ExecuteSynchronously,
@@ -642,7 +669,7 @@ namespace OutlookAI.ComHost.Supervision
                 {
                     throw ComHostErrorMapper.ToException(
                         response.Error
-                            ?? new ComHostError { Type = "Exception", Message = "The COM host reported a failure with no detail." },
+                            ?? new ComHostError { Type = "Exception", Message = "The helper process that drives Outlook reported a failure with no detail." },
                         operation);
                 }
 
@@ -656,7 +683,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 if (!leftToWatchdog)
                 {
-                    ReleaseTurn();
+                    ReleaseTurnAfter(response);
                 }
             }
         }
@@ -665,7 +692,7 @@ namespace OutlookAI.ComHost.Supervision
         /// What a request that had to wait for its turn asks again: the supervisor may be gone, and the request
         /// before it may have found Outlook hung or deaf.
         /// </summary>
-        private void RecheckAfterTheQueue(bool throughGates)
+        private void RecheckAfterTheQueue(string operation, bool throughGates)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!throughGates)
@@ -673,7 +700,7 @@ namespace OutlookAI.ComHost.Supervision
                 return;
             }
 
-            GateOutlookLiveness();
+            GateOutlookLiveness(operation);
             if (ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
                     MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) == BreakerVerdict.Open)
@@ -687,6 +714,50 @@ namespace OutlookAI.ComHost.Supervision
         {
             _runningOperation = null;
             _ = _turn.Release();
+        }
+
+        /// <summary>
+        /// Gives the turn on after <paramref name="answer"/>. A connection that gave up on Outlook holds objects of it that it cannot
+        /// give back, because that is a call into an Outlook that does not answer. They went with the child, whenever that was;
+        /// so it goes now.
+        /// </summary>
+        private void ReleaseTurnAfter(ComHostResponse? answer)
+        {
+            if (string.Equals(answer?.Error?.Type, nameof(OutlookNotRespondingException), StringComparison.Ordinal))
+            {
+                LetGoOfOutlook("not-responding");
+            }
+            else
+            {
+                ReleaseTurn();
+            }
+        }
+
+        /// <summary>
+        /// Ends the child, so that everything it holds of Outlook is let go, and gives the turn on when it is gone. For a caller
+        /// that has the turn, so no request is with the child, and the next one starts another. In the background: nobody waits
+        /// for it but that next one.
+        /// </summary>
+        private void LetGoOfOutlook(string why)
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    OutlookStartLog.Write(
+                        "host.let-go", OutlookStartLog.Field("reason", why), OutlookStartLog.Field("comHost", ChildProcessId));
+                    lock (_stateLock)
+                    {
+                        _state = ComHostState.None;
+                    }
+
+                    TearDownChild(graceMilliseconds: ShutdownExitGraceMilliseconds);
+                }
+                finally
+                {
+                    ReleaseTurn();
+                }
+            });
         }
 
         /// <summary>
@@ -761,9 +832,9 @@ namespace OutlookAI.ComHost.Supervision
                         }
 
                         BeginReplacement(pending.CountsTowardUnresponsive
-                            ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the COM host was restarted."
+                            ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
                             : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
-                              + "COM host was restarted to reclaim the call. Outlook was not judged unresponsive by this.");
+                              + "helper process was restarted. That alone does not mean that Outlook is not responding.");
                         pending.Completion.TrySetException(
                             new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
                         KillChild($"deadline exceeded on '{pending.Operation}'", generation);
@@ -788,7 +859,7 @@ namespace OutlookAI.ComHost.Supervision
 
                 case DispatchVerdict.RefuseBackoff:
                     throw new ComHostUnavailableException(
-                        $"The Outlook COM host failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
+                        $"The helper process that drives Outlook failed to start {Volatile.Read(ref _consecutiveStartFailures)} times in a row; "
                         + "further attempts are paused briefly. Check outlook_health.");
 
                 case DispatchVerdict.RefuseUnavailable:
@@ -865,7 +936,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 pipe.Dispose();
                 NoteStartFailure(ex.Message);
-                throw new ComHostUnavailableException($"Could not start the Outlook COM host at {exePath}.", ex);
+                throw new ComHostUnavailableException($"The helper process that drives Outlook could not be started: {exePath}.", ex);
             }
 
             ChildJobObject job = ChildJobObject.CreateOrInert();
@@ -906,11 +977,11 @@ namespace OutlookAI.ComHost.Supervision
                 // once masked a disposed-pipe race for several test runs, because the
                 // message asserted a cause rather than reporting one.
                 string reason = ex is OperationCanceledException
-                    ? $"the COM host did not connect within {handshakeBudgetMilliseconds} ms"
-                    : $"the COM host connection failed to establish ({ex.GetType().Name}: {ex.Message})";
+                    ? $"the helper process that drives Outlook did not connect within {handshakeBudgetMilliseconds} ms"
+                    : $"the connection to the helper process that drives Outlook failed ({ex.GetType().Name}: {ex.Message})";
                 NoteStartFailure(reason);
                 TearDownChild();
-                throw new ComHostUnavailableException("The Outlook COM host did not connect.", ex);
+                throw new ComHostUnavailableException("The helper process that drives Outlook did not connect.", ex);
             }
 
             _ = Task.Run(() => ReadLoopAsync(pipe, generation, childCts.Token), CancellationToken.None);
@@ -927,13 +998,19 @@ namespace OutlookAI.ComHost.Supervision
             }
             catch (Exception ex)
             {
-                NoteStartFailure("the COM host connected but never reported ready");
+                NoteStartFailure("the helper process that drives Outlook connected but never reported ready");
                 TearDownChild();
-                throw new ComHostUnavailableException("The Outlook COM host never reported ready.", ex);
+                throw new ComHostUnavailableException("The helper process that drives Outlook never reported ready.", ex);
             }
 
             lock (_stateLock)
             {
+                if (_state != ComHostState.Starting)
+                {
+                    NoteStartFailure("the helper process that drives Outlook ended as soon as it was ready");
+                    throw new ComHostUnavailableException("The helper process that drives Outlook ended as soon as it was ready.");
+                }
+
                 _state = ComHostState.Ready;
 
                 // _lastFailureMessage is deliberately NOT cleared here. A recovered wedge
@@ -949,6 +1026,7 @@ namespace OutlookAI.ComHost.Supervision
 
         private async Task ReadLoopAsync(Stream pipe, int generation, CancellationToken cancellationToken)
         {
+            string how = "closed the connection";
             try
             {
                 while (!cancellationToken.IsCancellationRequested)
@@ -992,11 +1070,11 @@ namespace OutlookAI.ComHost.Supervision
             }
             catch (Exception ex)
             {
-                RecordFailure($"The COM host connection failed: {ex.Message}");
+                how = "lost the connection (" + ex.Message + ")";
             }
             finally
             {
-                OnChildConnectionLost(generation);
+                OnChildConnectionLost(generation, how);
             }
         }
 
@@ -1020,14 +1098,34 @@ namespace OutlookAI.ComHost.Supervision
             }
         }
 
-        private void OnChildConnectionLost(int generation)
+        private void OnChildConnectionLost(int generation, string how)
         {
+            // Whoever ends a child on purpose takes it out of Ready first, and has said why.
+            string? cause = null;
+            Process? endedByItself = null;
             lock (_stateLock)
             {
-                if (_generation == generation && _state != ComHostState.None)
+                if (_generation == generation)
                 {
-                    _state = ComHostState.Faulted;
+                    if (_state == ComHostState.Ready)
+                    {
+                        endedByItself = _child;
+                    }
+                    else if (_state == ComHostState.Starting)
+                    {
+                        _ = _ready?.TrySetException(new IOException("it " + how));
+                    }
+
+                    if (_state != ComHostState.None)
+                    {
+                        _state = ComHostState.Faulted;
+                    }
                 }
+            }
+
+            if (endedByItself != null)
+            {
+                cause = NoteEndedByItself(endedByItself, how);
             }
 
             // What was with this child dies with the connection. Failing it explicitly is the whole
@@ -1035,13 +1133,8 @@ namespace OutlookAI.ComHost.Supervision
             // already be with the next one.
             //
             // Say WHY, not just what: "the host stopped" leaves the caller with no idea what was at
-            // fault or whether retrying is reasonable.
-            string? cause;
-            lock (_stateLock)
-            {
-                cause = _lastFailureMessage;
-            }
-
+            // fault or whether retrying is reasonable. And only what ended THIS child: the last failure
+            // on record may be of another one, long ago.
             foreach (KeyValuePair<long, PendingRequest> entry in _pending.ToArray())
             {
                 if (entry.Value.Generation == generation && _pending.TryRemove(entry.Key, out PendingRequest? pending))
@@ -1052,6 +1145,41 @@ namespace OutlookAI.ComHost.Supervision
                             MutationOutcome.ForInterrupted(pending.Operation)));
                 }
             }
+
+            OutlookGone?.Invoke();
+        }
+
+        /// <summary>
+        /// Counts and logs a child that ended without being told to, before the request that was with it fails: a crash used to
+        /// leave nothing in outlook_health or in the start log, and its request was told the failure before this one. Returns what
+        /// happened, in a sentence.
+        /// </summary>
+        private string NoteEndedByItself(Process child, string how)
+        {
+            string? operation = _runningOperation;
+            int? pid = null;
+            int? exitCode = null;
+            try
+            {
+                pid = child.Id;
+                exitCode = child.WaitForExit(CleanExitGraceMilliseconds) ? child.ExitCode : null;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+            {
+                // The next request has it out of the way already.
+            }
+
+            string code = exitCode is int known ? "0x" + known.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) : "unknown";
+            string cause = "It " + (exitCode == null ? how : "ended by itself")
+                + (operation == null ? " between two calls" : $" while '{operation}' ran")
+                + (exitCode == null ? "." : $", with exit code {code}.");
+            BeginReplacement(cause);
+            OutlookStartLog.Write(
+                "host.ended",
+                OutlookStartLog.Field("operation", operation),
+                OutlookStartLog.Field("exitCode", code),
+                OutlookStartLog.Field("comHost", pid));
+            return cause;
         }
 
         /// <summary>
@@ -1075,12 +1203,12 @@ namespace OutlookAI.ComHost.Supervision
         internal static string DescribeInterruption(string operation, string? cause)
         {
             string opening = string.IsNullOrEmpty(cause)
-                ? $"The Outlook COM host stopped before '{operation}' completed."
-                : $"'{operation}' was interrupted because the Outlook COM host was restarted: {cause}";
+                ? $"The helper process that drives Outlook stopped before '{operation}' completed."
+                : $"'{operation}' was interrupted because the helper process that drives Outlook was restarted: {cause}";
 
             return ComSessionOperations.IsRetryable(operation)
                 ? opening + " This request itself was not at fault, and it only READ - retrying it is safe."
-                : opening + " This request itself was not at fault, but it CHANGES mail and the COM host ended before it "
+                : opening + " This request itself was not at fault, but it CHANGES mail and that process ended before it "
                     + "answered, so whether it took effect is UNKNOWN. Do not simply retry it: check the current state "
                     + "first (read the item, or search for it) and decide from what you find.";
         }
@@ -1095,7 +1223,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (pipe == null || !pipe.IsConnected)
             {
-                throw new ComHostUnavailableException("The Outlook COM host is not connected.");
+                throw new ComHostUnavailableException("The helper process that drives Outlook is not connected.");
             }
 
             byte[] frame = ComHostProtocol.EncodeFrame(request);
@@ -1121,19 +1249,20 @@ namespace OutlookAI.ComHost.Supervision
         /// never on a served request, and a caller is waiting through every millisecond of
         /// it. On the DEADLINE path it costs nothing at all, because <see cref="KillChild"/>
         /// has already terminated the process and <c>HasExited</c> is true by the time the
-        /// wait is reached. Server shutdown is the one teardown nobody is waiting on, and it
-        /// gets its own, longer allowance - see <see cref="ShutdownExitGraceMilliseconds"/>.
+        /// wait is reached. The teardowns in which the child still has to release Outlook get
+        /// their own, longer allowance - see <see cref="ShutdownExitGraceMilliseconds"/>.
         /// </para>
         /// </summary>
         private const int CleanExitGraceMilliseconds = 250;
 
         /// <summary>
-        /// The same grace, for the one teardown where no caller is waiting: the server is
-        /// shutting down and this <see cref="Dispose"/> is the last thing it does.
+        /// The same grace, for the teardowns in which the child may hold a live Outlook session: the server is
+        /// shutting down and this <see cref="Dispose"/> is the last thing it does, or Outlook is let go of
+        /// (<see cref="LetGoOfOutlook"/>).
         /// <para>
         /// Longer than <see cref="CleanExitGraceMilliseconds"/> because it is spent on a
-        /// different job. A replacement only needs the child's process to end. A shutdown
-        /// needs the child to finish <c>OutlookComSession.Dispose</c> first - one dispatch
+        /// different job. A replacement only needs the child's process to end. These
+        /// need the child to finish <c>OutlookComSession.Dispose</c> first - one dispatch
         /// onto the pumped STA thread, an <c>Unadvise</c>, a <c>Close</c> of the pin
         /// Explorer, four releases, then <c>GC.Collect</c> and
         /// <c>WaitForPendingFinalizers</c> - and 250 ms is not a number anyone chose for
@@ -1263,8 +1392,7 @@ namespace OutlookAI.ComHost.Supervision
         /// <param name="onlyGeneration">Tear down only if this is still the current child.</param>
         /// <param name="graceMilliseconds">
         /// How long the child may take to exit on its own after EOF before it is terminated.
-        /// Left at its default by four of the five call sites, so the only teardown that
-        /// READS differently is the only one that BEHAVES differently: <see cref="Dispose"/>.
+        /// Left at its default where the child holds nothing of Outlook, or is dead already.
         /// </param>
         private void TearDownChild(int? onlyGeneration = null, int graceMilliseconds = CleanExitGraceMilliseconds)
         {
@@ -1403,8 +1531,8 @@ namespace OutlookAI.ComHost.Supervision
             if (!File.Exists(path))
             {
                 throw new ComHostUnavailableException(
-                    $"The Outlook COM host executable is missing. Expected it at: {path}. "
-                    + "This indicates an incomplete installation.");
+                    $"The program that drives Outlook for OutlookAI is missing: {path}. "
+                    + "OutlookAI has to be installed again: tell the user.");
             }
 
             return path;
@@ -1459,10 +1587,9 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>
         /// Ends the COM host, giving it long enough to release Outlook first.
         /// <para>
-        /// This is the ONLY teardown on which the child still holds a live Outlook session,
-        /// which is why it is the only one that pays
-        /// <see cref="ShutdownExitGraceMilliseconds"/> rather than
-        /// <see cref="CleanExitGraceMilliseconds"/>. The other four call
+        /// The child still holds a live Outlook session here, as in <see cref="LetGoOfOutlook"/>, which is why
+        /// both pay <see cref="ShutdownExitGraceMilliseconds"/> rather than
+        /// <see cref="CleanExitGraceMilliseconds"/>. The others call
         /// <see cref="TearDownChild"/> either before the child has connected to anything or
         /// after it has already been terminated.
         /// </para>
@@ -1480,7 +1607,7 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             _disposed = true;
-            TearDownChild(onlyGeneration: null, graceMilliseconds: ShutdownExitGraceMilliseconds);
+            TearDownChild(graceMilliseconds: ShutdownExitGraceMilliseconds);
         }
 
         private sealed class PendingRequest : IDisposable

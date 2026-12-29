@@ -63,6 +63,10 @@
     <n> at the end, which Testbed/host/Invoke-LiveTierOnGuest.ps1 records in its summary. A wizard that
     will not close fails the start.
 
+    OFFICE'S ONE-TIME HINTS ARE MARKED AS SEEN before Outlook starts. Measured on an offline guest,
+    2026-12-29: a guest goes back to its checkpoint after every run, so Outlook showed "New roaming
+    signatures" beside the first draft of each run, over the add-in's pane and its buttons.
+
 .PARAMETER SelfTest
     Pure: checks the task definition this script builds (Interactive, RunLevel LIMITED, the profile
     passed through quoting intact) and the refusal texts. No task, no process, any machine.
@@ -92,6 +96,10 @@ $TaskName = 'OutlookAI-Unelevated'
 # is closed. Measured on OutlookAI-Exchange, 2026-11-17 - 45 days after Office was installed there,
 # 15 past its 30-day grace.
 $ActivationWizardTitle = 'Microsoft Office Activation Wizard'
+
+# The hints Outlook puts over a mail's window, by the name Office keeps each under in Common\TeachingCallouts;
+# 2 is what it writes there once a person has closed one.
+$TeachingCallouts = @('RoamingSigTeachingCallout', 'MeetDarkModeComposeTeachingCallout')
 
 # The starter's window walks, compiled after Core's window calls (NativeWindows.cs) in the starter's one Add-Type
 # (Q171 (c)); the self-test compiles them too.
@@ -411,6 +419,10 @@ if ($wait -gt 0) {
     Write-Host ("waiting {0} s before starting Outlook: the guest has been up {1:N0} s, and an Outlook started within about two minutes of a boot met the Object Model Guard prompt (measured 2026-11-17)" -f $wait, $uptime)
     Start-Sleep -Seconds $wait
 }
+
+$calloutKey = 'HKCU:\Software\Microsoft\Office\16.0\Common\TeachingCallouts'
+if (-not (Test-Path -LiteralPath $calloutKey)) { New-Item -Path $calloutKey -Force | Out-Null }
+foreach ($callout in $TeachingCallouts) { Set-ItemProperty -LiteralPath $calloutKey -Name $callout -Value 2 -Type DWord }
 
 $jobDir = Join-Path $JobRoot ('unelevated-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $jobDir | Out-Null

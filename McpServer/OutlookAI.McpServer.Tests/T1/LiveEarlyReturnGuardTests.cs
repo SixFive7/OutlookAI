@@ -36,8 +36,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 /// <para>
 /// <b>The maintainer's decision Q101 (2026-10-03) extends it to the rest.</b> The Q57 pattern for
-/// <c>T3/OutlookAvailabilityLiveTests</c> (a healthy Outlook; and a search error, now narrowed to the
-/// one where the index is unreachable - any other error FAILS), <c>T3/ComHostSupervisionLiveTests</c>
+/// <c>T3/OutlookAvailabilityLiveTests</c> (a healthy Outlook; and a search error, of which only a refusal
+/// passes - question 260), <c>T3/ComHostSupervisionLiveTests</c>
 /// (no COM host spawned), <c>T2/LiveUiSearchBackendTests</c> (a policy-hive value) and
 /// <c>T2/LiveHeadlessGuaranteeTests</c> (no openable hub hit, no conversation). Its INVERSE for the
 /// user-protection stops of <c>T2/LiveDisconnectRecoveryTests</c>:
@@ -234,11 +234,10 @@ public sealed class LiveEarlyReturnGuardTests
     [Theory]
     [InlineData("LiveStaleIndexRowTests.cs", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 2)]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "SearchAlwaysAnswers_AndSaysWhetherItIsComplete", 1)]
     [InlineData("T3/ComHostSupervisionLiveTests.cs", "NoComHostSurvivesTheServer", 1)]
     [InlineData("LiveUiSearchBackendTests.cs", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates", 1)]
     [InlineData("LiveHeadlessGuaranteeTests.cs", "NonShowMeOperations_NeverCreateAnOutlookWindow", 2)]
-    [InlineData("LiveDisconnectRecoveryTests.cs", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches", 6)]
+    [InlineData("LiveDisconnectRecoveryTests.cs", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches", 5)]
     public void EachGuardedTestKeepsEveryOneOfItsGuards(string file, string method, int guards)
     {
         string[] body = TestMethodBody(file, method);
@@ -361,11 +360,6 @@ public sealed class LiveEarlyReturnGuardTests
         };
         yield return new object[]
         {
-            OutlookAvailabilityLiveTests.AnsweredSearchPopulation, "the freshness-contract assertions",
-            OutlookAvailabilityLiveTests.AnsweredSearchRemedy, "WSearch",
-        };
-        yield return new object[]
-        {
             ComHostSupervisionLiveTests.ComHostPopulation, "the check that the COM host dies with its server",
             ComHostSupervisionLiveTests.ComHostRemedy, "start Outlook before the run",
         };
@@ -426,8 +420,6 @@ public sealed class LiveEarlyReturnGuardTests
     [Theory]
     [InlineData("T3/OutlookAvailabilityLiveTests.cs", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance",
         "TransientStatePopulation,", "TransientStateRemedy,", "\"the retry-guidance check\"")]
-    [InlineData("T3/OutlookAvailabilityLiveTests.cs", "SearchAlwaysAnswers_AndSaysWhetherItIsComplete",
-        "AnsweredSearchPopulation,", "AnsweredSearchRemedy,", "\"the freshness-contract assertions\"")]
     [InlineData("T3/ComHostSupervisionLiveTests.cs", "NoComHostSurvivesTheServer",
         "ComHostPopulation,", "ComHostRemedy,", "\"the check that the COM host dies with its server\"")]
     [InlineData("LiveUiSearchBackendTests.cs", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates",
@@ -463,43 +455,18 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.DoesNotContain(body, l => l.Contains("read.ConversationId != null", StringComparison.Ordinal));
     }
 
-    // ========================================= 6. Q101, the real bug: only the no-index error passes
-
-    [Theory]
-    [InlineData("unavailable: COMException", true)]
-    [InlineData("unavailable: InvalidOperationException", true)]
-    [InlineData("unavailable: OleDbException", true)]
-    [InlineData("OleDb", false)]
-    [InlineData("AdodbCom", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void OnlyTheProductsOwnUnreachableVerdictLetsASearchErrorThrough(string? provider, bool noIndex)
-    {
-        // The provider strings are outlook_health's index.provider: "OleDb" or "AdodbCom" when the
-        // index answers, "unavailable: <exception type>" when MailService.Health could not reach it.
-        // Null is health not saying - and that is NOT a reason to let an error through.
-        Assert.Equal(noIndex, OutlookAvailabilityLiveTests.IndexIsUnreachable(provider));
-    }
+    // ========================================= 6. Q101, the real bug: an error from search passed whatever it was
 
     [Fact]
-    public void ASearchErrorFailsUnlessTheIndexIsUnreachable_AndThenItSaysSo()
+    public void ASearchThatNeitherAnsweredNorWasRefused_Fails()
     {
-        string[] body = TestMethodBody("T3/OutlookAvailabilityLiveTests.cs", "SearchAlwaysAnswers_AndSaysWhetherItIsComplete");
+        // The live test may leave no way out: no early return, and an error other than a refusal is a failure
+        // (question 260). Until then an index out of reach was let through, because a search failed there.
+        string[] body = TestMethodBody("T3/OutlookAvailabilityLiveTests.cs", "SearchAnswersOrIsRefused_AndNeverAnythingElse");
         string joined = string.Join("\n", body);
-
-        // The old blanket return is gone...
-        Assert.DoesNotContain("TryGetProperty(\"error\", out _)", joined, StringComparison.Ordinal);
-
-        // ...and in its place: read the error, assert it is the no-index one, THEN the guard, THEN
-        // the only return - in that order.
-        int error = Array.FindIndex(body, l => l.Contains("TryGetProperty(\"error\", out JsonElement error)", StringComparison.Ordinal));
-        int verdict = Array.FindIndex(body, l => l.Contains("IndexIsUnreachable(provider)", StringComparison.Ordinal));
-        int guard = Array.FindIndex(body, l => GuardCall.IsMatch(l));
-        int firstReturn = Array.FindIndex(body, IsEarlyReturn);
-        Assert.True(error >= 0 && verdict > error && guard > verdict && firstReturn > guard,
-            $"expected error read < verdict < guard < return; found lines {error}, {verdict}, {guard}, {firstReturn}");
-        Assert.Contains("Assert.True(", body[verdict - 1] + body[verdict], StringComparison.Ordinal);
-        Assert.Single(body, IsEarlyReturn);
+        Assert.DoesNotContain(body, IsEarlyReturn);
+        Assert.Contains("TryGetProperty(\"error\", out JsonElement error)", joined, StringComparison.Ordinal);
+        Assert.Contains("Assert.Equal(\"SearchRefused\", error.GetProperty(\"type\").GetString())", joined, StringComparison.Ordinal);
     }
 
     // ================================ 7. Q101, the inverse: a user-protection stop skips only for a user
@@ -533,7 +500,7 @@ public sealed class LiveEarlyReturnGuardTests
         yield return new object[]
         {
             "a real OutlookAISetup mutex is already held (an add-in install or update is running)",
-            "the degraded-search check (3b), which has to hold that mutex itself",
+            "the refused-search check (3b), which has to hold that mutex itself",
             LiveDisconnectRecoveryTests.InstallerMutexOnAnUnattendedMachine,
         };
     }
@@ -615,12 +582,8 @@ public sealed class LiveEarlyReturnGuardTests
 
         Assert.Equal(5, body.Count(l => l.Contains("LivePopulationCoverage.StandAsideForAUser(", StringComparison.Ordinal)));
 
-        // And ONE population guard, no more (2026-10-03): step 3b needs index results to fall back to,
-        // and a machine with no indexed store says so through Require - a property of the machine, not
-        // a person to protect, so it is the right side of the split. No user-protection stop may use it.
-        int require = Assert.Single(
-            Enumerable.Range(0, body.Length), i => body[i].Contains("LivePopulationCoverage.Require(", StringComparison.Ordinal));
-        Assert.Contains("IndexedStores", string.Join("\n", body.Skip(require).Take(4)), StringComparison.Ordinal);
+        // And no population guard: nothing this scenario needs is a property of the machine.
+        Assert.DoesNotContain(body, l => l.Contains("LivePopulationCoverage.Require(", StringComparison.Ordinal));
         Assert.DoesNotContain(body, l => l.Contains("\"SKIP", StringComparison.Ordinal) || l.Contains("$\"SKIP", StringComparison.Ordinal));
         foreach (string meaning in new[]
                  {
@@ -773,9 +736,9 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Contains("            TimeSpan.FromSeconds(NestedListingPollSeconds),", body);
         Assert.Contains("            () => wait.Elapsed,", body);
         Assert.Contains("            Thread.Sleep);", body);
-        Assert.Single(body, l => l.Contains("FindFolderPathsByLeafName(", StringComparison.Ordinal));
+        Assert.Single(body, l => l.Contains("ListFolderPaths(", StringComparison.Ordinal));
         int wait = Array.FindIndex(body, l => l.Contains("WaitForNestedListing(", StringComparison.Ordinal));
-        int walk = Array.FindIndex(body, l => l.Contains("FindFolderPathsByLeafName(", StringComparison.Ordinal));
+        int walk = Array.FindIndex(body, l => l.Contains("ListFolderPaths(", StringComparison.Ordinal));
         int refusal = Array.FindIndex(body, l => l.Contains("NestedPaths(matches)", StringComparison.Ordinal));
         Assert.True(wait >= 0 && walk == wait + 1 && refusal > walk,
             $"expected the only tree walk inside the wait, and the wait before the refusal; found lines {wait}, {walk}, {refusal}");

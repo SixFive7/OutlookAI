@@ -15,9 +15,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <see cref="HitLocator"/> (the 24-byte decoded id is not openable on cached Exchange
 /// stores - Phase-1 finding) and compared against the walked items' EntryIDs.
 ///
-/// Term-matching parity: the oracle queries subject+body columns only
-/// (SearchIn.SubjectAndBody) and picks terms whose corpus occurrences are all clean
-/// word-boundary occurrences, mirroring the index word breaker. Drafts and other items
+/// Term-matching parity: the oracle queries the subject and the body, one after the other
+/// (the walk gives it no names, addresses or attachments to hold the default scope against),
+/// and picks terms whose corpus occurrences are all clean word-boundary occurrences, mirroring
+/// the index word breaker. Drafts and other items
 /// without ReceivedTime are excluded on both sides. Only the test-hub store is ever
 /// walked (S2); logging stays within the test-hub grant: generic single-word terms,
 /// counts and ids.
@@ -42,7 +43,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class LiveCompletenessOracleTests
 {
     private const int MinTerms = 3;
-    private const int TimeToleranceSeconds = 5;
 
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -96,24 +96,31 @@ public sealed class LiveCompletenessOracleTests
             corpus.Where(i => word.IsMatch(HubCorpus.TextOf(i))).Select(i => i.EntryId.ToUpperInvariant()),
             StringComparer.OrdinalIgnoreCase);
 
-        IndexSearchResult result = _fixture.Service.Search(new IndexQuery
+        List<IndexHit> hits = new List<IndexHit>();
+        long queryMs = 0;
+        foreach (SearchIn searchIn in new[] { SearchIn.SubjectOnly, SearchIn.BodyOnly })
         {
-            Scope = hubScope.StorePrefix,
-            Kinds = KindFilter.MailKindOnly,
-            Terms = new[] { term },
-            SearchIn = SearchIn.SubjectAndBody,
-            Top = 500,
-        });
+            IndexSearchResult result = _fixture.Service.Search(new IndexQuery
+            {
+                Scope = hubScope.StorePrefix,
+                Kinds = KindFilter.MailKindOnly,
+                Words = SearchWords.Parse(term, "query"),
+                SearchIn = searchIn,
+                Top = 500,
+            });
+            hits.AddRange(result.Hits.Where(hit => hits.All(known => known.ItemUrl != hit.ItemUrl)));
+            queryMs += result.ElapsedMilliseconds;
+        }
 
         // Map every index hit to its real COM EntryID.
         var located = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var locateFailures = new List<IndexHit>();
-        foreach (IndexHit hit in result.Hits.Where(h => h.DateReceivedUtc.HasValue))
+        foreach (IndexHit hit in hits.Where(h => h.DateReceivedUtc.HasValue))
         {
-            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit, TimeToleranceSeconds);
-            if (location.Located != null)
+            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit);
+            if (location.EntryId != null)
             {
-                located.Add(location.Located.EntryId.ToUpperInvariant());
+                located.Add(location.EntryId.ToUpperInvariant());
             }
             else
             {
@@ -123,9 +130,9 @@ public sealed class LiveCompletenessOracleTests
 
         List<string> expectedOnly = expected.Where(id => !located.Contains(id)).ToList();
         List<string> locatedOnly = located.Where(id => !expected.Contains(id)).ToList();
-        _output.WriteLine($"term '{term}': expected={expected.Count} indexHits={result.Hits.Count} located={located.Count} "
+        _output.WriteLine($"term '{term}': expected={expected.Count} indexHits={hits.Count} located={located.Count} "
             + $"expectedOnly={expectedOnly.Count} locatedOnly={locatedOnly.Count} locateFailures={locateFailures.Count} "
-            + $"queryMs={result.ElapsedMilliseconds}");
+            + $"queryMs={queryMs}");
 
         // Ground-truth matches the index misses must lie beyond the staleness frontier.
         foreach (string id in expectedOnly)
@@ -186,7 +193,7 @@ public sealed class LiveCompletenessOracleTests
         {
             bool tagged = LiveOutlookTestMailer.MentionsSubjectTag(residue.Subject);
             _output.WriteLine($"  residual row: received={residue.DateReceivedUtc:O} taggedArtifact={tagged} "
-                + $"error={HitLocator.Locate(_fixture.Session, residue, TimeToleranceSeconds).Error}");
+                + $"error={HitLocator.Locate(_fixture.Session, residue).Error}");
         }
 
         // Tolerance: 10% of the term's hits, with a floor of ONE - a single
@@ -194,8 +201,8 @@ public sealed class LiveCompletenessOracleTests
         // normal store history, not an integrity signal; a real locator or index
         // regression shows up as MANY tolerated rows and still fails here.
         int tolerated = locateFailures.Count + deepContentExtras;
-        Assert.True(tolerated <= Math.Max(1, result.Hits.Count / 10),
-            $"term '{term}': {locateFailures.Count} residual + {deepContentExtras} deep-content rows of {result.Hits.Count} "
+        Assert.True(tolerated <= Math.Max(1, hits.Count / 10),
+            $"term '{term}': {locateFailures.Count} residual + {deepContentExtras} deep-content rows of {hits.Count} "
             + "index hits - beyond the tolerated minority (locator regression or index integrity problem?)");
 
         Assert.True(expected.Count > 0, $"term '{term}' unexpectedly has no ground-truth matches");
@@ -276,14 +283,7 @@ public sealed class LiveCompletenessOracleTests
     }
 
     /// <summary>
-    /// True when the item's ReceivedTime lies beyond the staleness frontier under either
-    /// clock interpretation (COM reports local wall time; the frontier is UTC).
+    /// True when the item came in after the staleness frontier.
     /// </summary>
-    private static bool ReceivedBeyondFrontier(DateTime receivedLocal, DateTime frontierUtc)
-    {
-        DateTime frontierWithSlack = frontierUtc.AddSeconds(-60);
-        DateTime asUtc = DateTime.SpecifyKind(receivedLocal, DateTimeKind.Local).ToUniversalTime();
-        DateTime asRaw = DateTime.SpecifyKind(receivedLocal, DateTimeKind.Utc);
-        return asUtc > frontierWithSlack || asRaw > frontierWithSlack;
-    }
+    private static bool ReceivedBeyondFrontier(DateTime receivedUtc, DateTime frontierUtc) => receivedUtc > frontierUtc.AddSeconds(-60);
 }

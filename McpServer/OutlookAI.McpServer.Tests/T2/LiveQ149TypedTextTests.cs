@@ -61,6 +61,7 @@ public sealed class LiveQ149TypedTextTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void Q211_WhatOutlooksOwnComposeWindowMakesOfTypedText()
     {
         if (!_fixture.Begin(_output))
@@ -75,6 +76,7 @@ public sealed class LiveQ149TypedTextTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void Smoke_TypedTextOnce()
     {
         if (!_fixture.Begin(_output))

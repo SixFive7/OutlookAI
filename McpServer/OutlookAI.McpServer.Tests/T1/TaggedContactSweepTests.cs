@@ -31,7 +31,6 @@ public sealed class TaggedContactSweepTests
         foreach (int[] folders in new[]
         {
             LiveOutlookTestMailer.HubSweepFolderIdsWithArchive,
-            LiveArtifactSweep.ExchangeFolders,
             LiveOutlookTestMailer.FoldersToSweep(null, withContacts: true).ToArray(),
         })
         {

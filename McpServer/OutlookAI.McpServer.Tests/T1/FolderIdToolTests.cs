@@ -156,7 +156,7 @@ public sealed class FolderIdToolTests
     {
         return new ComFolderTree(
             folders.Select(f => new ComFolderInfo(
-                f.Store, f.Path, f.Path.Split('/')[^1], 3, 1, 0, TestFolders.FolderEntryId(f.Store, f.Path))).ToList(),
+                f.Store, f.Path, f.Path.Split('/')[^1], 3, 1, TestFolders.FolderEntryId(f.Store, f.Path))).ToList(),
             stores: folders.Select(f => f.Store).Distinct()
                 .Select(s => new ComStoreRoot(s, "store-" + s, TestFolders.RootEntryId(s))).ToList());
     }
@@ -230,7 +230,7 @@ public sealed class FolderIdToolTests
     private static ComFolderInfo Folder(string store, IReadOnlyList<string> names)
     {
         string entryId = TestFolders.FolderEntryIdOfNames(store, names);
-        return new ComFolderInfo(store, string.Join("/", names), names[^1], 1, 0, 0, entryId);
+        return new ComFolderInfo(store, string.Join("/", names), names[^1], 1, 0, entryId);
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public sealed class FolderIdToolTests
     public void AStoreTheProfileListsWithoutItsRoot_IsShownTheWayListAccountsShowsIt()
     {
         ComFolderTree tree = new ComFolderTree(
-            new[] { new ComFolderInfo("Archive", "Old", "Old", 1, 0, 0, TestFolders.FolderEntryId("Archive", "Old")) },
+            new[] { new ComFolderInfo("Archive", "Old", "Old", 1, 0, TestFolders.FolderEntryId("Archive", "Old")) },
             stores: new[] { new ComStoreRoot("Archive", "0000000038A1BB1005E5101AA1BB08002B2A56C2AABBCCDD", TestFolders.RootEntryId("Archive")) });
         ComStoreDetail uncached = new ComStoreDetail("Archive", "0000000038A1BB1005E5101AA1BB08002B2A56C2AABBCCDD", 0, false);
 
@@ -273,8 +273,8 @@ public sealed class FolderIdToolTests
         ComFolderTree tree = new ComFolderTree(
             new[]
             {
-                new ComFolderInfo("Work", Name, Name, 0, 0, 0, TestFolders.FolderEntryId("Work", Name + "#1")),
-                new ComFolderInfo("Work", Name, Name, 0, 0, 0, TestFolders.FolderEntryId("Work", Name + "#2")),
+                new ComFolderInfo("Work", Name, Name, 0, 0, TestFolders.FolderEntryId("Work", Name + "#1")),
+                new ComFolderInfo("Work", Name, Name, 0, 0, TestFolders.FolderEntryId("Work", Name + "#2")),
             },
             stores: new[] { new ComStoreRoot("Work", "store-work", TestFolders.RootEntryId("Work")) });
 
@@ -284,23 +284,6 @@ public sealed class FolderIdToolTests
         Assert.NotEqual(found.Candidates[0].FolderId, found.Candidates[1].FolderId);
         Assert.Contains(found.Advice!, a => a.Contains("side by side", StringComparison.Ordinal)
             && a.Contains("'" + Name + "' in 'Work'", StringComparison.Ordinal));
-        Assert.Contains("read gives a hit's folderId", MailService.DescribeSharedFolderPath(Name), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SeveralIndexStoresOfOneName_AreNamedInTheRefusal_WithTheOstRebuildCause()
-    {
-        // Measured on the Exchange guest: after an .ost rebuild the index keeps the old copy as a second root.
-        StoreScopeInfo stale = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($9b7b502)")!;
-        StoreScopeInfo live = StoreScopeInfo.FromStorePrefix("mapi16://{S-1-5-21-1}/someone@example.com($b37770e)")!;
-
-        string refusal = MailService.DescribeSeveralIndexStoresNamed("someone@example.com", new[] { stale, live });
-
-        Assert.Contains("2 stores named 'someone@example.com'", refusal, StringComparison.Ordinal);
-        Assert.Contains("($9b7b502)", refusal, StringComparison.Ordinal);
-        Assert.Contains("($b37770e)", refusal, StringComparison.Ordinal);
-        Assert.Contains(".ost", refusal, StringComparison.Ordinal);
-        Assert.Contains("Rebuilding the Windows Search index", refusal, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the store an ID names
@@ -349,10 +332,12 @@ public sealed class FolderIdToolTests
     [InlineData("TargetIsDeletedItems", "unchanged", "Deleted Items")]
     [InlineData("TargetIsOutbox", "unchanged", "Outbox")]
     [InlineData("TargetNotAMailFolder", "unchanged", "neither mail nor contacts")]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable, "unchanged", "Outlook did not give every folder above it - and folders are not made in the bin. Nothing was created.")]
     [InlineData("HiddenFolder", "unchanged", "keeps for itself")]
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
     [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
+    [InlineData("NotStarted:COMException 0x800706BA", "unchanged", "before the folder was made (COMException 0x800706BA). Nothing was created.")]
     [InlineData("CreateUnconfirmed:COMException 0x80004005", "unknown", "WHETHER A FOLDER NAMED 'New' WAS CREATED IS UNKNOWN")]
     [InlineData("COMException 0x80004005", "unknown", "find_folder")]
     public void EveryCreateFolderFailure_StatesItsOutcome(string error, string outcome, string fragment)
@@ -566,7 +551,7 @@ public sealed class FolderIdToolTests
         Assert.StartsWith("search no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
         Assert.Contains("the full scan was removed", refusal, StringComparison.Ordinal);
         Assert.Contains("Nothing was searched", refusal, StringComparison.Ordinal);
-        Assert.Contains("outlook_health", refusal, StringComparison.Ordinal);
+        Assert.Contains("Search again without '" + argument + "'", refusal, StringComparison.Ordinal);
     }
 
     [Fact]

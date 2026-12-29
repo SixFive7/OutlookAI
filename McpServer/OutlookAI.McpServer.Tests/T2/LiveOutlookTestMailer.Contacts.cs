@@ -466,7 +466,7 @@ public static partial class LiveOutlookTestMailer
             return new ContactsElsewhere(name, 0, null, "the hub's own mailbox under another entry");
         }
 
-        if (TryRead<int?>(() => (int?)opened.ExchangeStoreType) == 2)
+        if (TryRead<int?>(() => (int?)opened.ExchangeStoreType) == StoreTypes.PublicFolders)
         {
             return new ContactsElsewhere(name, 0, null, "public folders");
         }

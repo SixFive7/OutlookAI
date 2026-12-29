@@ -1169,7 +1169,7 @@ public sealed class CorpusPopulationTests
         Assert.Equal(CorpusPopulation.SubjectOnlyTerm, probe.SubjectTerm);
         Assert.Equal(CorpusPopulation.SubjectOnlySenderFragment, probe.SenderFragment);
 
-        // Sf6DiscoveryCase_IndexTier_PrefixStemsWorkInTheSubjectColumnToo stems it by two letters.
+        // Sf6DiscoveryCase_IndexTier_HalfAWordFindsTheSubjectToo leaves its last two letters off.
         Assert.True(probe.SubjectTerm.Length >= 5);
         string stem = probe.SubjectTerm[..^2];
 

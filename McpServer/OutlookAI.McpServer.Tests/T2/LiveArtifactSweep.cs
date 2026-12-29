@@ -35,14 +35,6 @@ public static class LiveArtifactSweep
     /// </summary>
     public const string TagText = LiveOutlookTestMailer.TagText;
 
-    /// <summary>
-    /// The folders counted and swept on the Exchange VM: the hub's set with its archive folder, and Junk
-    /// Email (23) - Exchange Online may file a self-sent test mail there, where no PST guest ever puts one -
-    /// before Deleted Items, which stays last so the final pass purges what the others moved there. Contacts (10)
-    /// and the Calendar (9), in that order, are the hub's alone (<see cref="LiveOutlookTestMailer.FoldersToSweep"/>).
-    /// </summary>
-    public static readonly int[] ExchangeFolders = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
-
     /// <summary>True on the machine whose hub is a real Exchange account (the Exchange VM's test account).</summary>
     public static bool SweepsByRecordedMarkers(LiveTestSettings settings)
     {
@@ -56,7 +48,7 @@ public static class LiveArtifactSweep
     /// </summary>
     public static int[]? FoldersFor(LiveTestSettings settings)
     {
-        return SweepsByRecordedMarkers(settings) ? ExchangeFolders : null;
+        return SweepsByRecordedMarkers(settings) ? LiveOutlookTestMailer.HubSweepFolderIdsWithArchive : null;
     }
 
     /// <summary>
@@ -433,7 +425,7 @@ public static class LiveArtifactSweep
             return;
         }
 
-        int[] folders = ExchangeFolders;
+        int[] folders = LiveOutlookTestMailer.HubSweepFolderIdsWithArchive;
         LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, LiveRunMarker.Current, folderIds: folders);
         foreach (string prior in LiveRunMarker.Prior)
         {
@@ -459,7 +451,7 @@ public static class LiveArtifactSweep
         }
 
         string hub = settings.TestHubStoreDisplayName;
-        int[] folders = ExchangeFolders;
+        int[] folders = LiveOutlookTestMailer.HubSweepFolderIdsWithArchive;
         int total = LiveOutlookTestMailer.CountTaggedArtifacts(hub, TagText, folders);
         TestFolderReading testFolders = LiveOutlookTestMailer.ReadTestFolders(hub);
         Dictionary<string, int> byMarker = new(StringComparer.Ordinal);

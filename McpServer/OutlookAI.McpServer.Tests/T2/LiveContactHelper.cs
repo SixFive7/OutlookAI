@@ -372,6 +372,13 @@ internal sealed class LiveContacts
         return new TestContactCensus(items, totals);
     }
 
+    /// <summary>How many items a folder holds, whatever they are called.</summary>
+    internal int Holds(string store, string folderId)
+    {
+        using ComScope com = new();
+        return (int)com.Keep(com.Keep(Folder(store, folderId)).Items).Count;
+    }
+
     /// <summary>This run's appointments: the birthdays and anniversaries Outlook made of its contacts.</summary>
     internal TestContactCensus Appointments() => Census(CalendarItems, "IPM.Appointment");
 
@@ -442,8 +449,30 @@ internal sealed class LiveContacts
     }
 
     /// <summary>
+    /// Does <paramref name="work"/> while one of this run's contacts is open in a window, as a person has it: with
+    /// <paramref name="edit"/> typed into it and not saved, or as it is. The window closes with the edit thrown away.
+    /// </summary>
+    internal T WhileOpen<T>(string store, string entryId, Action<object>? edit, Func<T> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "open a contact in a window");
+        using ComScope com = new();
+        dynamic item = com.Keep(OpenOwn(store, entryId));
+        item.Display(false);
+        try
+        {
+            edit?.Invoke((object)item);
+            return work();
+        }
+        finally
+        {
+            item.Close(Discard);
+        }
+    }
+
+    /// <summary>
     /// Moves one of this run's contacts, or a birthday of one, to a folder of a store the test may write in, and gives the entry
-    /// id it has there.
+    /// id it has there. To Deleted Items it is deleted: of a contact that is moved there Outlook makes a mail besides.
     /// </summary>
     internal string Move(string store, string entryId, string targetStore, string targetFolderId)
     {
@@ -451,6 +480,13 @@ internal sealed class LiveContacts
         LiveStoreWriteGuard.Assert(targetStore, StoreWriteKind.Contact, "move a contact");
         using ComScope com = new();
         dynamic item = com.Keep(OpenOwn(store, entryId));
+        if (string.Equals(targetFolderId, DefaultFolderId(store, DeletedItemsFolder), StringComparison.OrdinalIgnoreCase))
+        {
+            List<TestContactItem> before = OwnItems();
+            item.Delete();
+            return Remember(store, OwnItems().Except(before).Single().EntryId, "delete");
+        }
+
         dynamic target = com.Keep(Folder(targetStore, targetFolderId));
         return Remember(targetStore, (string)com.Keep(item.Move(target)).EntryID, "move");
     }
@@ -469,18 +505,18 @@ internal sealed class LiveContacts
     }
 
     /// <summary>
-    /// Puts the contact of a .msg file Outlook made of one of this run's contacts into a folder: opened as Outlook opens such a
-    /// file, and moved. Gives the entry id it has there. <paramref name="opened"/> gets the item before the move.
+    /// Makes a contact again in a folder from the .msg file Outlook made of one of this run's contacts, as of a template, and
+    /// gives its entry id. <paramref name="opened"/> gets the item before it is saved.
     /// </summary>
     internal string PutBackFromFile(string path, string store, string folderId, Action<object>? opened = null)
     {
         LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "put a contact back from a file");
         using ComScope com = new();
-        dynamic item = com.Keep(Session.OpenSharedItem(path));
+        dynamic item = com.Keep(App.CreateItemFromTemplate(path, com.Keep(Folder(store, folderId))));
         RequireOwn((object)item);
         opened?.Invoke((object)item);
-        dynamic target = com.Keep(Folder(store, folderId));
-        return Remember(store, (string)com.Keep(item.Move(target)).EntryID, "put back from a file");
+        item.Save();
+        return Remember(store, (string)item.EntryID, "put back from a file");
     }
 
     /// <summary>Outlook's own copy of a contact beside it (<c>Copy</c>), and its entry id.</summary>
@@ -742,20 +778,7 @@ internal sealed class LiveContacts
     internal static int RemoveAll(LiveTestSettings settings, string marker)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        IReadOnlyList<TestContactItem> left = OwnItems(settings, marker);
-        for (int pass = 0; pass < 4 && left.Count > 0; pass++)
-        {
-            foreach (TestContactItem item in left.Where(i => LiveStoreWriteGuard.Allowlist.IsAllowed(i.Store, StoreWriteKind.Contact)))
-            {
-                string entryId = item.Folder.Contains(LiveOutlookTestMailer.TestFolderNamePrefix, StringComparison.Ordinal)
-                    ? Run(settings, marker, contacts => contacts.Move(item.Store, item.EntryId, item.Store, contacts.DefaultFolderId(item.Store, ContactsFolder)!))
-                    : item.EntryId;
-                _ = LiveOutlookTestMailer.DeleteItemByEntryId(item.Store, entryId, marker);
-            }
-
-            left = OwnItems(settings, marker);
-        }
-
+        int left = Run(settings, marker, contacts => contacts.RemoveItems());
         foreach (string store in Run(settings, marker, contacts => contacts.WritableStores()))
         {
             if (LiveStoreWriteGuard.Allowlist.IsAllowed(store, StoreWriteKind.Folder))
@@ -764,13 +787,30 @@ internal sealed class LiveContacts
             }
         }
 
+        return left;
+    }
+
+    /// <summary>What <see cref="RemoveAll"/> does with the items; the folders stay.</summary>
+    internal int RemoveItems()
+    {
+        List<TestContactItem> left = OwnItems();
+        for (int pass = 0; pass < 4 && left.Count > 0; pass++)
+        {
+            foreach (TestContactItem item in left.Where(i => LiveStoreWriteGuard.Allowlist.IsAllowed(i.Store, StoreWriteKind.Contact)))
+            {
+                string entryId = item.Folder.Contains(LiveOutlookTestMailer.TestFolderNamePrefix, StringComparison.Ordinal)
+                    ? Move(item.Store, item.EntryId, item.Store, DefaultFolderId(item.Store, ContactsFolder)!)
+                    : item.EntryId;
+                _ = LiveOutlookTestMailer.DeleteItemByEntryId(item.Store, entryId, Marker);
+            }
+
+            left = OwnItems();
+        }
+
         return left.Count;
     }
 
-    private static List<TestContactItem> OwnItems(LiveTestSettings settings, string marker)
-    {
-        return Run(settings, marker, contacts => contacts.Contacts().Items.Concat(contacts.Appointments().Items).DistinctBy(i => i.EntryId).ToList());
-    }
+    private List<TestContactItem> OwnItems() => Contacts().Items.Concat(Appointments().Items).DistinctBy(i => i.EntryId).ToList();
 
     /// <summary>
     /// Gives a birthday whose title lacks the tag the tag and the marker, so that the cleanup may take it: only the appointment
@@ -875,14 +915,21 @@ internal sealed class LiveContacts
         return end < 0 ? string.Empty : path[(end + 1)..];
     }
 
+    /// <summary>
+    /// Every store of the profile, each mailbox once: on the Exchange machine the hub stands there twice, and the second entry
+    /// (<see cref="LiveMailboxIdentity"/>) would show each of its contacts again, in a store nothing may be written through.
+    /// </summary>
     private void EachStore(Action<string, object> look)
     {
+        IReadOnlyList<MailboxStoreEntry> second = LiveMailboxIdentity.Current?.HubAliases ?? Array.Empty<MailboxStoreEntry>();
         using ComScope com = new();
         foreach (StoreSlot slot in StoreWalker.Walk((object)com.Keep(Session.Stores)))
         {
-            if (slot.Opened)
+            if (slot.Opened
+                && (string)((dynamic)slot.Store!).DisplayName is string name
+                && !second.Any(s => string.Equals(s.DisplayName, name, StringComparison.OrdinalIgnoreCase)))
             {
-                look((string)((dynamic)slot.Store!).DisplayName, slot.Store!);
+                look(name, slot.Store!);
             }
         }
     }
@@ -893,7 +940,8 @@ internal sealed class LiveContacts
         return LiveOutlookTestMailer.FindStore((object)com.Keep(Session.Stores), store) ?? throw new InvalidOperationException("The store is not in the profile.");
     }
 
-    private string StoreId(string store)
+    /// <summary>Outlook's own id of a store.</summary>
+    internal string StoreId(string store)
     {
         using ComScope com = new();
         return (string)com.Keep(FindStore(store)).StoreID;

@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -41,7 +42,7 @@ namespace OutlookAI.Core.AddIn
             RegexTimeout);
 
         private static readonly Regex SpaceRuns = new Regex(
-            @"[ \t ]{2,}",
+            @"[ \t]{2,}",
             RegexOptions.Compiled,
             RegexTimeout);
 
@@ -79,6 +80,22 @@ namespace OutlookAI.Core.AddIn
             return text.Trim();
         }
 
+        /// <summary>
+        /// The characters of an HTML fragment without its tags, a space where each stood: no line breaks and no list
+        /// marks are made up, as <see cref="Convert"/> does for a reader.
+        /// </summary>
+        internal static string Characters(string html)
+        {
+            try
+            {
+                return DecodeEntities(AnyTag.Replace(html, " "));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return string.Empty;
+            }
+        }
+
         private static string TrimLineEnds(string text)
         {
             string[] lines = text.Split('\n');
@@ -90,7 +107,15 @@ namespace OutlookAI.Core.AddIn
             return string.Join("\n", lines);
         }
 
-        private static string DecodeEntities(string text)
+        /// <summary>
+        /// How many characters after its <c>&amp;</c> the end of a letter's code is looked for: the longest name .NET knows has
+        /// 8, and a number may have zeros in front of it. Without an end the look would run on through the whole mail at every
+        /// <c>&amp;</c> in it.
+        /// </summary>
+        private const int LongestEntity = 32;
+
+        /// <summary>The text with every letter HTML spells by a name or a number as that letter, and a no-break space as a plain one.</summary>
+        internal static string DecodeEntities(string text)
         {
             StringBuilder sb = new StringBuilder(text.Length);
             int i = 0;
@@ -104,8 +129,8 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                int semicolon = text.IndexOf(';', i + 1);
-                if (semicolon < 0 || semicolon - i > 10)
+                int semicolon = text.IndexOf(';', i + 1, Math.Min(LongestEntity, text.Length - i - 1));
+                if (semicolon < 0)
                 {
                     sb.Append(c);
                     i++;
@@ -125,37 +150,16 @@ namespace OutlookAI.Core.AddIn
                 i = semicolon + 1;
             }
 
-            return sb.ToString();
+            return sb.ToString().Replace('\u00A0', ' ');
         }
 
-        private static string? DecodeEntity(string entity)
+        /// <summary>
+        /// The letter HTML spells by this name or number, or null when it spells none. The names are .NET's, as wherever else
+        /// OutlookAI reads HTML, and the six that HTML has in capitals too. A number is read here: .NET lets a space and a
+        /// sign through, and the .NET Framework, on which the add-in runs, leaves the number of an emoji as it is written.
+        /// </summary>
+        internal static string? DecodeEntity(string entity)
         {
-            switch (entity.ToLowerInvariant())
-            {
-                case "nbsp":
-                    return " ";
-                case "amp":
-                    return "&";
-                case "lt":
-                    return "<";
-                case "gt":
-                    return ">";
-                case "quot":
-                    return "\"";
-                case "apos":
-                    return "'";
-                case "ndash":
-                    return "–";
-                case "mdash":
-                    return "—";
-                case "hellip":
-                    return "…";
-                case "copy":
-                    return "©";
-                case "euro":
-                    return "€";
-            }
-
             if (entity.Length > 1 && entity[0] == '#')
             {
                 string number = entity.Substring(1);
@@ -166,14 +170,24 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 int codePoint = CodePointOf(number, isHex);
+                if (codePoint >= 0x80 && codePoint <= 0x9F)
+                {
+                    // Written by programs that took a byte of windows-1252 for the letter's number; every browser reads it so.
+                    return SignatureText.CodePage(1252).GetString(new[] { (byte)codePoint });
+                }
+
                 if (codePoint > 0 && codePoint <= 0x10FFFF
                     && (codePoint < 0xD800 || codePoint > 0xDFFF))
                 {
                     return char.ConvertFromUtf32(codePoint);
                 }
+
+                return null;
             }
 
-            return null;
+            string name = entity is "AMP" or "LT" or "GT" or "QUOT" or "COPY" or "REG" ? entity.ToLowerInvariant() : entity;
+            string letter = WebUtility.HtmlDecode("&" + name + ";");
+            return letter.Length == 1 ? letter : null;
         }
 
         /// <summary>

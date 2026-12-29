@@ -183,13 +183,14 @@ namespace OutlookAI.Core.AddIn
     /// Policy (Q156): no signature at all while signatures are disabled. Under a forced default one message may
     /// still have another signature or none, because Outlook's own compose window allows both: its Signature button
     /// stays open (measured 2026-11-18, Q200 (a), <c>Docs/live-tier-on-the-vm.md</c> section 4.14).
-    /// Delegate and shared mailboxes (Q160): no account default applies, so none goes in unless named.
+    /// Mail in a delegate or shared mailbox (Q160): the account Outlook answers with decides, as in Outlook itself, which puts
+    /// that account's own default in there (measured 2026-12-29, runbook section 4.21).
     /// </summary>
     public static class SignatureSelector
     {
         /// <summary>
         /// The decision for one draft. <paramref name="sendingAccount"/> is null for mail in a store no
-        /// account delivers to (a delegate or shared mailbox). <paramref name="runningProfile"/> is the
+        /// account delivers to and for which Outlook names no account either. <paramref name="runningProfile"/> is the
         /// profile Outlook runs on, when known. <paramref name="replyOrForward"/> is null when it is
         /// not known (update_draft): then a policy forcing either default is honoured. Pure.
         /// </summary>
@@ -444,8 +445,8 @@ namespace OutlookAI.Core.AddIn
             if (account == null)
             {
                 return new Effective(null, SignatureDecision.SourceNone,
-                    "the mail is in a delegate or shared mailbox that no account of the profile delivers to, so no account's default "
-                    + "applies and OutlookAI adds none for now (Q160) - name one with signature to add it");
+                    "no account of the profile delivers to the mailbox the mail is in, and Outlook names none that the draft goes out "
+                    + "from, so no account's default applies and none was added - name one with signature to add it");
             }
 
             if (profile == null)

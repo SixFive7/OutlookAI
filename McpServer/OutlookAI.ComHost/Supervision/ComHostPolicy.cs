@@ -114,8 +114,7 @@ namespace OutlookAI.ComHost.Supervision
     /// Outlook call becomes a bounded, structured failure instead of silence" - is
     /// otherwise only observable by wedging a real Outlook, which is neither
     /// reproducible nor safe in CI. Keeping the decision pure lets T1 pin every branch
-    /// with a synthetic clock, exactly as SweepWalkBoundsTests does for the sweep
-    /// bounds, and leaves only the mechanical act of killing a process to the live tier.
+    /// with a synthetic clock, and leaves only the mechanical act of killing a process to the live tier.
     /// </para>
     /// </summary>
     internal static class ComHostPolicy
@@ -359,8 +358,8 @@ namespace OutlookAI.ComHost.Supervision
         /// Decides what Outlook's externally observed state means for a request, before any
         /// COM is attempted.
         /// <para>
-        /// Asking Windows first is close to free and replaces a 30-120 s discovery with a
-        /// microsecond one: it already knows whether a window's thread is servicing its
+        /// Asking Windows first is close to free and replaces a discovery that costs a request
+        /// its whole time limit with a microsecond one: it already knows whether a window's thread is servicing its
         /// message queue.
         /// </para>
         /// </summary>
@@ -451,10 +450,9 @@ namespace OutlookAI.ComHost.Supervision
         /// <para>
         /// Bounding each call individually is necessary but not sufficient. Against an
         /// Outlook that is persistently wedged, every request independently pays its full
-        /// budget - measured on this machine at 120 s for search, list_accounts and
-        /// list_folders - and each one spawns and kills a child to learn what the previous
-        /// one already established. The tenth search in a row should not cost two minutes
-        /// to rediscover that Outlook is not answering.
+        /// budget - <c>ComOperationBudgets</c>, minutes for most of them - and each one spawns
+        /// and kills a child to learn what the previous one already established. The tenth
+        /// search in a row should not cost minutes to rediscover that Outlook is not answering.
         /// </para>
         /// <para>
         /// So the supervisor remembers. After
@@ -465,9 +463,9 @@ namespace OutlookAI.ComHost.Supervision
         /// for a full-budget request to succeed.
         /// </para>
         /// <para>
-        /// Crucially this makes SEARCH good rather than merely survivable: with the
-        /// breaker open the freshness sweep fails in microseconds, so search returns its
-        /// indexed results immediately with advice, instead of stalling two minutes first.
+        /// Crucially this makes SEARCH say at once what is wrong: with the breaker open its
+        /// questions to Outlook fail in microseconds, so it is refused immediately with the
+        /// reason, instead of stalling two minutes first.
         /// </para>
         /// </summary>
         internal static BreakerVerdict DecideBreaker(BreakerInput input)
@@ -496,8 +494,8 @@ namespace OutlookAI.ComHost.Supervision
         /// </para>
         /// <para>
         /// THE RULE. A caller that hands the gateway its own budget is stating how much of
-        /// ITS work it is prepared to pay for, and it always has somewhere to degrade to -
-        /// the sweep falls back to index-only results and says so. Reaching that budget
+        /// ITS work it is prepared to pay for, and it always has an answer for when that runs out -
+        /// a search then refuses and says why. Reaching that budget
         /// says the work was big, not that the host is deaf. The unqualified class
         /// deadlines are the hang detectors, and their expiry does count: the ordinary
         /// operation deadline, the connect deadline, and the health probe - which is dispatched for the

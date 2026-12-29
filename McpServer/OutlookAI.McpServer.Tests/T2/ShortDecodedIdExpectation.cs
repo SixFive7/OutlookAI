@@ -1,3 +1,5 @@
+using OutlookAI.Core.Com;
+
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>What kind of store a decoded short id is being tried on, as far as that question is concerned.</summary>
@@ -52,15 +54,12 @@ public static class ShortDecodedIdExpectation
     /// <summary>The hresult the cached-Exchange half expects, as the error text carries it.</summary>
     public const string InvalidEntryIdHResult = "80040107";
 
-    /// <summary><c>OlExchangeStoreType.olNotExchange</c>.</summary>
-    public const int NotExchange = 3;
-
     /// <summary>Classifies a store from what <c>OutlookComSession.GetStoreDetails</c> reports.</summary>
     /// <param name="exchangeStoreType">Raw <c>Store.ExchangeStoreType</c>; null when unreadable.</param>
     /// <param name="isCachedExchange">Raw <c>Store.IsCachedExchange</c>; null when unreadable.</param>
     public static DecodedIdStoreFormat FormatOf(int? exchangeStoreType, bool? isCachedExchange)
     {
-        if (exchangeStoreType == NotExchange)
+        if (exchangeStoreType == StoreTypes.NotExchange)
         {
             return DecodedIdStoreFormat.Pst;
         }

@@ -175,7 +175,6 @@ public sealed class FolderNameEncodingTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AHitFromAnEncodedFolder_IsLocatedByItsRealFolderNames()
     {
         IndexHit hit = Hit(Prefix + "/0/Clients/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail());
@@ -186,7 +185,6 @@ public sealed class FolderNameEncodingTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ASweptItem_IsRecognisedAsTheIndexHitOfTheSameMail()
     {
         // The duplicate check compares the swept item's folder NAME with the hit's last segment;
@@ -196,9 +194,9 @@ public sealed class FolderNameEncodingTests
         ComMailBrief swept = new(
             entryId: "AA" + Guid.NewGuid().ToString("N"), storeDisplayName: "alice@example.com", storeId: null,
             folderName: "50% off", folderKind: null, subject: "Quarterly invoice", senderName: null, senderAddress: null,
-            receivedTime: received.ToLocalTime(), isRead: false, hasAttachments: false, sizeBytes: 1000, body: null);
+            receivedTime: received, isRead: false, hasAttachments: false, sizeBytes: 1000, body: null);
 
-        Assert.True(FreshMerge.IsDuplicate(swept, hit, toleranceSeconds: 15));
+        Assert.True(FreshMerge.IsDuplicate(swept, hit));
     }
 
     [Fact]

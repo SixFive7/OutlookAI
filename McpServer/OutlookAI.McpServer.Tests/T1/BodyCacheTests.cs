@@ -148,6 +148,28 @@ public sealed class BodyCacheTests
         Assert.Equal(8, s3);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Windows_OfAnySize_TileABody_AndNeverHoldHalfAnEmoji(int size)
+    {
+        const string body = "ab\U0001F600\U0001F601c\U0001F602";
+        string read = string.Empty;
+        bool more = true;
+        while (more)
+        {
+            (int start, string window, more) = MailService.ComputeBodyWindow(body, read.Length, size);
+            Assert.Equal(read.Length, start);
+            Assert.NotEmpty(window);
+            Assert.False(char.IsLowSurrogate(window[0]) || char.IsHighSurrogate(window[^1]), $"a window of {size} at {start} holds half an emoji");
+            read += window;
+        }
+
+        Assert.Equal(body, read);
+    }
+
     [Fact]
     public void Window_OffsetBeyondEnd_EmptyNotMore()
     {

@@ -32,7 +32,7 @@ public sealed class TaskPaneSignatureChoiceTests
     private static readonly string[] SignatureCalls =
     {
         "ComposeDocument.ReadSignatureText(",
-        "ComposeDocument.ApplySignature(",
+        "ComposeDocument.ApplySignatureAsOneStep(",
         "ComposeDocument.RemoveSignature(",
         "SignatureAutoChoice.Plan(",
         "SignatureAutoChoice.MayBeReplaced(",
@@ -109,7 +109,7 @@ public sealed class TaskPaneSignatureChoiceTests
             .Select(at => EnclosingMethod(source, at))
             .ToList();
         Assert.Equal(new[] { "ProcessAction" }, callers);
-        Assert.Matches(@"if \(bodyWritten\)\s*await ChooseSignatureAutomaticallyAsync\(signatureText\);", MethodText(source, "ProcessAction"));
+        Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(first\.Draft\.Signature, said\);", MethodText(source, "ProcessAction"));
 
         // And ReadSignatureCandidates, which reads the sending account and its signatures, serves the choice alone.
         List<string> candidateReaders = IndexesOf(source, "ReadSignatureCandidates(")
@@ -136,7 +136,7 @@ public sealed class TaskPaneSignatureChoiceTests
 
         string puts = MethodText(source, "PutAutomaticSignature");
         Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", puts);
-        Assert.Contains("() => PutAutomaticSignature(chosen, before, candidates), stop)", choice, StringComparison.Ordinal);
+        Assert.Contains("() => PutAutomaticSignature(chosen, before, candidates, said), stop)", choice, StringComparison.Ordinal);
         Assert.Equal(2, IndexesOf(source, "PutAutomaticSignature(").Count);
 
         // And the same question is asked before the AI is: a signature that has to stay costs no request.
@@ -150,11 +150,12 @@ public sealed class TaskPaneSignatureChoiceTests
     public void SelectTheBestSignature_AsksBeforeItReplacesAPersonsOwnWords()
     {
         // Until 2026-12-28 the button replaced the whole region, and with it a paragraph typed in front of the signature.
-        // It is asked before the request, and again of a region that changed while the AI chose.
+        // It is asked before the request, with nothing but a refusal before it, and again of a region that changed while
+        // the AI chose.
         string source = PaneSource();
         string pressed = MethodText(source, "ProcessSelectSignature");
 
-        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
+        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);(?:(?!return true;)[\s\S])*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
         Assert.Matches(
             @"if \(SignatureAutoChoice\.ChangedByPerson\(now, region\) && !MayReplaceSignature\(now, signatures\)\)\s*return;\s*if \(!ApplySignatureToDocument\(",
             pressed);

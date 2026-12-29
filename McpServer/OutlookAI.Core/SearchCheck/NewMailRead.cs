@@ -15,18 +15,22 @@ namespace OutlookAI.Core.SearchCheck
     {
         private readonly Dictionary<string, FolderArrivals> _byFolder;
 
-        private NewMailRead(Dictionary<string, FolderArrivals> byFolder)
+        private readonly Dictionary<string, long> _readWhole;
+        private readonly HashSet<string> _entryIds;
+
+        private NewMailRead(Dictionary<string, FolderArrivals> byFolder, Dictionary<string, long> readWhole, HashSet<string> entryIds)
         {
             _byFolder = byFolder;
+            _readWhole = readWhole;
+            _entryIds = entryIds;
         }
 
         /// <summary>
         /// Reads what a sweep handed back. <paramref name="sinceUtc"/> gives the moment the sweep looked back to in a
-        /// mailbox, by its name. A folder in which the sweep stopped at <paramref name="perFolderCap"/> mails, newest
-        /// first, was read whole from the oldest of those on; one Outlook would not sort was not, and is left out.
-        /// <paramref name="toUtc"/> turns the wall-clock time Outlook gives a mail into UTC.
+        /// mailbox, by its entry id. A folder in which the sweep stopped before the last mail, at its limit or because its time was
+        /// up, was read newest first and whole from the oldest of those on.
         /// </summary>
-        public static NewMailRead Of(ComSweepResult sweep, Func<string, DateTime> sinceUtc, int perFolderCap, Func<DateTime?, DateTime?> toUtc)
+        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc)
         {
             if (sweep == null)
             {
@@ -38,35 +42,58 @@ namespace OutlookAI.Core.SearchCheck
                 throw new ArgumentNullException(nameof(sinceUtc));
             }
 
-            if (toUtc == null)
+            var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
+            var readWhole = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var stoppedEarly = new HashSet<string>(sweep.FoldersStoppedEarly, StringComparer.OrdinalIgnoreCase);
+            foreach (string folderEntryId in sweep.FoldersReadWhole)
             {
-                throw new ArgumentNullException(nameof(toUtc));
+                readWhole[folderEntryId] = 0;
             }
 
-            var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
             foreach (IGrouping<string?, ComMailBrief> folder in sweep.Items.GroupBy(m => m.FolderEntryId, StringComparer.OrdinalIgnoreCase))
             {
-                List<DateTime> arrived = folder.Select(m => toUtc(m.ReceivedTime)).Where(t => t.HasValue).Select(t => t!.Value).OrderBy(t => t).ToList();
+                if (folder.Key != null && OutlookComSession.IsReadWhole(folder.First().FolderKind))
+                {
+                    // One that was not read to its end goes by the index, like a folder the check read nothing in.
+                    if (readWhole.ContainsKey(folder.Key))
+                    {
+                        readWhole[folder.Key] = folder.Count();
+                    }
+
+                    continue;
+                }
+
+                List<DateTime> arrived = folder.Select(m => m.ReceivedTime).OfType<DateTime>().OrderBy(t => t).ToList();
                 if (folder.Key == null || arrived.Count == 0)
                 {
                     continue;
                 }
 
-                DateTime from = sinceUtc(folder.First().StoreDisplayName);
-                if (folder.Count() >= perFolderCap)
+                DateTime from = sinceUtc(folder.First().StoreId);
+                if (stoppedEarly.Contains(folder.Key) && arrived[0] > from)
                 {
-                    if (sweep.ItemCappedFoldersUnsorted.Count > 0)
-                    {
-                        continue;
-                    }
-
-                    from = arrived[0] > from ? arrived[0] : from;
+                    from = arrived[0];
                 }
 
                 byFolder[folder.Key] = new FolderArrivals(from, arrived);
             }
 
-            return new NewMailRead(byFolder);
+            return new NewMailRead(byFolder, readWhole, new HashSet<string>(sweep.Items.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// How many items stand in a folder the check read whole - the Outbox and Drafts
+        /// (<see cref="OutlookComSession.IsReadWhole"/>) - or null for any other folder.
+        /// </summary>
+        public long? CountReadWhole(string? folderEntryId)
+        {
+            return folderEntryId != null && _readWhole.TryGetValue(folderEntryId, out long items) ? items : (long?)null;
+        }
+
+        /// <summary>Whether the check read this very mail, so that the search has it whatever the index holds.</summary>
+        public bool HasRead(string entryId)
+        {
+            return _entryIds.Contains(entryId);
         }
 
         /// <summary>

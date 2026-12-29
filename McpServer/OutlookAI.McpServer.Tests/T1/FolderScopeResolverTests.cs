@@ -180,7 +180,7 @@ public sealed class FolderScopeResolverTests
 
         // Folders outside the requested subtree stay out.
         Assert.DoesNotContain("/alice@example.com/Sam Delegate/Archive", r.FolderPaths!);
-        Assert.False(r.Widened);
+        Assert.NotEqual(FolderScopeKind.DelegateWidened, r.Kind);
     }
 
     [Fact]
@@ -199,20 +199,14 @@ public sealed class FolderScopeResolverTests
     {
         // Outlook unreachable: the subtree's leaf names are unknowable. Narrowing to the
         // single leaf would silently drop the subfolders that were explicitly asked for,
-        // so the query widens to the whole delegate mailbox - a SUPERSET - and says so.
+        // so the query widens to the whole delegate mailbox - a SUPERSET. A hit outside the
+        // folder asked for is none (SearchedPlaces), so the answer needs no word about it.
         FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
             DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateWidened, r.Kind);
-        Assert.True(r.Widened);
         Assert.Null(r.FolderPaths);
         Assert.Equal(DelegatePrefix, r.Scope);
-        Assert.True(r.FolderTreeUnavailable);
-
-        string advice = FolderScopeResolver.DescribeWidening(r);
-        Assert.Contains("WIDENED", advice, StringComparison.Ordinal);
-        Assert.Contains("Outlook could not be reached", advice, StringComparison.Ordinal);
-        Assert.Contains("include_subfolders:false", advice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -224,9 +218,7 @@ public sealed class FolderScopeResolverTests
             DelegatePrefix, "Inbox/20251015", includeSubfolders: false, comFolderPaths: null);
 
         Assert.Equal(FolderScopeKind.DelegateFlat, r.Kind);
-        Assert.False(r.Widened);
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/20251015" }, r.FolderPaths!);
-        Assert.True(r.FolderTreeUnavailable);
     }
 
     [Fact]
@@ -247,10 +239,6 @@ public sealed class FolderScopeResolverTests
 
         Assert.Equal(FolderScopeKind.DelegateWidened, r.Kind);
         Assert.Null(r.FolderPaths);
-        Assert.False(r.FolderTreeUnavailable);
-
-        string advice = FolderScopeResolver.DescribeWidening(r);
-        Assert.Contains("more than 40 folders", advice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -270,56 +258,6 @@ public sealed class FolderScopeResolverTests
     }
 
     [Fact]
-    public void DelegateStore_LeafNameCollision_IsDetectedAndReported()
-    {
-        // Measured on the discovery machine: two distinct COM folders
-        // (Synchronisatieproblemen/Conflicten and Overig/Synchronisatieproblemen/Conflicten)
-        // both land on ONE flat index folder, and no index column can separate them - so
-        // the answer over-returns. That must never be silent (constraint C3).
-        string[] tree =
-        {
-            "Sync", "Sync/Conflicts", "Other", "Other/Sync", "Other/Sync/Conflicts",
-        };
-
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
-            DelegatePrefix, "Sync", includeSubfolders: true, comFolderPaths: tree);
-
-        // BOTH selected names collide here: the requested folder's own leaf ("Sync" also
-        // exists under Other) and its child's ("Conflicts" likewise) - so the query
-        // returns four COM folders' mail while asking for two.
-        Assert.NotNull(r.CollidingLeafNames);
-        Assert.Equal(new[] { "Sync", "Conflicts" }, r.CollidingLeafNames!);
-
-        string advice = FolderScopeResolver.DescribeCollision(r);
-        Assert.Contains("'Sync'", advice, StringComparison.Ordinal);
-        Assert.Contains("'Conflicts'", advice, StringComparison.Ordinal);
-        Assert.Contains("over-return", advice, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("read gives a hit's own folder and folderId", advice, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DelegateStore_CollisionOnTheRequestedFolderItself_IsReportedEvenWithoutSubfolders()
-    {
-        string[] tree = { "Sync", "Other", "Other/Sync" };
-
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
-            DelegatePrefix, "Sync", includeSubfolders: false, comFolderPaths: tree);
-
-        Assert.Equal(new[] { "Sync" }, r.CollidingLeafNames!);
-    }
-
-    [Fact]
-    public void DelegateStore_NoCollision_ReportsNothing()
-    {
-        string[] tree = { "Inbox", "Inbox/2025", "Archive", "Archive/2024" };
-
-        FolderScopeResolution r = FolderScopeResolver.ForDelegateStore(
-            DelegatePrefix, "Inbox", includeSubfolders: true, comFolderPaths: tree);
-
-        Assert.Null(r.CollidingLeafNames);
-    }
-
-    [Fact]
     public void DelegateStore_DuplicateLeavesInsideOneSubtree_CollapseToOneEquality()
     {
         // The flat namespace merges them anyway; emitting the literal twice would only
@@ -330,7 +268,6 @@ public sealed class FolderScopeResolverTests
             DelegatePrefix, "Root", includeSubfolders: true, comFolderPaths: tree);
 
         Assert.Single(r.FolderPaths!, p => p.EndsWith("/Conflicts", StringComparison.Ordinal));
-        Assert.Equal(new[] { "Conflicts" }, r.CollidingLeafNames!);
     }
 
     // ------------------------------------------------------- a delegate folder given as its NAMES
@@ -358,7 +295,6 @@ public sealed class FolderScopeResolverTests
         Assert.Equal(DelegatePrefix, own.Scope);
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/a/b" }, own.FolderPaths!);
         Assert.Equal("Inbox/a/b", own.RequestedFolder);
-        Assert.Null(own.CollidingLeafNames);
 
         FolderScopeResolution deep = FolderScopeResolver.ForDelegateStoreSegments(
             DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: true, tree);
@@ -404,44 +340,10 @@ public sealed class FolderScopeResolverTests
         FolderScopeResolution widened = FolderScopeResolver.ForDelegateStoreSegments(
             DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: true, comFolderSegments: null);
         Assert.Equal(FolderScopeKind.DelegateWidened, widened.Kind);
-        Assert.True(widened.FolderTreeUnavailable);
 
         FolderScopeResolution narrowed = FolderScopeResolver.ForDelegateStoreSegments(
             DelegatePrefix, new[] { "Inbox", "a/b" }, includeSubfolders: false, comFolderSegments: null);
         Assert.Equal(new[] { "/alice@example.com/Sam Delegate/a/b" }, narrowed.FolderPaths!);
         Assert.Equal(FolderScopeKind.WholeStore, FolderScopeResolver.ForDelegateStoreSegments(DelegatePrefix, null, true, null).Kind);
-    }
-
-    [Fact]
-    public void UnresolvedFolderAdvice_NamesBothCauses_AndRanksNeither()
-    {
-        // Since Q131-Q136 the folder is named by its ID and is known to exist, so the guard no longer
-        // blames a path. Its two probes find that the index has no rows for the folder although it has
-        // rows elsewhere in the store, and an empty folder explains that as well as a folder the index
-        // does not cover yet: the sentence names both and ranks neither (question 11 (b), 2026-12-16).
-        string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
-
-        Assert.Contains("'Inbox/Typo'", advice, StringComparison.Ordinal);
-        Assert.Contains("'Sam Delegate'", advice, StringComparison.Ordinal);
-        Assert.Contains("may hold no mail", advice, StringComparison.Ordinal);
-        Assert.Contains("may not cover it yet", advice, StringComparison.Ordinal);
-        Assert.DoesNotContain("rather than", advice, StringComparison.Ordinal);
-        // What keeps the index behind (a folder created, renamed or moved a moment ago is re-filed within
-        // seconds), and the two ways to tell the causes apart.
-        Assert.Contains("a moment ago", advice, StringComparison.Ordinal);
-        Assert.Contains("item count in list_folders", advice, StringComparison.Ordinal);
-        Assert.Contains("retry shortly", advice, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void UnresolvedFolderAdvice_ClaimsNoEmptyAnswer()
-    {
-        // The guard is judged on the index tier's own rows, so it also speaks when the freshness sweep
-        // found mail in the folder (gap G5, SearchCoverageClaimTests): the sentence may not open with
-        // "No results", as it did until 2026-12-16.
-        string advice = FolderScopeResolver.DescribeUnresolvedFolder("Inbox/Typo", "Sam Delegate");
-
-        Assert.DoesNotContain("No results", advice, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("other than what this answer lists", advice, StringComparison.Ordinal);
     }
 }
