@@ -3143,11 +3143,10 @@ published under the MIT License and stay under it.
   rest. `check-testbed-references` check 9 accepts the shared guard only after the script
   dot-sources the file, and fails a shared guard that stops reading the account or stops throwing;
   both failures were made on a scratch copy, and it reported each. The Outlook profile scripts'
-  helpers went the same way: whether a registry key is a real Outlook hive or the installer's shell,
-  the note on the other hives, the hives and the profiles on a machine, the profile a .prf names and
-  whether a profile entry is a mail account were restated in `New-OutlookProfile.ps1`,
-  `Set-DefaultOutlookProfile.ps1`, `New-TierProfile.ps1` and `Build-Corpus.ps1`, two to four copies
-  each, and are one copy in the shared file now; each script keeps the Office constants they read.
+  helpers went the same way: the key Outlook keeps its profiles under, the profiles there, the
+  profile a .prf names and whether a profile entry is a mail account were restated in
+  `New-OutlookProfile.ps1`, `Set-DefaultOutlookProfile.ps1`, `New-TierProfile.ps1` and
+  `Build-Corpus.ps1`, two to four copies each, and are one copy in the shared file now.
   `Build-Corpus.ps1`'s `Write-Preflight` and `Reset-HubPopulation.ps1`'s `Write-Line`, one
   three-line function under two names, are the shared `Write-LogLine`. And check 4 now reads a
   function defined inside another one, as a self-test's helpers are, as well as one at the top of a
@@ -3157,11 +3156,11 @@ published under the MIT License and stay under it.
   in the shared file, each refusing in one form with the words its script hands it, in place of ten
   copies in six files, two of them named `Assert-OutlookClosed` and one written inline. The profile
   writers' reason is said once, in `OutlookMapiInterop.ps1`, and the SDK and mail sink installers
-  keep copies check 4 holds identical. The choice of the hive a profile script works in
-  (`Select-OutlookHive`, two copies and an older one in `Build-Corpus.ps1`, which now reads the
-  shared one's choice) and what `-Verify` does about ImportPRF (`Resolve-ImportPrfClearance`, two
-  copies) are one copy too, and so is the one helper of the self-tests with a single form,
-  `ConvertTo-SelfTestText`, which four of them compared values by. The measurements' short hash went
+  keep copies check 4 holds identical. What `-Verify` does about ImportPRF
+  (`Resolve-ImportPrfClearance`, two copies) is one copy too, and so is the one helper of the
+  self-tests with a single form, `ConvertTo-SelfTestText`, which four of them compared values by. The
+  profile scripts no longer look for an Office version, because every supported Outlook uses 16.0.
+  The measurements' short hash went
   the same way: the two scripts on the Exchange machine that print a value they may not show as a
   SHA-256 prefix each had their own `Get-ShortHash`, one of 12 digits that ignores case and one of 8
   that keeps it, and both call the shared one now, each saying which it needs, so every hash they
@@ -3179,9 +3178,8 @@ published under the MIT License and stay under it.
   table first and the class factory only once an OUTLOOK.EXE runs in the caller's own session, so it
   never starts one, and says which way it went. `check-testbed-references` check 9 takes a call of
   it for an opened session, so a guest script that only attaches and reads still has to pass the
-  guest guard first. The same day the self-tests' stand-in for the registry, which stood three times
-  beside the code that reads the real one in two places, became `New-OutlookHiveCandidate`, and the
-  two readers of a comma list `Split-CommaList`. The MCP server's stdio client is one copy too:
+  guest guard first. The two readers of a comma list became `Split-CommaList`. The MCP server's
+  stdio client is one copy too:
   `Invoke-GuestMeasure.ps1`, kept as found until then, and `Measure-PinWindows.ps1`, whose sessions
   were a C# class of its own, both use `Testbed/guest/McpStdioClient.ps1`. It took on what the
   second did that it did not: a read still waiting when a reply's time runs out is kept for the next
@@ -3397,7 +3395,7 @@ published under the MIT License and stay under it.
   The MCP server, Core and the test project compiled fourteen of the add-in's source files as linked
   copies: the registry contract between the add-in and the server, which holds every registry key
   and configuration name they exchange, so that renaming one can no longer leave `outlook_health`
-  describing something that is gone; the Office versions, the signature folder rule, the offline
+  describing something that is gone; the Office version, the signature folder rule, the offline
   periods, the MCP configuration surgery and the decision when to act on it, the prompt store, its
   defaults and its checks, the update schedule, the tuning reconcile, and the Cached Mode settings
   with the seam for an account's offline period and the removal of what an earlier version wrote as
@@ -3655,14 +3653,13 @@ published under the MIT License and stay under it.
 
 ### Removed
 
-- 🗑️ **OutlookAI no longer looks for Outlook 2013, which it does not support.**
-  Outlook 2016 is the oldest version it supports. Setup still wrote a line for Outlook 2013 that
-  keeps Outlook from switching a slow add-in off, and the sidebar still looked for that version's
-  colour theme. OutlookAI could not tell a PC with only Outlook 2013 from a newer one anyway: up to
-  v3.1.0.325 it wrote its own settings in the place of Outlook 2016 and later, whichever Outlook was
-  there, and that place then looked used. An uninstall still takes away the line an earlier setup
-  wrote for Outlook 2013. `outlook_health` names the version it reads the settings of, in
-  `outlook.officeVersion`, and says so when it finds none.
+- 🗑️ **OutlookAI looks for Outlook's settings in one place, that of Outlook 2016 and later.**
+  Every Outlook it supports, from 2016 to LTSC 2024 and Microsoft 365, keeps its settings under
+  version 16.0, and no later version is coming. Setup also wrote the line that keeps Outlook from
+  switching a slow add-in off for Outlook 2013 and for a version 17 that never came, and the sidebar
+  looked for the colour theme of those two as well. An uninstall still takes away the lines an
+  earlier setup wrote for them. Outlook 2013 is not supported, and `outlook_health` says so when the
+  Outlook on the PC is older than 2016, by the version of Outlook's own program.
 
 - 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
   `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
@@ -4787,7 +4784,7 @@ published under the MIT License and stay under it.
 
 - 🐛 **The sidebar reads the Office colour theme from the right Office version.**
   It used to read the wrong one on machines that have had more than one Office installed. It also
-  falls back to the Windows light/dark setting when no Office is detected.
+  falls back to the Windows light/dark setting when Office has no colour theme set.
 
 - 🐛 **The AI sees everyone a mail is addressed to when it picks a signature.**
   It was previously told only about the first 20 recipients, with nothing to say the list had been

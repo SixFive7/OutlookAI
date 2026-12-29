@@ -59,7 +59,7 @@ namespace OutlookAI.Core.Services
         /// <summary>A profile's sections with the settings that stand above them; <paramref name="readDword"/> reads a number by key and value name.</summary>
         internal static MailboxOfflinePeriods From(IReadOnlyList<ProfileRegistryEntry> sections, Func<string, string, int?> readDword)
         {
-            OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+            OfficeSettingKeys keys = CachedModeSettings.Keys();
             return new MailboxOfflinePeriods(
                 sections,
                 keys.ByPolicy(readDword, CachedModeSettings.SyncWindowSetting),

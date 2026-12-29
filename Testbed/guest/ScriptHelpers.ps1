@@ -725,174 +725,19 @@ function Complete-SelfTest {
     return 0
 }
 
-# ---- The Outlook profile scripts' helpers (Q154, S7c step 3, and S7a for the hive choice and the
-# ImportPRF clearance): New-OutlookProfile.ps1, Set-DefaultOutlookProfile.ps1, New-TierProfile.ps1 and
-# Build-Corpus.ps1 each held a copy. The constants they read are the calling script's own, as $script:
-# variables.
+# ---- The Outlook profile scripts' helpers (Q154, S7c step 3, and S7a for the ImportPRF clearance):
+# New-OutlookProfile.ps1, Set-DefaultOutlookProfile.ps1, New-TierProfile.ps1 and Build-Corpus.ps1 each
+# held a copy.
 
-# Whether an ...\Office\<major>\Outlook key with these values and subkeys is a REAL Outlook hive, or just
-# the shell this product's installer leaves behind - whose one subkey the calling script names in
-# $script:InstallerFootprintSubKeyName. Mirrors OfficeVersions.IsOutlookHive exactly, case-insensitive
-# footprint comparison included.
-function Test-IsOutlookHive {
-    param([string[]] $ValueNames, [string[]] $SubKeyNames)
-
-    if ($null -ne $ValueNames -and $ValueNames.Count -gt 0) { return $true }
-    if ($null -eq $SubKeyNames) { return $false }
-
-    foreach ($subKey in $SubKeyNames) {
-        if ($subKey -ne $script:InstallerFootprintSubKeyName) { return $true }
+# The key Outlook keeps a user's own settings and profiles under. Every Outlook that OutlookAI supports uses 16.0 -
+# OfficeSettingKeys.OfficeVersion in OutlookAI.Core - and no later version is coming (question 223), so nothing looks
+# for another. Throws when the key is not there: nothing would read what a script wrote.
+function Get-OutlookKeyPath {
+    $path = 'HKCU:\Software\Microsoft\Office\16.0\Outlook'
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "REFUSING: there is no $path. Classic Outlook is not installed, or this user has never started it."
     }
-    return $false
-}
-
-# The line(s) a profile script prints under the chosen hive when other Outlook-shaped keys exist; the
-# calling script's $script:SupportedOfficeVersions tells a supported major from one never chosen. Pure.
-# Measured on OAI-UNINDEXED: HKCU\Software\Microsoft\Office\8.0\Outlook holds one value (First-Run) and
-# nothing else, and an old note offered "-OfficeVersion 8.0" as the fix. An unsupported major is named,
-# never offered.
-function Format-OtherHiveNote {
-    param([string] $ChosenVersion, [object[]] $RealHives)
-
-    $supported = @()
-    $unsupported = @()
-    if ($null -ne $RealHives) {
-        foreach ($hive in $RealHives) {
-            if ($null -eq $hive -or $hive.Version -eq $ChosenVersion) { continue }
-            if ($script:SupportedOfficeVersions -contains $hive.Version) { $supported += $hive.Version }
-            else { $unsupported += $hive.Version }
-        }
-    }
-
-    $lines = @()
-    if ($supported.Count -gt 0) {
-        $lines += "other supported Outlook hive(s) here: $($supported -join ', ') - use -OfficeVersion if this one is wrong"
-    }
-    if ($unsupported.Count -gt 0) {
-        $lines += "also an Outlook-shaped key under unsupported major(s) $($unsupported -join ', ') - never chosen, and not a fix for anything"
-    }
-    return , $lines
-}
-
-# One ...\Office\<major>\Outlook key as a profile script judges it: its major, its path under the calling
-# script's $script:OfficeRootKeyPath, and the names of its values and subkeys. The self-tests make their
-# stand-ins for the registry here too, so that a stand-in has the shape of what is read.
-function New-OutlookHiveCandidate {
-    param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
-    return [pscustomobject]@{
-        Version     = $Version
-        Path        = "$script:OfficeRootKeyPath\$Version\Outlook"
-        ValueNames  = $ValueNames
-        SubKeyNames = $SubKeyNames
-    }
-}
-
-# Every ...\Office\<major>\Outlook key on this machine - under the calling script's
-# $script:OfficeRootKeyPath - as a profile script's candidates for its hive. Reads only: no value is
-# written and no key is created.
-function Get-OutlookHiveCandidate {
-    if (-not (Test-Path -LiteralPath $script:OfficeRootKeyPath)) { return , @() }
-
-    $candidates = @()
-    foreach ($version in (Get-ChildItem -LiteralPath $script:OfficeRootKeyPath -ErrorAction SilentlyContinue)) {
-        if ($version.PSChildName -notmatch '^\d+\.\d+$') { continue }
-
-        $outlookPath = "$script:OfficeRootKeyPath\$($version.PSChildName)\Outlook"
-        if (-not (Test-Path -LiteralPath $outlookPath)) { continue }
-
-        $key = Get-Item -LiteralPath $outlookPath
-        $candidates += New-OutlookHiveCandidate -Version $version.PSChildName -ValueNames @($key.GetValueNames()) -SubKeyNames @($key.GetSubKeyNames())
-    }
-    return , $candidates
-}
-
-# The hive a profile script works in, picked from candidates shaped
-# @{ Version = '16.0'; Path = '...'; ValueNames = @(); SubKeyNames = @() } - Get-OutlookHiveCandidate's.
-# Pure. Returns Chosen (a candidate, or $null), RealHives (every candidate passing the shape rule, in the
-# order given) and Problem (the refusal text, when Chosen is $null); Build-Corpus.ps1 reads Chosen alone.
-# -RequestedVersion overrides the probe order and the supported list both: an operator who names a
-# version has said something no script can know. It does NOT override the shape rule, because writing
-# ImportPRF or DefaultProfile into a key Outlook never reads is a silent no-op - the operator starts
-# Outlook, sees nothing change, and has nothing at all to read to find out why.
-function Select-OutlookHive {
-    param([object[]] $Candidates, [string] $RequestedVersion)
-
-    $real = @()
-    $present = @()
-    if ($null -ne $Candidates) {
-        foreach ($candidate in $Candidates) {
-            $present += $candidate.Version
-            if (Test-IsOutlookHive -ValueNames $candidate.ValueNames -SubKeyNames $candidate.SubKeyNames) {
-                $real += $candidate
-            }
-        }
-    }
-
-    if (-not [string]::IsNullOrWhiteSpace($RequestedVersion)) {
-        $named = $null
-        if ($null -ne $Candidates) {
-            foreach ($candidate in $Candidates) {
-                if ($candidate.Version -eq $RequestedVersion) { $named = $candidate }
-            }
-        }
-
-        if ($null -eq $named) {
-            $presentText = '<none>'
-            if ($present.Count -gt 0) { $presentText = ($present -join ', ') }
-            return [pscustomobject]@{
-                Chosen    = $null
-                RealHives = $real
-                Problem   = "REFUSING: -OfficeVersion $RequestedVersion was asked for, and $script:OfficeRootKeyPath\$RequestedVersion\Outlook does not exist. Version keys present: $presentText. Drop -OfficeVersion and let the detection choose."
-            }
-        }
-
-        if (-not (Test-IsOutlookHive -ValueNames $named.ValueNames -SubKeyNames $named.SubKeyNames)) {
-            return [pscustomobject]@{
-                Chosen    = $null
-                RealHives = $real
-                Problem   = "REFUSING: -OfficeVersion $RequestedVersion was asked for, and $($named.Path) holds nothing but a '$script:InstallerFootprintSubKeyName' subkey - which this product's own installer writes under every supported major, on every install. Outlook does not read that key, so anything this script writes into it would be a silent no-op. Name the major Outlook really uses, or drop -OfficeVersion."
-            }
-        }
-
-        return [pscustomobject]@{ Chosen = $named; RealHives = $real; Problem = $null }
-    }
-
-    foreach ($version in $script:SupportedOfficeVersions) {
-        foreach ($candidate in $real) {
-            if ($candidate.Version -eq $version) {
-                return [pscustomobject]@{ Chosen = $candidate; RealHives = $real; Problem = $null }
-            }
-        }
-    }
-
-    # Nothing supported qualified. If some OTHER major did, name it - choosing it is an operator
-    # decision (-OfficeVersion), not one this script may take on itself.
-    $unsupported = @()
-    foreach ($candidate in $real) { $unsupported += $candidate.Version }
-
-    $problem = @"
-REFUSING: found no supported Outlook hive with any content under $script:OfficeRootKeyPath.
-
-Probed in this order: $($script:SupportedOfficeVersions -join ', ') - the order the shipped product
-probes in (OfficeVersions.Supported).
-
-Every one of them was either absent or held nothing but a '$script:InstallerFootprintSubKeyName'
-subkey, which this product writes under 16.0 and 17.0 alike on every install - so a
-present-but-empty key proves nothing. Either classic Outlook is not installed, or it has never
-been started.
-"@
-
-    if ($unsupported.Count -gt 0) {
-        $problem += @"
-
-
-There IS a real Outlook hive at: $($unsupported -join ', '). That major is not one this product
-supports, so nothing here will choose it for you. If it is the one Outlook really uses, say so:
-    -OfficeVersion $($unsupported[0])
-"@
-    }
-
-    return [pscustomobject]@{ Chosen = $null; RealHives = $real; Problem = $problem }
+    return $path
 }
 
 # The profile names: the subkey names under <hive>\Profiles. A subkey IS a profile.

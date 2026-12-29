@@ -351,7 +351,7 @@ $AddinRegistrationKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 # namespace, which both use since the code-sharing refactor's stage S3 - the add-in from the Core.dll
 # beside it, built from the same commit. The manifest carries their hashes;
 # Testbed/guest/Install-OutlookAIAddIn.ps1 holds the same list.
-$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs')
+$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
 
 # What the guest script expects, repeated in the instructions this prints.
 $GuestAddInRoot = 'C:\OutlookAI-Q5\addin'
@@ -852,7 +852,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
         addin       = [pscustomobject]@{ 'OutlookAI.dll' = ('B' * 64); 'OutlookAI.vsto' = ('C' * 64); 'OutlookAI.dll.manifest' = ('D' * 64) }
         signing     = [pscustomobject]@{ publicKeyXml = '<RSAKeyValue><Modulus>AA==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>' }
         vstoRuntime = [pscustomobject]@{ sha256 = $VstoRuntimeSha256 }
-        contract    = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64); 'McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs' = ('F' * 64) }
+        contract    = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64); 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs' = ('F' * 64) }
     }
     Assert-SelfTestEqual 'a complete manifest has no problems' 0 (Test-PayloadManifestShape $okManifest $VstoRuntimeSha256 $ContractFiles).Count
     $bad = $okManifest.PSObject.Copy()
@@ -860,7 +860,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a symbolic ref is not a commit' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('commit:')
     $bad = $okManifest.PSObject.Copy()
     $bad.contract = [pscustomobject]@{ 'McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs' = ('E' * 64) }
-    Assert-SelfTestEqual 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs')
+    Assert-SelfTestEqual 'a manifest without every contract hash is refused' $true ((Test-PayloadManifestShape $bad $VstoRuntimeSha256 $ContractFiles) -join ' ').Contains('contract.McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
 
     Write-Host ''
     Write-Host '== the release build (-ReleaseSigningThumbprint) =='

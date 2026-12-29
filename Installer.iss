@@ -173,17 +173,13 @@ Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueT
 
 ; Keep Outlook from auto-disabling the add-in after a slow start or a crash. What matters
 ; for the exemption is that the value NAME (the add-in id) is present in this list; the DWORD
-; data is only a flag. Cover Outlook 2016 and later. An uninstall also takes away the line v3.1.0.325 and
-; earlier wrote for Outlook 2013: it stands in the uninstall list that update after update adds to.
+; data is only a flag.
 ;
-; THE SET OF VERSIONS HERE MUST MATCH McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs (OfficeVersions.Supported),
-; which is the add-in's one list of the Office majors it knows about - the theme probe and the
-; Outlook tuning both work from it. The order does not matter here (both are written); the
-; SET does, and Tools/Checks/check-pinned-constants.ps1 compares the two rather than leaving
-; it to the comment that used to claim, without checking, that this "matched versions checked
-; elsewhere".
+; THE VERSION HERE IS OfficeSettingKeys.OfficeVersion (McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs): every Outlook
+; that OutlookAI supports, 2016 and later, keeps its settings under 16.0. Tools/Checks/check-pinned-constants.ps1 compares
+; the two. v3.1.0.325 and earlier wrote the same value under 15.0 and 17.0 as well, and an uninstall still takes those away:
+; they stand in the uninstall list that update after update adds to.
 Root: HKCU; Subkey: "Software\Microsoft\Office\16.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"; ValueData: "1"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Microsoft\Office\17.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"; ValueData: "1"; Flags: uninsdeletevalue
 
 [UninstallDelete]
 ; The mail server's private .NET runtime (Q172), which SetUpServerRuntime's helper put beside

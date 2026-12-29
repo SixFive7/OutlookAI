@@ -1008,19 +1008,12 @@ three nowhere. The server itself gives its COM host `OUTLOOKAI_COMHOST_PIPE` and
 - **`notEstablished`** says what could not be checked and does not change the verdict; `message` names those mailboxes too: Outlook's object model does not say whether an Exchange mailbox has finished downloading, and a mail that is not here yet is in neither number. While mail comes in the numbers keep moving and the verdict is `behind`; a pause in the download is what the check cannot see. Making it an obstacle would mean that no Exchange mailbox is ever judged. Of a mailbox of which mail can be on the server alone it says that instead (above).
 - **`MailService.FindMissingMails`** names the missing mails of one folder. It pairs Outlook's own table of the folder with the index's rows on subject, size and arrival time, and on the last change where that leaves a choice, because an index entry's id does not open in Outlook on Exchange. A page of Outlook's rows ends after about a second, or by its size. Between two pages the rows shift when a mail comes in or goes: each page begins with the last row of the one before it, another mail there makes the folder be read once more from its start, and when it shifts again the lookup fails: a mail passed over would make its entry look like one of a mail that is gone. The index's list is read before and after, and Outlook's table once more when a mail is missing (above). Searches use it where the numbers leave something open, and `move_unreadable_mail` right before it moves anything.
 
-**`outlook.officeVersion`: which Office registry hive every registry-backed answer came out of.** Office keeps per-user state under `HKCU\Software\Microsoft\Office\<major>\`, and the major is not inferable: `16.0` is Outlook 2016 through Microsoft 365, `17.0` is whatever comes next. Outlook 2013 (`15.0`) is not supported and not looked for. The server used to hardcode `16.0` in four places - the Outlook Search user key, that key's Policies mirror, and the profile-registry root behind `list_accounts` and the signature defaults - so on a 17.0 machine it read hives Outlook never writes and reported empty accounts, empty signature assignments and a default-looking search backend. Every one of those is a plausible answer on a healthy machine, which is what made it invisible.
-
-`OfficeVersions` (`McpServer/OutlookAI.Core/AddIn/`) detects it, for the add-in and the server alike: the
-first of `16.0` and `17.0` that has a real Outlook hive. The server looks once per process.
-
-**That the key exists proves nothing.** `Installer.iss` writes an exemption for the add-in under
-`...\Outlook\Resiliency` for both versions, which creates both `Outlook` keys on every PC with
-OutlookAI. So a hive counts only when it has a value, or a subkey other than `Resiliency`
-(`OfficeVersions.IsOutlookHive`). Measured on a development PC on 2026-08-17: `17.0` held that
-one subkey and no value, `16.0` held 31 subkeys and 4 values.
-
-When none counts, `officeVersion` is absent, the server reads `16.0`, and `problems` says that accounts and
-signature defaults can come back empty on a healthy Outlook (`HealthReporting.NoOfficeVersionProblem`).
+**Outlook's settings stand under one version, `16.0`.** Outlook 2016 through LTSC 2024 and Microsoft 365 all keep a
+user's accounts, signatures and settings below `HKCU\Software\Microsoft\Office\16.0\`, and no later version is coming
+(question 223), so nothing looks for another: `OfficeSettingKeys.OfficeVersion` (`McpServer/OutlookAI.Core/AddIn/`) is the
+one place that names it, for the add-in and the server alike. Outlook 2013 keeps them elsewhere and is not supported:
+`outlook_health` says so in `problems` when the version of Outlook's own program (`outlook.version`) is below 16.0
+(`HealthReporting.UnsupportedOutlook`).
 
 ### The registration block
 

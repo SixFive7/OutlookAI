@@ -18,7 +18,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class EarlierPolicyRemovalTests
 {
-    private const string Office = "16.0";
     private const string UserKey = @"Software\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string GroupPolicyKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode";
     private const string CloudPolicyKey = @"Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Cached Mode";
@@ -79,7 +78,7 @@ public sealed class EarlierPolicyRemovalTests
     {
         FakeTuningStore store = WithEarlierValues();
 
-        Assert.Equal(Names, EarlierPolicyRemoval.Plan(store, Office));
+        Assert.Equal(Names, EarlierPolicyRemoval.Plan(store));
     }
 
     [Fact]
@@ -91,7 +90,7 @@ public sealed class EarlierPolicyRemovalTests
         store.Set(CloudPolicyKey, "DownloadSharedFolders", 1);     // a Cloud Policy is never ours - but the GP value beneath it still is
 
         Assert.Equal(new[] { "SyncWindowSettingDays", "DownloadSharedFolders", "DisableSyncSliderForSharedMailbox" },
-                     EarlierPolicyRemoval.Plan(store, Office));
+                     EarlierPolicyRemoval.Plan(store));
     }
 
     [Fact]
@@ -101,7 +100,7 @@ public sealed class EarlierPolicyRemovalTests
         store.Set(UserKey, "SyncWindowSetting", 0);
         var profiles = new Profiles();
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, profiles.All());
 
         Assert.Equal(string.Empty, result.Refusal);
         Assert.Equal((0, 0, true), profiles.Of(profiles.Work, profiles.Ann));
@@ -136,7 +135,7 @@ public sealed class EarlierPolicyRemovalTests
 
         var profiles = new Profiles();
 
-        Assert.Equal(Names, EarlierPolicyRemoval.Remove(store, Office, profiles.All()).Removed);
+        Assert.Equal(Names, EarlierPolicyRemoval.Remove(store, profiles.All()).Removed);
 
         Assert.Equal(cloudKeepsAYear, profiles.Notes.Notes.ContainsKey("ann@example.com"));
     }
@@ -148,7 +147,7 @@ public sealed class EarlierPolicyRemovalTests
         var profiles = new Profiles();
         profiles.Home.Refused.Add("00036649");
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, profiles.All());
 
         Assert.Contains("No policy value was removed", result.Refusal, StringComparison.Ordinal);
         Assert.Contains("bob@example.com", result.Refusal, StringComparison.Ordinal);
@@ -167,7 +166,7 @@ public sealed class EarlierPolicyRemovalTests
 
         var profiles = new Profiles();
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, profiles.All());
 
         Assert.Equal(string.Empty, result.Refusal);
         Assert.Equal((12, 0, true), profiles.Of(profiles.Work, profiles.Ann));
@@ -184,7 +183,7 @@ public sealed class EarlierPolicyRemovalTests
         FakeTuningStore store = WithEarlierValues();
         store.DeniedPrefixes.Add(@"Software\Policies");
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new Profiles().All());
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
 
         Assert.Equal(Names, result.Denied);
         Assert.Empty(result.Removed);
@@ -198,7 +197,7 @@ public sealed class EarlierPolicyRemovalTests
         var store = new FakeTuningStore();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new Profiles().All());
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All());
 
         Assert.Contains("nothing to remove", result.Refusal, StringComparison.Ordinal);
         Assert.Empty(store.DeleteAttempts);

@@ -5068,16 +5068,12 @@ namespace OutlookAI.Core.Services
                 problems.Add("Outlook is still starting up (" + start.Reason + "). A call that needs it waits for it by itself.");
             }
 
-            // Which Office hive every registry-backed answer below is coming out of. Reported
-            // FIRST among the registry problems because it is the one that explains the others:
-            // an unsupported major makes accounts, signature defaults and the search settings all
-            // read empty at once, which is otherwise indistinguishable from a broken install.
-            string? officeVersion = HealthReporting.DetectedOfficeVersion();
-            if (officeVersion == null)
+            // Reported first among the registry problems, because it explains the others.
+            string? outlookVersion = HealthReporting.TryGetOutlookVersion();
+            if (HealthReporting.UnsupportedOutlook(outlookVersion) is string unsupported)
             {
-                problems.Add(HealthReporting.NoOfficeVersionProblem);
+                problems.Add(unsupported);
             }
-
 
             // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
@@ -5390,10 +5386,7 @@ namespace OutlookAI.Core.Services
                     // Headless probe AFTER the store attach above: window presence is
                     // re-read here so a just-promoted Outlook reports false (SF-3).
                     Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless() : null,
-                    Version = HealthReporting.TryGetOutlookVersion(),
-                    // Null exactly when no supported Office major is registered - the state
-                    // NoOfficeVersionProblem above spells out.
-                    OfficeVersion = officeVersion,
+                    Version = outlookVersion,
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.
