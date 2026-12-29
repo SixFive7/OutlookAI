@@ -7404,9 +7404,6 @@ first; what was measured stands under 8a, in the same run of numbers. A number t
 answered elsewhere or stopped mattering, and its text is in this file's history (before 2026-12-28).
 What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
-6. **What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for
-   the data files, the index or Outlook, and nobody has looked which exclusions a guest has or whether
-   real-time scanning is on there.
 17. **The generated data holds no HTML bodies, categories, follow-up flags or unsent drafts.** The
     measurement corpus is mail with a subject, a body, a read state and two dates, and stays so: its shape
     is what every published measurement rests on. The hub, bystander and identity populations add senders,
@@ -7416,7 +7413,9 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 19. **Nothing counts whether a test asserted anything.** On a `Portable` profile, which is what every
     Outlook guest declares, a test that found nothing to test passes. The tests known to be exposed say so:
     `RequireProductionPopulation` and `T2/LivePopulationCoverage` print `PROVED NOTHING:` and what would
-    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). What
+    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). The
+    runner counts those lines in `summary.txt` (section 6), so a test that proves nothing and does not say
+    so is what is left to find by reading. What
     still passes on a skip without that line: `LiveAttachmentKindRecallTests`' two `SKIP (the parent-open
     assertion ONLY ...)` returns, below assertions that did run, and
     `T3/OutlookHealthLiveToolShapeTests`' advice assertion, skipped where the index cannot be reached.
@@ -7429,6 +7428,11 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
    folder from `Outlook Data File` to `tier@vm.invalid`, which `Store.DisplayName`, the account's address
    and its delivery store followed. Typing such a name into Outlook's own Data File Properties was not
    tried, and no script does that.
+6. **Microsoft Defender scans the guests as it does any PC**: read on `OutlookAI-Unindexed`, 2026-12-29, from
+   its frozen checkpoint. No exclusion of any kind, by preference or by policy; real-time scanning and tamper
+   protection on; signatures of 2025-09-17, because the guest has no network. So the data files, the index
+   and Outlook are all scanned while a test runs. No script here changes that. The other guests come from the
+   same answer file and were not read.
 9. **Every profile, account and data file of a guest is made by script**; `Testbed/README.md` section 4b
    lists them. (b) `IProfAdmin` works on this Office build: the first scripts declared it with the wrong IID,
    `00020379`, where Microsoft's `MAPIGuid.h` has `0002031C` (2026-09-24). The routes in use do not need it.
