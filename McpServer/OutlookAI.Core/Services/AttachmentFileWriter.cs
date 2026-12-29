@@ -119,13 +119,10 @@ namespace OutlookAI.Core.Services
         /// </summary>
         /// <param name="attachment">The attachment; its <c>FileName</c> is read and its <c>SaveAsFile</c> called.</param>
         /// <param name="targetDirectory">As <see cref="CheckFolder"/>.</param>
-        /// <param name="reserved">
-        /// Told the file's path once it is claimed and before anything is written into it, so a caller
-        /// whose save then fails can say where the remains are.
-        /// </param>
-        public static (string Path, long SizeBytes) Save(object attachment, string? targetDirectory, Action<string>? reserved = null)
+        /// <param name="left">Told the path of the file that a write that failed left behind. Not called when it left none.</param>
+        public static (string Path, long SizeBytes) Save(object attachment, string? targetDirectory, Action<string>? left = null)
         {
-            return Save(attachment, targetDirectory, reserved, DownloadFolder, WindowsProbe.Instance);
+            return Save(attachment, targetDirectory, left, DownloadFolder, WindowsProbe.Instance);
         }
 
         /// <summary>
@@ -162,7 +159,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The check and the write, against any download folder and any way of asking the disk - T1's seam.</summary>
         internal static (string Path, long SizeBytes) Save(
-            object attachment, string? targetDirectory, Action<string>? reserved, string downloadFolder, IFolderProbe probe)
+            object attachment, string? targetDirectory, Action<string>? left, string downloadFolder, IFolderProbe probe)
         {
             if (attachment == null)
             {
@@ -191,8 +188,6 @@ namespace OutlookAI.Core.Services
             }
 
             string path = ClaimFreeName(made, SafeFileName(ReadFileName(attachment)));
-            reserved?.Invoke(path);
-
             bool written = false;
             try
             {
@@ -204,6 +199,10 @@ namespace OutlookAI.Core.Services
                 if (!written)
                 {
                     DiscardIfEmpty(path);
+                    if (WindowsProbe.Instance.Inspect(path, out _) != FolderEntry.Missing)
+                    {
+                        left?.Invoke(path);
+                    }
                 }
             }
 
@@ -605,7 +604,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// After a failed write: removes the file this class claimed when nothing went into it, and
         /// leaves it when something did - a partial file is reported, never silently deleted.
-        /// Best-effort: a file it cannot remove stays, and the caller reports its path either way.
+        /// Best-effort: a file it cannot remove stays, and the caller reports its path.
         /// </summary>
         private static void DiscardIfEmpty(string path)
         {

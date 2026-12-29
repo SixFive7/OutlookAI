@@ -522,8 +522,13 @@ the Startup folder. Any other folder is refused with nothing written (`SaveFolde
 `AttachmentFileWriter` does all of it. It judges a folder by the final path Windows gives, so that
 no junction, link or 8.3 name leads out, and never replaces a file: a taken name gets ` (2)`. The
 server checks the folder, the COM host again before it opens the mail, and the writer before and
-after it makes the folder. `WindowsFileNames` has the rules for names, which `attachments` and
-`manage_signature` share.
+after it makes the folder. Each gets the folder as it was asked, not the final path of the one before:
+the download folder may stand on a network share, and a share is refused in what a caller asks.
+`WindowsFileNames` has the rules for names, which `attachments` and `manage_signature` share.
+
+Outlook itself marks each file as one from the internet - the stream `Zone.Identifier`, with
+`ZoneId=3` - so that Office opens it protected, and the writer leaves that mark on it. Measured on
+the unindexed guest on 2026-12-29 for a mail from outside, one the mailbox sent itself and a draft.
 
 ### Sending
 
