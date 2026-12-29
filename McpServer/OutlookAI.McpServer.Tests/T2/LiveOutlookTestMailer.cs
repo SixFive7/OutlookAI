@@ -4092,7 +4092,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
+    internal static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
         OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
@@ -4473,7 +4473,7 @@ public static partial class LiveOutlookTestMailer
         return null;
     }
 
-    private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
+    internal static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
     /// Asks Outlook to flush the Outbox and fetch waiting mail, and swallows every refusal.
@@ -5314,7 +5314,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    private static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
+    internal static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
     {
         TimeSpan join = budget ?? DefaultStaBudget;
         T result = default!;
@@ -5351,7 +5351,7 @@ public static partial class LiveOutlookTestMailer
         return result;
     }
 
-    private static void Release(object? comObject) => ComObjects.Release(comObject);
+    internal static void Release(object? comObject) => ComObjects.Release(comObject);
 }
 
 /// <summary>What Outlook's own signature engine reported (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>

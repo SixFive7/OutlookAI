@@ -544,11 +544,14 @@ public static class Q149RunGate
     /// whole-tier run must not pay for an hour of Outlook restarts, nor have its Outlook bounced under the
     /// other collections; an unpublished plan answers false for the same reason.
     /// </summary>
-    public static bool ShouldRun(IReadOnlyList<string>? orderedCollections)
+    public static bool ShouldRun(IReadOnlyList<string>? orderedCollections) => HoldsOnly(orderedCollections, Q149Cells.Collection);
+
+    /// <summary>True when the published run plan holds this collection and nothing else.</summary>
+    internal static bool HoldsOnly(IReadOnlyList<string>? orderedCollections, string collection)
     {
         return orderedCollections != null
             && orderedCollections.Count > 0
-            && orderedCollections.All(c => string.Equals(c, Q149Cells.Collection, StringComparison.Ordinal));
+            && orderedCollections.All(c => string.Equals(c, collection, StringComparison.Ordinal));
     }
 }
 

@@ -63,6 +63,12 @@ public static class LiveCollections
     public const string ComposeSurface = "LiveComposeSurface";
 
     /// <summary>
+    /// Contacts: what Outlook does with them by itself (measured only in a run that selects this collection alone), and the
+    /// contact tools.
+    /// </summary>
+    public const string Contacts = "LiveContacts";
+
+    /// <summary>
     /// Every guarded collection. Order is irrelevant here - the RUN's order is what decides
     /// which one verifies, and that comes from the collection orderer.
     /// </summary>
@@ -78,6 +84,7 @@ public static class LiveCollections
         McpToolShape,
         Lifecycle,
         ComposeSurface,
+        Contacts,
     };
 
     /// <summary>True when <paramref name="collectionName"/> names a guarded live collection.</summary>
