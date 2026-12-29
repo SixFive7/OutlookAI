@@ -486,6 +486,16 @@ published under the MIT License and stay under it.
   the RTF version the pictures are embedded, and they show as [[picture:1]] tokens: each token left
   in place becomes the same picture again, byte for byte, and [[picture-file:logo.png]] embeds a new
   one. A new signature can be made with pictures, and its RTF version then embeds them too.
+  Word names the picture folder in the language of Office, such as `Work-Dateien` for a signature
+  called Work, so its name is read from the signature itself. A replace edit looks for the text as a
+  person reads it: a line break, a tab or a no-break space in the file counts as a space, and letters
+  an RTF writes as bare bytes are found too. The answer says where the text stayed: in a version that
+  does not have it, in a place where formatting splits it, and in a link that still goes to the old
+  address, because a replace changes what you read and never the link under it. A picture folder that
+  misses a file already does not stand in the way of another edit; a reference the edit itself adds
+  has to work, and an address such as `//server/logo.png` is refused, because Outlook reads that as a
+  file on another computer. Two changes at the same moment, in one chat or in two, go one after the
+  other, so the second starts from what the first made.
   Making a signature works as the very first thing a mail server does, too. In builds since
   2026-11-17, none of them released, it did not on an Office that keeps no signatures in a mailbox,
   such as Office LTSC 2021: the server answered "No data is available for encoding 1252", in 60 of 60
@@ -759,7 +769,7 @@ published under the MIT License and stay under it.
   uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
   off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use and
   one that a mail server run as administrator keeps out, one that is cancelled, one that is ended by
-  force and made good when the person signs in again, an Outlook opened while the files are not there,
+  force and run again, a message that nobody answers, an Outlook opened while the files are not there,
   and an uninstall while Outlook is open; and an update while Microsoft's .NET runtime is refused or
   its download hangs. The guest has no network: a server inside it answers for GitHub and Microsoft,
   with GitHub's own answer for the latest release and the candidate in its place, under a certificate
@@ -4028,21 +4038,24 @@ published under the MIT License and stay under it.
   Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
   use, ended with files of two versions. It now gives the installed version's folder another name
   before it writes its first file, and that folder goes only when the new version is complete. A setup
-  that ends earlier puts it back. One that is ended by force, by a power cut for example, could leave
-  an OutlookAI that Outlook cannot load, and with it nothing that would fetch the next update; so
-  setup keeps a copy of itself beside the folder while it works, and Windows runs that once, the next
-  time you sign in. An Outlook that you open in the second in which the folder is empty finds no
-  OutlookAI and switches it off for good; setup now switches it on again. While setup writes, the disk
-  holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
+  that ends earlier puts it back. Only one that is ended by force while it copies, by a power cut for
+  example, still leaves an OutlookAI that Outlook cannot load, and nothing says so: run the installer
+  again then, and OutlookAI is whole, with your settings as they were. The copying took 0.6 to 2.3
+  seconds in twelve setups on the test machines, everything that can take longer comes after it, and
+  Windows waits for setup before it shuts down. An Outlook that you open in the second in which the
+  folder is empty finds no OutlookAI and switches it off for good; setup now switches it on again.
+  While setup writes, the disk holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
 
 - 🐛 **An update that a program keeps from installing says which one, the second time.**
   Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows
   that before it has changed anything. An update that installs by itself then ends without a message,
   and is tried again after the next Outlook. When that one is refused too, it says what is in the way
-  and waits for Retry or Cancel, as a setup you run yourself does at once. It can be an AI app that
-  runs as administrator: Windows does not let setup stop the mail server of such an app, and setup
-  names it. A refused update leaves its installer beside OutlookAI's folder, so the next one does not
-  download the same 48 MB again; v3.1.0.325 still does.
+  and waits for Retry or Cancel, as a setup you run yourself does at once. With no answer in five
+  minutes it ends as with Cancel, because until then OutlookAI opens no Outlook for an AI app. What is
+  in the way can be an AI app that runs as administrator: Windows does not let setup stop the mail
+  server of such an app, and setup then says that it is one. A refused update leaves its installer
+  beside OutlookAI's folder, so the next one does not download the same 48 MB again; v3.1.0.325 still
+  does.
 
 - 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
   While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
@@ -4720,11 +4733,30 @@ published under the MIT License and stay under it.
   remains true - but the attempt writes the sending account onto the draft first and does not put it
   back. The message now says so, instead of implying the draft is as you left it.
 
-- 🐛 **A failed signature change names the half-written backup it can leave behind.**
+- 🐛 **A signature change that fails says what it did and where the backup is.**
   Every signature update or delete copies the whole signature aside first, and if that copy fails
   the operation is abandoned with your signatures untouched - that part was already true. What it
   did not say is that the backup folder itself may already have been created and partly filled. It
   is now named in the message when one exists, so there is nothing to discover later.
+  A change can also stop after the backup, half-way through the signature's files, when Outlook or
+  another program holds one of them. The answer was then the bare message of Windows: not which files
+  were new already, nor that there was a backup, and the audit log had no line for it. It now names
+  the files that are done, those that are not and the backup, and the audit log records it. Deleting
+  a signature also takes it away as the default of every account that had it. When one account's
+  could not be taken away, the answer named none of the others either; it now names both.
+
+- 🐛 **Deleting a signature takes its pictures along on an Office in any language.**
+  Word names the folder with a signature's pictures in the language of Office: `Work_files` in
+  English, `Work-Dateien` in German, `Work_bestanden` in Dutch. OutlookAI knew only the English name.
+  On any other Office a delete left the pictures behind, and the backup made before a change did not
+  hold them. The folder is now found by what the signature itself says, in its HTML and in the list of
+  files Word keeps in the folder, so no list of languages has to be kept up to date. A folder with a
+  name of its own, such as one somebody made for the pictures of several signatures, stays.
+
+- 🐛 **A signature with a long name, or one that ends in a dot, can be changed and deleted.**
+  A signature called "Work B.V." stood in OutlookAI's list, and every change of it was refused with
+  "name must not end with a dot". A name of more than 128 characters was refused in the same way.
+  Both limits now hold only for a signature OutlookAI makes.
 
 - 🐛 **Revising a draft is safe to retry when Outlook is interrupted.**
   Editing a draft is not one instruction to Outlook but about twenty in a row, and when Outlook went

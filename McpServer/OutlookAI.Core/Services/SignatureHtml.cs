@@ -25,21 +25,17 @@ namespace OutlookAI.Core.Services
         /// <summary>The value as written (percent-encoded as Word writes it).</summary>
         public string Value { get; }
 
-        /// <summary>The file in the signature's <c>_files</c> folder it names, or null when it names something else.</summary>
+        /// <summary>The file in the signature's picture folder it names, or null when it names something else.</summary>
         public string? FileName { get; }
     }
 
     /// <summary>
-    /// The HTML rendition, edited in place (Q159): its references to the pictures in
-    /// <c>&lt;name&gt;_files</c>, and text replacement that understands how HTML spells text
+    /// The HTML rendition, edited in place (Q159): its references to the pictures in the signature's
+    /// folder (<see cref="SignaturePictureFolder"/>), and text replacement that understands how HTML spells text
     /// (entities, collapsed white space) and never reaches into markup, comments, styles or scripts.
     /// </summary>
     public static class SignatureHtml
     {
-        private static readonly Regex Reference = new Regex(
-            @"(?<attr>\b(?:src|href|background))\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s>]+))",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
-
         private static readonly Regex Protected = new Regex(
             @"<!--.*?-->|<(?<block>style|script|head|title|xml)\b[^>]*>.*?</\k<block>\s*>|<[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
@@ -49,58 +45,36 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The references a signature's HTML makes - <c>src</c>, <c>href</c> and <c>background</c>
-        /// values - with the file each names in <paramref name="signatureName"/>'s <c>_files</c>
-        /// folder, decoded the way Word encodes them (<c>My%20Sig_files/image001.png</c>). Pure.
+        /// values - with the file each names in the folder <paramref name="pictureFolder"/>, decoded the
+        /// way Word encodes them (<c>My%20Sig_files/image001.png</c>). Pure.
         /// </summary>
-        public static IReadOnlyList<SignatureHtmlReference> References(string html, string signatureName)
+        public static IReadOnlyList<SignatureHtmlReference> References(string html, string pictureFolder)
         {
-            List<SignatureHtmlReference> references = new List<SignatureHtmlReference>();
-            foreach (Match match in Reference.Matches(html ?? string.Empty))
-            {
-                string value = WebUtility.HtmlDecode(match.Groups["v"].Value.Trim());
-                references.Add(new SignatureHtmlReference(match.Groups["attr"].Value.ToLowerInvariant(), value, ResourceFileOf(value, signatureName)));
-            }
-
-            return references;
+            return SignaturePictureFolder.References(html)
+                .Select(r => new SignatureHtmlReference(r.Key, r.Value, ResourceFileOf(r.Value, pictureFolder)))
+                .ToList();
         }
 
         /// <summary>
-        /// The file a reference names in the signature's <c>_files</c> folder, or null. Accepts
+        /// The file a reference names in the folder <paramref name="pictureFolder"/>, or null. Accepts
         /// <c>Name_files/x</c> and <c>Name_files\x</c>, percent-encoded or not; never a path that leaves
         /// the folder.
         /// </summary>
-        public static string? ResourceFileOf(string reference, string signatureName)
+        public static string? ResourceFileOf(string reference, string pictureFolder)
         {
-            if (string.IsNullOrWhiteSpace(reference) || reference.IndexOf(':') >= 0)
-            {
-                return null;
-            }
+            return SignaturePictureFolder.FileInFolder(reference) is KeyValuePair<string, string> named
+                && string.Equals(named.Key, pictureFolder, StringComparison.OrdinalIgnoreCase)
+                ? named.Value
+                : null;
+        }
 
-            string decoded;
-            try
-            {
-                decoded = Uri.UnescapeDataString(reference.Trim());
-            }
-            catch (UriFormatException)
-            {
-                decoded = reference.Trim();
-            }
-
-            decoded = decoded.Replace('\\', '/');
-            string prefix = signatureName + SignatureCatalog.ResourceDirectorySuffix + "/";
-            if (!decoded.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return null;
-            }
-
-            string file = decoded.Substring(prefix.Length);
-            int query = file.IndexOfAny(new[] { '?', '#' });
-            if (query >= 0)
-            {
-                file = file.Substring(0, query);
-            }
-
-            return file.Length == 0 || file.IndexOf('/') >= 0 || file == "." || file == ".." ? null : file;
+        /// <summary>
+        /// True for a picture by the address <c>//host/logo.png</c>: a browser reads it as a web address, Windows and Outlook
+        /// as a file on the computer 'host', which is asked for it and may be offered the person's sign-in.
+        /// </summary>
+        public static bool IsHostAddress(SignatureHtmlReference reference)
+        {
+            return reference.Attribute != "href" && reference.Value.Replace('\\', '/').StartsWith("//", StringComparison.Ordinal);
         }
 
         /// <summary>True when a reference points at a local file outside the signature's own folder (a bare <c>logo.png</c>).</summary>
@@ -113,16 +87,16 @@ namespace OutlookAI.Core.Services
 
             string value = reference.Value;
             return value.Length > 0 && value.IndexOf(':') < 0 && !value.StartsWith("#", StringComparison.Ordinal)
-                && !value.StartsWith("//", StringComparison.Ordinal);
+                && !IsHostAddress(reference);
         }
 
         /// <summary>
-        /// The relative reference Word writes for a file of the signature's folder:
+        /// The relative reference Word writes for a file of the signature's picture folder:
         /// <c>Name_files/file</c>, spaces and other unsafe characters percent-encoded.
         /// </summary>
-        public static string ReferenceFor(string signatureName, string fileName)
+        public static string ReferenceFor(string pictureFolder, string fileName)
         {
-            return Uri.EscapeDataString(signatureName + SignatureCatalog.ResourceDirectorySuffix) + "/" + Uri.EscapeDataString(fileName);
+            return Uri.EscapeDataString(pictureFolder) + "/" + Uri.EscapeDataString(fileName);
         }
 
         /// <summary>
@@ -159,11 +133,13 @@ namespace OutlookAI.Core.Services
                 }
             }
 
+            // What stands between two pieces of text may be a break or nothing at all (a letter in bold inside a word),
+            // so the text is counted both ways.
+            int shown = new[] { " ", string.Empty }.Max(
+                between => Occurrences(Collapse(HtmlToText.Characters(Protected.Replace(html, between))), Collapse(find)));
             if (accepted.Count == 0)
             {
-                string visible = HtmlToText.Convert(html);
-                bool present = Collapse(visible).IndexOf(Collapse(find), StringComparison.Ordinal) >= 0;
-                return new SignatureTextReplacement(html, 0, present);
+                return new SignatureTextReplacement(html, 0, shown);
             }
 
             // Only what HTML itself reserves is escaped: other characters go in as they are, and the
@@ -180,7 +156,7 @@ namespace OutlookAI.Core.Services
             }
 
             result.Append(html, at, html.Length - at);
-            return new SignatureTextReplacement(result.ToString(), accepted.Count, false);
+            return new SignatureTextReplacement(result.ToString(), accepted.Count, Math.Max(0, shown - accepted.Count));
         }
 
         /// <summary>
@@ -191,16 +167,18 @@ namespace OutlookAI.Core.Services
         {
             ILookup<string, string> entities = Entity.Matches(html).Cast<Match>().Select(m => m.Groups["e"].Value).Distinct()
                 .ToLookup(entity => HtmlToText.DecodeEntity(entity) ?? string.Empty, entity => "&" + entity + ";", StringComparer.Ordinal);
+            string space = "(?:" + string.Join("|", new[] { "[" + SignatureText.Spaces + @"\r\n]" }.Concat(
+                entities.Where(e => e.Key.Length == 1 && SignatureText.IsSpace(e.Key[0])).SelectMany(e => e))) + ")+";
             StringBuilder pattern = new StringBuilder(find.Length * 12);
             bool inSpace = false;
             for (int i = 0; i < find.Length; i++)
             {
                 char ch = find[i];
-                if (ch == ' ' || ch == '\u00A0' || ch == '\t')
+                if (SignatureText.IsSpace(ch))
                 {
                     if (!inSpace)
                     {
-                        pattern.Append(@"(?:[ \t\r\n\u00A0]|&nbsp;|&#160;|&#[xX]0*[aA]0;)+");
+                        pattern.Append(space);
                         inSpace = true;
                     }
 
@@ -220,6 +198,17 @@ namespace OutlookAI.Core.Services
             }
 
             return pattern.ToString();
+        }
+
+        private static int Occurrences(string text, string find)
+        {
+            int count = 0;
+            for (int at = text.IndexOf(find, StringComparison.Ordinal); at >= 0; at = text.IndexOf(find, at + find.Length, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            return count;
         }
 
         private static string Collapse(string text)

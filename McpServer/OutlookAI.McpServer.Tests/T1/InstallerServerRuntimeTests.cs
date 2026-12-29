@@ -106,9 +106,11 @@ public sealed class InstallerServerRuntimeTests
                 "Type: files; Name: \"" + Own + OutlookSessionRegistry.FileName + "\"",
                 // What stands in people's address books, which OutlookAI itself deletes after ContactCopies.KeptDays.
                 "Type: filesandordirs; Name: \"" + Own + Path.GetFileName(ContactCopyFolder.Root) + "\"",
-                // What a setup that was ended by force left of its own folders (InstallerKeepsThePreviousVersionTests).
+                // What a setup that was ended by force left of its own folders, and the installer that a refused update left
+                // (InstallerKeepsThePreviousVersionTests).
                 "Type: filesandordirs; Name: \"{app}.previous\"",
                 "Type: filesandordirs; Name: \"{app}.unwanted\"",
+                "Type: files; Name: \"{app}.update.exe\"",
             },
             deletes);
     }

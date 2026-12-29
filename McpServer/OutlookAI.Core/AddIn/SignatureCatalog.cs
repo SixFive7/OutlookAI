@@ -46,7 +46,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Full path of the .txt rendition, when present.</summary>
         public string? TextPath { get; }
 
-        /// <summary>The <c>&lt;name&gt;_files</c> folder holding the HTML rendition's pictures, when it exists.</summary>
+        /// <summary>The folder holding the HTML rendition's pictures (<see cref="SignaturePictureFolder"/>), when it exists.</summary>
         public string? ResourceDirectory { get; }
 
         /// <summary>How many picture files <see cref="ResourceDirectory"/> holds.</summary>
@@ -117,9 +117,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Prefix of the throwaway test signatures live tests may create (S3 cleanup set).</summary>
         public const string TestSignaturePrefix = "OutlookAI-McpTest-";
 
-        /// <summary>The suffix of a signature's picture folder: <c>&lt;name&gt;_files</c>.</summary>
-        public const string ResourceDirectorySuffix = "_files";
-
         private static readonly string[] SignatureExtensions = { ".htm", ".html", ".rtf", ".txt" };
 
         private static readonly string[] PictureExtensions =
@@ -180,6 +177,7 @@ namespace OutlookAI.Core.AddIn
                 files[Path.GetExtension(file).ToLowerInvariant()] = file;
             }
 
+            IReadOnlyList<string> folders = SignaturePictureFolder.NamesIn(root);
             List<SignatureInfo> result = new List<SignatureInfo>(byName.Count);
             foreach (KeyValuePair<string, Dictionary<string, string>> pair in byName.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
             {
@@ -187,11 +185,15 @@ namespace OutlookAI.Core.AddIn
                     : pair.Value.TryGetValue(".html", out string? htmlAlt) ? htmlAlt : null;
                 string? rtf = pair.Value.TryGetValue(".rtf", out string? rtfPath) ? rtfPath : null;
                 string? text = pair.Value.TryGetValue(".txt", out string? txtPath) ? txtPath : null;
-                string resourceDirectory = Path.Combine(root, pair.Key + ResourceDirectorySuffix);
-                bool hasResources = Directory.Exists(resourceDirectory);
-                int pictures = hasResources ? CountPictures(resourceDirectory) : 0;
+
+                // The HTML is read for it only where a folder can be this signature's: this list is asked for often.
+                string? pictureFolder = folders.Any(folder => SignaturePictureFolder.MayBeOf(folder, pair.Key))
+                    ? SignaturePictureFolder.Of(root, pair.Key, html).Path
+                    : null;
+                pictureFolder = Directory.Exists(pictureFolder) ? pictureFolder : null;
                 result.Add(new SignatureInfo(
-                    pair.Key, TryReadExcerpt(text, html, rtf), html, rtf, text, hasResources ? resourceDirectory : null, pictures));
+                    pair.Key, TryReadExcerpt(text, html, rtf), html, rtf, text, pictureFolder,
+                    pictureFolder != null ? CountPictures(pictureFolder) : 0));
             }
 
             return result;

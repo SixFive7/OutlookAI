@@ -273,7 +273,7 @@ public sealed class LiveManageSignatureTests
                 Action = "create",
                 Name = name,
                 BodyHtml = "<p>Jan Modaal</p><p>Tel 010 123 " + _fixture.RunMarker + "</p><p><img src=\""
-                    + SignatureHtml.ReferenceFor(name, "logo.png") + "\" width=\"1\" height=\"1\"></p>",
+                    + SignatureHtml.ReferenceFor(name + SignaturePictureFolder.NewSuffix, "logo.png") + "\" width=\"1\" height=\"1\"></p>",
                 Pictures = new[] { new SignaturePictureChange { File = "logo.png", Path = logo } },
             });
             Assert.Equal(new[] { "logo.png" }, created.PicturesAdded);

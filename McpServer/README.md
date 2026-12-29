@@ -87,8 +87,14 @@ L1 search: `search` (finds every mail or refuses), `fix_search` (the repairs a r
 
 A signature is up to three files: `.htm` for HTML mail, `.rtf` for Rich Text mail and `.txt` for
 plain-text mail. Each mail format reads only its own file, so a missing one silently drops the
-signature from that format. The pictures of the HTML stand beside it in `<name>_files`; the RTF
-holds its own copies. The folder is the one Outlook records in the registry, and
+signature from that format. The pictures of the HTML stand beside it in a folder; the RTF holds its
+own copies. That folder is `<name>_files` where OutlookAI or an English Office made it, and Word
+names it in its own language otherwise, such as `<name>_bestanden` or `<name>-Dateien`. No list of
+languages is kept: among the folders named after the signature with one word behind it,
+`SignaturePictureFolder` takes the one the HTML refers to or the `filelist.xml` in it says is the
+signature's. One that only the HTML's pictures point to is read and written, and stays when the
+signature is deleted; a folder of any other name is left alone.
+The folder all of this stands in is the one Outlook records in the registry, and
 `%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
 `list_signatures` (`SignatureListing`) gives every Outlook profile with its accounts and their
@@ -110,18 +116,31 @@ An `update` changes the content in two ways:
   format the signature has, or it is refused (Q205 (d)): one left out would go on saying what the
   signature said before.
 - **Edits**: `replace` changes visible text in every format that has it, never inside markup, and
-  `pictures` changes the files of the picture folder. A text that formatting splits, such as a name
-  that is half bold, refuses the call. Where the same format also has it whole, only the whole one
-  is replaced, and nothing says that a split one is left.
+  `pictures` changes the files of the picture folder. White space counts as a person sees it: a line
+  break in the file, a tab and a no-break space are a space. A text that formatting splits in every
+  place, such as a name that is half bold, refuses the call. The answer's `advice` names what
+  stayed: a format that did not have the text, a place in it that formatting splits, and a link that
+  still goes to the old address, because `replace` never changes a link (`SignatureLinks`).
 
 A file keeps its encoding (`SignatureText`). In the RTF that `list_signatures` gives, a picture is a
 token, `[[picture:N]]`; sent back in `body_rtf` it becomes that picture again, byte for byte, and
 `[[picture-file:<file>]]` becomes a new one (`SignatureRtf`).
 
+A picture the HTML refers to has to be in the folder, for the references the call itself adds; what
+was broken before does not stand in the way of another change.
+
 Every refusal is decided before anything is written. Before an `update` or a `delete` the files are
 copied to a folder under `%LOCALAPPDATA%\OutlookAI\signature-backups\`, which the answer names; when
-that fails, the signature stays untouched. Only a call that ended well gets an audit line, so one
-that failed part-way has none.
+that fails, the signature stays untouched. A change that stops half-way, such as on a file another
+program holds, says which files are done, which are not and where the backup is
+(`SignatureChangeException`), and has its audit line too, with `stoppedPartWay`.
+
+**One change at a time per folder**, over every server and Windows session (`ProcessClaim`), because
+each reads the files and then writes them: of two at once the second would undo the first. It waits
+up to 20 s, and then refuses with nothing written.
+
+A new name is at most 128 characters, does not end in a dot and is not `none`, which the draft tools
+read as no signature. One that exists is taken as it is.
 
 ### Accounts and their default signatures
 
@@ -631,7 +650,7 @@ Framework-dependent is a deliberate choice: self-contained would add ~70 MB and 
 
 **Both components carry one version.** A release build (`Testbed/host/Publish-AddInPayload.ps1`) stamps the same version into `Properties/AssemblyInfo.cs` and, via `-p:Version=`, into the server, its COM host and setup's helper, and fails if the `FileVersion` of one of those three, of `OutlookAI.dll` or of `OutlookAI.Core.dll` does not match. Local builds of both keep `99.99.99.0` (`McpServer/Directory.Build.props`), which is the marker the add-in's `UpdateService` uses to skip self-updating a developer build.
 
-**Per-session processes and file-in-use.** Every AI app OutlookAI is registered in starts servers of its own - Claude Code one per agent session, and each exits on stdin EOF - and a server can have its COM host (`OutlookAI.ComHost.exe`) under it, so several copies of both typically hold their own image file open when an update lands. `CloseApplications=yes` alone does not deal with them — Restart Manager has no window to ask — so `StopRunningMcpServers` stops them explicitly at `ssInstall`, i.e. **before** any file is replaced, the COM hosts first, matching on `ExecutablePath` under `{app}`. Then `NewAppFolder` renames the whole folder `{app}` to `{app}.previous`, and the server's own program is the last file setup lays down in the new one: until then an app that starts a server finds none. The old folder goes once the new version is complete, and comes back when setup ends before that. A server that an app started which runs as administrator cannot be stopped by setup, and Windows refuses the rename while one runs (measured 2026-12-29 with a .NET 11 program): the update then changes nothing, leaves its installer at `{app}.update.exe`, from which the add-in makes the next one (`UpdateInstaller.RefusedCopy`), and says so the second time. Setup puts that same copy in this user's `RunOnce` key while it is at work, so that Windows finishes one that is ended by force at the next sign-in. An uninstall stops the servers too and deletes their program first (`TakeMailServerAway`). Matching by path and never by image name is what keeps a developer build running from a source tree alive during an install. What a session does then is up to its app. By Claude Code's documentation (read 2026-12-28, not tried here) a `claude -p` run and an Agent SDK session start the server again at the next mail call, while an interactive session marks it as failed until a person picks **Reconnect** in `/mcp`. Nothing is persisted in the server process. What that costs the session is the per-process state: hit ids (`h1`, `h2`, …) are invalidated, and the error text tells the agent to re-search; `discard_draft` no longer takes the drafts that session made. A confirm code of `send` still fits: it is worked out from the draft and its content and kept nowhere (Q257).
+**Per-session processes and file-in-use.** Every AI app OutlookAI is registered in starts servers of its own - Claude Code one per agent session, and each exits on stdin EOF - and a server can have its COM host (`OutlookAI.ComHost.exe`) under it, so several copies of both typically hold their own image file open when an update lands. `CloseApplications=yes` alone does not deal with them — Restart Manager has no window to ask — so `StopRunningMcpServers` stops them explicitly at `ssInstall`, i.e. **before** any file is replaced, the COM hosts first, matching on `ExecutablePath` under `{app}`. Then `NewAppFolder` renames the whole folder `{app}` to `{app}.previous`, and the server's own program is the last file setup lays down in the new one: until then an app that starts a server finds none. The old folder goes once the new version is complete, and comes back when setup ends before that. A server that an app started which runs as administrator cannot be stopped by setup, and Windows refuses the rename while one runs (measured 2026-12-29 with a .NET 11 program): the update then changes nothing, leaves its installer at `{app}.update.exe`, from which the add-in makes the next one (`UpdateInstaller.RefusedCopy`), and says so the second time. That message ends by itself after five minutes, because a server starts no Outlook while setup runs (`InstallerRunning`). An uninstall stops the servers too and deletes their program first (`TakeMailServerAway`). Matching by path and never by image name is what keeps a developer build running from a source tree alive during an install. What a session does then is up to its app. By Claude Code's documentation (read 2026-12-28, not tried here) a `claude -p` run and an Agent SDK session start the server again at the next mail call, while an interactive session marks it as failed until a person picks **Reconnect** in `/mcp`. Nothing is persisted in the server process. What that costs the session is the per-process state: hit ids (`h1`, `h2`, …) are invalidated, and the error text tells the agent to re-search; `discard_draft` no longer takes the drafts that session made. A confirm code of `send` still fits: it is worked out from the draft and its content and kept nowhere (Q257).
 
 ### Registration follows OutlookAI Settings (Q246, Q250, Q252)
 
