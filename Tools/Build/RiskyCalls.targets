@@ -92,6 +92,8 @@
                       Reason="Starts only the Claude Code CLI: an executable named by an absolute path that exists and whose file name is claude.exe (ClaudeProcess.MayStart) - the product names %USERPROFILE%\.local\bin\claude.exe - without a shell, with no window, in the empty folder ClaudeWorkFolder made. The arguments are ClaudeCommand's constants, no tools and no servers among them, and the model the user chose only when ModelCatalog.IsWellFormedModelId admits it, each quoted by WindowsCommandLine.Join; the prompt goes in on stdin. And System32's own taskkill on that process's id, to end its tree where no job object could be made. The tests run a stub they compile under the name claude.exe." />
     <RiskyCallWrapper Include="OutlookAI.Core.AddIn.ClaudeWorkFolder" Assembly="OutlookAI.Core" Calls="file"
                       Reason="Makes one folder, %LOCALAPPDATA%\OutlookAI\claude-work, or claude-work-2 to -9 when a name is taken by a link, a file or a folder with something in it, for Claude Code to run in. The names are constants; it writes no file and deletes nothing." />
+    <RiskyCallWrapper Include="OutlookAI.Core.AddIn.OldClaudeConfigCopy" Assembly="OutlookAI.Core" Calls="file"
+                      Reason="Deletes one file, .claude.json.outlookai-backup, the copy of Claude Code's configuration that OutlookAI v3.1.0.325 made and nothing reads. The name is a constant, and the folder is the user folder Windows gives for the account it runs as; a relative one, or none, is refused, so the name is never looked up in the working directory. A test gives it a scratch folder." />
 
     <!-- OutlookAI.ComHost -->
     <RiskyCallWrapper Include="OutlookAI.ComHost.Supervision.ComHostSupervisor" Assembly="OutlookAI.ComHost" Calls="program"
