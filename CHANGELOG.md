@@ -4976,7 +4976,8 @@ published under the MIT License and stay under it.
   with everything below it, and never said so; an Outlook that went away during the walk gave a tree
   with less in it. `list_folders` and `find_folder` now name each such folder with Outlook's reason in
   `foldersNotRead`, a mailbox whose top folder does not open and a folder too deep to read included,
-  and an Outlook that went away is an error. A search's refusal over folders that were not all read
+  and an Outlook that went away is an error. Where a folder was not read, a `find_folder` that finds
+  nothing no longer points to `create_folder`. A search's refusal over folders that were not all read
   names them too. A mail in a shared mailbox's subfolder that is not found while folders did not open
   is no longer called gone: the answer says that this is not known. Behind it, seven walks over
   Outlook's folders, each with its own idea of a failure, are one (Q154), held by T1

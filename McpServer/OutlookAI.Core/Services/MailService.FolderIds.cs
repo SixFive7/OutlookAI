@@ -801,9 +801,11 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>();
             if (matched.Count == 0)
             {
+                // The way to make it only when every folder was read: one that was not can be the folder asked for.
+                bool allRead = !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
                 advice.Add("No folder's name matches '" + wanted + "'. Names are matched case-insensitively, as a whole name, "
-                    + "as the end of a folder's path, or as part of a name. list_folders shows the whole tree with every "
-                    + "folderId; create_folder makes a folder that is not there yet.");
+                    + "as the end of a folder's path, or as part of a name. list_folders shows the tree with every folderId"
+                    + (allRead ? "; create_folder makes a folder that is not there yet." : "."));
             }
             else if (matched.Count > 1 && matched.Count(m => m.Rank == 0) != 1)
             {
