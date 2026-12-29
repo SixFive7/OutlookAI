@@ -187,7 +187,7 @@ function Test-Practice {
             $read = Invoke-OpenChat @('read', $shell.Id, "`"$log.txt`"")
             if (Test-Path -LiteralPath "$log.txt") { $text = [System.IO.File]::ReadAllText("$log.txt") }
         }
-        Assert-SelfTestTrue "what is typed into a console window arrives, and what stands there is read (type $typed, read $read, after $i s: '$($text -replace '\s+', ' ')')" ($text -match '(?m)^>echo what \[a-9\]\?\s*$' -and $text -match '(?m)^what \[a-9\]\?\s*$')
+        Assert-SelfTestTrue "what is typed into a console window arrives, and what stands there is read (type $typed, read $read, after $i s: '$($text -replace '\s+', ' ')')" ($text -match '(?m)^> ?echo what \[a-9\]\?\s*$' -and $text -match '(?m)^what \[a-9\]\?\s*$')
     }
     finally {
         foreach ($p in @($service, $shell)) { if ($p -and -not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } }
