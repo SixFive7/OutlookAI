@@ -91,7 +91,7 @@ public sealed class ReadAgainTests
         Assert.Equal(held + missing, inbox.InOutlook.Count);
     }
 
-    /// <summary>As few as can be named, or fewer than the index has: those can be mails that Windows Search cannot read.</summary>
+    /// <summary>As few as can be named, or fewer than the index has of a mailbox it holds: those can be mails that Windows Search cannot read.</summary>
     [Theory]
     [InlineData(1, 10)]
     [InlineData(12, 12)]
@@ -126,9 +126,10 @@ public sealed class ReadAgainTests
         using MailService service = world.Service();
         world.StaysOut(service);
         Assert.Equal(idle, Refused(service).Refusal.Reason);
+        long takenIn = 100;
         foreach (long waiting in new[] { 51_729, 141_032, MailsReadAgain.MostOtherWork + 1 })
         {
-            world.Windows = Working(waiting);
+            world.Windows = new WindowsSearchReading { Status = 5, Waiting = waiting, ItemsInIndex = ++takenIn };
             world.Now += MailsReadAgain.TimeBesideOtherWork;
             SearchRefusal behind = Refused(service).Refusal;
             Assert.Equal(("behind", missing + " to take in", null, null), (behind.Reason, WaitsFor(behind), behind.Repair, behind.LeaveOut));
@@ -138,6 +139,7 @@ public sealed class ReadAgainTests
         world.Windows = Working(MailsReadAgain.MostOtherWork);
         Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
         Assert.Equal(asked + missing, world.ReadAgain.Count);
+        world.Windows = Working(waiting: 900);
         world.Now += MailsReadAgain.TimeBesideOtherWork;
 
         // Of a mailbox that is missing altogether no mail is called unreadable then either: Windows Search has not come to it.
