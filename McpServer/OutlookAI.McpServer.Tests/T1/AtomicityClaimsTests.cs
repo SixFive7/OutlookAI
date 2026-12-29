@@ -1068,7 +1068,7 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- the descriptions that teach it
 
     /// <summary>
-    /// The thirteen tools that can change something. Named rather than derived, deliberately:
+    /// The tools that can change something. Named rather than derived, deliberately:
     /// deriving the list from the same classification the code uses would make this test
     /// agree with any mistake that classification makes.
     /// </summary>
@@ -1076,7 +1076,7 @@ public sealed class AtomicityClaimsTests
     {
         "save_attachment", "move_mail", "archive_mail", "open_in_outlook", "goto_folder",
         "show_search_results", "new_draft", "reply_draft", "replyall_draft", "forward_draft",
-        "update_draft", "discard_draft", "send",
+        "update_draft", "discard_draft", "send", "change_contacts", "undo_contact_changes",
     };
 
     [Fact]

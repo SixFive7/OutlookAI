@@ -207,7 +207,8 @@ namespace OutlookAI.Core.Services
             return (bytes / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture) + " MB";
         }
 
-        private static string? Describe(string path, out string fullPath, out string fileName, out long size)
+        /// <summary>Why Outlook cannot be given this file, as words that follow its path; null when it can.</summary>
+        internal static string? Describe(string path, out string fullPath, out string fileName, out long size)
         {
             fullPath = string.Empty;
             fileName = string.Empty;

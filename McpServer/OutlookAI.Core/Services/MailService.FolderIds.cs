@@ -1265,8 +1265,12 @@ namespace OutlookAI.Core.Services
                 case "TargetNotAMailFolder":
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
-                        "Refused: the parent is not a mail folder (a calendar, contacts or other folder), and this tool makes "
-                        + "mail folders only." + nothing);
+                        "Refused: the parent holds neither mail nor contacts (it is a calendar or another folder), and this "
+                        + "tool makes mail folders and contacts folders only." + nothing);
+                case ContactErrorTokens.HiddenFolder:
+                    return new OperationOutcomeException(
+                        Com.MutationOutcome.Unchanged,
+                        "Refused: the parent is a contacts folder Outlook keeps for itself." + nothing);
                 case "TargetIsDeletedItems":
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,

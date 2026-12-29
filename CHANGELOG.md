@@ -69,6 +69,21 @@ published under the MIT License and stay under it.
 
 ### Added
 
+- ✨ **The AI apps can read, create, change, move and delete your contacts, and undo it for 90 days.**
+  The mail server has four new tools. `list_contacts` lists the contacts of every contacts folder of
+  every mailbox in short, filtered by words or by a phone number however it was written, and names what
+  could not be read. `read_contacts` gives every filled field of a contact, its own fields and its
+  attachments included. `change_contacts` creates, changes, moves and deletes, contact groups too, in the
+  order given, and stops at the first entry that is not done. Everything is checked before anything is
+  written. A contact that changed since it was read is not written over, one in somebody else's mailbox
+  is written only when the call names that mailbox, and a value Outlook stored in another form than asked
+  is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
+  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  Finding doubles and merging them is for the assistant: the tools give it every value, and
+  `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
+  a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
+
 - ✨ **`outlook_health` says for each mailbox whether searches can find every mail.**
   A search reads the Windows index, so a mail Windows Search never indexed is not found, and nothing
   said so. Health now compares how many mails Outlook and the index hold in each folder and answers

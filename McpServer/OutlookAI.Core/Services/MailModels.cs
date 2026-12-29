@@ -1172,6 +1172,9 @@ namespace OutlookAI.Core.Services
         /// <summary>Real attachment count before capping (present only when capped).</summary>
         public int? AttachmentsTotal { get; set; }
 
+        /// <summary>What to do instead, when this is no mail but a contact.</summary>
+        public string? Advice { get; set; }
+
         /// <summary>How the hit was located ("cached", "urlSegments", "itemPathDisplay", "directEntryId").</summary>
         public string? LocatedVia { get; set; }
 

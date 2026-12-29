@@ -4056,56 +4056,69 @@ namespace OutlookAI.Core.Com
             return _runner.Run(() =>
             {
                 List<ComInspectorInfo> result = new List<ComInspectorInfo>();
-                object? inspectors = null;
                 try
                 {
-                    inspectors = ((dynamic)_application!).Inspectors;
-                    dynamic collection = (dynamic)inspectors!;
-                    int count = collection.Count;
-                    for (int i = 1; i <= count; i++)
+                    FindInspector(_application!, (_, item) =>
                     {
-                        object? inspector = null;
-                        object? item = null;
-                        try
-                        {
-                            inspector = collection[i];
-                            item = ((dynamic)inspector!).CurrentItem;
-                            dynamic current = (dynamic)item!;
-                            string? entryId = TryGetString(() => (string?)current.EntryID);
-                            string? subject = TryGetString(() => (string?)current.Subject);
-                            int? itemClass = null;
-                            try
-                            {
-                                itemClass = (int)current.Class;
-                            }
-                            catch (Exception ex) when (IsComCallFailure(ex))
-                            {
-                            }
-
-                            result.Add(new ComInspectorInfo(entryId, subject, itemClass));
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            // Inspector without a readable item - skip.
-                        }
-                        finally
-                        {
-                            Release(item);
-                            Release(inspector);
-                        }
-                    }
+                        dynamic current = item;
+                        result.Add(new ComInspectorInfo(
+                            TryGetString(() => (string?)current.EntryID),
+                            TryGetString(() => (string?)current.Subject),
+                            TryReadNumber(() => (int)current.Class)));
+                        return false;
+                    });
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
                     // No Inspectors collection - empty list.
                 }
-                finally
-                {
-                    Release(inspectors);
-                }
 
                 return (IReadOnlyList<ComInspectorInfo>)result;
             });
+        }
+
+        /// <summary>
+        /// STA-side: gives each open window (Inspector) and the item it shows to <paramref name="found"/>, up to the first it
+        /// says yes to, and whether it did. A window whose item does not read is passed over; a list of windows that does not
+        /// read throws.
+        /// </summary>
+        private static bool FindInspector(object application, Func<object, object, bool> found)
+        {
+            object? inspectors = null;
+            try
+            {
+                inspectors = ((dynamic)application).Inspectors;
+                dynamic collection = (dynamic)inspectors!;
+                int count = collection.Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    object? inspector = null;
+                    object? item = null;
+                    try
+                    {
+                        inspector = collection[i];
+                        item = ((dynamic)inspector!).CurrentItem;
+                        if (found(inspector!, item!))
+                        {
+                            return true;
+                        }
+                    }
+                    catch (Exception ex) when (IsComCallFailure(ex))
+                    {
+                    }
+                    finally
+                    {
+                        Release(item);
+                        Release(inspector);
+                    }
+                }
+
+                return false;
+            }
+            finally
+            {
+                Release(inspectors);
+            }
         }
 
         /// <summary>
@@ -4124,49 +4137,25 @@ namespace OutlookAI.Core.Com
             string? capturedError = null;
             bool result = _runner.Run(() =>
             {
-                object? inspectors = null;
                 try
                 {
-                    inspectors = ((dynamic)_application!).Inspectors;
-                    dynamic collection = (dynamic)inspectors!;
-                    int count = collection.Count;
-                    for (int i = 1; i <= count; i++)
+                    bool closed = FindInspector(_application!, (inspector, item) =>
                     {
-                        object? inspector = null;
-                        object? item = null;
-                        try
+                        if (!SameId(TryGetString(() => (string?)((dynamic)item).EntryID), entryIdHex))
                         {
-                            inspector = collection[i];
-                            item = ((dynamic)inspector!).CurrentItem;
-                            string? entryId = TryGetString(() => (string?)((dynamic)item!).EntryID);
-                            if (entryId != null && string.Equals(entryId, entryIdHex, StringComparison.OrdinalIgnoreCase))
-                            {
-                                ((dynamic)inspector!).Close(1); // 1 = olDiscard
-                                return true;
-                            }
+                            return false;
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            // Unreadable inspector - keep looking.
-                        }
-                        finally
-                        {
-                            Release(item);
-                            Release(inspector);
-                        }
-                    }
 
-                    capturedError = "InspectorNotFound";
-                    return false;
+                        ((dynamic)inspector).Close(1); // 1 = olDiscard
+                        return true;
+                    });
+                    capturedError = closed ? null : "InspectorNotFound";
+                    return closed;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
                     capturedError = DescribeComFailure(ex);
                     return false;
-                }
-                finally
-                {
-                    Release(inspectors);
                 }
             });
 
@@ -5535,11 +5524,12 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// create_folder (Q134 (i)): one MAIL folder (<c>Folders.Add</c> type 6) named
+        /// create_folder (Q134 (i)): one folder named
         /// <paramref name="name"/> - verbatim; a <c>/</c> is part of the name - directly under the folder
-        /// <paramref name="parentFolderEntryId"/>. Everything is checked BEFORE anything is made: a
+        /// <paramref name="parentFolderEntryId"/>, for contacts under a contacts folder and for mail under a mail
+        /// folder (<see cref="ChildFolderType"/>). Everything is checked BEFORE anything is made: a
         /// parent that will not open (<c>ParentFolderNotFound</c>), the move guard's refusals - a parent
-        /// that is not a mail folder, Deleted Items or anything under it, the Outbox - and a sibling of
+        /// of any other kind, Deleted Items or anything under it, the Outbox - and a sibling of
         /// the same name, compared the way Outlook compares (case-insensitively):
         /// <c>FolderExists:&lt;its entry id&gt;</c>; and a parent whose folders could not all be read
         /// (<c>SiblingsUnreadable:</c>), which is no proof the name is free. When <c>Folders.Add</c> itself
@@ -5597,8 +5587,9 @@ namespace OutlookAI.Core.Com
                     {
                     }
 
+                    int? childType = ChildFolderType(parentFolder, itemType);
                     store = ((dynamic)parentFolder).Store;
-                    string? refusal = TargetRefusal(store!, session, parentFolder, parentEntryId, itemType);
+                    string? refusal = TargetRefusal(store!, session, parentFolder, parentEntryId, childType.HasValue);
                     if (refusal != null)
                     {
                         capturedError = refusal;
@@ -5606,7 +5597,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     children = ((dynamic)parentFolder).Folders;
-                    (object? made, string? madeAnyway, string? addError) = AddChildFolder(children!, name);
+                    (object? made, string? madeAnyway, string? addError) = AddChildFolder(children!, name, childType!.Value);
                     if (addError != null)
                     {
                         capturedError = addError;
@@ -5653,7 +5644,29 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary><c>Folders.Add</c>'s type for a mail folder (<c>olFolderInbox</c>).</summary>
-        private const int OlFolderMailType = 6;
+        internal const int OlFolderMailType = 6;
+
+        /// <summary><c>Folders.Add</c>'s type for a contacts folder (<c>olFolderContacts</c>).</summary>
+        internal const int OlFolderContactsType = 10;
+
+        /// <summary>
+        /// STA-side: the type of the folders create_folder makes under this one, whose <c>DefaultItemType</c> is given: mail
+        /// under a mail folder, contacts under a contacts folder that Outlook does not keep for itself, and null, nothing,
+        /// under any other.
+        /// </summary>
+        internal static int? ChildFolderType(object parentFolder, int? defaultItemType)
+        {
+            switch (defaultItemType)
+            {
+                case 0:
+                    return OlFolderMailType;
+                case 2:
+                    FolderFacts parent = ReadFolderFacts(parentFolder);
+                    return parent.IsContactsFolder && !parent.Hidden ? OlFolderContactsType : (int?)null;
+                default:
+                    return null;
+            }
+        }
 
         /// <summary>
         /// STA-side: opens a folder by its entry id - <c>GetFolderFromID</c> with the store's id when one is
@@ -5775,7 +5788,7 @@ namespace OutlookAI.Core.Com
                 (List<string> segments, bool complete, bool shared) = ReadPathSegments(
                     folderObject, entryId, rootEntryId, checkSiblings: true);
                 bool isRoot = rootEntryId != null && string.Equals(entryId, rootEntryId, StringComparison.OrdinalIgnoreCase);
-                string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType);
+                string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType == 0);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
                     refused, complete, shared);
@@ -6022,7 +6035,8 @@ namespace OutlookAI.Core.Com
         /// opened, or <c>CreatedUnreadable:</c> when that would not read; and a list that would not read this time is
         /// <c>CreateUnconfirmed:</c>, the outcome unknown.
         /// </summary>
-        internal static (object? Created, string? MadeAnywayEntryId, string? Error) AddChildFolder(object children, string name)
+        /// <param name="type">What the folder is for: <see cref="OlFolderMailType"/> or <see cref="OlFolderContactsType"/>.</param>
+        internal static (object? Created, string? MadeAnywayEntryId, string? Error) AddChildFolder(object children, string name, int type = OlFolderMailType)
         {
             (ChildFolderLookupKind before, string? existingEntryId, string? unreadable) = FindChildFolder(children, name);
             if (before == ChildFolderLookupKind.Found)
@@ -6037,7 +6051,7 @@ namespace OutlookAI.Core.Com
 
             try
             {
-                object? created = ((dynamic)children).Add(name, OlFolderMailType);
+                object? created = ((dynamic)children).Add(name, type);
                 return (created, null, null);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
@@ -6178,18 +6192,19 @@ namespace OutlookAI.Core.Com
             {
             }
 
-            return TargetRefusal((object)store, session, targetFolderObject, targetEntryId, itemType);
+            return TargetRefusal((object)store, session, targetFolderObject, targetEntryId, itemType == 0);
         }
 
         /// <summary>
         /// STA-side: why mail may not go INTO <paramref name="targetFolderObject"/> - or a folder be made
-        /// under it (create_folder) - or null: <c>TargetNotAMailFolder</c> for anything but a mail folder
+        /// under it (create_folder) - or null: <c>TargetNotAMailFolder</c> when it is not of the
+        /// <paramref name="rightKind"/>, which for mail is a mail folder and nothing else
         /// (an unreadable type included), then the move guard's own refusals, looked up WITHOUT creating
         /// anything (Q84): Deleted Items and every folder under it, the Outbox.
         /// </summary>
-        private static string? TargetRefusal(object storeObject, object session, object targetFolderObject, string targetEntryId, int? defaultItemType)
+        private static string? TargetRefusal(object storeObject, object session, object targetFolderObject, string targetEntryId, bool rightKind)
         {
-            if (defaultItemType != 0)
+            if (!rightKind)
             {
                 return "TargetNotAMailFolder";
             }
@@ -7975,11 +7990,13 @@ namespace OutlookAI.Core.Com
         /// as <c>GetItemFromID</c> does. Every work item that opens an item by its id opens it here; each
         /// wrote the two calls out for itself until the code-sharing refactor's stage S6.
         /// </summary>
-        private object OpenItem(string entryIdHex, string? storeId)
+        private static object OpenItem(object session, string entryIdHex, string? storeId)
         {
-            dynamic ns = _namespace!;
+            dynamic ns = session;
             return storeId != null ? ns.GetItemFromID(entryIdHex, storeId) : ns.GetItemFromID(entryIdHex);
         }
+
+        private object OpenItem(string entryIdHex, string? storeId) => OpenItem(_namespace!, entryIdHex, storeId);
 
         /// <summary>
         /// STA-side: opens the mail item a call acts on, or says why it cannot: <c>ItemNotFound</c> when
@@ -8063,16 +8080,20 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static void SetSendUsingAccount(object mailObject, object accountObject)
         {
+            InvokeByName(mailObject, "SendUsingAccount", System.Reflection.BindingFlags.PutRefDispProperty, accountObject);
+        }
+
+        /// <summary>STA-side: gets or sets a property by a name known only at run time. A failure is the one Outlook gave.</summary>
+        private static object? InvokeByName(object target, string name, System.Reflection.BindingFlags what, params object[] arguments)
+        {
             try
             {
-                mailObject.GetType().InvokeMember(
-                    "SendUsingAccount",
-                    System.Reflection.BindingFlags.PutRefDispProperty
-                        | System.Reflection.BindingFlags.Public
-                        | System.Reflection.BindingFlags.Instance,
+                return target.GetType().InvokeMember(
+                    name,
+                    what | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
                     null,
-                    mailObject,
-                    new[] { accountObject },
+                    target,
+                    arguments,
                     CultureInfo.InvariantCulture);
             }
             catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)
@@ -8402,11 +8423,9 @@ namespace OutlookAI.Core.Com
 
         private static bool TrySetProperty(dynamic comObject, string schemaName, object value)
         {
-            object? accessor = null;
             try
             {
-                accessor = comObject.PropertyAccessor;
-                ((dynamic)accessor!).SetProperty(schemaName, value);
+                SetProperty((object)comObject, schemaName, value);
                 return true;
             }
             catch (COMException)
@@ -8416,6 +8435,17 @@ namespace OutlookAI.Core.Com
             catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
             {
                 return false;
+            }
+        }
+
+        /// <summary>STA-side: the same write, which throws what Outlook answers.</summary>
+        private static void SetProperty(object comObject, string schemaName, object value)
+        {
+            object? accessor = null;
+            try
+            {
+                accessor = ((dynamic)comObject).PropertyAccessor;
+                ((dynamic)accessor!).SetProperty(schemaName, value);
             }
             finally
             {
