@@ -4133,11 +4133,14 @@ published under the MIT License and stay under it.
   by the update that waited for it; the update then installs the next time you close Outlook. An
   update by itself that finds another setup at work ends quietly, and a setup you start by hand says
   that OutlookAI is being installed already. Before, both showed "Setup has detected that Setup is
-  currently running", and the update waited for an answer to that without end. While
-  setup replaces the mail server's files, no AI app can start that server, so an update cannot end in
-  a mix of two versions. An uninstall also stops the servers that still run, and the download of the
-  .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
-  your AI apps. All of this comes from reading the code; nobody has reported it.
+  currently running", and the update waited for an answer to that without end. With an AI chat open,
+  a setup you start by hand no longer stops at a page that names OutlookAI.McpServer and
+  OutlookAI.ComHost and asks whether to close them: it closes those by itself, as it always did, and
+  asks you to close Outlook when that is open. While setup replaces the mail server's files, no AI
+  app can start that server, so an update cannot end in a mix of two versions. An uninstall also
+  stops the servers that still run, and the download of the .NET runtime. An Outlook that starts
+  during an uninstall no longer puts the mail server back in your AI apps. All of this comes from
+  reading the code and from trying it on test machines; nobody has reported it.
 
 - 🐛 **An update that stops half-way leaves the version you had, with its mail server.**
   Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in

@@ -37,6 +37,17 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
+    /// With an AI chat open, a setup started by hand stopped at a page of Inno Setup's that named OutlookAI.McpServer and
+    /// OutlookAI.ComHost and asked whether to close them (seen in the practice of 2026-12-29). Setup ends those two by itself,
+    /// and asks about Outlook in its own words. In an update by itself that directive closes an open Outlook.
+    /// </summary>
+    [Fact]
+    public void InnoSetupClosesNoProgramOfItsOwnAccord()
+    {
+        Assert.Contains("CloseApplications=no", InstallerScript.Section(InstallerScript.Text(), "Setup"));
+    }
+
+    /// <summary>
     /// Windows does not delete what Outlook has loaded, so an uninstall with Outlook open left files behind and said only that
     /// "some elements could not be removed". Inno Setup's step before the first change, after its own question, is where it
     /// asks; a silent uninstall has nobody to ask.
@@ -122,7 +133,7 @@ public sealed class InstallerTakesTurnsTests
     /// a write in an AI app's configuration (measured 2026-12-21).
     /// </summary>
     [Fact]
-    public void ARegisterAIThatStillRunsIsWaitedFor_BeforeWindowsEndsItOrItsFileIsLeft()
+    public void ARegisterAIThatStillRunsIsWaitedFor()
     {
         string iss = InstallerScript.Text();
         string wait = InstallerScript.Routine(iss, "procedure", "WaitForRegisterAi");
@@ -131,7 +142,7 @@ public sealed class InstallerTakesTurnsTests
         Assert.Contains(@"ExpandConstant('{app}\" + RegisterAiTool.FolderName + @"\" + RegisterAiTool.FileName + "')", wait, StringComparison.Ordinal);
         int seconds = int.Parse(Regex.Match(wait, @"for Second := 1 to (\d+) do").Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.True(TimeSpan.FromSeconds(seconds) > McpClientRegistrar.RunWait, "OutlookAI's own programs give it as long");
-        // PrepareToInstall is what Inno Setup runs before it asks Windows which programs hold the files.
+        // Inno Setup's step before the first change.
         Assert.Contains("WaitForRegisterAi;", InstallerScript.Routine(iss, "function", "PrepareToInstall"), StringComparison.Ordinal);
         Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
     }

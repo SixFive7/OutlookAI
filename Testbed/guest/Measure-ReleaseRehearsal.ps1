@@ -1383,17 +1383,14 @@ try {
         Start-Sleep -Seconds 20
         Add-Check 'and fetches the update once more' ([bool]$again -and (Get-Downloads) -eq $fetched + 2) "downloads now $(Get-Downloads)"
 
-        # By hand, with Outlook open, by a person who does not let setup close it.
+        # By hand, with Outlook open.
         $before = @(Get-ProgramLines)
         $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
         [void](Invoke-Answer $SetupProgram 'Install' 'Install' 'candidate-setup' 120)
-        $names = Invoke-Answer $SetupProgram 'Do not close the applications' 'Do not close the applications' 'setup-names-outlook' 120
-        $w = @(Get-Windows | Where-Object { $_.Process -match $SetupProgram } | Where-Object { Find-Control $_ 'Do not close the applications' }) | Select-Object -First 1
-        foreach ($t in @('Install', 'Next >')) { $b = $null; if ($w) { $b = Find-Control $w $t }; if ($b) { [OaiRehearsalDesk]::ClickOn($b); break } }
         $first = Invoke-Answer $SetupProgram 'Retry' 'Retry' 'setup-asks-to-close-outlook' 90
         $second = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'setup-asks-again' 90
         $ended = $p.WaitForExit(60000)
-        Add-Check 'by hand, setup names Outlook and asks to close it, and asks again while it is open' ($first -match 'Please close Outlook, then click Retry' -and $second -eq $first) "it named: $names; it asked: $first"
+        Add-Check 'by hand, setup asks to close Outlook, and asks again while it is open' ($first -match 'Outlook has its files open\. Please close Outlook, then click Retry' -and $second -eq $first) "it asked: $first"
         Add-UntouchedCheck 'and Cancel leaves the version that was there as it was' $before $config.releasedVersion -Refused
         Add-Check 'Outlook stays open, and setup has ended' ($ended -and $null -ne (Get-ExplorerWindow)) "ended $ended, exit $(if ($ended) { $p.ExitCode })"
         [System.IO.File]::WriteAllLines((Join-Path $state 'settings-before.txt'), @(Get-SettingLines $AppKey))

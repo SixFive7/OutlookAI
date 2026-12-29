@@ -61,8 +61,9 @@ PrivilegesRequired=lowest
 ; McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs, and Tools/Checks/check-pinned-constants.ps1 holds the name there
 ; to the one here.
 SetupMutex=OutlookAISetup
-CloseApplications=yes
-RestartApplications=no
+; Setup stops OutlookAI's own servers itself, and has the person close Outlook (NewAppFolder). Inno Setup would ask first, on
+; a page that names OutlookAI.McpServer and OutlookAI.ComHost, and an update by itself would close an open Outlook.
+CloseApplications=no
 CreateAppDir=yes
 ; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
 ; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
@@ -248,8 +249,8 @@ begin
 end;
 
 // RegisterAI may still be writing in an app's configuration when setup or the uninstaller arrives: it gives itself 30
-// seconds, and OutlookAI's own programs let it be after that. Windows would end it in the middle of that write at an
-// update, and an uninstall would leave its file and two folders behind. So its program is waited for, up to 35 seconds.
+// seconds, and OutlookAI's own programs let it be after that. An update could not replace its file then, and an uninstall
+// would leave that file and two folders behind. So its program is waited for, up to 35 seconds.
 procedure WaitForRegisterAi;
 var
   Exe: String;
@@ -267,7 +268,7 @@ begin
   Log('RegisterAI is still running.');
 end;
 
-// Before Inno Setup asks Windows which programs hold the files it will replace, which it then ends.
+// Before setup changes anything.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   WaitForRegisterAi;
@@ -291,9 +292,7 @@ end;
 // image file open when an update lands. Each of those may in turn have spawned an
 // OutlookAI.ComHost.exe child, which holds ITS image open the same way - so both names
 // must be stopped, or an update replaces the parent and silently leaves a stale child
-// running the previous build. CloseApplications=yes alone does not reliably
-// deal with them (Restart Manager has no window to ask), so stop them explicitly, BEFORE
-// any file is replaced. Matching is by executable path under {app} - never by image name
+// running the previous build. So they are stopped BEFORE any file is replaced. Matching is by executable path under {app} - never by image name
 // alone, so a developer build running from a source tree is left alone. A Claude Code chat
 // that was open does not get its mail tools back by itself, by Claude Code's documentation:
 // the person chooses Reconnect for outlookai in /mcp or starts a new chat, and only claude -p
@@ -1307,8 +1306,6 @@ begin
   begin
     // First of all: what an uninstall that was broken off had set aside.
     PutSettingsBack;
-    // Before Windows closes the programs that have OutlookAI's files open: a server has no window
-    // to ask.
     StopRunningMcpServers;
   end;
 
