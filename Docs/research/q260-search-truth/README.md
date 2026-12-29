@@ -328,8 +328,10 @@ All mail of the user read again (`ReindexSearchRoot`) brought back 2 of 4 while 
 ended twelve times. 17 mails were missing altogether and three more had lost their attachment.
 
 - **Nothing comes back by itself**: 0 of the 9 that were left alone for 75 s while the others were asked for. Asked for or moved after that, all 9 did.
-- **The address can be made from the mail's id**: the address of a mail beside it up to the last slash, then the id written as the index writes it. With
-  `EF 00 00 00` for its first four bytes, as the index has them, 8 of 8 came back, and with the zeros that the id itself and the log have, 8 of 8.
+- **The address can be made from the mail's id**: the address of a mail beside it up to the last slash, then the id written as the index writes it, zeros
+  in front. All 16 that were asked for so came back. The run meant to try two ways of writing the first four bytes, 8 mails each, `EF 00 00 00` as in
+  Microsoft's example and the zeros of the id itself. But it took the first from a mail beside, and the index of this guest has zeros there (read in run
+  20261229-182453), so both ways gave the same address. What an address with `EF` in front does there is not measured.
 - **The call takes 1 to 10 ms**, opening the catalog included. 36 addresses one after another took 41 ms, and none of the 36 mails left the index while they
   were read again.
 - **The counts showed every missing mail**, 6, 6 and 5, and none of the three missing attachments.

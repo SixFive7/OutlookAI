@@ -404,8 +404,8 @@ public sealed class ReadAgainTests
     }
 
     /// <summary>
-    /// The four bytes in front of the id are Windows Search's own. By them no address came out for any mail beside others, on a real index, and none was
-    /// asked for (measured 2026-12-29).
+    /// The four bytes in front of the id are Windows Search's own: EF 00 00 00 in Microsoft's example, zeros in the index of the test guest. While the first was
+    /// expected no address came out there for any mail beside others, and none was asked for (measured 2026-12-29).
     /// </summary>
     [Theory]
     [InlineData(0xEF, 0x00, 0x00, 0x00)]
