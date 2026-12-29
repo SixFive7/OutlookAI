@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tests.T1;
 using Xunit;
 using Xunit.Abstractions;
 using Xunit.Sdk;
@@ -37,6 +38,7 @@ public sealed class LiveContactFixture : IDisposable
         Marker = LiveRunMarker.ForFixture("ct");
         Files = Path.Combine(Path.GetTempPath(), "OutlookAI-contacts-" + Marker);
         Directory.CreateDirectory(Files);
+        Samples = new LiveContactSamples(Files);
 
         // Made here, not in a static field: that would run before the settings above have refused a machine that may not write.
         _readable = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -49,6 +51,9 @@ public sealed class LiveContactFixture : IDisposable
 
     /// <summary>The folder for pictures and .msg files.</summary>
     public string Files { get; }
+
+    /// <summary>What the tests fill a contact with.</summary>
+    internal LiveContactSamples Samples { get; }
 
     /// <summary>The product's own service, made on first use.</summary>
     public MailService Service => _service ??= LiveMailServices.CreateDefault();
@@ -83,6 +88,7 @@ public sealed class LiveContactFixture : IDisposable
         }
         finally
         {
+            ScratchFiles.TryDeleteTree(Files);
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.Contacts);
         }
     }

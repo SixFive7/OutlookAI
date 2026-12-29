@@ -875,14 +875,21 @@ internal sealed class LiveContacts
         return end < 0 ? string.Empty : path[(end + 1)..];
     }
 
+    /// <summary>
+    /// Every store of the profile, each mailbox once: on the Exchange machine the hub stands there twice, and the second entry
+    /// (<see cref="LiveMailboxIdentity"/>) would show each of its contacts again, in a store nothing may be written through.
+    /// </summary>
     private void EachStore(Action<string, object> look)
     {
+        IReadOnlyList<MailboxStoreEntry> second = LiveMailboxIdentity.Current?.HubAliases ?? Array.Empty<MailboxStoreEntry>();
         using ComScope com = new();
         foreach (StoreSlot slot in StoreWalker.Walk((object)com.Keep(Session.Stores)))
         {
-            if (slot.Opened)
+            if (slot.Opened
+                && (string)((dynamic)slot.Store!).DisplayName is string name
+                && !second.Any(s => string.Equals(s.DisplayName, name, StringComparison.OrdinalIgnoreCase)))
             {
-                look((string)((dynamic)slot.Store!).DisplayName, slot.Store!);
+                look(name, slot.Store!);
             }
         }
     }
