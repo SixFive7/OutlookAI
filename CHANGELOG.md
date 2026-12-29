@@ -639,7 +639,8 @@ published under the MIT License and stay under it.
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
   decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
   model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
-  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  a person first, and does not ask when a program like OutlookAI starts it. Every line says what it
+  is good for, so that nobody has to know Claude's models to choose. "Best available",
   "Opus", "Opus while planning" and the two with the extended context, which an earlier build
   offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
   sidebar the same model as another entry, and one that is chosen already goes on and shows as that
@@ -1966,6 +1967,18 @@ published under the MIT License and stay under it.
   that nothing about that path was verified, and that line is the one place the gap is written down.
 
 ### Changed
+
+- 🔧 **The Settings button has a gear, and OutlookAI Settings has an icon of its own.**
+  The Settings button on Outlook's Home tab showed the picture of the AI Assistant button. It now
+  shows a window with a gear, `ComAddInsDialog` from Office's own set. The window had the icon that
+  Windows Forms gives a window without one. Now it is a mail with a spark, drawn for OutlookAI:
+  `OutlookAI.svg` is the drawing, and `OutlookAI.ico` holds it at 16, 24, 32, 48 and 64 pixels.
+
+- 🔧 **The sidebar says its name once: AI Assistant.**
+  Outlook writes "AI Assistant" above it, and right under that the sidebar called itself "AI Writing
+  Assistant". That second heading is gone, so everything stands a line higher, and at 200 % one more
+  button shows without scrolling. The sidebar read the scale of the screen off the place under that
+  heading; it now reads it off the height of the instruction's frame.
 
 - ⚡ **The AI pane opens without reading all your signatures first.**
   Each time it opened, or got the next reply, it read the beginning of every signature to know
