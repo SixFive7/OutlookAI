@@ -6863,7 +6863,7 @@ in seven minutes. It is for a second look at the pane.
 | Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server; the copy of Claude Code's configuration that 3.1.0.325 makes when it changes that file | OutlookAI was never here; the clock held (4.5c) |
 | Install | the installer of the latest release, as GitHub publishes it, double-clicked | that version is installed |
 | FirstStart | Outlook as a person starts it, VSTO's question answered with Install; a tuning choice made | it polls, downloads the candidate and accepts it; its pane says "ready - installs on close" |
-| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (since question 289 (a); no run has shown it yet) |
+| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
 | SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
 | QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
@@ -6889,7 +6889,7 @@ in seven minutes. It is for a second look at the pane.
   folder the run goes without them and says so. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
 
-**What was seen**, 3.1.0.325 to six candidates, each built and signed as a release is:
+**What was seen**, 3.1.0.325 to seven candidates, each built and signed as a release is:
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
@@ -6902,6 +6902,7 @@ in seven minutes. It is for a second look at the pane.
 | `20261228-112449` | `ec21c45a`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
 | `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
 | `20261228-174024` | `9fc9b807`, v3.2.0.2056, with the repairs of setup, update and uninstall | all five cases, every check but one, and that one was the script's own: it called the five values that go on purpose lost (repaired before the last case, where it held). The uninstaller waited for RegisterAI's file; the Outlook opened beside a stalled setup asked for the runtime itself once setup was done; setup said "19 of 40 MB" above its bar, asked again, and ended 122 s after the bytes stopped; at the next start the runtime was there 1 s after Outlook's window. In the case `Update` the released mail server had answered with an error of Outlook's, which the script took for a connection; in `BrokenUninstall` it was connected |
+| `20261229-033930` | `1293a57b`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
 
 **What was found.**
 
@@ -7404,9 +7405,6 @@ first; what was measured stands under 8a, in the same run of numbers. A number t
 answered elsewhere or stopped mattering, and its text is in this file's history (before 2026-12-28).
 What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
-6. **What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for
-   the data files, the index or Outlook, and nobody has looked which exclusions a guest has or whether
-   real-time scanning is on there.
 17. **The generated data holds no HTML bodies, categories, follow-up flags or unsent drafts.** The
     measurement corpus is mail with a subject, a body, a read state and two dates, and stays so: its shape
     is what every published measurement rests on. The hub, bystander and identity populations add senders,
@@ -7416,7 +7414,9 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 19. **Nothing counts whether a test asserted anything.** On a `Portable` profile, which is what every
     Outlook guest declares, a test that found nothing to test passes. The tests known to be exposed say so:
     `RequireProductionPopulation` and `T2/LivePopulationCoverage` print `PROVED NOTHING:` and what would
-    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). What
+    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). The
+    runner counts those lines in `summary.txt` (section 6), so a test that proves nothing and does not say
+    so is what is left to find by reading. What
     still passes on a skip without that line: `LiveAttachmentKindRecallTests`' two `SKIP (the parent-open
     assertion ONLY ...)` returns, below assertions that did run, and
     `T3/OutlookHealthLiveToolShapeTests`' advice assertion, skipped where the index cannot be reached.
@@ -7429,6 +7429,11 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
    folder from `Outlook Data File` to `tier@vm.invalid`, which `Store.DisplayName`, the account's address
    and its delivery store followed. Typing such a name into Outlook's own Data File Properties was not
    tried, and no script does that.
+6. **Microsoft Defender scans the guests as it does any PC**: read on `OutlookAI-Unindexed`, 2026-12-29, from
+   its frozen checkpoint. No exclusion of any kind, by preference or by policy; real-time scanning and tamper
+   protection on; signatures of 2025-09-17, because the guest has no network. So the data files, the index
+   and Outlook are all scanned while a test runs. No script here changes that. The other guests come from the
+   same answer file and were not read.
 9. **Every profile, account and data file of a guest is made by script**; `Testbed/README.md` section 4b
    lists them. (b) `IProfAdmin` works on this Office build: the first scripts declared it with the wrong IID,
    `00020379`, where Microsoft's `MAPIGuid.h` has `0002031C` (2026-09-24). The routes in use do not need it.

@@ -1893,8 +1893,8 @@ a number.
 has to be 64-bit, because the `Search.CollatorDSO` provider needs that; whether Office does as well is
 untested.
 
-**What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for the data
-files, the index or Outlook.
+**Leave Microsoft Defender as Windows sets it up**: no exclusion, real-time scanning on, which is how the guests
+run (runbook section 8 item 6).
 
 **The original guest, `OutlookAI-TestVM`, was retired and deleted on 2026-10-03** (Q105 (a)), and the
 published measurements were taken on it (§3). What was never written down about it can no longer be
