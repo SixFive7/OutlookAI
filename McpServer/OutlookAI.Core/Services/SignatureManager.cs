@@ -405,11 +405,10 @@ namespace OutlookAI.Core.Services
             if (policy.LocksSignatures)
             {
                 throw new SignatureRefusedException("default_set_by_policy",
-                    policy.DescribeNamedDefaults() + ", and while an administrator's setting names a default signature, "
-                    + "OutlookAI creates, changes or deletes no signature and sets or clears no default: Outlook's own "
-                    + "Signatures dialog lets a user do none of it under such a setting (Q156, Q228 (b)). One message may "
-                    + "still get another signature, or none, through the draft tools' signature parameter. Nothing was "
-                    + "written. Ask your administrator if a signature or a default has to change.");
+                    policy.DescribeNamedDefaults() + ", and while an administrator's setting names a default signature, OutlookAI "
+                    + "creates, changes or deletes no signature and sets or clears no default: Outlook's own Signatures dialog lets a "
+                    + "user do none of it under such a setting. One message may still get another signature, or none, through the draft "
+                    + "tools' signature parameter. Nothing was written. Ask your administrator if a signature or a default has to change.");
             }
 
             ValidateShape(action, request);
@@ -672,8 +671,8 @@ namespace OutlookAI.Core.Services
             if (string.IsNullOrWhiteSpace(request.DefaultForProfile))
             {
                 throw new ArgumentException(
-                    "default_for.profile is required: a default belongs to one Outlook profile, and OutlookAI never guesses which "
-                    + "(Q155) - list_signatures lists the profiles. Nothing was written.");
+                    "default_for.profile is required: a default belongs to one Outlook profile, and OutlookAI never guesses which. "
+                    + "list_signatures lists the profiles. Nothing was written.");
             }
 
             if (string.IsNullOrWhiteSpace(request.DefaultForAccount))

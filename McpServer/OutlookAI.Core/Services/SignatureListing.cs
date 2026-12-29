@@ -126,8 +126,8 @@ namespace OutlookAI.Core.Services
 
             if (policy.LocksSignatures)
             {
-                return policy.DescribeNamedDefaults() + ", and while such a setting names one OutlookAI changes no signature and "
-                    + "no default, as Outlook's own Signatures dialog does not (Q156, Q228 (b))";
+                return policy.DescribeNamedDefaults() + ", and while such a setting names one OutlookAI changes no signature and no "
+                    + "default, as Outlook's own Signatures dialog does not";
             }
 
             if (entry.AccountKind == MailAccountKind.Exchange && environment.Roaming.MayRoamFor(entry.Address))
