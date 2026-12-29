@@ -83,6 +83,7 @@ namespace OutlookAI.Core.AddIn
                 case 11: return "The last try was given another file than the one Microsoft publishes, and did not use it.";
                 case 12: return "The last try could not unpack it.";
                 case 13: return "The last try could not put it in place.";
+                case 15: return "The last try found no room for it on the disk.";
                 default: return "The last try failed (code " + exitCode.ToString(CultureInfo.InvariantCulture) + ").";
             }
         }

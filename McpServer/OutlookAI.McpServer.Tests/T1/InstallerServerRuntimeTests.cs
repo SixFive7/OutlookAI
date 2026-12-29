@@ -83,7 +83,7 @@ public sealed class InstallerServerRuntimeTests
 
         Assert.Contains("if ResultCode = 0 then", routine, StringComparison.Ordinal);
         Assert.Equal(0, (int)PrivateRuntime.ExitCode.Ready);
-        foreach (PrivateRuntime.ExitCode code in new[] { PrivateRuntime.ExitCode.DownloadFailed, PrivateRuntime.ExitCode.PackageRejected, PrivateRuntime.ExitCode.UnpackFailed, PrivateRuntime.ExitCode.SwapFailed })
+        foreach (PrivateRuntime.ExitCode code in new[] { PrivateRuntime.ExitCode.DownloadFailed, PrivateRuntime.ExitCode.PackageRejected, PrivateRuntime.ExitCode.UnpackFailed, PrivateRuntime.ExitCode.SwapFailed, PrivateRuntime.ExitCode.NoRoom })
             Assert.Matches(@"(?m)^    " + (int)code + @": Reason := '", routine);
     }
 

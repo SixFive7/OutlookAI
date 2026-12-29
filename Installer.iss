@@ -668,6 +668,7 @@ begin
     11: Reason := 'The download was not the file Microsoft publishes, so it was not used.';
     12: Reason := 'It could not be unpacked.';
     13: Reason := 'It could not be put in place.';
+    15: Reason := 'There is no room for it on your disk.';
   else
     Reason := 'Setting it up failed (code ' + IntToStr(ResultCode) + ').';
   end;
@@ -911,6 +912,7 @@ const
   AtNextSignInName = 'OutlookAI leftovers';
   AddInKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI';
   AddInIsOn = 3;
+  MegabytesNeeded = 64;
 
 var
   PreviousIsAside: Boolean;
@@ -1034,13 +1036,28 @@ begin
       'An AI app that runs as administrator keeps them open too, and so does a window that shows a folder of ' + ExpandConstant('{app}') + '.';
 end;
 
+// A disk that is full half-way makes Inno Setup ask what to do, also in a silent setup, and wait for the answer with OutlookAI's
+// folder set aside. So setup asks for more than it needs, which is about 20 MB, before it touches anything.
+function RoomIsThere: Boolean;
+var
+  Free, Total: Int64;
+begin
+  Result := (not GetSpaceOnDisk64(ExpandConstant('{localappdata}'), Free, Total)) or (Free div (1024 * 1024) >= MegabytesNeeded);
+end;
+
 // Nobody may be at the PC when an update by itself asks, and until setup ends OutlookAI opens no Outlook for an AI app. So that
 // message ends by itself, with the answer Cancel gives.
 function RetryIsWanted: Boolean;
 var
   Text: String;
 begin
-  Text := 'OutlookAI cannot be updated yet. ' + InUseText + #13#10 + #13#10;
+  if RoomIsThere then
+    Text := InUseText
+  else
+    Text := 'Drive ' + ExtractFileDrive(ExpandConstant('{app}')) + ' has less than ' + IntToStr(MegabytesNeeded) + ' MB free.' + #13#10 + #13#10 +
+      'Please make room there, then click Retry.';
+  Text := 'OutlookAI cannot be updated yet. ' + Text + #13#10 + #13#10;
+  Log(Text);
   if not WizardSilent then
     Result := MsgBox(Text + 'Cancel ends this update, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL) = IDRETRY
   else
@@ -1111,8 +1128,8 @@ begin
 end;
 
 // [Dirs] reads this constant once, just before the first file is written. Abort ends setup there; out of a Check or a
-// BeforeInstall Inno Setup would catch it and go on. A silent setup that is refused for the first time ends without a
-// message, and the updater of the next Outlook start tries again.
+// BeforeInstall Inno Setup would catch it and go on. A silent setup that finds the folder in use for the first time ends
+// without a message, and the updater of the next Outlook start tries again.
 function NewAppFolder(App: String): String;
 var
   Found: TFindRec;
@@ -1125,9 +1142,9 @@ begin
 
   // An empty folder, which Inno Setup has just made on a PC without OutlookAI, holds nothing to keep.
   if not RemoveDir(App) then
-    while not SetAside(App) do
+    while (not RoomIsThere) or (not SetAside(App)) do
     begin
-      if WizardSilent then
+      if WizardSilent and RoomIsThere then
       begin
         WasRefusedBefore := FileExists(RefusedCopy);
         CopyFile(ExpandConstant('{srcexe}'), RefusedCopy, False);
