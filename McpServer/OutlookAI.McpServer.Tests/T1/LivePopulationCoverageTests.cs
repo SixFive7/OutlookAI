@@ -193,17 +193,17 @@ public sealed class LivePopulationCoverageTests
         // compiles - these two populations are a public settings property and a public tool
         // result, and nothing can stop a future edit reading them directly again. So this reads
         // the sources, which is the substitute this file's own precedent already uses.
-        // The two delegate tests moved out of LiveFolderScopeTests into their own class on
+        // The delegate tests moved out of LiveFolderScopeTests into their own class on
         // 2026-10-03 (Q74 B1) - its collection fixture writes, and they run only on the read-only
         // workstation. The guard moved with them, and the old file keeps no copy of the read.
         string folderScope = SourceText.LiveSource("LiveDelegateFolderScopeTests.cs");
         Assert.Equal(0, Occurrences(SourceText.LiveSource("LiveFolderScopeTests.cs"), "ExpectedDelegateStoreDisplayNames"));
 
         // Exactly one read of the settings list in the whole file: the guard's own. Two would mean
-        // the two delegate tests could answer the same question differently again, which is how
-        // one of them came to have no guard at all.
+        // the delegate tests could answer the same question differently again, which is how
+        // one of them came to have no guard at all. And every test there asks it.
         Assert.Equal(1, Occurrences(folderScope, "ExpectedDelegateStoreDisplayNames"));
-        Assert.Equal(2, Occurrences(folderScope, "DelegateStores(\""));
+        Assert.Equal(Occurrences(folderScope, "    [Fact]"), Occurrences(folderScope, "DelegateStores(\""));
 
         string signatures = SourceText.LiveSource("LiveSignatureTests.cs");
         Assert.Contains("LivePopulationCoverage.Require(", signatures, StringComparison.Ordinal);
