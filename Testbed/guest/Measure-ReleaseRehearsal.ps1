@@ -53,11 +53,12 @@
                    open: it asks to close Outlook. Each time Cancel leaves everything as it was.
       AbortedSetup the candidate over itself, cancelled while it writes its files: the version that was there stays
                    whole. Then the same ended by force: what Outlook shows then, and the setup that a person runs
-                   again makes OutlookAI whole.
+                   again makes OutlookAI whole. Until then Outlook starts without it and asks nothing.
       LeftAlone    the candidate over itself as the updater runs it, twice, with a mail server that runs as
                    administrator in the way, and nobody at the PC: the message ends by itself, and mail works again.
-      EmptyMoment  the candidate over itself, and Outlook opened in the moment OutlookAI's folder is empty: Outlook
-                   switches the add-in off, and setup switches it on again.
+      EmptyMoment  the candidate over itself, and Outlook opened in the moment OutlookAI's folder is empty: it starts
+                   without OutlookAI and asks nothing, and the next one has it. Also how long Outlook takes from
+                   loading an add-in to opening its files, for which setup leaves it three seconds.
       OpenUninstall  the uninstaller while Outlook is open: by hand it asks to close Outlook before its first change;
                    silent, what Outlook holds goes at the next sign-in.
       RuntimeLater Outlook, Settings and the mail server without the runtime; then it can be had, and the next
@@ -486,8 +487,9 @@ if ($Phase -eq 'Prepare') {
         Add-Check 'Claude Code and Codex are here, with a server of somebody else''s' ($e.Others -and $e.Claude.command -eq $wanted -and $e.Codex.command -eq '') "$($e.Text); $($said -join ' ')"
     }
 
+    # No window at all, not a hidden one: with a window of an administrator's in front, Windows drops this script's clicks.
     $line = "`$s = New-Object System.Diagnostics.ProcessStartInfo '$ServerExe'; `$s.UseShellExecute = `$false; `$s.CreateNoWindow = `$true; `$s.RedirectStandardInput = `$true; `$s.RedirectStandardOutput = `$true; `$p = [System.Diagnostics.Process]::Start(`$s); while ((Test-Path -LiteralPath '$AdminServerFlag') -and -not `$p.HasExited) { Start-Sleep -Milliseconds 250 }; if (-not `$p.HasExited) { `$p.Kill() }"
-    Register-ScheduledTask -TaskName $AdminServerTask -Force -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
+    Register-ScheduledTask -TaskName $AdminServerTask -Force -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($line)))") `
         -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest) `
         -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
 
@@ -596,6 +598,8 @@ public static class OaiRehearsalDesk {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
         Press();
     }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    public static IntPtr Front() { return GetForegroundWindow(); }
     // Holds a program still, and lets it go on.
     [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
     [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
@@ -864,7 +868,9 @@ function Wait-Until([int] $Seconds, [scriptblock] $Test) {
 # Outlook as a person starts it: a shortcut handed to the running shell, so its parent and its token are Explorer's.
 # Windows that come up are named, the VSTO question is answered with Install where -AnswerTrust says so.
 # Returns the seconds to Outlook's window and every window that asked something.
-function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420) {
+# -TimeLoad: how long Outlook took from loading what starts an add-in like this one to having OutlookAI.dll open, to a
+# quarter of a second or so.
+function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420, [switch] $TimeLoad) {
     $lnk = Join-Path $state 'Outlook.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $s = $shell.CreateShortcut($lnk); $s.TargetPath = $OutlookExe; $s.Arguments = "/profile `"$($config.profile)`""; $s.Save()
@@ -873,8 +879,15 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     $asked = @()
     $window = $null
     $quietSince = $null
+    $begun = $null
+    $script:loadSeconds = $null
     $script:flashes = @()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        if ($TimeLoad -and $null -eq $script:loadSeconds) {
+            $modules = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | ForEach-Object { $_.FileName })
+            if ($null -eq $begun -and @($modules -like '*\VSTOLoader.dll').Count -gt 0) { $begun = $clock.Elapsed.TotalSeconds }
+            if ($modules -contains (Join-Path $SetupDir 'OutlookAI.dll')) { $script:loadSeconds = [math]::Round($clock.Elapsed.TotalSeconds - $begun, 2) }
+        }
         $all = @(Get-Windows)
         # A window of a program the add-in starts beside Outlook: a person should never see one.
         foreach ($w in @($all | Where-Object { $_.Process -match '^(OutlookAI\.|RegisterAI|claude|codex|node|cmd|conhost|reg|certutil)' })) { $t = "$($w.Process) '$($w.Title)'"; if ($script:flashes -notcontains $t) { $script:flashes += $t; Save-Picture 'another-window' } }
@@ -1041,16 +1054,23 @@ function Add-UntouchedCheck([string] $What, [string[]] $Before, [string] $Versio
 }
 
 # A question of a program's: waits for a window of its that has a button -Having, takes a picture and what it says, and
-# clicks -Click there. $null when none comes.
+# clicks -Click there. $null when none comes, and when a message box is still there ten seconds after the click.
 function Invoke-Answer([string] $Of, [string] $Having, [string] $Click, [string] $Picture, [int] $Seconds = 60) {
     $w = Wait-Until $Seconds { @(Get-Windows | Where-Object { $_.Process -match $Of } | Where-Object { Find-Control $_ $Having }) | Select-Object -First 1 }
     if (-not $w) { Save-Picture "no-$Picture"; return $null }
     Start-Sleep -Milliseconds 500
     Save-Picture $Picture
     $said = (@(Get-Texts $w) -join ' | ') -replace '\s+', ' '
-    [OaiRehearsalDesk]::ClickOn((Find-Control $w $Click))
+    $b = Find-Control $w $Click
+    [OaiRehearsalDesk]::ClickOn($b)
     Move-PointerAway
     Start-Sleep -Seconds 1
+    if ($w.Class -eq '#32770' -and -not (Wait-Until 10 { -not [OutlookAI.Core.AddIn.NativeWindows]::IsWindowVisible($b) })) {
+        $front = [OaiRehearsalDesk]::Front()
+        Save-Picture "a-click-that-did-nothing"
+        Note "the click on '$Click' did nothing: '$said' is still there; in front: $([OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($front)) '$([OaiRehearsalDesk]::TextOf($front))' of $((Get-Process -Id ([OaiRehearsalDesk]::ProcessOf($front)) -ErrorAction SilentlyContinue).ProcessName)"
+        return $null
+    }
     return $said
 }
 
@@ -1357,8 +1377,9 @@ try {
         Add-Check 'setup let that mail server run' ($still -gt 0) "$still running after Cancel"
         $o = Start-OutlookAsAPerson
         Add-Check 'Outlook opens with that version again' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        [void](Wait-Until 180 { (Get-Downloads) -gt $fetched + 1 })
+        $again = Wait-Until 180 { (Get-Downloads) -gt $fetched + 1 }
         Start-Sleep -Seconds 20
+        Add-Check 'and fetches the update once more' ([bool]$again -and (Get-Downloads) -eq $fetched + 2) "downloads now $(Get-Downloads)"
 
         # By hand, with Outlook open, by a person who does not let setup close it.
         $before = @(Get-ProgramLines)
@@ -1404,7 +1425,7 @@ try {
         $o = Start-OutlookAsAPerson
         Save-Picture 'outlook-after-a-setup-ended-by-force'
         $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook works without OutlookAI then' ($null -ne $o.Window -and $c.Closed) "after $($o.Seconds) s; it showed: $($o.Asked -join ', '); LoadBehavior $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior); closed $($c.Closed) $($c.Left)"
+        Add-Check 'Outlook opens without OutlookAI then, asks nothing, and ends' ($null -ne $o.Window -and @($o.Asked).Count -eq 0 -and $c.Closed) "after $($o.Seconds) s; it showed: $($o.Asked -join ', '); LoadBehavior $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior); closed $($c.Closed) $($c.Left)"
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'setup-again-after-force'
         Add-Check 'the installer, run again by hand, ends by itself' $ran.Ok $ran.Text
         $now = Get-InstalledState
@@ -1458,23 +1479,20 @@ try {
         foreach ($p in $setups) { [void][OaiRehearsalDesk]::NtSuspendProcess($p.Handle) }
         $there = Test-Path -LiteralPath $ServerExe
         $o = $null
-        $off = $false
-        try {
-            $o = Start-OutlookAsAPerson -Quick -Seconds 120
-            $off = Wait-Until 60 { (Get-InstalledState).loadBehavior -ne 3 }
-        }
+        try { $o = Start-OutlookAsAPerson -Seconds 120 }
         finally { foreach ($p in $setups) { [void][OaiRehearsalDesk]::NtResumeProcess($p.Handle) } }
         Save-Picture 'outlook-in-the-empty-moment'
-        Add-Check 'an Outlook that opens while OutlookAI''s folder is empty switches the add-in off' ($s.Writes -and -not $there -and $null -ne $o.Window -and [bool]$off) "Outlook after $($o.Seconds) s, it showed: $($o.Asked -join ', '); LoadBehavior then: $((Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior)"
+        Add-Check 'an Outlook that opens while OutlookAI''s folder is empty starts without it and asks nothing' ($s.Writes -and -not $there -and $null -ne $o.Window -and @($o.Asked).Count -eq 0) "after $($o.Seconds) s; it showed: $($o.Asked -join ', ')"
         $ended = $s.Process.WaitForExit(180000)
         $now = Get-InstalledState
-        Add-Check 'and setup switches it on again' ($ended -and $s.Process.ExitCode -eq 0 -and $now.loadBehavior -eq 3 -and $now.version -eq $config.candidateVersion -and @(Get-WhatIsBeside).Count -eq 0) "ended $ended, exit $(if ($ended) { $s.Process.ExitCode }); LoadBehavior $($now.loadBehavior); beside the folder: $(@(Get-WhatIsBeside) -join ', ')"
+        Add-Check 'and setup finishes beside it, with the add-in on' ($ended -and $s.Process.ExitCode -eq 0 -and $now.loadBehavior -eq 3 -and $now.version -eq $config.candidateVersion -and @(Get-WhatIsBeside).Count -eq 0) "ended $ended, exit $(if ($ended) { $s.Process.ExitCode }); LoadBehavior $($now.loadBehavior); beside the folder: $(@(Get-WhatIsBeside) -join ', ')"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
         $after = (Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior
-        $o = Start-OutlookAsAPerson
+        $o = Start-OutlookAsAPerson -TimeLoad
         $loaded = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | Where-Object { $_.FileName -like "$SetupDir\OutlookAI*.dll" } | ForEach-Object { $_.ModuleName })
         Add-Check 'the next Outlook has OutlookAI in it' ($null -ne $o.Window -and $loaded -contains 'OutlookAI.dll') "LoadBehavior $after after the first one ended; loaded: $($loaded -join ', '); it asked: $($o.Asked -join ', ')"
+        Add-Check 'it opened the add-in''s files well within the three seconds that setup leaves it' ($null -ne $script:loadSeconds -and $script:loadSeconds -lt 2) "$script:loadSeconds s after Windows' loader for such add-ins"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
     }

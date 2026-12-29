@@ -708,10 +708,22 @@ var
 
 function InitializeSetup: Boolean;
 begin
+  Result := True;
+  // Inno Setup looks for the name itself only after this, and its box says "Setup has detected that Setup is currently running".
+  // An update by itself would wait there for an answer; the next Outlook start brings it again.
+  while Result and CheckForMutexes('{#SetupSetting("SetupMutex")}') do
+    if WizardSilent then
+    begin
+      Log('OutlookAI is being installed, updated or uninstalled already, so this setup does not start.');
+      Result := False;
+    end
+    else
+      Result := MsgBox('OutlookAI is being installed, updated or uninstalled already.' + #13#10 + #13#10 +
+        'Please wait until that has finished, or close its window, then click Retry.', mbInformation, MB_RETRYCANCEL) = IDRETRY;
+
   // Read before anything is written: setup's own InstallDir value is there exactly when OutlookAI is,
   // because the uninstaller deletes it.
   WasInstalled := RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir');
-  Result := True;
 end;
 
 // One line of the helper's, "<app>: <word>: <what happened>", into the log. The app goes on the list when it keeps its entry.
@@ -912,6 +924,7 @@ const
   AtNextSignInName = 'OutlookAI leftovers';
   AddInKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI';
   AddInIsOn = 3;
+  AddInIsOff = 2;
   MegabytesNeeded = 64;
 
 var
@@ -1111,7 +1124,7 @@ end;
 
 // {app}.previous is there when the setup before this one was ended by force, or could not get rid of it. With {app} whole it
 // is the older of two versions, and goes; otherwise it is the one that is whole, and stays until this setup is done.
-function SetAside(const App: String): Boolean;
+function EmptyAppFolder(const App: String): Boolean;
 begin
   if not DirExists(PreviousFolder) then
     Result := MoveFolder(App, PreviousFolder)
@@ -1125,6 +1138,25 @@ begin
     Log('The setup before this one was ended half-way. ' + PreviousFolder + ' holds the version from before it, and stays until this setup is done.');
     Result := MoveFolder(App, UnwantedPlace);
   end;
+end;
+
+// With the add-in on, an Outlook that is opened before the new files are there shows Office's error window, and switches the
+// add-in off for good when that is closed. So it is off until they are, and such an Outlook starts without it. One that was
+// about to load it has three seconds to open its files, and then nothing is moved.
+function SetAside(const App: String): Boolean;
+var
+  Before: Cardinal;
+  WasOn: Boolean;
+begin
+  WasOn := RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Before) and (Before = AddInIsOn);
+  if WasOn then
+  begin
+    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOff);
+    Sleep(3000);
+  end;
+  Result := EmptyAppFolder(App);
+  if WasOn and not Result then
+    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOn);
 end;
 
 // [Dirs] reads this constant once, just before the first file is written. Abort ends setup there; out of a Check or a
@@ -1205,18 +1237,6 @@ begin
   Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;
 end;
 
-// An Outlook that was opened in the second in which {app} was empty found no add-in there, and switched it off for good.
-procedure SwitchAddInOnAgain;
-var
-  Now: Cardinal;
-begin
-  if AddInGoesOn and RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> AddInIsOn) then
-  begin
-    Log('Outlook switched the add-in off while it was being replaced. It is on again.');
-    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOn);
-  end;
-end;
-
 function IsProgram(const FileName: String): Boolean;
 begin
   Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);
@@ -1261,7 +1281,7 @@ begin
   if (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir')) then
   begin
     Log('This setup did not finish, and the version from before is back.');
-    // As in SwitchAddInOnAgain.
+    // SetAside switched it off.
     if RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> LoadBehaviorBefore) then
       RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore);
   end
@@ -1334,9 +1354,6 @@ begin
     // After the runtime, which registering needs: the helper registers no server that could not
     // start (Q246).
     ReconcileClients;
-
-    // Last of all: an Outlook that opened meanwhile has found its add-in, or has not, by now.
-    SwitchAddInOnAgain;
   end;
 end;
 
