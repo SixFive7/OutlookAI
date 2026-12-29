@@ -14,6 +14,17 @@ namespace OutlookAI
         /// <summary>How often a start that found setup at work looks whether it is done.</summary>
         private const int SetupWatchMs = 2000;
 
+        /// <summary>
+        /// Without this a screen reader hears that the pane says something, and not what. Windows Forms gives it a label's
+        /// text only in a program built for .NET 4.8, and takes the add-in for one built for 4.0, because VSTO makes its
+        /// application domain without saying which. It holds in that domain alone, and Windows Forms looks at it once.
+        /// </summary>
+        static ThisAddIn()
+        {
+            foreach (string improvements in new[] { "", ".2", ".3" })
+                AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures" + improvements, false);
+        }
+
         private System.Windows.Forms.Timer _setupWatch;
         private Outlook.Inspectors _inspectors;
         private Outlook.Explorers _explorers;
@@ -184,17 +195,26 @@ namespace OutlookAI
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
+            // Windows can be open already: Outlook opened while setup was at work, which can take minutes, or the add-in was
+            // switched on later. Each is listened to as one that opens from now on, so that its pane goes when it closes.
             _inspectors = this.Application.Inspectors;
             _inspectors.NewInspector += Inspectors_NewInspector;
+            try
+            {
+                for (int i = 1; i <= _inspectors.Count; i++)
+                    Inspectors_NewInspector(_inspectors[i]);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Mail windows open at the start: " + ex.Message);
+            }
 
             try
             {
                 _explorers = this.Application.Explorers;
                 _explorers.NewExplorer += Explorers_NewExplorer;
-
-                var explorer = this.Application.ActiveExplorer();
-                if (explorer != null && !HookExplorer(explorer))
-                    ReleaseCom(explorer);
+                for (int i = 1; i <= _explorers.Count; i++)
+                    Explorers_NewExplorer(_explorers[i]);
             }
             catch (Exception ex)
             {
@@ -420,12 +440,9 @@ namespace OutlookAI
             Outlook.MailItem mailItem = null;
             try
             {
-                var existingPane = FindPaneForWindow(inspector);
-                if (existingPane != null)
-                {
-                    existingPane.Visible = true;
+                // The ribbon's button works before the add-in listens to the window. A pane it opened stays as it was left.
+                if (FindPaneForWindow(inspector) != null)
                     return true;
-                }
 
                 object rawItem = inspector.CurrentItem;
                 mailItem = rawItem as Outlook.MailItem;
