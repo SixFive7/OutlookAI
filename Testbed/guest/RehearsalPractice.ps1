@@ -181,11 +181,13 @@ function Test-Practice {
         $shell = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList '/k', 'prompt $G' -WindowStyle Hidden -PassThru
         Start-Sleep -Seconds 2
         $typed = Invoke-OpenChat @('type', $shell.Id, [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('echo what [a-9]?')))
-        Start-Sleep -Seconds 1
-        $read = Invoke-OpenChat @('read', $shell.Id, "`"$log.txt`"")
         $text = ''
-        if (Test-Path -LiteralPath "$log.txt") { $text = [System.IO.File]::ReadAllText("$log.txt") }
-        Assert-SelfTestTrue "what is typed into a console window arrives, and what stands there is read (type $typed, read $read)" ($text -match '(?m)^>echo what \[a-9\]\?\s*$' -and $text -match '(?m)^what \[a-9\]\?\s*$')
+        for ($i = 0; $i -lt 10 -and $text -notmatch '(?m)^what \[a-9\]\?\s*$'; $i++) {
+            Start-Sleep -Seconds 1
+            $read = Invoke-OpenChat @('read', $shell.Id, "`"$log.txt`"")
+            if (Test-Path -LiteralPath "$log.txt") { $text = [System.IO.File]::ReadAllText("$log.txt") }
+        }
+        Assert-SelfTestTrue "what is typed into a console window arrives, and what stands there is read (type $typed, read $read, after $i s: '$($text -replace '\s+', ' ')')" ($text -match '(?m)^>echo what \[a-9\]\?\s*$' -and $text -match '(?m)^what \[a-9\]\?\s*$')
     }
     finally {
         foreach ($p in @($service, $shell)) { if ($p -and -not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } }
