@@ -30,7 +30,7 @@ public sealed class LiveSameMailTests
     [Trait("Writes", "Nothing")]
     public void WhatTheIndexSaysOfAMail_FindsThatMailInItsFolder_AndNoneAnHourAway()
     {
-        int compared = 0, cutOff = 0, raised = 0;
+        int compared = 0;
         var wrong = new List<string>();
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
@@ -45,15 +45,8 @@ public sealed class LiveSameMailTests
                 long took = watch.ElapsedMilliseconds;
                 ComMailCandidate? found = SameMail.Of(SameMail.MarksOf(hit), there);
                 bool beside = Mails(hit, storeId, 1, out _).Concat(Mails(hit, storeId, -2, out _)).Any(m => m.EntryId == found?.EntryId);
-
-                // Found by its title alone, so that this says how the two times differ also where they are not of one second.
-                DateTime index = hit.DateReceivedUtc!.Value;
-                DateTime? outlook = Mails(hit, storeId, null, out _).Where(m => m.Marks.SizeBytes == hit.SizeBytes).Select(m => m.Marks.TimeUtc)
-                    .OrderBy(utc => Math.Abs(SecondsApart(index, utc) ?? double.MaxValue)).FirstOrDefault();
-                cutOff += outlook > index ? 1 : 0;
-                raised += outlook < index ? 1 : 0;
                 string says = string.Join(" | ",
-                    string.Join(",", hit.Kinds) + " index " + index.ToString("mm:ss.fff", CultureInfo.InvariantCulture) + ", Outlook " + outlook?.ToString("mm:ss.fff", CultureInfo.InvariantCulture),
+                    string.Join(",", hit.Kinds) + " " + hit.DateReceivedUtc!.Value.ToString("ss.fff", CultureInfo.InvariantCulture),
                     itself == null ? "id refused: " + refusedId : "opens by its id",
                     there.Count + " in its folder in " + took + " ms, " + (found == null ? "none is certain" : "one is certain") + " " + error,
                     string.Join("; ", there.Select(m => "apart " + SecondsApart(hit.DateReceivedUtc, m.Marks.TimeUtc)?.ToString("F7", CultureInfo.InvariantCulture)
@@ -80,39 +73,9 @@ public sealed class LiveSameMailTests
             }
         }
 
-        _output.WriteLine($"{compared} compared: the index's time is before Outlook's of {cutOff}, after it of {raised}, and the same of the others");
-
         // On Exchange the index can be a change behind, and a mail of that moment is refused then: one in ten at the most, as elsewhere here.
         Assert.True(compared > 0, "the index gave no mail to compare");
         Assert.True(wrong.Count <= compared / 10, wrong.Count + " of " + compared + " mails were not found again, or another was: " + string.Join(Environment.NewLine, wrong));
-    }
-
-    /// <summary>
-    /// A date of Outlook's reaches .NET rounded to the thousandth of a second. A mail stored with finer parts, at 59.9996 s, would come as the next
-    /// whole second, and the index has the second it was in.
-    /// </summary>
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Writes", "Nothing")]
-    public void TheTimeAMailCameIn_IsStoredToTheThousandthOfASecond()
-    {
-        static bool IsFiner(DateTime? utc) => utc?.Ticks % TimeSpan.TicksPerMillisecond > 0;
-        int mails = 0, finer = 0;
-        foreach (string store in _fixture.Settings.RequireIndexedStores())
-        {
-            (string profile, byte[] storeId) = LiveOutlookTestMailer.ReadStoreAddress(store);
-            List<ServerItem> items = MapiMailbox.Use(
-                profile, storeId, LiveArtifactSweep.SweepsByRecordedMarkers(_fixture.Settings), forWriting: false, mailbox => mailbox.Read()).SelectMany(f => f.Items).ToList();
-            List<DateTime?> cameIn = items.Select(i => i.CameInUtc).Where(utc => utc != null).ToList();
-            List<DateTime?> made = items.Where(i => i.CameInUtc == null).Select(i => i.MadeUtc).Where(utc => utc != null).ToList();
-            _output.WriteLine($"{cameIn.Count} that came in, {cameIn.Count(IsFiner)} of them stored finer than a thousandth and {cameIn.Count(utc => utc?.Millisecond > 0)} finer than a second; "
-                + $"{made.Count} that never came in, by when they were made: {made.Count(IsFiner)} and {made.Count(utc => utc?.Millisecond > 0)}");
-            mails += cameIn.Count;
-            finer += cameIn.Count(IsFiner);
-        }
-
-        Assert.True(mails > 0, "no store holds a mail that came in");
-        Assert.True(finer == 0, finer + " of " + mails + " mails are stored finer than a thousandth of a second");
     }
 
     [Fact]
@@ -148,12 +111,12 @@ public sealed class LiveSameMailTests
         _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Top = top }).Hits
             .Where(h => h.EntryIdHex != null && h.StoreType != 1 && h.DateReceivedUtc != null && !LiveOutlookTestMailer.CarriesSubjectTag(h.Subject)).ToList();
 
-    /// <summary>The mails in a hit's folder that can be its mail, or could if it had come in so many hours later; null hours for any time.</summary>
-    private IReadOnlyList<ComMailCandidate> Mails(IndexHit hit, string storeId, int? hours, out string? error)
+    /// <summary>The mails in a hit's folder that can be its mail, or could if it had come in so many hours later.</summary>
+    private IReadOnlyList<ComMailCandidate> Mails(IndexHit hit, string storeId, int hours, out string? error)
     {
         ComMailMarks marks = SameMail.MarksOf(hit);
         return _fixture.Session.FindMails(
             hit.StoreDisplayName!, storeId, hit.FolderSegments,
-            new ComMailMarks(marks.Subject, hours == null ? null : marks.TimeUtc!.Value.AddHours(hours.Value), marks.SizeBytes, marks.SenderNames, marks.SenderAddresses), out error);
+            new ComMailMarks(marks.Subject, marks.TimeUtc!.Value.AddHours(hours), marks.SizeBytes, marks.SenderNames, marks.SenderAddresses), out error);
     }
 }

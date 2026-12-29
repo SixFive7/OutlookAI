@@ -104,8 +104,8 @@ internal sealed class MapiMailbox : IServerCopy
         return With(OpenFolder(folderId, 0), folder =>
         {
             Check("GetContentsTable", folder.GetContentsTable(Unicode, out IMapiTable? table));
-            return Rows(table, EntryId, Subject, MessageFlags, DeliveryTime, CreationTime)
-                .Select(r => new ServerItem((byte[])r[0]!, r[1] as string, ((r[2] as int? ?? 0) & Submitted) != 0, r[3] as DateTime?, r[4] as DateTime?)).ToList();
+            return Rows(table, EntryId, Subject, MessageFlags)
+                .Select(r => new ServerItem((byte[])r[0]!, r[1] as string, ((r[2] as int? ?? 0) & Submitted) != 0)).ToList();
         });
     }
 
@@ -221,9 +221,6 @@ internal sealed class MapiMailbox : IServerCopy
                 case 0x001F: // PT_UNICODE
                     taken[i] = Marshal.PtrToStringUni(value.First);
                     break;
-                case 0x0040: // PT_SYSTIME
-                    taken[i] = DateTime.FromFileTimeUtc(value.First.ToInt64());
-                    break;
                 case 0x0102: // PT_BINARY
                     byte[] bytes = new byte[number];
                     Marshal.Copy(value.Second, bytes, 0, number);
@@ -276,12 +273,10 @@ internal sealed class MapiMailbox : IServerCopy
     private const int Submitted = 0x4;                 // MSGFLAG_SUBMIT
 
     private const uint Subject = 0x0037001F;           // PR_SUBJECT_W
-    private const uint DeliveryTime = 0x0E060040;      // PR_MESSAGE_DELIVERY_TIME
     private const uint MessageFlags = 0x0E070003;      // PR_MESSAGE_FLAGS
     private const uint ParentEntryId = 0x0E090102;     // PR_PARENT_ENTRYID
     private const uint EntryId = 0x0FFF0102;           // PR_ENTRYID
     private const uint DisplayName = 0x3001001F;       // PR_DISPLAY_NAME_W
-    private const uint CreationTime = 0x30070040;      // PR_CREATION_TIME
     private const uint IpmSubtree = 0x35E00102;        // PR_IPM_SUBTREE_ENTRYID
     private const uint ContentCount = 0x36020003;      // PR_CONTENT_COUNT
     private const uint StoreOffline = 0x6632000B;      // PR_STORE_OFFLINE: true when this is the copy in the machine's own file
