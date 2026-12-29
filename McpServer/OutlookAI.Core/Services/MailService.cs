@@ -4694,11 +4694,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A per-item failure. <paramref name="outcome"/> is what repairs the field
-        /// <c>Ok</c> could never carry: <c>Ok=false</c> spans "not moved", "moved but not
-        /// audited" and "nobody knows", and a boolean has room for two of those.
-        /// </summary>
-        /// <summary>
         /// The EntryID, store and hit id one id of a move batch names - or, when it names no item or Outlook did not find it,
         /// that id's failed result: nothing was asked to move yet, and the mails before it keep theirs. move_mail and archive_mail
         /// start each item here, and finding the mail of a hit takes from the item's time.
@@ -4723,6 +4718,11 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>
+        /// A per-item failure. <paramref name="outcome"/> is what repairs the field
+        /// <c>Ok</c> could never carry: <c>Ok=false</c> spans "not moved", "moved but not
+        /// audited" and "nobody knows", and a boolean has room for two of those.
+        /// </summary>
         private static MoveItemView FailedItem(string id, string error, string outcome = Com.MutationOutcome.Unchanged)
         {
             return new MoveItemView { Id = id, Ok = false, Error = error, Outcome = outcome };
