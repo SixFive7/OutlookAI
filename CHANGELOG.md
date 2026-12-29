@@ -684,11 +684,12 @@ published under the MIT License and stay under it.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
-  Windows Search, a mail the index lacks, and a mailbox Windows Search leaves out. Each test goes
-  from a search that answers, through the refusal, the look and the yes, to a search that answers
-  again. `Invoke-LiveTierOnGuest.ps1 -SearchRepairs` prepares the guest, and its frozen checkpoint
-  undoes it. Windows' own question for administrator rights is switched off there, because nobody at
-  a guest can answer it, so that is the one step no run shows.
+  Windows Search, a mail the index lacks, a mailbox Windows Search leaves out and an index that is
+  built again. Where a repair helps, the test goes from a search that answers, through the refusal,
+  the look and the yes, to a search that answers again. `Invoke-LiveTierOnGuest.ps1 -SearchRepairs`
+  prepares the guest, and its frozen checkpoint undoes it. Windows' own question for administrator
+  rights is switched off there, because nobody at a guest can answer it, so that is the one step no
+  run shows.
 
 - ✅ **A live test measures how older mail comes back once an account keeps all its mail.**
   On the Exchange test machine, with the test account only. The test sends itself twelve mails,

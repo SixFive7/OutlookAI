@@ -421,6 +421,43 @@ public sealed class LiveSearchRepairTests
         }
     }
 
+    /// <summary>
+    /// The last one, because the index stays unfinished after it: built again, as a refusal tells the user to have it where nothing else brings a mailbox
+    /// back, it takes hours here. Until it holds the hub a search gives no hits, and says that time is what helps.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "PstStore")]
+    [Trait("Requires", "GeneratedPopulation")]
+    public void R6_AnIndexThatIsBuiltAgain_GivesNoAnswer_BeforeItHoldsTheMailbox()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        using MailService service = LiveMailServices.CreateDefault();
+        SearchRequest question = InTheHub(service, _fixture.Settings.ProbeTerm);
+        AtRest();
+        int hits = Healthy(service, question).Hits.Count;
+        Assert.True(hits > 0, "the search found nothing before the index was thrown away" + NothingShown);
+
+        CrawlScope.ResetCatalog();
+        Say("the index was thrown away, as Rebuild in Indexing Options does");
+
+        // The old entries can be there for a moment longer, and an answer from them has every hit.
+        AskedSearch first = AskUntil(service, question, a => a.Answer?.Hits.Count != hits, TimeSpan.FromMinutes(3));
+        Assert.True(first.Refused != null, first.Describe());
+        SearchRefusal refusal = first.Refused!.Refusal;
+        Assert.StartsWith(SearchRefusalTexts.Opening, first.Refused.Message, StringComparison.Ordinal);
+        Assert.True(refusal.TimeHelps, first.Describe());
+        Assert.Equal((null, null), (refusal.Repair, refusal.LeaveOut));
+
+        AskedSearch last = AskUntil(service, question, a => a.Answer != null, TimeSpan.FromMinutes(8));
+        Assert.Equal(hits, last.Answer?.Hits.Count ?? hits);
+        Say(last.Answer == null ? "still refused after eight minutes" : "answered again, with every hit of before");
+    }
+
     /// <summary>The mailbox as an answer names it, and no hit of it.</summary>
     private void RequireNamedAsNotSearched(SearchOutcome answer, string storeId)
     {
