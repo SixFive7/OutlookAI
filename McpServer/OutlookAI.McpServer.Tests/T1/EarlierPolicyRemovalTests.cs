@@ -10,11 +10,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// Q151 (a), decided by the maintainer: the values OutlookAI 3.0.0.319 to 3.1.0.325 wrote as Group
 /// Policy stay, labelled "Set by an earlier OutlookAI", until he asks for their removal - and when
-/// that comes, every account's own offline period is set to All first, so no mail drops out of the
-/// offline copy. So this pins three things: what counts as the earlier OutlookAI's (and nothing
-/// else is ever removed), that the removal REFUSES, whole, while every account's own period cannot
-/// be set to All first - which is this build, until the Exchange VM measurement - and that nothing
-/// in the add-in calls it.
+/// that comes, every account's own offline period is set to All first and its box for shared folders
+/// goes on, so no mail drops out of the offline copy. So this pins three things: what counts as the
+/// earlier OutlookAI's (and nothing else is ever removed), that the removal REFUSES, whole, when one
+/// account in any profile cannot be set first, and that nothing in the add-in calls it.
 /// </para>
 /// </summary>
 public sealed class EarlierPolicyRemovalTests
@@ -27,32 +26,38 @@ public sealed class EarlierPolicyRemovalTests
     private static readonly string[] Names = CachedModeSettings.ValueNames.ToArray();
     private static readonly int[] EarlierValues = { 0, 0, 1, 1, 1 };
 
-    /// <summary>A seam that can, recording what it was asked and the moment it was asked.</summary>
-    private sealed class FakeAccounts : IAccountOfflinePeriods
+    /// <summary>Two profiles: at work an account that keeps a year and no shared folders, at home one that keeps everything.</summary>
+    private sealed class Profiles
     {
-        private readonly FakeTuningStore _store;
-        private readonly bool _succeeds;
+        public FakeProfile Work { get; } = new();
 
-        public FakeAccounts(FakeTuningStore store, bool succeeds = true)
+        public FakeProfile Home { get; } = new();
+
+        public OfflinePeriodNotesInMemory Notes { get; } = new();
+
+        public string Ann { get; }
+
+        public string Bob { get; }
+
+        public Profiles()
         {
-            _store = store;
-            _succeeds = succeeds;
+            Ann = Work.AddAccount("ann@example.com", 12, flags: 0x184);
+            Bob = Home.AddAccount("bob@example.com", 3);
         }
 
-        public List<OfflinePeriod> Asked { get; } = new();
-
-        /// <summary>How many deletes had been attempted when the accounts were set.</summary>
-        public int DeletesBeforeAsked { get; private set; } = -1;
-
-        public bool CanSetEveryAccount => true;
-
-        public string WhyNot => string.Empty;
-
-        public AccountPeriodChange SetEveryAccount(OfflinePeriod period)
+        public IReadOnlyList<ExistingAccounts> All()
         {
-            Asked.Add(period);
-            DeletesBeforeAsked = _store.DeleteAttempts.Count;
-            return _succeeds ? AccountPeriodChange.Succeeded("3 accounts set") : AccountPeriodChange.NotDone("the profile is locked");
+            FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
+                .Add("Work", 1, FakeProfileAccountRegistry.Exchange("ann@example.com"))
+                .Add("Home", 1, FakeProfileAccountRegistry.Exchange("bob@example.com"));
+            var history = new OfflinePeriodHistory(Notes, () => new[] { new ProcessStamp(10, 77) }, DateTime.UnixEpoch);
+            return new[] { "Work", "Home" }.Select(name => new ExistingAccounts(name, accounts, profile => profile == "Work" ? Work : Home, history)).ToList();
+        }
+
+        public (int? Months, int? Days, bool Shared) Of(FakeProfile profile, string section)
+        {
+            (int? months, int? days) = profile.PeriodOf(section);
+            return (months, days, (AccountCachedMode.DecodeLong(profile.GetBytes(section, "00036601")) & 0x800) != 0);
         }
     }
 
@@ -90,34 +95,17 @@ public sealed class EarlierPolicyRemovalTests
     }
 
     [Fact]
-    public void ThisBuild_RefusesWhole_BecauseItCannotSetEveryAccountsOwnPeriodToAllFirst()
-    {
-        FakeTuningStore store = WithEarlierValues();
-
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, AccountOfflinePeriodsNotYetBuilt.Instance);
-
-        Assert.Contains("every account's own period must be All", result.Refusal, StringComparison.Ordinal);
-        Assert.Contains(AccountOfflinePeriodsNotYetBuilt.Reason, result.Refusal, StringComparison.Ordinal);
-        Assert.Empty(result.Removed);
-        Assert.False(result.AccountsSetToAll);
-        Assert.Empty(store.DeleteAttempts);
-        Assert.Empty(store.WriteAttempts);
-        Assert.All(Names, n => Assert.True(store.Has(GroupPolicyKey, n)));
-    }
-
-    [Fact]
-    public void WithAWayToSetTheAccounts_EveryAccountGoesToAllFirst_ThenTheValuesAndTheirRecordsGo()
+    public void EveryAccountInEveryProfile_GetsItAsItsOwn_ThenTheValuesAndTheirRecordsGo()
     {
         FakeTuningStore store = WithEarlierValues();
         store.Set(UserKey, "SyncWindowSetting", 0);
-        var accounts = new FakeAccounts(store);
+        var profiles = new Profiles();
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, accounts);
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
 
         Assert.Equal(string.Empty, result.Refusal);
-        Assert.Same(OfflinePeriods.All, Assert.Single(accounts.Asked));
-        Assert.Equal(0, accounts.DeletesBeforeAsked);
-        Assert.True(result.AccountsSetToAll);
+        Assert.Equal((0, 0, true), profiles.Of(profiles.Work, profiles.Ann));
+        Assert.Equal((0, 0, true), profiles.Of(profiles.Home, profiles.Bob));
         Assert.Equal(Names, result.Removed);
         Assert.Empty(result.Denied);
         Assert.Empty(result.Failed);
@@ -131,30 +119,59 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Equal(0, store.ReadDword(UserKey, "SyncWindowSetting")); // the user's own settings are never touched
     }
 
-    [Fact]
-    public void WhenSettingTheAccountsFails_NothingIsRemoved()
+    /// <summary>
+    /// Under a policy of All the mail is on the PC, so nothing is still to come and searches go on; where a cloud policy
+    /// stands over it and keeps a year, the rest has to come first.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyMailThatIsNotHereYet_IsNotedAsStillToCome(bool cloudKeepsAYear)
     {
         FakeTuningStore store = WithEarlierValues();
+        if (cloudKeepsAYear)
+        {
+            store.Set(CloudPolicyKey, "SyncWindowSetting", 12);
+        }
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new FakeAccounts(store, succeeds: false));
+        var profiles = new Profiles();
 
-        Assert.Contains("the profile is locked", result.Refusal, StringComparison.Ordinal);
-        Assert.Empty(store.DeleteAttempts);
-        Assert.Empty(result.Removed);
+        Assert.Equal(Names, EarlierPolicyRemoval.Remove(store, Office, profiles.All()).Removed);
+
+        Assert.Equal(cloudKeepsAYear, profiles.Notes.Notes.ContainsKey("ann@example.com"));
     }
 
     [Fact]
-    public void WithoutThePeriodAmongThem_TheAccountsAreNotTouched_AndTheRestGoes()
+    public void WhenOneAccountCannotBeSet_NothingIsRemoved()
+    {
+        FakeTuningStore store = WithEarlierValues();
+        var profiles = new Profiles();
+        profiles.Home.Refused.Add("00036649");
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
+
+        Assert.Contains("No policy value was removed", result.Refusal, StringComparison.Ordinal);
+        Assert.Contains("bob@example.com", result.Refusal, StringComparison.Ordinal);
+        Assert.Empty(store.DeleteAttempts);
+        Assert.Empty(result.Removed);
+        Assert.All(Names, n => Assert.True(store.Has(GroupPolicyKey, n)));
+    }
+
+    [Fact]
+    public void WithoutThePeriodAmongThem_ThePeriodsAreNotTouched_AndTheRestGoes()
     {
         FakeTuningStore store = WithEarlierValues();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);     // the organization's
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
         store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.SyncWindowSettingDays", 7);
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, AccountOfflinePeriodsNotYetBuilt.Instance);
+        var profiles = new Profiles();
+
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, profiles.All());
 
         Assert.Equal(string.Empty, result.Refusal);
-        Assert.False(result.AccountsSetToAll);
+        Assert.Equal((12, 0, true), profiles.Of(profiles.Work, profiles.Ann));
+        Assert.Equal((3, 0, true), profiles.Of(profiles.Home, profiles.Bob));
         Assert.Equal(new[] { "DownloadSharedFolders", "CacheOthersMail", "DisableSyncSliderForSharedMailbox" }, result.Removed);
         Assert.Equal(12, store.ReadDword(GroupPolicyKey, "SyncWindowSetting"));
         Assert.Equal(0, store.ReadDword(GroupPolicyKey, "SyncWindowSettingDays"));
@@ -167,7 +184,7 @@ public sealed class EarlierPolicyRemovalTests
         FakeTuningStore store = WithEarlierValues();
         store.DeniedPrefixes.Add(@"Software\Policies");
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new FakeAccounts(store));
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new Profiles().All());
 
         Assert.Equal(Names, result.Denied);
         Assert.Empty(result.Removed);
@@ -181,7 +198,7 @@ public sealed class EarlierPolicyRemovalTests
         var store = new FakeTuningStore();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
 
-        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new FakeAccounts(store));
+        EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, Office, new Profiles().All());
 
         Assert.Contains("nothing to remove", result.Refusal, StringComparison.Ordinal);
         Assert.Empty(store.DeleteAttempts);

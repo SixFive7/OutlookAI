@@ -279,7 +279,7 @@ namespace OutlookAI.Core.Services
             }
 
             truncated.Add(format);
-            return content.Substring(0, MailService.BodyCharsCap);
+            return TextCut.Start(content, MailService.BodyCharsCap);
         }
 
         private static byte[] ReadHead(string path, int max)

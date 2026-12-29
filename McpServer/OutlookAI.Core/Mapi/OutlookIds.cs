@@ -703,7 +703,7 @@ namespace OutlookAI.Core.Mapi
             }
 
             string trimmed = input.Trim();
-            return trimmed.Length <= 80 ? "'" + trimmed + "'" : "'" + trimmed.Substring(0, 77) + "...'";
+            return "'" + (trimmed.Length <= 80 ? trimmed : TextCut.Start(trimmed, 77) + "...") + "'";
         }
 
         /// <summary>
