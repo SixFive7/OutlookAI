@@ -168,7 +168,7 @@ public sealed class LiveDisconnectRecoveryTests
         // may be at the keyboard, a failure where nobody should be - LivePopulationCoverage.StandAsideForAUser.
         if (baselineWindows.Count > 0)
         {
-            double idleSeconds = WindowProbe.UserIdleSeconds();
+            double idleSeconds = WindowProbe.PersonIdleSeconds();
             if (idleSeconds < 180)
             {
                 LivePopulationCoverage.StandAsideForAUser(

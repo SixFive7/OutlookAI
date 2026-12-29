@@ -901,8 +901,10 @@ function Invoke-GuardWalk {
                 param($n)
                 $n -is [System.Management.Automation.Language.CommandAst] -or
                 $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -or
-                $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
-                $n -is [System.Management.Automation.Language.CommandParameterAst]
+                # Of the strings and the parameters only the corpus tool's switch counts, below: every other one
+                # would be sorted, and its parents climbed, for nothing.
+                ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq '--execute') -or
+                ($n -is [System.Management.Automation.Language.CommandParameterAst] -and $n.ParameterName -ceq '-execute')
             }, $true) | Sort-Object { $_.Extent.StartOffset })
 
     foreach ($node in $nodes) {

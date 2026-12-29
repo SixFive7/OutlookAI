@@ -836,7 +836,8 @@ public sealed class SearchAnswerOrRefusalTests
 
         // By itself it is a folder like any other, and says the same.
         SearchOutcome there = service.Search(Request(folderId: aside.Id));
-        Assert.Equal((new[] { "invoice the move brought into the index" }, Said), (Subjects(there).ToArray(), Assert.Single(there.Advice!)));
+        Assert.Equal(new[] { "invoice the move brought into the index" }, Subjects(there));
+        Assert.Equal(Said, Assert.Single(there.Advice!));
 
         world.Index(aside, aside.InOutlook[0]);
         Assert.Null(service.Search(Request()).Advice);

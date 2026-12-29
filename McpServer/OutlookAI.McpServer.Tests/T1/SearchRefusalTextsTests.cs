@@ -28,6 +28,7 @@ public sealed class SearchRefusalTextsTests
         Name = name, StoreId = name == Mailbox ? StoreId : "store of " + name,
         Obstacles = obstacle == null ? Array.Empty<MailboxObstacle>() : new[] { obstacle.Value },
         FoldersNotReadBecause = obstacle is MailboxObstacle.FoldersNotAllRead or MailboxObstacle.NotOpened ? "Outlook did not open every folder" : null,
+        OnServerOnly = obstacle == MailboxObstacle.NotAllHereYet ? new[] { new ServerShortFolder("Inbox", 3, 1_237) } : Array.Empty<ServerShortFolder>(),
     };
 
     private static WindowsSearchReading Reading(WindowsSearchCondition windows) => windows switch
@@ -121,12 +122,13 @@ public sealed class SearchRefusalTextsTests
         SearchRefusedException refused = Refusal(windows, TimeSpan.Zero, AtObstacle(obstacle, windows));
         Reads(refused, SearchRemedies.For(SearchVerdict.CannotJudge, obstacle, windows));
         Assert.Equal((Mailbox, StoreId), (refused.Refusal.Store, refused.Refusal.StoreId));
-        Assert.Contains(MailboxReadiness.Describe(obstacle, Mailbox, "Outlook did not open every folder").TrimEnd('.'), refused.Message, StringComparison.Ordinal);
+        string wrong = MailboxReadiness.Describe(obstacle, Mailbox, Box(obstacle: obstacle).BecauseOf(obstacle));
+        Assert.Contains(wrong.TrimEnd('.'), refused.Message, StringComparison.Ordinal);
         Assert.Contains("show_search_results", refused.Message, StringComparison.Ordinal);
         Assert.Contains("another mailbox (store_id)", refused.Message, StringComparison.Ordinal);
 
         // What the text says beside the obstacle itself: more than what still works.
-        string rest = refused.Message.Replace(MailboxReadiness.Describe(obstacle, Mailbox, "Outlook did not open every folder"), string.Empty, StringComparison.Ordinal);
+        string rest = refused.Message.Replace(wrong, string.Empty, StringComparison.Ordinal);
         Assert.True(rest.IndexOf("What still works", StringComparison.Ordinal) > "No answer, because mail could be missing from it:  ".Length, refused.Message);
     }
 

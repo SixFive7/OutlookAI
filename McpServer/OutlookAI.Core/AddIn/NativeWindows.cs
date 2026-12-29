@@ -30,6 +30,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary><c>ShowWindow</c>: hide the window.</summary>
         public const int SW_HIDE = 0;
 
+        /// <summary><c>ShowWindow</c>: show a minimized window again where it stood.</summary>
+        public const int SW_RESTORE = 9;
+
         /// <summary><c>GetMonitorInfo</c>: the monitor is the primary one.</summary>
         public const uint MONITORINFOF_PRIMARY = 0x00000001;
 

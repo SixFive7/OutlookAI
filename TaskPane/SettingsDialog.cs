@@ -130,6 +130,11 @@ namespace OutlookAI.TaskPane
         // On the AI apps tab, below the switches of every app (SettingsDialog.AiApps.cs).
         private readonly GroupBox grpClaude;
 
+        // The pictures and attachments of a draft (Q263).
+        private readonly GroupBox grpDraftFiles;
+        private readonly CheckBox chkDraftFiles;
+        private readonly Label lblDraftFilesHelp;
+
         // The AI's own signature choice (Q158, Q162 (b)).
         private readonly GroupBox grpSignature;
         private readonly CheckBox chkAutoSignature;
@@ -424,6 +429,19 @@ namespace OutlookAI.TaskPane
                                 lblModelHelp, cmbModel, lblModelIdCaption, txtModel,
                                 lblModelNote, lblModelState);
 
+            // --- Claude Code tab: the pictures and attachments of a draft ---
+            chkDraftFiles = NewCheck("chkDraftFiles", "Give Claude the pictures and attachments of your draft");
+            lblDraftFilesHelp = NewLabel(
+                "When you ask the AI Assistant sidebar to change a draft, Claude also gets the pictures in it "
+                + "and in the mail you are answering, and the files you attached. They leave this PC then, as "
+                + "your text does, and go to Anthropic. From a picture only the part that shows goes along, "
+                + "without the place and the camera a photo file names. The sidebar says what goes along. "
+                + "\"Draft new email\" and the choice of a signature never send any. Untick this and only the text "
+                + "of your mail is sent.",
+                LabelRole.Secondary, wrap: true);
+            lblDraftFilesHelp.Name = "lblDraftFilesHelp";
+            grpDraftFiles = NewGroup("grpDraftFiles", "Pictures and attachments", chkDraftFiles, lblDraftFilesHelp);
+
             // --- Claude Code tab: the signature ---
             chkAutoSignature = NewCheck("chkAutoSignature", "Allow the AI to automatically choose the correct signature");
             lblAutoSignatureHelp = NewLabel(
@@ -472,7 +490,7 @@ namespace OutlookAI.TaskPane
             // of them, so it has a tab of its own: the coordinator's wish of 2026-12-21, one box for every app "in
             // the place that fits both apps best".
             _tabClaude = NewPage("Claude Code", "tabClaude",
-                NewScroller("claudePage", NewStack("claudeStack", grpModel, grpSignature)));
+                NewScroller("claudePage", NewStack("claudeStack", grpModel, grpDraftFiles, grpSignature)));
             _tabApps = NewPage("AI apps", "tabApps",
                 NewScroller("appsPage", NewStack("appsStack", grpApps, grpApproval, grpClaude)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
@@ -532,6 +550,7 @@ namespace OutlookAI.TaskPane
             // Deliberately NOT OnToggleChanged: this one owns a different service, and
             // toggling it must not drag the Outlook tuning reconcile along with it.
             chkAutoSignature.CheckedChanged += OnAutoSignatureChanged;
+            chkDraftFiles.CheckedChanged += OnDraftFilesChanged;
             cmbModel.SelectedIndexChanged += OnModelChoiceChanged;
             cmbModel.DrawItem += OnDrawModelChoice;
             // Three ways to finish typing an id, and none of them is a keystroke: leaving the
@@ -893,7 +912,7 @@ namespace OutlookAI.TaskPane
                         found.Padding = new Padding(pad, gap, pad, gap);
                 }
 
-                foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpSignature, grpClaude, grpVersion })
+                foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpSignature, grpDraftFiles, grpClaude, grpVersion })
                     group.Margin = new Padding(0, 0, 0, gap);
 
                 // The picker is a fixed, scaled width rather than docked: full width on a wide
@@ -1313,6 +1332,14 @@ namespace OutlookAI.TaskPane
             if (_updating)
                 return;
             ClaudeService.SetAutoChooseSignature(chkAutoSignature.Checked);
+        }
+
+        // The next request follows it; one that runs has its files already.
+        private void OnDraftFilesChanged(object sender, EventArgs e)
+        {
+            if (_updating)
+                return;
+            ClaudeService.SetGiveDraftFiles(chkDraftFiles.Checked);
         }
 
         // ===== Model =====
@@ -1818,6 +1845,7 @@ namespace OutlookAI.TaskPane
                 _resolvedServerPath = McpRegistrationService.ResolveInstalledServerPath() ?? "";
                 LoadClientSettings();
                 chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
+                chkDraftFiles.Checked = ClaudeService.GiveDraftFiles;
                 btnAddProject.Enabled = btnCopyCommand.Enabled = _resolvedServerPath.Length > 0;
             }
             catch (Exception ex)

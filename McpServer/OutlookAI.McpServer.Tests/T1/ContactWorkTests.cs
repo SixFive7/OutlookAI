@@ -428,7 +428,7 @@ public sealed class ContactWorkTests
         Fails("COMException 0x80004005", null, "F2", () => new Contact("N1") { SaveFails = true });
 
         // Saved, and not to be found afterwards: it is there, so its id is given.
-        Fails("WrittenUnreadable:N1", "N1", "F2", () => new Contact("N1"));
+        Fails("WrittenUnreadable:ItemNotFound", "N1", "F2", () => new Contact("N1"));
     }
 
     // ------------------------------------------------------------------ moving, copying and making again

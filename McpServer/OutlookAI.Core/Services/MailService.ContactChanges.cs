@@ -435,7 +435,7 @@ namespace OutlookAI.Core.Services
                 }
                 else
                 {
-                    (entry.Outcome, view.Error) = DescribeContactNotWritten(error, savedId != null, step.TargetPath);
+                    (entry.Outcome, view.Error) = DescribeContactNotWritten(error, step.TargetPath);
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -610,11 +610,12 @@ namespace OutlookAI.Core.Services
         /// What an answer without a contact means: only <see cref="ContactErrorTokens.WrittenUnreadable"/> comes after the write, and
         /// a bare failure comes from the write itself.
         /// </summary>
-        private static (string Outcome, string Error) DescribeContactNotWritten(string? error, bool saved, string? targetPath)
+        private static (string Outcome, string Error) DescribeContactNotWritten(string? error, string? targetPath)
         {
-            if (saved || ComErrorTokens.TryRead(error, ContactErrorTokens.WrittenUnreadable, out _))
+            if (ComErrorTokens.TryRead(error, ContactErrorTokens.WrittenUnreadable, out string unread))
             {
-                return (MutationOutcome.Applied, "It was written, but Outlook did not give it back, so what is in it now was not compared.");
+                return (MutationOutcome.Applied,
+                    "It was written, but could not be read back (" + (WhyNotWritten(unread, null) ?? unread) + "), so what is in it now was not compared.");
             }
 
             string? why = WhyNotWritten(error, targetPath);

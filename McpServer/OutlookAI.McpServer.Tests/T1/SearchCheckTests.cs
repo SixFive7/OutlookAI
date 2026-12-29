@@ -1002,10 +1002,12 @@ public sealed class SearchCheckTests
         SearchCheckView check = service.CheckSearch();
 
         MailboxCheckView info = Assert.Single(check.Mailboxes!, m => m.Store == "info@example.com");
-        Assert.Equal(("complete", 3L, 59L, null, 56L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
+
+        // The 48 at the top of the mailbox are blank entries, which no mail stands behind; the 8 of a folder that is gone are left over.
+        Assert.Equal(("complete", 3L, 11L, null, 8L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
         Assert.Null(info.Obstacles);
         Assert.Equal("complete", check.Verdict);
-        Assert.Contains("56 entries", check.Message, StringComparison.Ordinal);
+        Assert.Contains("8 entries", check.Message, StringComparison.Ordinal);
     }
 
     [Fact]

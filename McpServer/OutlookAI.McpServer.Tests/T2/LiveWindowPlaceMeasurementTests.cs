@@ -243,7 +243,6 @@ public sealed class LiveWindowPlaceMeasurementTests
             ThePersonClosesTheDrafts();
         }
 
-        LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
         Assert.True(_step > 8, "the cell ended early, after " + _step.ToString(CultureInfo.InvariantCulture) + " steps");
     }
 

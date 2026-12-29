@@ -370,7 +370,7 @@ internal static class Q149Drafts
     }
 
     /// <summary>Reads an item's HTMLBody, recipients, message class and form properties through its own fresh client - the separate-call re-read.</summary>
-    internal static (string Html, IReadOnlyList<string> Recipients, string MessageClass, IReadOnlyList<string> FormPropertiesPresent, int Attachments, long AttachmentBytes, int HiddenAttachments)
+    internal static (string Html, IReadOnlyList<string> Recipients, string MessageClass, FormPropertyReading Form, int Attachments, long AttachmentBytes, int HiddenAttachments)
         Read(Q149Run run, string entryId, string storeId)
     {
         using Q149OutlookClient reader = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
@@ -384,9 +384,9 @@ internal static class Q149Drafts
                 string html = (string?)item.HTMLBody ?? string.Empty;
                 List<string> recipients = ReadRecipients(item);
                 string messageClass = (string?)item.MessageClass ?? string.Empty;
-                IReadOnlyList<string> present = LiveComposeProbe.FormPropertiesPresent((object)item);
+                FormPropertyReading form = FormProperties.Read((object)item);
                 (int count, long bytes, int hidden) = ReadAttachments((object)item);
-                return (html, (IReadOnlyList<string>)recipients, messageClass, present, count, bytes, hidden);
+                return (html, (IReadOnlyList<string>)recipients, messageClass, form, count, bytes, hidden);
             }
             finally
             {

@@ -24,7 +24,10 @@ namespace OutlookAI.Core.Com
         /// <summary>The OUTLOOK.EXE this record is about.</summary>
         public ProcessStamp Outlook { get; }
 
-        /// <summary>When OutlookAI first promoted a compose window in this process (UTC ticks), 0 while it has not.</summary>
+        /// <summary>
+        /// When OutlookAI first had Word loaded in this process (UTC ticks), unseen (<see cref="ComposeSurface.LoadWordUnseen"/>)
+        /// or by promoting a compose window; 0 while it has not.
+        /// </summary>
         public long PromotedUtcTicks { get; set; }
 
         /// <summary>True when a draft's editor was refused without a promotion since the last one: the next draft promotes.</summary>
@@ -294,10 +297,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The route to a draft's Word editor (Q208 B). Direct whenever Outlook shows a window a person could see -
-        /// no per-draft activation at all then (cell B3, 40 of 40) - and in a window-less Outlook once this process
-        /// has been promoted (cells W6 and W7, 120 of 120). The promotion otherwise, and after a direct read was
-        /// refused: that is what puts a window on screen, so it happens once per Outlook process unless a direct
-        /// read fails.
+        /// no per-draft activation at all then (cell B3, 40 of 40) - and in a window-less Outlook once Word was loaded in
+        /// this process: unseen (<see cref="ComposeSurface.LoadWordUnseen"/>, before its first draft) or by a promotion
+        /// (cells W6 and W7, 120 of 120). The promotion otherwise, and after a direct read was refused: that is what puts a
+        /// window on screen.
         /// </summary>
         public static DraftEditorRoute DecideEditorRoute(bool outlookShowsAWindow, RegisteredOutlook? record)
         {
@@ -314,7 +317,10 @@ namespace OutlookAI.Core.Com
             return DraftEditorRoute.Promote;
         }
 
-        /// <summary>Records what happened to a draft's editor: a promotion that worked, or a direct read that was refused.</summary>
+        /// <summary>
+        /// Records what happened to a draft's editor: Word loaded unseen or a promotion that worked, both as
+        /// <see cref="DraftEditorRoute.Promote"/>, or a direct read that was refused.
+        /// </summary>
         public static void EditorOutcome(SessionRegistryState state, ProcessStamp outlook, DraftEditorRoute route, bool editorObtained, long utcTicks)
         {
             if (state == null)

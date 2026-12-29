@@ -250,12 +250,14 @@ namespace OutlookAI.Core.Services
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
                         || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
-                            || m.ReadAgainInSeconds != null))
+                            || m.ReadAgainInSeconds != null)
+                        || cannot.All(m => m.Verdict == SearchVerdict.UnreadableMails))
                     {
                         throw SearchRefusalTexts.Of(standing);
                     }
 
-                    // A mail that came in since Outlook was asked shows as missing: these few folders are read once more.
+                    // A mail that came in since Outlook was asked shows as missing: these few folders are read once more. One that Windows Search
+                    // passed over has been missing for longer than that.
                     askedAgain = true;
                     newMail = checkNewMail();
                     OutlookSide side = outlook;

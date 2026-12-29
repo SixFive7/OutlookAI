@@ -13,7 +13,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <c>change_contacts</c> and <c>undo_contact_changes</c>, over contacts in memory that can fail at any step. The copies' journals are
 /// real files, in the throwaway folder this test process has for its audit log.
 /// </summary>
-[Collection(ContactRunsCollection.Name)]
 public sealed class ContactChangeTests : IDisposable
 {
     private const string Copying = nameof(IOutlookSession.TryCopyContact);
@@ -256,7 +255,7 @@ public sealed class ContactChangeTests : IDisposable
     [InlineData(Changing, "ChangedSince", null, false, "unchanged")]
     [InlineData(Changing, "NotWritten:0x80004005", null, false, "unchanged")]
     [InlineData(Changing, "COMException 0x80004005", null, true, "unknown")]
-    [InlineData(Changing, "WrittenUnreadable:unknown", null, true, "applied")]
+    [InlineData(Changing, "WrittenUnreadable:ItemNotFound", null, true, "applied")]
     [InlineData(Changing, null, "timeout", true, "unknown")]
     [InlineData(Changing, null, "busy", false, "unchanged")]
     [InlineData(Changing, null, "COM", false, "unknown")]
@@ -703,11 +702,4 @@ public sealed class ContactChangeTests : IDisposable
             .OrderBy(c => c.Folder.Path, StringComparer.Ordinal).ThenBy(c => c.Text, StringComparer.Ordinal)
             .Select(c => c.Folder.Path + ": " + c.Text));
     }
-}
-
-/// <summary>The tests that write runs into this process's one folder for them: one class at a time, since a clean-up by a later clock removes the runs of all.</summary>
-[CollectionDefinition(Name)]
-public sealed class ContactRunsCollection
-{
-    public const string Name = "Contact runs";
 }

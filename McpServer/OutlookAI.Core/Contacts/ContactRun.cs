@@ -211,7 +211,7 @@ namespace OutlookAI.Core.Contacts
                 case int number:
                     return number.ToString(CultureInfo.InvariantCulture);
                 default:
-                    return "\"" + McpConfigEditor.EscapeJsonString((string)value!) + "\"";
+                    return "\"" + JsonText.Escape((string)value!) + "\"";
             }
         }
     }
