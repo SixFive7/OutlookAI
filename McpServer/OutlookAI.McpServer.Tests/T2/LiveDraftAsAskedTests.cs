@@ -50,6 +50,13 @@ public sealed class LiveDraftAsAskedTests
     private readonly LiveLifecycleFixture _fixture;
     private readonly ITestOutputHelper _output;
 
+    /// <summary>
+    /// Whether this test read or changed a draft's text in its window itself. Outlook crashes now and then in a later draft of
+    /// the product's when somebody else's program looked into a signed one (runbook 4.15), so the tests after this one get
+    /// another Outlook.
+    /// </summary>
+    private bool _lookedIntoAWindow;
+
     public LiveDraftAsAskedTests(LiveLifecycleFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
@@ -548,6 +555,7 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>What the draft's open window holds now.</summary>
     private OpenDraftReading OpenNow(string draft)
     {
+        _lookedIntoAWindow = true;
         OpenDraftReading? open = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft, _fixture.RunMarker);
         Assert.True(open != null, "no window shows the draft");
         return open!;
@@ -556,6 +564,7 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>True once the draft's window was there to type in: a call returns before its window is up.</summary>
     private bool TypedInTheWindow(string draft, string subject, string text)
     {
+        _lookedIntoAWindow = true;
         for (int i = 0; i < 20; i++)
         {
             if (LiveOutlookTestMailer.ChangeOpenDraftWithoutSaving(Hub, draft, _fixture.RunMarker, subject, text))
@@ -757,7 +766,14 @@ public sealed class LiveDraftAsAskedTests
             // An Outlook that ended during the test is started again here, which nobody does with a person at the keyboard, and
             // the keys a test typed count as one's.
             LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
-            Windowed();
+            if (_lookedIntoAWindow)
+            {
+                Assert.NotNull(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine, WindowBudget));
+            }
+            else
+            {
+                Windowed();
+            }
         }
         finally
         {
