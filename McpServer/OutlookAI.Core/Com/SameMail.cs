@@ -68,9 +68,6 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class SameMail
     {
-        /// <summary>What rounding alone puts between one time as Outlook and as the index gives it.</summary>
-        private const double ExactSeconds = 0.05;
-
         /// <summary>The marks the index gives of a hit's mail.</summary>
         public static ComMailMarks MarksOf(IndexHit hit)
         {
@@ -82,17 +79,20 @@ namespace OutlookAI.Core.Com
             return new ComMailMarks(HitLocator.SubjectOf(hit), hit.DateReceivedUtc, hit.SizeBytes, Given(hit.FromName), Given(hit.FromAddress));
         }
 
-        /// <summary>Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one.</summary>
+        /// <summary>
+        /// Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one. Outlook's time reaches .NET rounded
+        /// to the thousandth of a second, and Exchange stores finer parts (224 of 253 mails, measured 2026-12-29). So 59.9996 s comes as the next whole
+        /// second, and a whole second can be of the second before it.
+        /// </summary>
         public static bool CanBe(ComMailMarks asked, ComMailMarks there)
         {
-            return MissingMails.SameSubject(there.Subject, asked.Subject) && (asked.TimeUtc == null || AtOneTime(asked.TimeUtc, there.TimeUtc));
+            return MissingMails.SameSubject(there.Subject, asked.Subject)
+                && (asked.TimeUtc == null || AtOneTime(asked.TimeUtc, there.TimeUtc) || AtOneTime(asked.TimeUtc, there.TimeUtc?.AddMilliseconds(-1)));
         }
 
         /// <summary>
-        /// The one mail the hit stands for: of those that <see cref="CanBe"/> it, the only one with its size and its sender as well. Where more
-        /// than one has them all, the only one whose time is the same to the last digit: a program that makes many items at once makes them
-        /// tenths of a second apart. A time in whole seconds does not say that, because it can be cut off there: of a mail on Exchange one of the two
-        /// times is (measured 2026-12-29). Null when there is none, or more than one.
+        /// The one mail the hit stands for: of those that <see cref="CanBe"/> it, the only one with its size and its sender as well. Null when there
+        /// is none, or more than one.
         /// </summary>
         public static ComMailCandidate? Of(ComMailMarks asked, IEnumerable<ComMailCandidate> candidates)
         {
@@ -101,21 +101,16 @@ namespace OutlookAI.Core.Com
                 .GroupBy(c => c.EntryId, StringComparer.OrdinalIgnoreCase)
                 .Select(same => same.First())
                 .ToList();
-            List<ComMailCandidate> exact = alike.Where(c => SecondsApart(asked.TimeUtc, c.Marks.TimeUtc) < ExactSeconds).ToList();
-            bool wholeSeconds = asked.TimeUtc?.Ticks % TimeSpan.TicksPerSecond == 0;
-            return alike.Count == 1 ? alike[0] : exact.Count == 1 && !wholeSeconds ? exact[0] : null;
+            return alike.Count == 1 ? alike[0] : null;
         }
 
         /// <summary>
-        /// Whether two times in UTC are one mail's: less than a second apart. In a data file Outlook and the index give the same time to the last
-        /// digit; of a mail on Exchange one of the two is cut off at the second (up to 0.89 s apart, measured 2026-12-29).
+        /// Whether two times in UTC are one mail's: of the same second. The index cuts its times off there, and Outlook gives thousandths too (measured
+        /// on Exchange, 2026-12-29).
         /// </summary>
-        public static bool AtOneTime(DateTime? oneUtc, DateTime? otherUtc) => SecondsApart(oneUtc, otherUtc) < 1;
-
-        /// <summary>How far two moments lie apart, both in UTC; null when one is not known.</summary>
-        public static double? SecondsApart(DateTime? oneUtc, DateTime? otherUtc)
+        public static bool AtOneTime(DateTime? oneUtc, DateTime? otherUtc)
         {
-            return oneUtc.HasValue && otherUtc.HasValue ? Math.Abs((oneUtc.Value - otherUtc.Value).TotalSeconds) : (double?)null;
+            return oneUtc.HasValue && otherUtc.HasValue && oneUtc.Value.Ticks / TimeSpan.TicksPerSecond == otherUtc.Value.Ticks / TimeSpan.TicksPerSecond;
         }
 
         private static bool Differ(long? one, long? other) => one.HasValue && other.HasValue && one != other;

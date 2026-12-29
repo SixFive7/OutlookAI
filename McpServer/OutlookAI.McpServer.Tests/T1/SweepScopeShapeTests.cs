@@ -36,7 +36,7 @@ public sealed class SweepScopeShapeTests
     [Fact]
     public void WithoutAFolder_TheSubfolderFlagCannotWidenTheDefaultSet()
     {
-        // The default set is shallow by construction (SweepFolder, not SweepFolderTree), so
+        // The default set is shallow by construction (SweepFolder, not SweepScopedFolderById), so
         // include_subfolders means nothing there - and a shape that implied otherwise would
         // be the E2 hole restated in a field.
         Assert.Equal(

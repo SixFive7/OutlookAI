@@ -3875,9 +3875,9 @@ only):
   3 months; whether a running session applies it before a restart was not measured. The test account
   only; the real mailbox's 0x6649 stayed 12 throughout; the VM went back to its checkpoint afterwards.
   Since 2026-12-28 OutlookAI Settings writes this pair and the box "Download shared folders" (bit 0x800 of
-  0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measures
-  both on the test account: written while Outlook runs, read back after its restart in the profile and in
-  Outlook's own dialogs, and put back.
+  0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measured
+  both on the test account on 2026-12-29: 5 years and the box off, written while Outlook ran, stood in the profile and in
+  Outlook's own dialogs after its restart, and so did the old 1 year and the box on after the next one.
 
 - **Q147 R3** (2026-11-17, under Q161 (c); Q194 still open, so option (a): the testbed's
   connected-experience policies left as they are). The test account signed in to Outlook on the web in
@@ -6471,7 +6471,8 @@ crash, a restart of Outlook through the tested helper - and the fifth to this ru
   changes, reads or deletes an item by its EntryID records it in a ledger in memory, after its write guard. At the end of
   the run's last collection, after the folders' sweep, the ledger's sweep looks each item up by its EntryID and removes
   one that still opens when its subject carries the tag and a marker it was recorded with. Every OUTLOOK.EXE is held by a
-  process handle; one that ends other than through the suite's stop, with an exit code other than 0 or one not read, has
+  process handle; one that ends with an exit code other than 0 or one not read - through the suite's own stop too, since
+  2026-12-29, when an Outlook that crashed as the stop closed its window had gone unreported - has
   the run's items swept at that collection's end, Outlook restarted through the tested helper and swept again, and the
   guest runner calls zero artifacts PROVEN only when that last sweep left nothing open. On `e63f9129` the reproducer -
   the agent's loop with the read and a signature, on `OutlookAI-Unindexed3` - crashed Outlook after 193 calls, with exit
@@ -7276,7 +7277,10 @@ Windows did announce Outlook as the foreground three times at each first load, w
 look in between found the person's program in front.
 
 **A draft that is open is changed in its window.** On a saved draft Outlook gives the window a mail object of its own, so a
-second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back.
+second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back. Read, that
+second object gives the window's text, also what is not saved there yet (LTSC 2024, `20261229-085148-indexed-44e9dd5757ab`),
+so comparing the two says nothing: `send` goes by what the window's own mail says (`Saved`), which is False there after typed
+keys and after a program's edit of the text.
 `update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
 run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
 through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
@@ -7311,7 +7315,7 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
     leaves it in the pane too. Closed without saving, the stored draft has both changes.
   * Letters typed key by key in the text of the draft's own window: `discard_draft` refuses while they are not saved, `send`
-    without a code shows them and says that the person changed the draft, a second one gives the same code, and then the
+    without a code shows them and says that the window held changes, a second one gives the same code, and then the
     draft may go and its window goes with it.
   * Six updates of a draft while somebody types a letter every 40 ms in its text: each is made, or refused with the text of
     before in the window, and the signature stays below it, whole and once.

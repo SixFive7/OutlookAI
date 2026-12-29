@@ -62,10 +62,15 @@ Outlook.com mailbox, in one Outlook is not connected to, and in an Exchange mail
 downloading. The first search there says so, and the same search sent again answers from the mail
 on your PC. The slow full scan of a mailbox (`exhaustive`) is gone.
 
+The AI apps can now work with your contacts as well: read, create, change, move and delete them. Every
+contact is copied before it is touched, and a change can be undone for 90 days.
+
 If you use 3.1.0.325, this release also repairs its dates. On a PC that writes the day before the
 month, as most of Europe does, that version gets the date wrong on nearly all of the first 12 days
 of a month when it looks for mail Windows Search has not indexed yet. From 2 to 12 January, for
-example, it finds none of that mail and does not say so.
+example, it finds none of that mail and does not say so. That version could also take the wrong mail.
+When the mail of a search result had been moved or deleted, and another with the same subject had
+come in exactly some hours earlier or later, as an hourly report does, it read or moved that one.
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
 settings. A Claude Code session that was open then needs Reconnect in `/mcp`, or a new session.
@@ -549,10 +554,9 @@ published under the MIT License and stay under it.
   one year gets all its mail. A shorter period takes older mail off your PC, so OutlookAI first says
   what goes and for which account, and that it cannot search such a mailbox; without your yes
   nothing changes. Outlook takes it over when you restart it, which OutlookAI does not do for you.
-  A policy still comes first, and the window says so. The period was measured on the Exchange test
-  machine on 2026-11-17: Outlook goes by what is written while it runs, from its next start on. For
-  the box that is still to be measured, with the live class `LiveAccountCachedModeTests`
-  (Q145 (a)).
+  A policy still comes first, and the window says so. Measured on the Exchange test machine, the
+  period on 2026-11-17 and the box on 2026-12-29: what is written while Outlook runs is what it goes
+  by from its next start on, and what its own Account Settings show (Q145 (a)).
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
@@ -861,13 +865,15 @@ published under the MIT License and stay under it.
   delete there would move it under an id nothing could follow. On a machine whose profile refuses
   every write, the end of a collection sweeps and restarts nothing, which is what lets the static
   walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
-  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
-  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
-  items are swept at that collection's end, Outlook is restarted through the tested helper and they
-  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
-  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
-  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
-  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  OUTLOOK.EXE is watched through a process handle, and when one ends with an exit code other than 0,
+  or one that cannot be read, in any collection, the run's items are swept at that collection's end,
+  Outlook is restarted through the tested helper and they are swept again. An exit code of 0 is a
+  clean close: an Outlook the suite stopped, one started through COM that closed when its last client
+  let go, or a second OUTLOOK.EXE that handed its command to the running one, the last two of which
+  the first runs reported as unexpected; a crash was seen to end with 1, 0xE0000002, or 0xFF from the
+  hunt's debugger. Until 2026-12-29 an end through the suite's own stop was left out whatever its
+  code, so an Outlook that crashed as the stop closed its window went unreported, and the items were
+  not swept in a restarted Outlook. On a commit that has the ledger the guest runner calls zero
   artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
   runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
   not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
@@ -1675,7 +1681,13 @@ published under the MIT License and stay under it.
   machine that is not running ends it at once, and so does a password refused three times, since every
   refusal counts towards locking the account. The runner of the build machines, the restart of a guest,
   the frozen-clock check and the trust probe do the same, and the script that makes a new test machine
-  stops when it cannot learn whether the name is taken. Nothing that ships to users is affected.
+  stops when it cannot learn whether the name is taken.
+  On 2026-12-29 a test hung, and its machine stood half an hour longer than the run's limit of two hours:
+  the test host went on, and its open log failed the fetch of every result, 41 times. At the limit the
+  runner now takes a picture of the screen, ends the test host and the OutlookAI helpers - never Outlook -
+  and fetches what the tests that ended wrote; the summary names the test that hung. A file that is still
+  in use is fetched as it stands, or left out, and the run's log says which. Nothing that ships to users is
+  affected.
 
 - ✅ **It is measured which date the search index gives appointments, contacts and tasks.**
   In a data file (Q98), appointments and tasks get a received date - their creation time - so they
@@ -2025,17 +2037,18 @@ published under the MIT License and stay under it.
   search of that folder. An organization's public folders, which Outlook reads from their server,
   are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
   v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
-  between two searches could be missing. A search over everything asks Outlook for the number of
-  every folder, which takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a
-  folder); one with `folder_id` or `store_id` counts those folders alone. Unless you name a folder,
-  new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so
-  after a rule files mail elsewhere a search can take some 20 seconds, the time Windows Search needs
-  for it. The fields that said an answer was incomplete are gone, because no such answer is given
-  any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
-  `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
-  decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
-  answer". That a search waits is his decision 267 of 2026-12-28, and that the same search sent
-  again is answered are his decisions 275, 284 and 287 of that day.
+  between two searches could be missing. A search over everything needs the number of mails in every
+  folder, and gets those of all mailboxes in one question. That took 18 to 31 ms for two mailboxes
+  with 77 folders on a test machine, and 0.7 seconds folder by folder; with every processor at work
+  it was 0.2 seconds against 3.9. One with `folder_id` or `store_id` counts those folders alone.
+  Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email,
+  Drafts and the Outbox, so after a rule files mail elsewhere a search can take some 20 seconds, the
+  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because
+  no such answer is given any more: `staleness`, `scope.widened`, and in `sweep` `cached`,
+  `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the
+  maintainer's decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly
+  refuses an answer". That a search waits is his decision 267 of 2026-12-28, and that the same
+  search sent again is answered are his decisions 275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -2313,18 +2326,16 @@ published under the MIT License and stay under it.
   An Exchange folder ID no folder has is refused: Outlook in cached mode opens such an ID as an
   empty folder, which read as the top of the mailbox, so a search scoped to it answered for the
   whole mailbox. A search of one folder takes the folder's ID too, and a folder of a local data file
-  is found without Outlook, as it was by name (Q132): the ID carries the folder's node id, and the
-  Windows search index keeps that number on the folder's own row (`System.ProviderItemID`), so the
-  search finds the store by the identity its mail carries, then the folder's row. It searches where
-  the index files the folder's mail at that moment, also in the seconds after a rename or move
+  is looked up in the index alone, as it was by name (Q132): the ID carries the folder's node id,
+  and the Windows search index keeps that number on the folder's own row (`System.ProviderItemID`),
+  so the search finds the store by the identity its mail carries, then the folder's row. It searches
+  where the index files the folder's mail at that moment, also in the seconds after a rename or move
   before the index catches up, which a search by the folder's new name could not. Measured on the
-  indexed test machine in October: correct after renames and moves, about a tenth of a second. A
-  folder of an Exchange mailbox now needs Outlook, which is started when needed; v3.1.0.325 looked
-  it up in the index alone, by its name. While Outlook is not answering, such a search is refused
-  with a message saying so. Measured on the Exchange test machine in November, that index row
-  carries the offline file's own node number, which an Exchange folder's ID does not hold and which
-  changes when the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every
-  time.
+  indexed test machine in October: correct after renames and moves, about a tenth of a second. Where
+  a folder of an Exchange mailbox is, Outlook says; v3.1.0.325 looked it up in the index alone, by
+  its name. Measured on the Exchange test machine in November, that index row carries the offline
+  file's own node number, which an Exchange folder's ID does not hold and which changes when the
+  file is rebuilt. Nothing remembers where a folder was: the ID is looked up every time.
 
 - 🔧 **A policy on Outlook's own search or its data file is shown as your organization's, and kept.**
   OutlookAI looked for a policy only on the Cached Mode settings. On the two other groups of the
@@ -2536,14 +2547,23 @@ published under the MIT License and stay under it.
   network clears the backoff and checks shortly after, and "Check for updates" always runs straight
   away.
 
+- 📝 **The pictures in the README show the AI pane as it is now.**
+  They were from March, before the pane had a Stop button, a running time and "Select the best
+  signature". The light one shows the pane while Claude works, the dark one when it is done. A live
+  test takes them on a test machine, in both themes and with a made-up mail, so they can be taken
+  again when the pane changes.
+
 - 📝 **The documents for developers are shorter, and what they say is held against the code again.**
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
-  back as somebody new to the project would, with the code beside them. What was false or gone was corrected or taken
-  out, and what stood twice stands once. The README of the mail server lost a tenth of its words, the document on the COM
-  host a sixth of its 618 lines, and the table of numbers a third of its size. Among what was false: when Outlook counts as
-  stuck, which paths of a file are refused, and which failed changes go without a line in the audit log. New in the README
-  are the rules for whoever changes the code or writes a live test, how a draft is composed, and what every block of
-  `outlook_health` says. The passages on search, setup and the AI apps are read again after the work on them has landed.
+  back as somebody new to the project would, with the code beside them, and once more after the last large changes to
+  the mail server had landed. What was false or gone was corrected or taken out, what stood twice stands once, and how a
+  thing came to be is left to the history. The README of the mail server went from 34,400 words to 22,900 with every tool
+  in it, the document on the COM host from 6,200 to 4,400, and the table of numbers from 180 KB to 77. Among what was
+  false: when Outlook counts as stuck, which paths of a file are refused, which failed changes go without a line in the
+  audit log, what ends the pause after two timeouts, and that every refused change of a draft had changed nothing. New in
+  the README are the rules for whoever changes the code or writes a live test, how a draft is composed, how contacts and
+  slow calls work, and what every block of `outlook_health` says. Some 20 comments in the code that said something of
+  before are corrected too.
 
 - 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
   Every one of its 67 items was held against the code, the decision log and the open branches. 34 of
@@ -2690,7 +2710,10 @@ published under the MIT License and stay under it.
   took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
   and the logs did not say to which question. The test's service now runs over the product's own index
   client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
-  by its shape, without what stood between quotes, because that is where mailbox names stand.
+  by its shape, without what stood between quotes, because that is where mailbox names stand. And when
+  Outlook does not end, the test names every window Outlook shows, a dialog by its buttons. On
+  2026-12-29 it had counted only the main and the mail windows, so its message said that no window was
+  there, though Outlook had refused a call for 30 seconds, as it does behind a dialog.
 
 - ✅ **A check fails on a script whose errors Windows PowerShell 5.1 would send to the wrong `catch`.**
   Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
@@ -3329,12 +3352,13 @@ published under the MIT License and stay under it.
   first paragraph has a top border or its text or signature is not above the quoted header block
   (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
   message class and the properties that make a form of its own, because a draft that has one is sent
-  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent; any other
-  failure is named and fails the test. Until 2026-12-28 a property Outlook would not give counted as
-  absent, so the check found no form in any of the measured drafts that had one, while copies of ten
-  of them, read outside Outlook, each held one of the four properties it asked for. Two more are
-  asked for now, one of them the flag Outlook does give: set on 72 of 72 such drafts and 0 on 25 of
-  25 others. `T1/FormPropertiesTests` holds the check to it. What rested on it is corrected with a
+  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent, and any
+  other failure is named. Until 2026-12-28 a property Outlook would not give counted as absent, so
+  the check found no form in any of the measured drafts that had one, while copies of ten of them,
+  read outside Outlook, each held one of the four properties it asked for. Two more are asked for
+  now. One of them is a flag, the only one Outlook gives: set on 72 of 72 such drafts and 0 on 25 of
+  25 others. It decides, and a test fails when it cannot be read. `T1/FormPropertiesTests` holds the
+  check to it. What rested on it is corrected with a
   date in `QUESTIONS.md` (Q149, Q208 and Q223) and in `Docs/research/q149-draft-text`. The pin test
   checks that connecting makes no hidden window and that a session is listed while it is connected
   and gone once it ends; the disconnect test expects the close of Outlook's only window to end it,
@@ -3758,12 +3782,13 @@ published under the MIT License and stay under it.
   earlier, in New York the one of five hours later. When the hit's own mail had been moved or
   deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
   other mail, and said that it went well. A hit of an attachment took any mail with that title from
-  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
-  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
-  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
-  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
-  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
-  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+  the same two minutes. Now a hit in a data file (.pst) is opened by the id of the mail itself, and
+  when that mail is gone, no other can be it. An IMAP mailbox should do the same, which nobody has
+  tried: no test machine has one. An Exchange mailbox does not take that id. There a mail is the
+  hit's only when its title, its time to the second, its size and its sender are what the search
+  index has, and when it is the only one. Otherwise nothing is done, and the answer gives the ids of
+  the mails it could be, so that the AI can read them and choose. A hit of an attachment goes by the
+  mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
   A search and `thread` read from Outlook what the search index does not have yet, and leave out what
@@ -3894,14 +3919,15 @@ published under the MIT License and stay under it.
   nothing: there you may have taken the part out yourself.
 
 - 🐛 **A mail is sent as it stands in its open window, and one you are working in is not thrown away.**
-  `send` and `discard_draft` took the draft as it was last saved. A correction you had typed in its
-  open window and not saved was not in the mail that went out, nor in what the assistant showed you
-  before it, and a discard threw the draft away under your hands. v3.1.0.325 works the same way, by
-  its code. Now `send` saves the window first, shows the text with your correction and says that you
-  had changed it. When you change it again after that, the yes you gave no longer counts, and the
-  assistant has to show you the mail once more. When the window cannot be saved, nothing is sent and
-  the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
-  tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
+  `send` and `discard_draft` never looked at the window you had the draft open in. A correction you
+  typed there and did not save was sent or left out, whichever Outlook made of it, without a word
+  that the text had changed, and a discard threw the draft away under your hands. v3.1.0.325 works
+  the same way, by its code. Now `send` saves the window first, shows the text with your correction
+  and says that the window held changes. When you change it again after that, the yes you gave no
+  longer counts, and the assistant has to show you the mail once more. When the window cannot be
+  saved, nothing is sent and the answer says why. `discard_draft` refuses as long as the window
+  holds what is not saved, and tells the assistant to ask you. A draft that is sent or thrown away
+  takes its window along.
 
 - 🐛 **A file that cannot be read to its end no longer leaves a half-made draft that nobody hears of.**
   The mail server tried a file by its first byte alone. When another program had locked a part
@@ -4899,9 +4925,9 @@ published under the MIT License and stay under it.
   mail. The rows the index keeps for the folders themselves are left out. What a search returns can
   be opened too: read, thread and the other tools that open a search hit matched it to its item by
   the time it was received, which an appointment or a task in the results does not have. The index
-  gives such an item its creation time, so that is what it is matched on now. Of several with one
-  subject it is the one of that very moment: on the Exchange test machine, holiday appointments of
-  one name were created tenths of a second apart.
+  gives such an item its creation time, so that is what it is matched on now, to the second. Where two
+  with one title and one size were made in the same second, as the holidays of a calendar can be,
+  neither is taken, and the answer names them both.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
   A typo in the name used to get an empty folder list. `list_folders` takes the account's ID now

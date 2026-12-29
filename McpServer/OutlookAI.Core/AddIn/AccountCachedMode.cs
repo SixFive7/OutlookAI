@@ -124,9 +124,10 @@ namespace OutlookAI.Core.AddIn
     /// graceful exit. Whether the running Outlook applies it before a restart was not measured, and its own dialog asks for one.
     /// </para>
     /// <para>
-    /// <b>The box: bit 0x800 of PR_PROFILE_CONFIG_FLAGS (0x6601), READ on that same account (0x984), its writing NOT MEASURED
-    /// yet.</b> Microsoft's profile toolkit names the bit CONFIG_OST_CACHE_DELEGATE_PIM and sets it for "cached mode shared";
-    /// 0x180 is the account's own Cached Exchange Mode. T2/LiveAccountCachedModeTests is the measurement. The other bits are kept.
+    /// <b>The box: bit 0x800 of PR_PROFILE_CONFIG_FLAGS (0x6601), MEASURED on that same account on 2026-12-29
+    /// (T2/LiveAccountCachedModeTests).</b> Taken off and set again while Outlook ran, it stood so in the profile and in Outlook's
+    /// own Account Settings after the next start. Microsoft's profile toolkit names the bit CONFIG_OST_CACHE_DELEGATE_PIM and sets it
+    /// for "cached mode shared"; 0x180 is the account's own Cached Exchange Mode. The other bits are kept.
     /// </para>
     /// <para>
     /// <b>Which section.</b> The one that holds 0x6649 AND the account's address as a whole PT_UNICODE value

@@ -71,7 +71,7 @@ namespace OutlookAI.Core.Services
             if (!folderScoped)
             {
                 // The flag is meaningless without a folder: the default set is shallow by
-                // construction (SweepFolder, not SweepFolderTree), so include_subfolders
+                // construction (SweepFolder, not SweepScopedFolderById), so include_subfolders
                 // cannot widen it and must not be allowed to imply that it did.
                 return SweepScopeDefaultFolders;
             }
@@ -490,17 +490,14 @@ namespace OutlookAI.Core.Services
         /// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> each of those
         /// statements could take 30 s on its own, so the composed worst case had no relation
         /// to what the tool advertises. Measured healthy on this machine at 60-550 ms, so
-        /// this is roughly 27x headroom: exceeding it means the indexer is saturated, and
-        /// search says so and degrades rather than waiting twice as long to say the same
-        /// thing.
+        /// exceeding it means the indexer is saturated, and search then refuses and says so.
         /// </para>
         /// <para>
         /// RAISED FROM 15 TO 60 on 2026-08-19. The measurement it was sized against is
         /// unchanged and so is its meaning - what changed is the judgement about what to do
         /// when it is exceeded. On a ~50 GB profile a saturated or still-building index is
         /// an ordinary state rather than a fault, and a search that gives up after 15 s
-        /// hands back a degraded answer the caller then has to work around; one that waits
-        /// a minute hands back the real one. The headroom over the healthy measurement is
+        /// hands back no answer; one that waits a minute hands back the real one. The headroom over the healthy measurement is
         /// now ~110x, which is the point: this is a backstop against an indexer that has
         /// stopped answering at all, not a service-level target.
         /// </para>
@@ -789,10 +786,10 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderEntryId = null;
             request.ScopeFolderPathShared = false;
             ForgetMailboxLists();
-            OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
+            IReadOnlyList<ComStoreDetail> stores = OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
 
             string? folderFoundVia = null;
-            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
+            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, stores, out folderFoundVia));
             bool indexAddressable = folderScope == null || folderScope.IndexAddressable;
             StoreIndexMap? map = request.ScopeStoreName == null ? TryGetStoreIndexMap(SearchIndexTimeoutSeconds) : null;
             return new SearchGround
@@ -1030,8 +1027,7 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// COST, measured rather than assumed (2026-08-18, this machine, OleDb over the live
         /// SystemIndex): a scoped frontier probe is 14-21 ms, so two stores cost
-        /// 33-39 ms median per unscoped search - against a sweep budget of 30 s and a
-        /// per-query index timeout of 15 s. The same runs measured the
+        /// 33-39 ms median per unscoped search. The same runs measured the
         /// reason it is worth paying: the two stores' frontiers sat 11 min 19 s apart, so the
         /// single profile-wide window was eleven minutes short for one of them, silently.
         /// That is the cost of the completeness, stated so it is known, not so it can be
@@ -1162,7 +1158,7 @@ namespace OutlookAI.Core.Services
             SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
 
             // The default folder set is shallow by construction (SweepFolder, not
-            // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
+            // SweepScopedFolderById), so only a folder-scoped sweep can honor the flag.
             bool oneFolder = request.ScopeFolderEntryId != null;
             bool sweepRecursive = oneFolder && request.IncludeSubfolders;
 
@@ -2602,7 +2598,7 @@ namespace OutlookAI.Core.Services
             // Attachments come from the SAVED item, never from the request (the A4
             // round-trip discipline): what the agent is told is what Outlook holds.
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                VerifiedAttachments(created.Draft, created.Attachments), out int _, out bool _);
+                DraftAttachments.WithFileSizes(VerifiedAttachments(created.Draft, created.Attachments), attachments), out int _, out bool _);
             return new DraftOutcome
             {
                 Attachments = attachmentViews.Count > 0 ? attachmentViews : null,
@@ -2943,7 +2939,7 @@ namespace OutlookAI.Core.Services
             }
 
             AuditUpdate(updated, written, hitId, resumed);
-            return ToUpdateOutcome(updated, hitId, written, htmlAdjustments, removeNames, resumed);
+            return ToUpdateOutcome(updated, hitId, written, htmlAdjustments, files, removeNames, resumed);
         }
 
         /// <summary>
@@ -3428,6 +3424,7 @@ namespace OutlookAI.Core.Services
             string? hitId,
             ComDraftBody? body,
             IReadOnlyList<string> htmlAdjustments,
+            IReadOnlyList<DraftAttachmentFile> files,
             IReadOnlyList<string> requestedRemovals,
             bool resumed)
         {
@@ -3435,7 +3432,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string>? unresolved = CapUnresolvedRecipients(
                 updated.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                VerifiedAttachments(updated.Draft, updated.Attachments), out int _, out bool _);
+                DraftAttachments.WithFileSizes(VerifiedAttachments(updated.Draft, updated.Attachments), files), out int _, out bool _);
             IReadOnlyList<string> notRemoved = requestedRemovals
                 .Where(n => !updated.AttachmentsRemoved.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
@@ -3628,7 +3625,7 @@ namespace OutlookAI.Core.Services
             // EntryIDs, same pattern as read/reply).
             string? openError = null;
             string? windowNotSaved = null;
-            bool userChanged = false;
+            bool heldUnsaved = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
                 string? error = null;
@@ -3657,11 +3654,11 @@ namespace OutlookAI.Core.Services
                 }
 
                 // The person had the draft open with something in it that was not saved. It is saved now, and what is shown and
-                // sent is what stands in his window.
+                // sent is what stands in his window. That it differs from what was saved cannot be read off: Outlook gives the
+                // window's text of a draft opened by its id as well, before that is saved (LTSC 2024, 2026-12-29).
+                heldUnsaved = true;
                 AuditSavedWindow(st);
-                ComSendableDraftState? now = s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
-                userChanged = now != null && Reads(now) != Reads(st);
-                return now;
+                return s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
             });
 
             // What earlier calls did with this draft, asked once and before anything else decides. A draft
@@ -3727,7 +3724,7 @@ namespace OutlookAI.Core.Services
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, userChanged);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, heldUnsaved);
             }
 
             // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
@@ -3824,7 +3821,7 @@ namespace OutlookAI.Core.Services
             {
                 Status = "sent",
                 Sent = true,
-                Warning = userChanged ? UserChangedTheDraft + "The mail went out with those changes: tell the user." : null,
+                Warning = heldUnsaved ? WindowHeldChanges + "The mail went out with those changes: tell the user." : null,
                 Id = hitId,
                 EntryId = sent.EntryIdAtSend,
                 Store = sent.StoreDisplayName,
@@ -3929,7 +3926,7 @@ namespace OutlookAI.Core.Services
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
         private SendOutcome PreviewSend(
-            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool userChanged)
+            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool heldUnsaved)
         {
             string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
@@ -3954,9 +3951,9 @@ namespace OutlookAI.Core.Services
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
-            if (userChanged)
+            if (heldUnsaved)
             {
-                warning += " " + UserChangedTheDraft + "This is the mail with those changes: say so when you ask.";
+                warning += " " + WindowHeldChanges + "This is the mail with those changes: say so when you ask.";
             }
 
             if (thrownAway != null)
@@ -4049,13 +4046,12 @@ namespace OutlookAI.Core.Services
                 sendStarted);
         }
 
-        /// <summary>What the preview and the answer of a send begin with when the draft stood in its window with changes not saved.</summary>
-        internal const string UserChangedTheDraft =
-            "The user had changed this draft in its open window and not saved it, so it was saved first. ";
-
-        /// <summary>What a person reads of a draft (<see cref="Com.OpenDraftWindow"/>).</summary>
-        private static string Reads(ComSendableDraftState state) =>
-            Com.OpenDraftWindow.Reads(state.Subject, state.BodyText, state.Recipients, state.Attachments);
+        /// <summary>
+        /// What the preview and the answer of a send say when the draft stood in its window with changes not saved: the
+        /// user's, or those of the pane beside it.
+        /// </summary>
+        internal const string WindowHeldChanges =
+            "The user has this draft open in Outlook with changes that were not saved, so they were saved first. ";
 
         /// <summary>The line of a draft that was saved in the user's window before it was shown or sent: best effort, for it is their own text.</summary>
         private static void AuditSavedWindow(ComSendableDraftState state)
@@ -6645,8 +6641,8 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Adds one <see cref="StoreStaleness"/> row per store OUTLOOK reports that the index
         /// does not know, and raises a problem naming them. The report held both lists and
-        /// compared neither, so the disagreement between them - the single condition that
-        /// makes searches of a store fall back to a fixed window - had no field anywhere.
+        /// compared neither, so the disagreement between them - a store of which the index can
+        /// say nothing - had no field anywhere.
         /// <para>
         /// This is the report without a store map (<see cref="AddPerStoreFromMap"/> is the one with), and then a "no" is
         /// known of one case only: the index lists no mailbox of this user at all. Absence from the catalog is none: the

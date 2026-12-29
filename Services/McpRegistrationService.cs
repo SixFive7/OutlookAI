@@ -164,9 +164,8 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// How far up from this assembly to look for {app}\McpServer\. An installed add-in
-        /// lives under {app}\Application Files\OutlookAI_x_y_z_w\, which is two levels, and a
-        /// developer build sits somewhere else again - so this is a search bound rather than a
-        /// statement about the layout. Running out of levels returns null, which every caller
+        /// lies in {app} itself, and a developer build somewhere else, so this is a search bound
+        /// and says nothing about the layout. Running out of levels returns null, which every caller
         /// already handles as "no server installed".
         /// </summary>
         private const int ServerSearchParentLevels = 4;

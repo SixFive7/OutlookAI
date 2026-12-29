@@ -220,6 +220,9 @@ internal sealed class SearchWorld
     /// <summary>Outlook does not run and does not start.</summary>
     internal bool OutlookIsGone { get; set; }
 
+    /// <summary>What comes when Outlook is asked which folder an ID names; null when it says so.</summary>
+    internal Exception? NoWordOnAFolder { get; set; }
+
     /// <summary>Why Outlook makes no folder, in the words of the session; null when it does.</summary>
     internal string? FolderRefused { get; set; }
 
@@ -573,6 +576,11 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)Array.Empty<ComAccountInfo>());
             s.Answering(nameof(IOutlookSession.TryDescribeFolder), args =>
             {
+                if (NoWordOnAFolder != null)
+                {
+                    throw NoWordOnAFolder;
+                }
+
                 Mailbox? top = _mailboxes.FirstOrDefault(m => TestFolders.RootEntryId(m.Key) == (string?)args![0]);
                 if (top != null)
                 {

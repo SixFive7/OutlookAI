@@ -151,36 +151,16 @@ namespace OutlookAI.Core.Services
         public const int DelegateFolderOrSetCap = 40;
 
         /// <summary>
-        /// Resolves a PRIMARY (store-type 0) store scope. <paramref name="folder"/> null
-        /// = whole store; otherwise the folder URL is the scope and, when
-        /// <paramref name="includeSubfolders"/> is false, one folder-path equality narrows
-        /// it to that folder alone (its attachment rows included - they inherit the
-        /// parent's folder display path).
+        /// Resolves a PRIMARY (store-type 0) store scope: the whole store without a folder; otherwise the folder's URL
+        /// is the scope and, when <paramref name="includeSubfolders"/> is false, one folder-path equality narrows it to that
+        /// folder alone (its attachment rows included - they inherit the parent's folder display path).
         /// <para>
-        /// ⚠ The folder URL spells each name the way the INDEX does
-        /// (<see cref="MapiUrlSegment.EncodePath"/>): <c>% / \ * ?</c> percent-encoded, nothing
-        /// else touched. It used to be the raw name, which addressed no folder at all for a
-        /// name holding one of those characters - a folder called <c>50% off</c> is filed as
-        /// <c>.../0/50%25 off</c> - so the index was asked about a folder that is not there. <see cref="FolderScopeResolution.RequestedFolder"/>
-        /// keeps the raw name, by which Outlook knows the folder.
+        /// The folder is given as its NAMES from the store's top down, what Outlook reports for a folder opened by its ID
+        /// (Q131-Q136). Each is encoded on its own, the way the INDEX spells it (<see cref="MapiUrlSegment.Encode"/>):
+        /// <c>% / \ * ?</c> percent-encoded, nothing else touched. So <c>50% off</c> is scoped as <c>.../0/50%25 off</c>, and the
+        /// folder <c>a/b</c> as <c>.../a%2Fb</c> and never as two folders. <see cref="FolderScopeResolution.RequestedFolder"/> is
+        /// the names joined by <c>/</c>, for reading only.
         /// </para>
-        /// </summary>
-        public static FolderScopeResolution ForPrimaryStore(string storePrefix, string? folder, bool includeSubfolders)
-        {
-            // The path as a plain '/'-split, empty parts kept where they are - byte for byte the
-            // scope this method always built from a string.
-            string? normalized = NormalizeFolder(folder);
-            return ForPrimaryStoreSegments(storePrefix, normalized?.Split('/'), includeSubfolders);
-        }
-
-        /// <summary>
-        /// As <see cref="ForPrimaryStore(string, string?, bool)"/>, for a folder given as its NAMES from
-        /// the store's top down - what Outlook reports for a folder opened by its ID (Q131-Q136). A name
-        /// may hold <c>/</c>: each name is encoded on its own (<see cref="MapiUrlSegment.Encode"/>), so the
-        /// folder <c>a/b</c> is scoped as <c>.../a%2Fb</c>, the index's own spelling, and never as two
-        /// folders (salvaged from the Q99 follow-up, branch <c>q99-name-encoding-followup</c>).
-        /// <see cref="FolderScopeResolution.RequestedFolder"/> is the names joined by <c>/</c>, for
-        /// reading only.
         /// </summary>
         public static FolderScopeResolution ForPrimaryStoreSegments(
             string storePrefix, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
@@ -321,23 +301,31 @@ namespace OutlookAI.Core.Services
                 storeScope: null,
                 folderPaths: null,
                 isDelegateStore: false,
-                requestedFolder: NormalizeFolder(folder));
+                requestedFolder: folder);
         }
 
         /// <summary>
         /// Resolves a DELEGATE (store-type 1) store scope. The scope is ALWAYS the
         /// delegate store root - nested delegate URLs do not exist in the index - and the
         /// folder bound is expressed as flat leaf-path equalities.
+        /// <para>
+        /// The folder and the tree are given as NAMES from the store's top down - what Outlook reports for a folder opened by its
+        /// ID (Q131-Q136) and what the folder walk reads (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). A name
+        /// may hold <c>/</c> and may begin or end with a space, so the folder's leaf and its subtree are decided name by name,
+        /// never by splitting or trimming a joined path: the leaf of <c>Parent</c> &gt; <c>a/b</c> is <c>a/b</c>, the name the flat
+        /// delegate namespace files it under. Unmeasured on Exchange, where delegate mailboxes live: it applies to a delegate's
+        /// folder what the primary-store measurement found, that the index's display path holds each name as it is
+        /// (<c>Docs/live-tier-on-the-vm.md</c> section 8 items 26 and 30).
+        /// </para>
         /// </summary>
         /// <param name="delegateStoreScope">
         /// <c>mapi16://{SID}/&lt;host&gt;($hash)/1/&lt;delegate&gt;</c>.
         /// </param>
-        /// <param name="folder">Store-relative COM folder path, or null for the whole delegate store.</param>
-        /// <param name="includeSubfolders">Whether the COM subtree below <paramref name="folder"/> is in scope.</param>
-        /// <param name="comFolderPaths">
-        /// Every store-relative folder path of the delegate store as COM sees it (nested,
-        /// '/'-separated). Null when Outlook could not be reached - the recursive request
-        /// then widens rather than silently narrowing.
+        /// <param name="folderSegments">The folder, or null for the whole delegate store.</param>
+        /// <param name="includeSubfolders">Whether the COM subtree below the folder is in scope.</param>
+        /// <param name="comFolderSegments">
+        /// Every folder of the delegate store as COM sees it. Null when Outlook could not be reached - the recursive
+        /// request then widens rather than silently narrowing.
         /// </param>
         /// <param name="comFolderPathsTruncated">
         /// True when that walk was cut short by its own cap or depth guard, so the paths are
@@ -346,39 +334,6 @@ namespace OutlookAI.Core.Services
         /// would answer with the whole delegate mailbox - but it rides out on the resolution
         /// so the search does not bind its query by an incomplete tree.
         /// </param>
-        public static FolderScopeResolution ForDelegateStore(
-            string delegateStoreScope,
-            string? folder,
-            bool includeSubfolders,
-            IReadOnlyList<string>? comFolderPaths,
-            bool comFolderPathsTruncated = false)
-        {
-            // Plain '/'-splits on both sides, empty parts kept where they are - segment for segment
-            // the string comparisons this method always made (a prefix of "folder/", a leaf after
-            // the last '/').
-            string? normalized = NormalizeFolder(folder);
-            return ForDelegateStoreSegments(
-                delegateStoreScope,
-                normalized?.Split('/'),
-                includeSubfolders,
-                comFolderPaths?.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList(),
-                comFolderPathsTruncated);
-        }
-
-        /// <summary>
-        /// As <see cref="ForDelegateStore(string, string?, bool, IReadOnlyList{string}?, bool)"/>, for a
-        /// folder and a COM folder tree given as NAMES from the store's top down - what Outlook reports
-        /// for a folder opened by its ID (Q131-Q136) and what the folder walk reads
-        /// (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). A name may hold <c>/</c> and may
-        /// begin or end with a space, so the folder's leaf and its subtree are decided name by name,
-        /// never by splitting or trimming a joined path: the leaf of <c>Parent</c> &gt; <c>a/b</c> is
-        /// <c>a/b</c>, the name the flat delegate namespace files it under, where the joined path's
-        /// last part is <c>b</c> - another folder's name, or none. Carried over from the Q99 follow-up
-        /// (branch <c>q99-name-encoding-followup</c>); unmeasured on Exchange, where delegate mailboxes
-        /// live: it applies to a delegate's folder what the primary-store measurement found, that the
-        /// index's display path holds each name as it is (<c>Docs/live-tier-on-the-vm.md</c> section 8
-        /// items 26 and 30).
-        /// </summary>
         public static FolderScopeResolution ForDelegateStoreSegments(
             string delegateStoreScope,
             IReadOnlyList<string>? folderSegments,
@@ -504,17 +459,6 @@ namespace OutlookAI.Core.Services
             }
 
             return true;
-        }
-
-        private static string? NormalizeFolder(string? folder)
-        {
-            if (folder == null)
-            {
-                return null;
-            }
-
-            string trimmed = folder.Trim().Trim('/');
-            return trimmed.Length == 0 ? null : trimmed;
         }
     }
 }

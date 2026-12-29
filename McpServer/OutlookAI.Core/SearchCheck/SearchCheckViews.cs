@@ -9,7 +9,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>outlook_health's searchCheck block: whether a search can find every mail (question 260). It only reports.</summary>
     public sealed class SearchCheckView
     {
-        /// <summary>complete, moreInIndex, unreadableMails, behind, stopped or cannotJudge: the worst of the mailboxes.</summary>
+        /// <summary>complete, moreInIndex, unreadableMails, behind, stopped, noAnswer or cannotJudge: the worst of the mailboxes.</summary>
         public string Verdict { get; set; } = string.Empty;
 
         /// <summary>What that means, in a sentence.</summary>

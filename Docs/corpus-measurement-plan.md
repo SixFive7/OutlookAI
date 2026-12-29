@@ -18,7 +18,7 @@
 > corpus at ~12 s for ONE store with the 200-per-folder cap engaged (13.6 / 11.8 / 10.7 /
 > 11.9 s over four runs, 758 items each), which extrapolates to ~60 s on the maintainer's
 > five-store profile and is the direct explanation for the 30 s timeout seen there.
-> `SweepBudgetMs` is now **180 s** (3x that) with a derived inner budget
+> `SweepBudgetMs` became **180 s** (3x that; it is 600 s today) with a derived inner budget
 > `SweepWorkBudgetMs` of 165 s that stops the walk gracefully at a folder boundary, and every
 > other tool keeps a 300 s hang detector. The same run also measured a frame high-water of
 > 10,734,599 bytes from one store, which makes `SweepBodyBytesBudget` load-bearing rather than
@@ -168,7 +168,7 @@ ages.
 
 | Constant | Value now | Where | How it was arrived at |
 | --- | --- | --- | --- |
-| `MailService.SweepBudgetMs` | ~~`30_000`~~ **`180_000` since 2026-08-19** | `McpServer/OutlookAI.Core/Services/MailService.cs` | Was a model (four folders x 200 items x five stores at ~15 ms per item opened). Now MEASURED on this corpus: ~12 s per store with the cap engaged, ~60 s extrapolated to five stores, and the budget is 3x that. |
+| `MailService.SweepBudgetMs` | ~~`30_000`~~ ~~`180_000`~~ since 2026-08-19, **`600_000` today** (`Docs/magic-numbers.md` says why) | `McpServer/OutlookAI.Core/Services/MailService.cs` | Was a model (four folders x 200 items x five stores at ~15 ms per item opened). Now MEASURED on this corpus: ~12 s per store with the cap engaged, ~60 s extrapolated to five stores, and the budget is 3x that. |
 
 **The one model that already exists**, from `Docs/magic-numbers.md`: roughly **19 ms per
 folder** fixed plus **15 ms per item opened**, fitted over 215 sweeps on the real profile. It

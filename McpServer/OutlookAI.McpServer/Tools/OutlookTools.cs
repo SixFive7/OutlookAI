@@ -420,10 +420,10 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
     }
 
-    // audit_log (Q93) reads back the log every write tool appends to. It is one of the three tools
-    // that carry MCP tool annotations - find_folder (Q136 (ii)) and wait_for_result are the others,
-    // all new tools that change nothing - and they are the read-only mark for anything that classifies tools from
-    // metadata - a client, or the test client's classification of write-capable tools: ReadOnly
+    // audit_log (Q93) reads back the log every write tool appends to. It is one of the five tools
+    // that carry MCP tool annotations - find_folder (Q136 (ii)), wait_for_result, list_contacts and
+    // read_contacts are the others, and none of them changes anything - and they are the read-only mark
+    // for anything that classifies tools from metadata - a client, or the test client's classification of write-capable tools: ReadOnly
     // (readOnlyHint), not Destructive, Idempotent, and closed-world. T1 pins all four on the
     // attribute and T3 pins them on the wire. The description says the same in words.
     //

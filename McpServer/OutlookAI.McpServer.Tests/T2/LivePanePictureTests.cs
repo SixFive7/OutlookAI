@@ -131,7 +131,7 @@ public sealed class LivePanePictureTests
         throw new TimeoutException("Waited two minutes for " + what + ".");
     }
 
-    /// <summary>The pane with Office's title over it, down to the pane's last line.</summary>
+    /// <summary>The pane with Office's title over it, down to Stop: the version line under that is a test build's.</summary>
     private void Picture(IntPtr window, string name)
     {
         Rectangle button = RectOf(Button(window, "Edit current draft"));
@@ -149,17 +149,7 @@ public sealed class LivePanePictureTests
         }, IntPtr.Zero);
         Assert.True(host != IntPtr.Zero, "Office's window around the pane was not found");
         Rectangle pane = RectOf(host);
-        int bottom = pane.Top;
-        _ = TestWin32.EnumChildWindows(host, (child, _) =>
-        {
-            if (NativeWindows.IsWindowVisible(child) && NativeWindows.ClassNameOf(child).StartsWith("WindowsForms10.STATIC", StringComparison.Ordinal))
-            {
-                bottom = Math.Max(bottom, RectOf(child).Bottom);
-            }
-
-            return true;
-        }, IntPtr.Zero);
-        pane.Height = Math.Min(pane.Bottom, bottom + 12) - pane.Top;
+        pane.Height = RectOf(Button(window, "Stop")).Bottom + 20 - pane.Top;
 
         Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the front: a "
             + NativeWindows.ClassNameOf(TestWin32.GetForegroundWindow()) + " has the foreground");

@@ -1,9 +1,9 @@
 {
-  "_what": "THE BASELINE of Tools/Checks/check-wmi-queries.ps1 (238 (a), decided 2026-11-30): per file and rule, the expensive WMI queries the tree may still hold, and not one more, each with why it stands. 'process' is a Win32_Process query, 'osAll' Win32_OperatingSystem read with every property. Every one below was there when the guard came, 2026-12-15, and none runs on the testbed host while runs wait: they run inside a test VM, or once at install. A new one fails the guard; one removed passes it, and the guard says the number here can drop.",
+  "_what": "THE BASELINE of Tools/Checks/check-wmi-queries.ps1 (238 (a), decided 2026-11-30): per file and rule, the expensive WMI queries the tree may still hold, and not one more, each with why it stands. 'process' is a Win32_Process query, 'osAll' Win32_OperatingSystem read with every property. Every one below was there when the guard came, 2026-12-15, and none runs on the testbed host while runs wait: they run inside a test VM, or at install. A new one fails the guard; one removed passes it, and the guard says the number here can drop.",
   "allowed": {
     "Installer.iss": {
       "process": 1,
-      "why": "Once, at install, on the user's own machine: StopRunningMcpServers finds the running mail servers by their path before any file is replaced (Docs/magic-numbers.md)."
+      "why": "At install and uninstall, on the user's own machine: StopRunningMcpServers finds the running mail servers by their path before any file is replaced (Docs/magic-numbers.md)."
     },
     "Testbed/guest/Build-Corpus.ps1": {
       "process": 1,
