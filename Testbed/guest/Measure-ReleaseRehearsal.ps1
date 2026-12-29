@@ -115,6 +115,8 @@ $OtherRule = 'Bash(git status)'
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
 # What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
 $OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
+# How the pane's two errors of a rehearsal begin: no Claude Code there, and one that is not signed in (AddIn/ClaudeStream.cs).
+$PaneErrors = '^(Claude Code was not found at |You are not signed in to Claude Code\.)'
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
 
 # =================================================================================================
@@ -231,6 +233,9 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a changed value and one that is gone are both lost' (@($d.Lost).Count -eq 2)
     Assert-SelfTestTrue 'the version line is known by its version' ((Test-VersionLine 'v3.2.0.7 - checked 1m ago' '3.2.0.7') -and (Test-VersionLine 'v3.2.0.7' '3.2.0.7'))
     Assert-SelfTestTrue 'and another version''s is not' (-not (Test-VersionLine 'v3.2.0.71 - checked' '3.2.0.7') -and -not (Test-VersionLine 'v3.1.0.325' '3.2.0.7'))
+    $texts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\ClaudeStream.cs'))
+    $begins = @(@('NotInstalled\(string path\)\s*\{\s*return "([^"\\]+)', 'NotSignedIn =\s*"([^"\\]+)') | ForEach-Object { [regex]::Match($texts, $_).Groups[1].Value })
+    Assert-SelfTestEqual 'the pane''s two errors of a rehearsal are known by the words the product has for them' 2 @($begins | Where-Object { $_ -match $PaneErrors }).Count
     $error5 = "Claude Code is not authenticated.`n`nThen sign in with your Claude subscription in the browser and try again."
     Assert-SelfTestTrue 'an error read to its last words is whole' (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in the browser and try again')
     Assert-SelfTestTrue 'and one that ends in dots is not' (-not (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in th...'))
@@ -767,7 +772,7 @@ function Add-PaneCheck($Mail, [string] $When) {
 
 # The pane asked without a Claude Code that can answer: what it says then has to stand there whole, to its last words, as far as
 # a person can read it. -Scroll turns the wheel first, in a pane that is too low for all of it.
-function Get-PaneError($Mail) { return @([OaiRehearsalDesk]::Controls($Mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match '^Claude Code' }) | Select-Object -First 1 }
+function Get-PaneError($Mail) { return @([OaiRehearsalDesk]::Controls($Mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match $PaneErrors }) | Select-Object -First 1 }
 function Invoke-PaneError($Mail) {
     [void](Set-CursorInBox (Find-Control $Mail '' 'WindowsForms10.EDIT*'))
     [System.Windows.Forms.SendKeys]::SendWait($Instruction)
