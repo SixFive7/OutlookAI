@@ -2582,7 +2582,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private DraftOutcome ToDraftOutcome(
+        internal DraftOutcome ToDraftOutcome(
             string kind,
             ComDraftCreateResult created,
             string? hitId,
@@ -2598,7 +2598,7 @@ namespace OutlookAI.Core.Services
             // Attachments come from the SAVED item, never from the request (the A4
             // round-trip discipline): what the agent is told is what Outlook holds.
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                VerifiedAttachments(created.Draft, created.Attachments), out int _, out bool _);
+                DraftAttachments.WithFileSizes(VerifiedAttachments(created.Draft, created.Attachments), attachments), out int _, out bool _);
             return new DraftOutcome
             {
                 Attachments = attachmentViews.Count > 0 ? attachmentViews : null,
@@ -2939,7 +2939,7 @@ namespace OutlookAI.Core.Services
             }
 
             AuditUpdate(updated, written, hitId, resumed);
-            return ToUpdateOutcome(updated, hitId, written, htmlAdjustments, removeNames, resumed);
+            return ToUpdateOutcome(updated, hitId, written, htmlAdjustments, files, removeNames, resumed);
         }
 
         /// <summary>
@@ -3419,11 +3419,12 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private UpdateDraftOutcome ToUpdateOutcome(
+        internal UpdateDraftOutcome ToUpdateOutcome(
             ComDraftUpdateResult updated,
             string? hitId,
             ComDraftBody? body,
             IReadOnlyList<string> htmlAdjustments,
+            IReadOnlyList<DraftAttachmentFile> files,
             IReadOnlyList<string> requestedRemovals,
             bool resumed)
         {
@@ -3431,7 +3432,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string>? unresolved = CapUnresolvedRecipients(
                 updated.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                VerifiedAttachments(updated.Draft, updated.Attachments), out int _, out bool _);
+                DraftAttachments.WithFileSizes(VerifiedAttachments(updated.Draft, updated.Attachments), files), out int _, out bool _);
             IReadOnlyList<string> notRemoved = requestedRemovals
                 .Where(n => !updated.AttachmentsRemoved.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
@@ -3624,7 +3625,7 @@ namespace OutlookAI.Core.Services
             // EntryIDs, same pattern as read/reply).
             string? openError = null;
             string? windowNotSaved = null;
-            bool userChanged = false;
+            bool heldUnsaved = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
                 string? error = null;
@@ -3653,11 +3654,11 @@ namespace OutlookAI.Core.Services
                 }
 
                 // The person had the draft open with something in it that was not saved. It is saved now, and what is shown and
-                // sent is what stands in his window.
+                // sent is what stands in his window. That it differs from what was saved cannot be read off: Outlook gives the
+                // window's text of a draft opened by its id as well, before that is saved (LTSC 2024, 2026-12-29).
+                heldUnsaved = true;
                 AuditSavedWindow(st);
-                ComSendableDraftState? now = s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
-                userChanged = now != null && Reads(now) != Reads(st);
-                return now;
+                return s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
             });
 
             // What earlier calls did with this draft, asked once and before anything else decides. A draft
@@ -3723,7 +3724,7 @@ namespace OutlookAI.Core.Services
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, userChanged);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, heldUnsaved);
             }
 
             // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
@@ -3820,7 +3821,7 @@ namespace OutlookAI.Core.Services
             {
                 Status = "sent",
                 Sent = true,
-                Warning = userChanged ? UserChangedTheDraft + "The mail went out with those changes: tell the user." : null,
+                Warning = heldUnsaved ? WindowHeldChanges + "The mail went out with those changes: tell the user." : null,
                 Id = hitId,
                 EntryId = sent.EntryIdAtSend,
                 Store = sent.StoreDisplayName,
@@ -3925,7 +3926,7 @@ namespace OutlookAI.Core.Services
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
         private SendOutcome PreviewSend(
-            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool userChanged)
+            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool heldUnsaved)
         {
             string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
@@ -3950,9 +3951,9 @@ namespace OutlookAI.Core.Services
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
-            if (userChanged)
+            if (heldUnsaved)
             {
-                warning += " " + UserChangedTheDraft + "This is the mail with those changes: say so when you ask.";
+                warning += " " + WindowHeldChanges + "This is the mail with those changes: say so when you ask.";
             }
 
             if (thrownAway != null)
@@ -4045,13 +4046,12 @@ namespace OutlookAI.Core.Services
                 sendStarted);
         }
 
-        /// <summary>What the preview and the answer of a send begin with when the draft stood in its window with changes not saved.</summary>
-        internal const string UserChangedTheDraft =
-            "The user had changed this draft in its open window and not saved it, so it was saved first. ";
-
-        /// <summary>What a person reads of a draft (<see cref="Com.OpenDraftWindow"/>).</summary>
-        private static string Reads(ComSendableDraftState state) =>
-            Com.OpenDraftWindow.Reads(state.Subject, state.BodyText, state.Recipients, state.Attachments);
+        /// <summary>
+        /// What the preview and the answer of a send say when the draft stood in its window with changes not saved: the
+        /// user's, or those of the pane beside it.
+        /// </summary>
+        internal const string WindowHeldChanges =
+            "The user has this draft open in Outlook with changes that were not saved, so they were saved first. ";
 
         /// <summary>The line of a draft that was saved in the user's window before it was shown or sent: best effort, for it is their own text.</summary>
         private static void AuditSavedWindow(ComSendableDraftState state)

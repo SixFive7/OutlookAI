@@ -870,6 +870,11 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
   | two Exchange mailboxes, 77 folders | 18 to 31 ms | 705 ms |
   | the same two, with every processor at work | 172 to 238 ms | 3.9 s |
 
+- **A whole search over those five data files, 160,000 mails, took 0.8 to 1.3 s**, new mail and the index
+  included, and 1.1 to 1.9 s with every processor at work: a busy PC makes a search slower. The very first one on
+  a test machine that had just been resumed took 24 s, 22 of them for the index's count per folder. That was seen
+  once and its cause is not known; in six other runs the slowest check of each took 0.8 to 4.3 s.
+
 ### Which items, and which place in the index
 
 **An item's class never leaves it out** (`Mapi/MailItemAdmission`, decided by the maintainer on 2026-08-18): bounces,
@@ -1311,9 +1316,10 @@ says "Phase-2 fact 9" or the like counts by an old plan that is not in this repo
 are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The runbook" is
 `Docs/live-tier-on-the-vm.md`.
 
-1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst) and in an IMAP mailbox,
-   and not in a cached Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered
-   with 0x8004010F, and then no other mail is it. For an Exchange mailbox `HitLocator` reads the table of the
+1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst), and not in a cached
+   Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered with 0x8004010F, and
+   then no other mail is it. An IMAP mailbox, which Outlook keeps in a file of the same kind, is taken to do as
+   a data file does: no test machine has one. For an Exchange mailbox `HitLocator` reads the table of the
    folder that the address names, and looks for mails with the hit's subject and its time to the second
    (`FindMails`). It takes one only when no other has the index's size and sender too (`Com/SameMail.cs`):
    with an hourly report, the next one looks the same. Otherwise the hit is refused, and the message gives

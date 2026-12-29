@@ -409,10 +409,10 @@ public sealed class LiveDraftAsAskedTests
 
             SendOutcome preview = Service.Send(open);
             Assert.StartsWith(typed, preview.Body, StringComparison.Ordinal);
-            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+            Assert.Contains(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
             SendOutcome again = Service.Send(open);
             Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
-            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(MailService.WindowHeldChanges, again.Warning, StringComparison.Ordinal);
 
             _ = Service.DiscardDraft(open);
             for (int i = 0; i < 30 && LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker) != null; i++)
@@ -549,7 +549,7 @@ public sealed class LiveDraftAsAskedTests
 
             Assert.Equal(outlook, LiveOutlookRestart.OutlookProcessIds());
             Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker), "no window shows the draft");
-            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow(outlook) ? "ended with it" : "runs on"));
+            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow() ? "ended with it" : "runs on"));
             Windowed();
             ReadOutcome stored = Service.Read(open);
             Assert.Equal(subject, stored.Subject);
@@ -562,7 +562,7 @@ public sealed class LiveDraftAsAskedTests
         {
             if (open != null && LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker))
             {
-                _ = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+                _ = LiveOutlookRestart.EndedWithItsLastWindow();
             }
 
             CleanUp();

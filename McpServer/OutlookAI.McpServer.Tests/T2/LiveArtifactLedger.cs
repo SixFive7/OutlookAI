@@ -249,10 +249,10 @@ public sealed class LedgerSweepTally
     /// <summary>The stage of a sweep that follows the folders' sweep in a run where no Outlook ended unexpectedly.</summary>
     public const string AfterTheFolders = "after the folders were swept";
 
-    /// <summary>The stage of the sweep right after an Outlook ended other than through the suite's stop, before a restart.</summary>
+    /// <summary>The stage of the sweep right after an Outlook ended unexpectedly, before a restart.</summary>
     public const string AfterAnUnexpectedEnd = "after Outlook ended unexpectedly";
 
-    /// <summary>The stage of the sweep in a new Outlook, after one ended other than through the suite's stop.</summary>
+    /// <summary>The stage of the sweep in a new Outlook, after one ended unexpectedly.</summary>
     public const string AfterRestart = "after Outlook restarted";
 
     /// <summary>The words a line ends in when items still open; in capitals, as every finding of the sweep is.</summary>
@@ -353,7 +353,7 @@ public sealed class LedgerSweepTally
     private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 }
 
-/// <summary>One OUTLOOK.EXE that ended other than through the suite's own stop (<see cref="LiveOutlookRestart.Stop"/>).</summary>
+/// <summary>One OUTLOOK.EXE that ended unexpectedly (<see cref="OutlookEndWatch.IsUnexpected"/>).</summary>
 /// <param name="ProcessId">Its process id.</param>
 /// <param name="ExitCode">Its exit code, or null where it could not be read.</param>
 public sealed record OutlookEnd(int ProcessId, int? ExitCode)
@@ -367,24 +367,23 @@ public sealed record OutlookEnd(int ProcessId, int? ExitCode)
 }
 
 /// <summary>
-/// Which watched OUTLOOK.EXE processes ended, and whether the suite's stop ended them - pure over the probes it is handed,
-/// so that T1 pins it. A process is reported once. An end with exit code 0 is a clean close, and is not reported (see
-/// <see cref="IsUnexpected"/>).
+/// Which watched OUTLOOK.EXE processes ended unexpectedly (<see cref="IsUnexpected"/>) - pure over the probes it is handed,
+/// so that T1 pins it. A process is reported once.
 /// </summary>
 public sealed class OutlookEndWatch
 {
     /// <summary>
-    /// Whether an end the suite's stop did not cause is reported: any exit code but 0, and one that could not be read. An
-    /// Outlook that exits with 0 closed cleanly, and wrote what it held: an Outlook started through COM that closed when its
-    /// last client let go, or a second OUTLOOK.EXE that handed its command to the running one and exited - both reported as
-    /// unexpected on 2026-12-16, which failed a clean full tier on the indexed guest and the reproducer's proof. A crash
-    /// ends with its exception code, or 0xFF when the hunt's debugger ends the process.
+    /// Whether an end is reported: any exit code but 0, and one that could not be read. An Outlook that exits with 0 closed
+    /// cleanly, and wrote what it held: one the suite stopped, one started through COM that closed when its last client let
+    /// go, or a second OUTLOOK.EXE that handed its command to the running one. A crash was seen to end with 1, 0xE0000002, or
+    /// 0xFF from the hunt's debugger. The exit code alone decides, whoever asked Outlook to end: until 2026-12-29 an end
+    /// through the suite's stop was left out whatever its code, and an Outlook that crashed as the stop closed its window
+    /// (run 20261229-085148-indexed-44e9dd5757ab) went unreported.
     /// </summary>
     public static bool IsUnexpected(int? exitCode) => exitCode != 0;
 
     private readonly object _gate = new();
     private readonly Dictionary<int, Func<(bool Exited, int? ExitCode)>> _watched = new();
-    private readonly HashSet<int> _onPurpose = new();
     private readonly List<OutlookEnd> _pending = new();
 
     /// <summary>Whether <paramref name="processId"/> is watched and has not been seen to end.</summary>
@@ -414,7 +413,7 @@ public sealed class OutlookEndWatch
                     return false;
                 }
 
-                if (!_onPurpose.Remove(processId) && IsUnexpected(code))
+                if (IsUnexpected(code))
                 {
                     _pending.Add(new OutlookEnd(processId, code));
                 }
@@ -425,29 +424,7 @@ public sealed class OutlookEndWatch
         }
     }
 
-    /// <summary>
-    /// Notes that the suite's own stop ended <paramref name="processIds"/>: their end is not reported. Only a watched id is
-    /// noted, so that a mark can never wait for a later, unrelated process that Windows gives the same id.
-    /// </summary>
-    public void EndedOnPurpose(IEnumerable<int> processIds)
-    {
-        ArgumentNullException.ThrowIfNull(processIds);
-        lock (_gate)
-        {
-            foreach (int id in processIds)
-            {
-                if (_watched.ContainsKey(id))
-                {
-                    _onPurpose.Add(id);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Every watched process that ended other than through the suite's stop since the last call, each once; the ended ones
-    /// are no longer watched.
-    /// </summary>
+    /// <summary>Every watched process that ended unexpectedly since the last call, each once; the ended ones are no longer watched.</summary>
     public IReadOnlyList<OutlookEnd> TakeUnexpectedEnds()
     {
         lock (_gate)
@@ -463,7 +440,7 @@ public sealed class OutlookEndWatch
                 }
 
                 _watched.Remove(id);
-                if (!_onPurpose.Remove(id) && IsUnexpected(code))
+                if (IsUnexpected(code))
                 {
                     ends.Add(new OutlookEnd(id, code));
                 }
@@ -476,10 +453,9 @@ public sealed class OutlookEndWatch
 
 /// <summary>
 /// The process-wide watch on OUTLOOK.EXE (stream K2, question 9 (a)): every Outlook of this Windows session it is shown is
-/// held by a process handle, so that its exit code can still be read after it ends, and any that ends other than through
-/// <see cref="LiveOutlookRestart.Stop"/> with an exit code other than 0, or one that could not be read - a crash, or an
-/// Outlook ended by something else (<see cref="OutlookEndWatch.IsUnexpected"/>) - is reported to the sweep at the end
-/// of the collection, which restarts Outlook and sweeps again (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). It is shown
+/// held by a process handle, so that its exit code can still be read after it ends, and any that ends unexpectedly
+/// (<see cref="OutlookEndWatch.IsUnexpected"/>) is reported to the sweep at the end of the collection, which restarts
+/// Outlook and sweeps again (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). It is shown
 /// Outlook at every fixture's start, at each start of the restart helper, at every ledger record and before each look.
 /// </summary>
 public static class LiveOutlookCrashWatch
@@ -535,13 +511,7 @@ public static class LiveOutlookCrashWatch
         }
     }
 
-    /// <summary>Notes that the suite's own stop ended <paramref name="processIds"/>.</summary>
-    public static void EndedOnPurpose(IEnumerable<int> processIds)
-    {
-        Watch.EndedOnPurpose(processIds);
-    }
-
-    /// <summary>Every watched OUTLOOK.EXE that ended other than through the suite's stop since the last call, each once.</summary>
+    /// <summary>Every watched OUTLOOK.EXE that ended unexpectedly since the last call, each once.</summary>
     public static IReadOnlyList<OutlookEnd> TakeUnexpectedEnds()
     {
         return Watch.TakeUnexpectedEnds();

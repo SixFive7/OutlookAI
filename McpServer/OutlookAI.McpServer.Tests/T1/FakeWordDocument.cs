@@ -425,15 +425,15 @@ public sealed class FakeWordDocument
 
     /// <summary>
     /// New text in the format Word gives it: that of what it takes the place of, or of the character before it; and a new
-    /// paragraph is what the one it came into is.
+    /// paragraph is what the one it came into is. Written where a table starts, it is in that table's first cell.
     /// </summary>
     private IReadOnlyList<Mark> Marks(string text, int start, int end)
     {
         Mark format = end > start || start == 0 || _now.Marks[start - 1].EndsAParagraph ? _now.Marks[start] : _now.Marks[start - 1];
         Mark paragraph = _now.Marks.Skip(end).First(m => m.EndsAParagraph);
         return Marks(text).Select(m => m.EndsAParagraph
-            ? m with { List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred }
-            : m with { Bold = format.Bold, Italic = format.Italic }).ToList();
+            ? m with { Table = _now.Marks[start].Table, List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred }
+            : m with { Table = _now.Marks[start].Table, Bold = format.Bold, Italic = format.Italic }).ToList();
     }
 
     private void Set(int start, int end, Func<Mark, Mark> to, IReadOnlyList<int>? only = null) => Change(now => now with
@@ -1002,12 +1002,12 @@ public sealed class FakeWordDocument
 
         /// <summary>
         /// Before its first row, which leaves the table whole and puts an empty paragraph above it, unless there is one: then it
-        /// does nothing (seen on 2026-12-28).
+        /// does nothing (seen on 2026-12-28). Right below another table it is taken to do the same.
         /// </summary>
         public WordTable Split(int beforeRow)
         {
             _document.FailIf("Split");
-            if (_start == 0 || !_document._now.Marks[_start - 1].EndsAParagraph)
+            if (_start == 0 || !_document._now.Marks[_start - 1].EndsAParagraph || _document._now.Marks[_start - 1].Table > 0)
             {
                 _document.Replace(_start, _start, Marks("\r"));
             }

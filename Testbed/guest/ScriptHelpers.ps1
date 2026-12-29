@@ -529,6 +529,17 @@ function Get-NativeWindowsSource {
     throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
+# The whole screen as a PNG file, taken by a process in the session that shows it. Throws when the session shows none.
+# It names nothing of this file: the live runner hands its text to a guest whose commit may not have it.
+function Save-ScreenPicture([string] $Path) {
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $b = New-Object System.Drawing.Rectangle([System.Drawing.Point]::Empty, [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize)
+    $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png) }
+    finally { $g.Dispose(); $bmp.Dispose() }
+}
+
 # ---- The measurements' helpers (Q154, S7).
 
 # The first -Digits hex digits - 12 unless a caller says otherwise - of the SHA-256 of a value's UTF-8, or

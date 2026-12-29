@@ -429,9 +429,8 @@ public sealed class LiveWindowPlaceMeasurementTests
     private void ThePersonClosesTheDrafts()
     {
         HashSet<IntPtr> known = OutlookWindowReadings.Take(Run.Marker).Select(f => f.Handle).ToHashSet();
-        IReadOnlyList<int> outlook = LiveOutlookRestart.OutlookProcessIds();
         int closed = CloseTheTaggedWindows();
-        bool ended = closed > 0 && LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+        bool ended = closed > 0 && LiveOutlookRestart.EndedWithItsLastWindow();
         Observe(
             "the person closes " + closed.ToString(CultureInfo.InvariantCulture) + " window(s)" + (ended ? "; they were Outlook's last, and Outlook ended" : string.Empty),
             known,

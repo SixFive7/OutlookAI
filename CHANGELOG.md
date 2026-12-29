@@ -867,13 +867,15 @@ published under the MIT License and stay under it.
   delete there would move it under an id nothing could follow. On a machine whose profile refuses
   every write, the end of a collection sweeps and restarts nothing, which is what lets the static
   walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
-  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
-  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
-  items are swept at that collection's end, Outlook is restarted through the tested helper and they
-  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
-  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
-  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
-  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  OUTLOOK.EXE is watched through a process handle, and when one ends with an exit code other than 0,
+  or one that cannot be read, in any collection, the run's items are swept at that collection's end,
+  Outlook is restarted through the tested helper and they are swept again. An exit code of 0 is a
+  clean close: an Outlook the suite stopped, one started through COM that closed when its last client
+  let go, or a second OUTLOOK.EXE that handed its command to the running one, the last two of which
+  the first runs reported as unexpected; a crash was seen to end with 1, 0xE0000002, or 0xFF from the
+  hunt's debugger. Until 2026-12-29 an end through the suite's own stop was left out whatever its
+  code, so an Outlook that crashed as the stop closed its window went unreported, and the items were
+  not swept in a restarted Outlook. On a commit that has the ledger the guest runner calls zero
   artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
   runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
   not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
@@ -1681,7 +1683,13 @@ published under the MIT License and stay under it.
   machine that is not running ends it at once, and so does a password refused three times, since every
   refusal counts towards locking the account. The runner of the build machines, the restart of a guest,
   the frozen-clock check and the trust probe do the same, and the script that makes a new test machine
-  stops when it cannot learn whether the name is taken. Nothing that ships to users is affected.
+  stops when it cannot learn whether the name is taken.
+  On 2026-12-29 a test hung, and its machine stood half an hour longer than the run's limit of two hours:
+  the test host went on, and its open log failed the fetch of every result, 41 times. At the limit the
+  runner now takes a picture of the screen, ends the test host and the OutlookAI helpers - never Outlook -
+  and fetches what the tests that ended wrote; the summary names the test that hung. A file that is still
+  in use is fetched as it stands, or left out, and the run's log says which. Nothing that ships to users is
+  affected.
 
 - ✅ **It is measured which date the search index gives appointments, contacts and tasks.**
   In a data file (Q98), appointments and tasks get a received date - their creation time - so they
@@ -2705,7 +2713,10 @@ published under the MIT License and stay under it.
   took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
   and the logs did not say to which question. The test's service now runs over the product's own index
   client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
-  by its shape, without what stood between quotes, because that is where mailbox names stand.
+  by its shape, without what stood between quotes, because that is where mailbox names stand. And when
+  Outlook does not end, the test names every window Outlook shows, a dialog by its buttons. On
+  2026-12-29 it had counted only the main and the mail windows, so its message said that no window was
+  there, though Outlook had refused a call for 30 seconds, as it does behind a dialog.
 
 - ✅ **A check fails on a script whose errors Windows PowerShell 5.1 would send to the wrong `catch`.**
   Two typed `catch` clauses beside a general one work under PowerShell 7 and for the first 46 calls
@@ -3344,12 +3355,13 @@ published under the MIT License and stay under it.
   first paragraph has a top border or its text or signature is not above the quoted header block
   (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
   message class and the properties that make a form of its own, because a draft that has one is sent
-  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent; any other
-  failure is named and fails the test. Until 2026-12-28 a property Outlook would not give counted as
-  absent, so the check found no form in any of the measured drafts that had one, while copies of ten
-  of them, read outside Outlook, each held one of the four properties it asked for. Two more are
-  asked for now, one of them the flag Outlook does give: set on 72 of 72 such drafts and 0 on 25 of
-  25 others. `T1/FormPropertiesTests` holds the check to it. What rested on it is corrected with a
+  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent, and any
+  other failure is named. Until 2026-12-28 a property Outlook would not give counted as absent, so
+  the check found no form in any of the measured drafts that had one, while copies of ten of them,
+  read outside Outlook, each held one of the four properties it asked for. Two more are asked for
+  now. One of them is a flag, the only one Outlook gives: set on 72 of 72 such drafts and 0 on 25 of
+  25 others. It decides, and a test fails when it cannot be read. `T1/FormPropertiesTests` holds the
+  check to it. What rested on it is corrected with a
   date in `QUESTIONS.md` (Q149, Q208 and Q223) and in `Docs/research/q149-draft-text`. The pin test
   checks that connecting makes no hidden window and that a session is listed while it is connected
   and gone once it ends; the disconnect test expects the close of Outlook's only window to end it,
@@ -3773,12 +3785,13 @@ published under the MIT License and stay under it.
   earlier, in New York the one of five hours later. When the hit's own mail had been moved or
   deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
   other mail, and said that it went well. A hit of an attachment took any mail with that title from
-  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
-  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
-  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
-  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
-  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
-  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+  the same two minutes. Now a hit in a data file (.pst) is opened by the id of the mail itself, and
+  when that mail is gone, no other can be it. An IMAP mailbox should do the same, which nobody has
+  tried: no test machine has one. An Exchange mailbox does not take that id. There a mail is the
+  hit's only when its title, its time to the second, its size and its sender are what the search
+  index has, and when it is the only one. Otherwise nothing is done, and the answer gives the ids of
+  the mails it could be, so that the AI can read them and choose. A hit of an attachment goes by the
+  mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
   A search and `thread` read from Outlook what the search index does not have yet, and leave out what
@@ -3909,14 +3922,15 @@ published under the MIT License and stay under it.
   nothing: there you may have taken the part out yourself.
 
 - 🐛 **A mail is sent as it stands in its open window, and one you are working in is not thrown away.**
-  `send` and `discard_draft` took the draft as it was last saved. A correction you had typed in its
-  open window and not saved was not in the mail that went out, nor in what the assistant showed you
-  before it, and a discard threw the draft away under your hands. v3.1.0.325 works the same way, by
-  its code. Now `send` saves the window first, shows the text with your correction and says that you
-  had changed it. When you change it again after that, the yes you gave no longer counts, and the
-  assistant has to show you the mail once more. When the window cannot be saved, nothing is sent and
-  the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
-  tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
+  `send` and `discard_draft` never looked at the window you had the draft open in. A correction you
+  typed there and did not save was sent or left out, whichever Outlook made of it, without a word
+  that the text had changed, and a discard threw the draft away under your hands. v3.1.0.325 works
+  the same way, by its code. Now `send` saves the window first, shows the text with your correction
+  and says that the window held changes. When you change it again after that, the yes you gave no
+  longer counts, and the assistant has to show you the mail once more. When the window cannot be
+  saved, nothing is sent and the answer says why. `discard_draft` refuses as long as the window
+  holds what is not saved, and tells the assistant to ask you. A draft that is sent or thrown away
+  takes its window along.
 
 - 🐛 **A file that cannot be read to its end no longer leaves a half-made draft that nobody hears of.**
   The mail server tried a file by its first byte alone. When another program had locked a part
