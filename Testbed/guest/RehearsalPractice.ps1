@@ -423,6 +423,15 @@ function Invoke-PracticeGround {
     [void](New-LocalUser -Name $OtherUserName -Password (ConvertTo-SecureString $word -AsPlainText -Force) -PasswordNeverExpires)
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $OtherUserName
     [System.IO.File]::WriteAllText($OtherUserFile, $word)
+    # Office's welcome is behind that user too. Its answers stand among the policies, which only an administrator writes, so
+    # they are put into the user's own part of the registry before the first sign-in.
+    Add-PracticeType
+    $folder = [OaiPractice]::MakeProfile((Get-LocalUser -Name $OtherUserName).SID.Value, $OtherUserName)
+    $said = @(Invoke-NativeCommand { & reg.exe load 'HKU\OaiOtherUser' (Join-Path $folder 'NTUSER.DAT') 2>&1 })
+    $said += @(& (Join-Path $PSScriptRoot 'Set-OfficeFirstRunSuppressed.ps1') -ExpectedUser $env:USERNAME -Root 'Registry::HKEY_USERS\OaiOtherUser' -Execute 6>&1)
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    $said += @(Invoke-NativeCommand { & reg.exe unload 'HKU\OaiOtherUser' 2>&1 })
+    Note ($said -join ' ')
     $rights = @(Invoke-NativeCommand { & icacls.exe $Dir /grant '*S-1-5-32-545:(OI)(CI)M' /T /Q 2>&1 }) -join ' '
     # The two AI apps where that user can reach them.
     if ($config.aiApps) { New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'apps') | Out-Null; foreach ($f in @($ClaudeExe, $CodexExe)) { Copy-Item -LiteralPath $f -Destination (Join-Path $Dir 'apps') } }
@@ -654,6 +663,15 @@ public static class OaiPractice
             }
         }, null, 200, 200);
     }
+    // A Windows user's folder and registry, as the first sign-in makes them.
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)] static extern int CreateProfile(string sid, string name, System.Text.StringBuilder path, uint length);
+    public static string MakeProfile(string sid, string name)
+    {
+        var path = new System.Text.StringBuilder(260);
+        Marshal.ThrowExceptionForHR(CreateProfile(sid, name, path, 260));
+        return path.ToString();
+    }
+
     public static void LetGo() { lock (gate) { if (keeper != null) keeper.Dispose(); keeper = null; } }
 }
 '@
@@ -1030,6 +1048,8 @@ function Invoke-OtherUserRun {
         foreach ($f in @('claude.exe', 'codex.exe')) { Copy-Item -LiteralPath (Join-Path $Dir "apps\$f") -Destination $AppsDir }
         $said = @(Invoke-NativeCommand { & $ClaudeExe mcp add --scope user other -- $OtherServer 2>&1 }) + @(Invoke-NativeCommand { & $CodexExe mcp add other -- $OtherServer 2>&1 })
         Note ($said -join ' ')
+        $claude = Join-Path $env:USERPROFILE '.claude.json'
+        [System.IO.File]::WriteAllText($claude, (Add-FirstDayToClaude ([System.IO.File]::ReadAllText($claude)) $ChatDir), (New-Object System.Text.UTF8Encoding($false)))
     }
     $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'other-user-setup'
     Add-Check 'setup, double-clicked, ends by itself and names this user' ($ran.Ok -and $ran.Said.Contains("Windows user $env:USERNAME.")) "$($ran.Text); $($ran.Said)"
@@ -1037,8 +1057,9 @@ function Invoke-OtherUserRun {
     if ($config.aiApps) {
         $e = Get-AppEntries 'other-user'
         Add-Check 'both AI apps have the mail server by its path in that folder' ($e.Claude.command -eq $ServerExe -and $e.Claude.rule -and $e.Codex.command -eq $ServerExe -and $e.Codex.approval -eq 'approve') $e.Text
-        # Claude Code starts every server it has for this, and says of each whether it connected.
-        $list = @(Invoke-NativeCommand { & $ClaudeExe mcp list 2>&1 }) -join ' | '
+        # Claude Code starts every server it has for this, in a folder it trusts, and says of each whether it connected.
+        Push-Location $ChatDir
+        try { $list = @(Invoke-NativeCommand { & $ClaudeExe mcp list 2>&1 }) -join ' | ' } finally { Pop-Location }
         Add-Check 'Claude Code starts it from there' ($list -match 'outlookai: [^|]*Connected') $list
         $list = @(Invoke-NativeCommand { & $CodexExe mcp get outlookai 2>&1 }) -join ' | '
         Add-Check 'Codex reads its path back as it is' $list.Contains($ServerExe) $list
@@ -1056,7 +1077,6 @@ function Invoke-OtherUserRun {
     Add-WholeCheck 'OutlookAI is whole after that update' $config.candidateVersion
 
     # Outlook for this user, with a data file of its own and no account.
-    [void](& (Join-Path $PSScriptRoot 'Set-OfficeFirstRunSuppressed.ps1') -ExpectedUser $env:USERNAME -Execute)
     Start-Process -FilePath $OutlookExe -ArgumentList '/PIM', 'practice'
     $asked = @()
     $loaded = Wait-Until 240 {
