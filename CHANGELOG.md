@@ -3959,9 +3959,11 @@ published under the MIT License and stay under it.
   gives of a mail for which Outlook has no plain text, in the first lines of a signature that has only
   an HTML file, and in the plain-text file made of a signature that an assistant writes in HTML. It now
   reads every name that .NET knows, as the rest of OutlookAI did, and a no-break space is a plain one. A
-  name that does not exist stays as it is written. `manage_signature` finds the text it has to change
-  by each of those names too, where a list of 108 decided, and also an emoji that the file writes as a
-  number.
+  name that does not exist stays as it is written. Older mails write a quote, a dash or a euro sign as a
+  number from 128 to 159, such as `it&#146;s`. OutlookAI gave a control character for it, which does not
+  show, and now gives the letter a browser shows. `manage_signature` finds the text it has to change by
+  each of those names and numbers too, where a list of 108 names decided, and also an emoji that the
+  file writes as a number.
 
 - 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
   An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box
