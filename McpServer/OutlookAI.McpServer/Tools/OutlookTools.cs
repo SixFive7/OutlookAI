@@ -75,7 +75,8 @@ internal static class ServerRuntime
     /// client's references down. What the same measurement DID show outliving the kill is the
     /// pin Explorer itself (<c>explorers=1</c> against a live Outlook afterwards), which this
     /// repo has already measured the consequence of: an Explorer left in Outlook's collection
-    /// stops a later Application.Quit ending the process, and they accumulate. That - plus
+    /// stops a later Application.Quit ending the process. The last session out closes it since
+    /// (Q118 (a)), and an orderly exit is what lets this session be that one. That - plus
     /// the advise registration, which is the one reference only we can retract and which
     /// nobody has been able to test - is what an orderly exit actually buys.
     /// </para>
@@ -462,9 +463,9 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
     }
 
-    // audit_log (Q93) reads back the log every write tool appends to. It is one of the two tools
-    // that carry MCP tool annotations - find_folder (Q136 (ii)) is the other, both new tools that
-    // change nothing - and they are the read-only mark for anything that classifies tools from
+    // audit_log (Q93) reads back the log every write tool appends to. It is one of the three tools
+    // that carry MCP tool annotations - find_folder (Q136 (ii)) and wait_for_result are the others,
+    // all new tools that change nothing - and they are the read-only mark for anything that classifies tools from
     // metadata - a client, or the test client's classification of write-capable tools: ReadOnly
     // (readOnlyHint), not Destructive, Idempotent, and closed-world. T1 pins all four on the
     // attribute and T3 pins them on the wire. The description says the same in words.

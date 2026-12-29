@@ -11,8 +11,8 @@
     membership, not elevation, and the guest credential (below). Never runs a test on this machine:
     it archives a commit here and everything else happens on OutlookAI-Build.
 
-    WHY. The maintainer's workstation runs no test any more except the Exchange-only read-only
-    live tests (Q94), and the two Outlook test VMs are often busy for hours, so the non-live suite
+    WHY. The maintainer's workstation runs no test any more (Q94, Q116 (a)), and the two Outlook
+    test VMs are often busy for hours, so the non-live suite
     and the script self-tests run on a small VM of their own (Q102 (b)). Agents call this for every
     change, so it is built to answer in minutes and to answer the same way twice.
 

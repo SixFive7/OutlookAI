@@ -359,8 +359,8 @@ namespace OutlookAI.ComHost.Supervision
         /// Decides what Outlook's externally observed state means for a request, before any
         /// COM is attempted.
         /// <para>
-        /// Asking Windows first is close to free and replaces a 30-120 s discovery with a
-        /// microsecond one: it already knows whether a window's thread is servicing its
+        /// Asking Windows first is close to free and replaces a discovery that costs a request
+        /// its whole time limit with a microsecond one: it already knows whether a window's thread is servicing its
         /// message queue.
         /// </para>
         /// </summary>
@@ -451,10 +451,9 @@ namespace OutlookAI.ComHost.Supervision
         /// <para>
         /// Bounding each call individually is necessary but not sufficient. Against an
         /// Outlook that is persistently wedged, every request independently pays its full
-        /// budget - measured on this machine at 120 s for search, list_accounts and
-        /// list_folders - and each one spawns and kills a child to learn what the previous
-        /// one already established. The tenth search in a row should not cost two minutes
-        /// to rediscover that Outlook is not answering.
+        /// budget - <c>ComOperationBudgets</c>, minutes for most of them - and each one spawns
+        /// and kills a child to learn what the previous one already established. The tenth
+        /// search in a row should not cost minutes to rediscover that Outlook is not answering.
         /// </para>
         /// <para>
         /// So the supervisor remembers. After

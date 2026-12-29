@@ -489,7 +489,7 @@ namespace OutlookAI.Core.Services
         /// sweep at ~12 s with the per-folder cap engaged, extrapolated to ~60 s over the
         /// maintainer's five stores, times three for headroom. THAT MEASUREMENT NO LONGER
         /// STANDS: it was taken while the sweep's sort was silently failing (fixed in
-        /// <c>bea7fc9</c>), so it describes broken behaviour doing different work, and a
+        /// <c>03a0857</c>), so it describes broken behaviour doing different work, and a
         /// budget derived from it describes nothing.
         /// </para>
         /// <para>
@@ -4776,8 +4776,8 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// ATTACHMENTS ARE ADD, plus an explicit <paramref name="removeAttachments"/> name
         /// list - the simplest surface that can express add, remove and replace without a
-        /// mode flag: remove+add of the same name in one call IS a replace, and the
-        /// removals run first so that works.
+        /// mode flag: remove+add of the same name in one call IS a replace. The additions
+        /// run first; the removals then take only the copies the draft already had.
         /// </para>
         /// </summary>
         public UpdateDraftOutcome UpdateDraft(
@@ -6314,17 +6314,6 @@ namespace OutlookAI.Core.Services
             return store + "/" + storeRelativePath;
         }
 
-        /// <summary>
-        /// What is left of <see cref="MoveBatchBudgetMs"/>, which is the budget the NEXT
-        /// item is dispatched with.
-        /// <para>
-        /// Handing it to the item is what makes the batch budget an aggregate rather than a
-        /// label. Without it the check before each item was the only bound, and each item
-        /// then ran under a full operation deadline of its own - so a batch sitting one
-        /// millisecond inside the budget could start one more item and run to the budget
-        /// plus a whole extra deadline.
-        /// </para>
-        /// </summary>
         /// <summary>One id of a move_mail or archive_mail batch moved: its result, and whether its audit write failed.</summary>
         private delegate MoveItemView MoveOneItem(string id, int itemBudgetMs, out bool auditFailed);
 
@@ -6373,6 +6362,17 @@ namespace OutlookAI.Core.Services
             return items;
         }
 
+        /// <summary>
+        /// What is left of <see cref="MoveBatchBudgetMs"/>, which is the budget the NEXT
+        /// item is dispatched with.
+        /// <para>
+        /// Handing it to the item is what makes the batch budget an aggregate rather than a
+        /// label. Without it the check before each item was the only bound, and each item
+        /// then ran under a full operation deadline of its own - so a batch sitting one
+        /// millisecond inside the budget could start one more item and run to the budget
+        /// plus a whole extra deadline.
+        /// </para>
+        /// </summary>
         private static int RemainingBatchBudgetMs(Stopwatch batchClock)
         {
             long remaining = MoveBatchBudgetMs - batchClock.ElapsedMilliseconds;

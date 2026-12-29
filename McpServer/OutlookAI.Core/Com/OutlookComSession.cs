@@ -463,7 +463,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool IsInstallerMutexHeld()
         {
-            return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
+            return InstallerRunning.Now();
         }
 
         /// <summary>
@@ -473,24 +473,6 @@ namespace OutlookAI.Core.Com
         public const string BeingUpdatedMessage =
             "OutlookAI is being updated and Outlook is closed, so OutlookAI does not start Outlook now. Try again when "
             + "setup has finished.";
-
-        private static bool MutexExists(string name)
-        {
-            Mutex? mutex = null;
-            try
-            {
-                return Mutex.TryOpenExisting(name, out mutex);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Exists but inaccessible - treat as held.
-                return true;
-            }
-            finally
-            {
-                mutex?.Dispose();
-            }
-        }
 
         /// <summary>
         /// Connects to Outlook via the COM object model. Outlook is a single-instance COM

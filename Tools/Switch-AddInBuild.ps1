@@ -121,8 +121,8 @@
       * Never starts, quits or kills Outlook. Outlook reads its add-in list when it starts, so a
         change here takes effect at the next Outlook restart - and the script says so.
       * Never touches the MCP server, the installed release's folder, or the server executable
-        that is deliberately disabled there (TODO.md, "Restore the installed MCP server"). A dev
-        build carries no server, and this script refuses a build output that does.
+        that is deliberately disabled there. A dev build carries no server, and this script
+        refuses a build output that does.
       * Never writes HKCU\Software\OutlookAI. The installer's InstallDir value there is how the
         add-in finds the installed server, so it keeps naming the installed release. The add-in
         looks for a server under InstallDir and then up to four folders above itself; neither
