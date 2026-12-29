@@ -155,15 +155,18 @@ namespace OutlookAI.Core.Mapi
                 folderStart = 3;
             }
 
-            // Attachment suffix: a dedicated trailing segment "at=<encodedId>:<filename>".
+            // Attachment suffix: "at=<encodedId>:<filename>", directly behind the mail's own segment. The file name runs to
+            // the end of the URL: the index writes it as it is, so a '/' in it, and even an "/at=", belongs to the name.
             bool isAttachment = false;
             string? encodedAttachmentId = null;
             string? attachmentFileName = null;
             string? parentItemUrl = null;
             int end = segments.Length;
-            if (end > folderStart && segments[end - 1].StartsWith("at=", StringComparison.Ordinal))
+            int suffix = AttachmentSegment(segments, folderStart);
+            if (suffix > 0)
             {
-                string at = segments[end - 1].Substring(3);
+                parentItemUrl = scheme + "://" + string.Join("/", segments, 0, suffix);
+                string at = url.Substring(parentItemUrl.Length + 4);
                 int colon = at.IndexOf(':');
                 if (colon >= 0)
                 {
@@ -176,9 +179,7 @@ namespace OutlookAI.Core.Mapi
                 }
 
                 isAttachment = true;
-                int cut = url.LastIndexOf("/at=", StringComparison.Ordinal);
-                parentItemUrl = cut > 0 ? url.Substring(0, cut) : null;
-                end--;
+                end = suffix;
             }
 
             // The last remaining segment is the encoded item id when it decodes to the
@@ -194,15 +195,11 @@ namespace OutlookAI.Core.Mapi
                     encodedItemSegment = candidate;
                     end--;
                 }
-                else if (isAttachment)
+                else if (candidate.StartsWith("at=", StringComparison.Ordinal))
                 {
                     // An /at= suffix without a decodable parent segment is malformed.
                     return false;
                 }
-            }
-            else if (isAttachment)
-            {
-                return false;
             }
 
             List<string> folders = new List<string>();
@@ -226,6 +223,24 @@ namespace OutlookAI.Core.Mapi
                 attachmentFileName,
                 parentItemUrl);
             return true;
+        }
+
+        /// <summary>
+        /// The first segment that begins an attachment suffix - <c>at=</c> behind a segment that decodes as a mail's
+        /// EntryID - or -1. A folder may be called <c>at=...</c> too, but no mail stands in front of it.
+        /// </summary>
+        private static int AttachmentSegment(string[] segments, int folderStart)
+        {
+            for (int i = folderStart + 1; i < segments.Length; i++)
+            {
+                if (segments[i].StartsWith("at=", StringComparison.Ordinal)
+                    && EntryIdCodec.TryDecodeMessageEntryId(segments[i - 1], out _))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>

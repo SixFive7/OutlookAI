@@ -337,6 +337,28 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Equal("signature_not_usable", refusal.Reason);
     }
 
+    [Fact]
+    public void Validate_AnUnknownName_WithTheAccountNotKnownYet_ListsTheRoamingSignaturesToo()
+    {
+        // A reply, a forward and update_draft name no account, so whose roaming signature could go in is not known.
+        // Leaving them all out hid the one of the draft's own account from the AI that has to pick again.
+        SignatureEnvironment environment = Environment(
+            Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan)), new FakeSignatureSettings().Microsoft365());
+
+        string unknownAccount = Assert.Throws<SignatureRefusedException>(
+            () => SignatureSelector.Validate(environment, SignatureRequest.Named("Nope"), null, true)).Message;
+        Assert.Contains("'Nope' was not found", unknownAccount, StringComparison.Ordinal);
+        Assert.Contains("Office short", unknownAccount, StringComparison.Ordinal);
+        Assert.Contains("Roam (jan@example.com)", unknownAccount, StringComparison.Ordinal);
+        Assert.Contains("Roam (other@example.com)", unknownAccount, StringComparison.Ordinal);
+
+        // With the account known, as for new_draft, only what that account can use.
+        string knownAccount = Assert.Throws<SignatureRefusedException>(
+            () => SignatureSelector.Validate(environment, SignatureRequest.Named("Nope"), Jan, false)).Message;
+        Assert.Contains("Roam (jan@example.com)", knownAccount, StringComparison.Ordinal);
+        Assert.DoesNotContain("Roam (other@example.com)", knownAccount, StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static FakeProfileAccountRegistry Accounts() => new FakeProfileAccountRegistry();

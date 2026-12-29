@@ -30,12 +30,9 @@ namespace OutlookAI.Services
         private const int MaxSilenceSeconds = 3600;
 
         /// <summary>
-        /// Where the Claude Code CLI is expected. Public within the assembly because
-        /// <see cref="McpRegistrationService"/> asks the same question ("is Claude Code
-        /// installed?") and used to spell the same path a second way - so a move would fix the
-        /// executing path, which fails loudly, and leave the detecting one quietly wrong.
+        /// Where the Claude Code CLI is expected.
         /// </summary>
-        internal static readonly string ClaudePath = System.IO.Path.Combine(
+        private static readonly string ClaudePath = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".local", "bin", "claude.exe");
 

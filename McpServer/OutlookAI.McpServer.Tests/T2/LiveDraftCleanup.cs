@@ -18,14 +18,23 @@ internal static class LiveDraftCleanup
     /// sweeps the run's other tagged artifacts out of <paramref name="store"/>, the hub or a business
     /// account the draft was made in, trying three times when Outlook is busy.
     /// </summary>
-    internal static void DeleteDraft(string store, string marker, string entryId)
+    internal static void DeleteDraft(string store, string marker, string entryId) => UpToThreeTimes(() =>
+    {
+        LiveOutlookTestMailer.DeleteItemByEntryId(store, entryId, marker);
+        LiveOutlookTestMailer.DeleteTaggedArtifacts(store, marker);
+    });
+
+    /// <summary>The same for the one item alone, for a test that sweeps the rest itself.</summary>
+    internal static void DeleteItem(string store, string marker, string entryId) =>
+        UpToThreeTimes(() => LiveOutlookTestMailer.DeleteItemByEntryId(store, entryId, marker));
+
+    private static void UpToThreeTimes(Action delete)
     {
         for (int attempt = 0; attempt < 3; attempt++)
         {
             try
             {
-                LiveOutlookTestMailer.DeleteItemByEntryId(store, entryId, marker);
-                LiveOutlookTestMailer.DeleteTaggedArtifacts(store, marker);
+                delete();
                 return;
             }
             catch (Exception) when (attempt < 2)

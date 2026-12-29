@@ -915,8 +915,15 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// <summary>Whether the foreground thread's keyboard focus is in a window of an OUTLOOK.EXE - where a key would go.</summary>
     private static bool FocusIsOutlooks()
     {
+        IntPtr focus = KeyboardIsAt();
+        return focus != IntPtr.Zero && Q149Native.OutlookClassOf(focus) != null;
+    }
+
+    /// <summary>The window of the foreground thread that has the keyboard; zero for none.</summary>
+    internal static IntPtr KeyboardIsAt()
+    {
         GUITHREADINFO info = new() { Size = (uint)Marshal.SizeOf<GUITHREADINFO>() };
-        return GetGUIThreadInfo(0, ref info) && info.Focus != IntPtr.Zero && Q149Native.OutlookClassOf(info.Focus) != null;
+        return GetGUIThreadInfo(0, ref info) ? info.Focus : IntPtr.Zero;
     }
 
     /// <summary>GetForegroundWindow every 10 ms, its changes kept - what Windows answers, beside what it announces.</summary>

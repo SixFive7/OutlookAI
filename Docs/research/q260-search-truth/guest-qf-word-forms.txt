@@ -1,0 +1,102 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.0 Windows build 26200.8037 25H2
+000.0   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.1   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssphtb.dll absent
+000.2   NaturalLanguage6.dll 10.0.26100.7309
+000.2   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.2   Outlook 16.0.0.17932
+000.2   store 'tier@vm.invalid' type 3 data file True instant search True
+000.2   store 'identity@vm.invalid' type 3 data file True instant search True
+000.2   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.2   store 'Corpus A' type 3 data file True instant search True
+000.2   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.3   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+004.2 handed 12 raw mails to the sink
+004.3 mails by subject in the index: 0 of 12
+010.4 mails by subject in the index: 12 of 12
+015.4 QF mails indexed 12 of 12; user's number 1043, system's 1033, keyboard of Outlook's window 8192 (0xF0012000), of this process 8192 (0xF0012000)
+015.6 QF keyboard English: asked for 1033 (0x04090409), Outlook's window has 1033 (0x04090409)
+020.0 QF English [invoice] box: OTHER invoice invoices
+020.1 QF English [invoice]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+022.9 QF English [invoices] box: invoices
+023.0 QF English [invoices]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+025.9 QF English [mouse] box: mouse
+026.0 QF English [mouse]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+028.8 QF English [mice] box: mice
+028.9 QF English [mice]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+031.8 QF English [send] box: betaalt betalen facturen factuur huis huizen invoice invoices mice mouse send sent
+032.0 QF English [send]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+034.8 QF English [sent] box: sent
+034.8 QF English [sent]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+037.7 QF English [factuur] box: factuur
+037.8 QF English [factuur]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+040.6 QF English [facturen] box: facturen
+040.7 QF English [facturen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+043.5 QF English [huis] box: huis
+043.6 QF English [huis]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+046.4 QF English [huizen] box: huizen
+046.5 QF English [huizen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+049.3 QF English [betalen] box: betalen
+049.4 QF English [betalen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+052.2 QF English [betaalt] box: betaalt
+052.2 QF English [betaalt]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+052.6 QF keyboard Dutch: asked for 1043 (0x04130413), Outlook's window has 1043 (0x04130413)
+055.5 QF Dutch [invoice] box: OTHER invoice invoices
+055.7 QF Dutch [invoice]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+059.4 QF Dutch [invoices] box: invoices
+059.5 QF Dutch [invoices]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+062.4 QF Dutch [mouse] box: mouse
+062.5 QF Dutch [mouse]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+065.4 QF Dutch [mice] box: mice
+065.5 QF Dutch [mice]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+068.4 QF Dutch [send] box: betaalt betalen facturen factuur huis huizen invoice invoices mice mouse send sent
+068.5 QF Dutch [send]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+071.3 QF Dutch [sent] box: sent
+071.4 QF Dutch [sent]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+074.3 QF Dutch [factuur] box: factuur
+074.4 QF Dutch [factuur]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+077.4 QF Dutch [facturen] box: facturen
+077.5 QF Dutch [facturen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+080.5 QF Dutch [huis] box: huis
+080.6 QF Dutch [huis]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+083.6 QF Dutch [huizen] box: huizen
+083.9 QF Dutch [huizen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+086.9 QF Dutch [betalen] box: betalen
+087.0 QF Dutch [betalen]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+090.0 QF Dutch [betaalt] box: betaalt
+090.0 QF Dutch [betaalt]   SAME | beginning with no number, beginning with 1033, beginning with 1043, beginning or FORMSOF with no number, beginning or FORMSOF with 1033, beginning or FORMSOF with 1043
+090.2 QF keyboard as it was: asked for 8192 (0xF0012000), Outlook's window has 8192 (0xF0012000)
+091.7 QF cost [invoice] beginning with no number: first 272 ms, then middle 125 and slowest 206 ms; 26 rows in 124 ms
+092.5 QF cost [invoice] beginning or FORMSOF with no number: first 97 ms, then middle 123 and slowest 137 ms; 26 rows in 136 ms
+093.4 QF cost [invoice] beginning with 1033: first 87 ms, then middle 144 and slowest 176 ms; 26 rows in 84 ms
+094.2 QF cost [invoice] beginning or FORMSOF with 1033: first 118 ms, then middle 115 and slowest 189 ms; 26 rows in 98 ms
+095.2 QF cost [invoice] beginning with 1043: first 106 ms, then middle 157 and slowest 191 ms; 26 rows in 156 ms
+096.1 QF cost [invoice] beginning or FORMSOF with 1043: first 124 ms, then middle 130 and slowest 228 ms; 26 rows in 101 ms
+097.2 QF cost [invoice] beginning or FORMSOF with 1033, or the same with no number: first 104 ms, then middle 150 and slowest 257 ms; 26 rows in 256 ms
+097.4 QF cost [report] beginning with no number: first 11 ms, then middle 36 and slowest 47 ms; 0 rows in 29 ms
+097.6 QF cost [report] beginning or FORMSOF with no number: first 64 ms, then middle 30 and slowest 39 ms; 0 rows in 17 ms
+097.9 QF cost [report] beginning with 1033: first 42 ms, then middle 44 and slowest 47 ms; 0 rows in 32 ms
+098.2 QF cost [report] beginning or FORMSOF with 1033: first 25 ms, then middle 20 and slowest 182 ms; 0 rows in 16 ms
+098.3 QF cost [report] beginning with 1043: first 11 ms, then middle 23 and slowest 44 ms; 0 rows in 22 ms
+098.5 QF cost [report] beginning or FORMSOF with 1043: first 45 ms, then middle 21 and slowest 26 ms; 0 rows in 23 ms
+098.8 QF cost [report] beginning or FORMSOF with 1033, or the same with no number: first 20 ms, then middle 47 and slowest 103 ms; 0 rows in 47 ms
+099.9 QF cost [2026] beginning with no number: first 177 ms, then middle 192 and slowest 200 ms; 26 rows in 191 ms
+101.3 QF cost [2026] beginning or FORMSOF with no number: first 183 ms, then middle 197 and slowest 276 ms; 26 rows in 124 ms
+102.7 QF cost [2026] beginning with 1033: first 230 ms, then middle 189 and slowest 243 ms; 26 rows in 243 ms
+104.0 QF cost [2026] beginning or FORMSOF with 1033: first 188 ms, then middle 195 and slowest 231 ms; 26 rows in 184 ms
+105.5 QF cost [2026] beginning with 1043: first 179 ms, then middle 206 and slowest 280 ms; 26 rows in 201 ms
+106.8 QF cost [2026] beginning or FORMSOF with 1043: first 228 ms, then middle 188 and slowest 195 ms; 26 rows in 195 ms
+108.0 QF cost [2026] beginning or FORMSOF with 1033, or the same with no number: first 166 ms, then middle 168 and slowest 248 ms; 26 rows in 168 ms
+115.3 QF cost [3.5] beginning with no number: first 846 ms, then middle 1178 and slowest 1302 ms; 26 rows in 1045 ms
+121.1 QF cost [3.5] beginning or FORMSOF with no number: first 1015 ms, then middle 823 and slowest 978 ms; 26 rows in 874 ms
+121.3 QF cost [3.5] beginning with 1033: first 47 ms, then middle 34 and slowest 41 ms; 0 rows in 40 ms
+121.5 QF cost [3.5] beginning or FORMSOF with 1033: first 19 ms, then middle 33 and slowest 42 ms; 0 rows in 27 ms
+127.1 QF cost [3.5] beginning with 1043: first 742 ms, then middle 788 and slowest 977 ms; 26 rows in 762 ms
+133.4 QF cost [3.5] beginning or FORMSOF with 1043: first 936 ms, then middle 934 and slowest 1046 ms; 26 rows in 817 ms
+139.9 QF cost [3.5] beginning or FORMSOF with 1033, or the same with no number: first 918 ms, then middle 932 and slowest 1033 ms; 26 rows in 782 ms
+153.4 removed 24 tagged items

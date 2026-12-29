@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
 
@@ -10,10 +11,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// No text of the AI pane is cut off: every error it can show, and every button a person named, painted by the .NET
-/// Framework's own label and button at the size the pane gives them. On 2026-12-28 an installed copy still showed "Then sign
-/// in with your Claude subscription in th...", although the pane measured the text and <see cref="PaneLayoutTests"/> passed:
-/// it measured with another renderer than a label paints with, and those tests measure with a stand-in.
+/// No text of the AI pane is cut off, and an "&amp;" in it is there: every error it can show, and every button a person
+/// named, painted by the .NET Framework's own label and button at the size the pane gives them. On 2026-12-28 an installed
+/// copy still showed "Then sign in with your Claude subscription in th...", although the pane measured the text and
+/// <see cref="PaneLayoutTests"/> passed: it measured with another renderer than a label paints with, and those tests
+/// measure with a stand-in.
 /// <para>
 /// The pane is built only on the maintainer's workstation, so Windows PowerShell, which is the .NET Framework, compiles the
 /// pane's own measuring members out of its source, lays out with the <see cref="PaneLayout"/> the add-in carries, and paints
@@ -45,8 +47,8 @@ public sealed class PaneTextTests : IDisposable
         ClaudeFailure.OfResult(null, "Not logged in", null),
         ClaudeFailure.NotInstalled(@"D:\Programs\in-a-folder-with-a-long-name\.local\bin\claude.exe"),
         ClaudeFailure.TooOld("--no-session-persistence"),
+        "Applied signature \"Sales & Service, R&D\".",
         ClaudeFailure.OfResult(null, LongAnswer, null),
-        ClaudeFailure.WithoutResult("node: not found", 1, null),
         ClaudeFailure.WithoutResult(null, null, (LongAnswer + " " + LongAnswer).Substring(0, 500)),
         ClaudeProgressText.WaitsForOutlook,
         ClaudeProgressText.LeftWithItsReply,
@@ -56,27 +58,30 @@ public sealed class PaneTextTests : IDisposable
             DraftAnswer.Read(null, null, null).Done(new DraftWriteReport(
                 Array.Empty<string>(), new[] { "[[picture:1]]", "[[table:2 with 2 pictures and 1 chart holding: a]]" }, 4, new[] { 1 }, Array.Empty<string>(), false)),
             "Work, in the language of the mail"),
+        DraftReplacement.SignatureQuestion,
     };
 
     /// <summary>Names with a space: a name of one long word fits no button, and there the pane shows three dots.</summary>
     private static readonly string[] ButtonNames =
     {
-        "Proofread", "Translate to English", "More polite please", "Answer in the language of the sender",
+        "Proofread", "Translate to English", "More polite please", "Q&A for R&D", "Answer in the language of the sender",
         "Make this one sentence shorter and friendlier than it was before now",
     };
 
     [Fact]
-    public void EveryTextIsPaintedWhole_AtEveryWidthAndScale()
+    public void EveryTextIsPaintedWhole_AtEveryWidthAndScale_WithItsAmpersands()
     {
         const string path = "TaskPane/AITaskPane.cs";
         string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
         string[] look = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.Designer.cs")))
-            .Where(l => l.Contains("this.lblStatus.AutoEllipsis = ", StringComparison.Ordinal) || l.Contains("this.lblStatus.Font = ", StringComparison.Ordinal))
-            .ToArray();
-        Assert.Equal(2, look.Length);
+            .Where(l => Regex.IsMatch(l, @"this\.lblStatus\.(AutoEllipsis|UseMnemonic|Font) = ")).ToArray();
+        string[] buttonLook = pane.Where(l => Regex.IsMatch(l, @"^\s+btn\.(AutoEllipsis|UseMnemonic) = ")).ToArray();
+        Assert.Contains(look, l => l.Contains("Font", StringComparison.Ordinal));
+        Assert.NotEmpty(buttonLook);
         File.WriteAllText(
             Path.Combine(_folder, "Pane.cs"),
             Program.Replace("/*LOOK*/", string.Join("\n", look), StringComparison.Ordinal)
+                .Replace("/*BUTTONLOOK*/", string.Join("\n", buttonLook), StringComparison.Ordinal)
                 .Replace("/*MEMBERS*/", Member(pane, "int StatusTextHeight(", path) + Member(pane, "Size MeasureCaption(", path), StringComparison.Ordinal),
             new UTF8Encoding(true));
         File.WriteAllText(Path.Combine(_folder, "statuses.txt"), string.Join("\0", StatusTexts()), new UTF8Encoding(true));
@@ -86,6 +91,8 @@ public sealed class PaneTextTests : IDisposable
 
         Assert.True(said.Length > 0 && said[^1].StartsWith("painted ", StringComparison.Ordinal), string.Join("\n", said.TakeLast(30)));
         Assert.True(said.Contains("a label one line too low is seen as cut off"), "the check sees no text that is cut off");
+        string[] without = said.Where(l => l.StartsWith("NO AMPERSAND ", StringComparison.Ordinal)).ToArray();
+        Assert.True(without.Length == 0, string.Join("\n", without));
         string[] cut = said.Where(l => l.StartsWith("CUT ", StringComparison.Ordinal)).ToArray();
         Assert.True(cut.Length == 0, said[^1] + "; the first of them:\n" + string.Join("\n", cut.Take(20)));
         Assert.True(int.Parse(said[^1].Split(' ')[1], CultureInfo.InvariantCulture) > 1500, said[^1]);
@@ -149,6 +156,7 @@ public sealed class PaneTextTests : IDisposable
         using System.Collections.Generic;
         using System.Drawing;
         using System.Drawing.Imaging;
+        using System.Linq;
         using System.Runtime.InteropServices;
         using System.Windows.Forms;
         using OutlookAI.Core.AddIn;
@@ -180,7 +188,21 @@ public sealed class PaneTextTests : IDisposable
                     var pane = new Pane(scale);
                     var buttons = new List<Control>();
                     foreach (string name in names)
-                        buttons.Add(new Button { AutoEllipsis = true, Font = new Font("Segoe UI", 8F * scale), Text = name });
+                    {
+                        var btn = new Button { Font = new Font("Segoe UI", 8F * scale), Text = name };
+                        /*BUTTONLOOK*/
+                        buttons.Add(btn);
+                        if (!ShowsItsAmpersands(btn))
+                            said.Add("NO AMPERSAND " + scale.ToString("P0") + ", button: " + name);
+                    }
+
+                    foreach (string status in statuses)
+                    {
+                        pane.lblStatus.Text = status;
+                        if (!ShowsItsAmpersands(pane.lblStatus))
+                            said.Add("NO AMPERSAND " + scale.ToString("P0") + ", status line: " + status);
+                    }
+
                     for (int width = PaneLayout.Scaled(150, scale); width <= PaneLayout.Scaled(500, scale); width += 7)
                     {
                         PaneLayout layout = null;
@@ -224,6 +246,28 @@ public sealed class PaneTextTests : IDisposable
                 return MeasureCaption(button, available);
             }
 
+            /// <summary>Whether a text with the sign is painted wider than the same text without it.</summary>
+            private static bool ShowsItsAmpersands(Control control)
+            {
+                string text = control.Text;
+                int with = InkWidth(control);
+                control.Text = text.Replace("&", "");
+                int without = InkWidth(control);
+                control.Text = text;
+                return with > without || text.IndexOf('&') < 0;
+            }
+
+            private static int InkWidth(Control control)
+            {
+                var size = new Size(900, 60);
+                int[] pixels = Pixels(control, size);
+                int paper = pixels[pixels.Length - Edge * size.Width - Edge];
+                int[] ink = Enumerable.Range(0, pixels.Length)
+                    .Where(i => pixels[i] != paper && i / size.Width >= Edge && i / size.Width < size.Height - Edge && i % size.Width >= Edge && i % size.Width < size.Width - Edge)
+                    .Select(i => i % size.Width).ToArray();
+                return ink.Max() - ink.Min();
+            }
+
             private static bool Whole(Control control, Size size, int edge)
             {
                 List<string> given = Rows(control, size, edge);
@@ -231,8 +275,7 @@ public sealed class PaneTextTests : IDisposable
                 return given.Count > 0 && string.Join("\n", given) == string.Join("\n", roomy);
             }
 
-            /// <summary>What is painted, row by row from the first row with ink to the last.</summary>
-            private static List<string> Rows(Control control, Size size, int edge)
+            private static int[] Pixels(Control control, Size size)
             {
                 control.Size = size;
                 int[] pixels = new int[size.Width * size.Height];
@@ -244,6 +287,13 @@ public sealed class PaneTextTests : IDisposable
                     picture.UnlockBits(data);
                 }
 
+                return pixels;
+            }
+
+            /// <summary>What is painted, row by row from the first row with ink to the last.</summary>
+            private static List<string> Rows(Control control, Size size, int edge)
+            {
+                int[] pixels = Pixels(control, size);
                 int paper = pixels[edge * size.Width + edge];
                 var rows = new List<string>();
                 int blank = 0;

@@ -110,6 +110,7 @@ namespace OutlookAI.TaskPane
             this.grpInstruction.Text = "Instruction";
 
             // txtPrompt
+            this.txtPrompt.AccessibleName = "Instruction";
             this.txtPrompt.Font = new System.Drawing.Font("Segoe UI", 8F);
             this.txtPrompt.Location = new System.Drawing.Point(10, 22);
             this.txtPrompt.Multiline = true;
@@ -148,6 +149,7 @@ namespace OutlookAI.TaskPane
             this.lblStatus.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.lblStatus.Name = "lblStatus";
             this.lblStatus.Size = new System.Drawing.Size(240, PaneLayout.StatusHeight);
+            this.lblStatus.UseMnemonic = false;
             this.lblStatus.Visible = false;
 
             // btnStop

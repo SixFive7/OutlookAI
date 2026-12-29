@@ -41,7 +41,8 @@
     wrapper had started from - a failure that read as success. A body that did not parse made
     cmd.ps1 unparseable, so no exit.txt came at all and the caller waited out -TimeoutSeconds. Both
     measured on the host, both shells; the body now runs as work.ps1, the way a -ScriptPath script
-    always has, which ends both.
+    always has, which ends both. On the guests every live run's suite comes back this way
+    (Docs/live-tier-on-the-vm.md section 8 item 10).
 
     NO WINDOW, EVER. `-WindowStyle Hidden` is passed to powershell.exe, where it hides that
     process's own console; the task settings ask for hidden as well. Do not "fix" a problem here

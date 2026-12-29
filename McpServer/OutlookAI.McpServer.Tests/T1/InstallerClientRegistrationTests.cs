@@ -57,34 +57,60 @@ public sealed class InstallerClientRegistrationTests
         string uninstall = InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurUninstallStepChanged");
 
         // usUninstall comes before the files are removed, so the helper and RegisterAI are still there.
-        Assert.Matches(@"if CurUninstallStep = usUninstall then\s+UnregisterFromClients;", uninstall);
+        Assert.Matches(@"(?s)if CurUninstallStep = usUninstall then\s+begin.*\bUnregisterFromClients;.*?\bend;", uninstall);
     }
 
     [Fact]
     public void EveryPassRunsTheHelperFromTheInstallFolder_AsTheUser_WithItsLinesInTheLog()
     {
         string iss = InstallerScript.Text();
-        string run = InstallerScript.Routine(iss, "procedure", "RunClientsPass");
+        string run = InstallerScript.Routine(iss, "function", "RunClientsPass");
+        string helper = InstallerScript.Routine(iss, "function", "RunHelper");
         string reconcile = InstallerScript.Routine(iss, "procedure", "ReconcileClients");
         string unregister = InstallerScript.Routine(iss, "procedure", "UnregisterFromClients");
 
         Assert.Contains("ExpandConstant('{app}\\RuntimeSetup\\OutlookAI.RuntimeSetup.exe')", run, StringComparison.Ordinal);
         Assert.Contains("if not FileExists(Helper) then", run, StringComparison.Ordinal);
-        // With nil for its last argument, each line the helper prints goes into setup's log, or the uninstaller's.
-        Assert.Contains("ExecAndLogOutput(Helper, Verb, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil)", run, StringComparison.Ordinal);
+        // Each line the helper prints goes into setup's log, or the uninstaller's.
+        Assert.Contains("RunHelper(Helper, Verb, @NoteClientLine)", run, StringComparison.Ordinal);
+        Assert.Matches(@"begin\s+Log\(S\);", InstallerScript.Routine(iss, "procedure", "NoteClientLine"));
         // It raises an exception where the output cannot be redirected, and an install does not stop for that.
-        Assert.Matches(@"try\s+if not ExecAndLogOutput[^;]+;\s+except\s+Log\(GetExceptionMessage\);", run);
+        Assert.Matches(@"try\s+if not ExecAndLogOutput[^;]+;\s+except\s+Log\(GetExceptionMessage\);", helper);
         foreach (string routine in new[] { run, reconcile, unregister })
         {
             Assert.DoesNotContain("runas", routine, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("ShellExec", routine, StringComparison.Ordinal);
-            Assert.DoesNotContain("MsgBox", routine, StringComparison.Ordinal);
+            if (routine != unregister)
+                Assert.DoesNotContain("MsgBox", routine, StringComparison.Ordinal);
             // Setup names no app: RegisterAI does.
             Assert.DoesNotMatch("(?i)claude|codex|chatgpt|deepseek", routine);
         }
 
         Assert.Matches(@"if WasInstalled then\s+RunClientsPass\('" + McpClientsStep.ReconcileVerb + @" update', '[^']+'\)\s+else\s+RunClientsPass\('" + McpClientsStep.ReconcileVerb + " install', '", reconcile);
         Assert.Contains("RunClientsPass('" + McpClientsStep.UnregisterVerb + "', '", unregister, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// After an uninstall there is no OutlookAI Settings to say that an app kept its entry, which names a program that is
+    /// gone: until 2026-12-28 only the uninstaller's log had it. The words are the ones the helper's step writes.
+    /// </summary>
+    [Fact]
+    public void AnUninstallThatLeavesAnEntryBehindSaysInWhichApp()
+    {
+        string iss = InstallerScript.Text();
+        string unregister = InstallerScript.Routine(iss, "procedure", "UnregisterFromClients");
+        string note = InstallerScript.Routine(iss, "procedure", "NoteClientLine");
+        string run = InstallerScript.Routine(iss, "function", "RunClientsPass");
+
+        Assert.Matches(@"(?s)if \(not RunClientsPass\('" + McpClientsStep.UnregisterVerb + @"', '[^']+'\)\) and \(not UninstallSilent\) then\s+begin.*MsgBox\(.*AppsThatKeepTheEntry", unregister);
+        Assert.Contains("Result := (ResultCode = " + (int)McpClientsStep.ExitCode.Done + ") or (ResultCode = " + (int)McpClientsStep.ExitCode.SettingsNotSet + ");", run, StringComparison.Ordinal);
+        foreach (McpClientOutcome outcome in Enum.GetValues<McpClientOutcome>())
+        {
+            bool keeps = McpClientsStep.ToExitCode(outcome) is not (McpClientsStep.ExitCode.Done or McpClientsStep.ExitCode.SettingsNotSet);
+            Assert.Equal(keeps, note.Contains("(Pos('" + McpClientPassReport.Word(outcome) + ": ', Word) = 1)", StringComparison.Ordinal));
+        }
+
+        Assert.Contains("UninstallProgressForm.StatusLabel.Caption := '", unregister, StringComparison.Ordinal);
     }
 
     /// <summary>Read before setup writes anything: InstallDir is there exactly when an OutlookAI is, because the uninstaller deletes it.</summary>
@@ -101,7 +127,7 @@ public sealed class InstallerClientRegistrationTests
     [Fact]
     public void SetupLogsTheHelpersExitCodesAsTheHelperWritesThem()
     {
-        string log = InstallerScript.Routine(InstallerScript.Text(), "procedure", "RunClientsPass");
+        string log = InstallerScript.Routine(InstallerScript.Text(), "function", "RunClientsPass");
 
         Assert.Equal(0, (int)McpClientsStep.ExitCode.Done);
         foreach (McpClientsStep.ExitCode code in Enum.GetValues<McpClientsStep.ExitCode>().Where(c => c != McpClientsStep.ExitCode.BadArguments))
@@ -227,7 +253,7 @@ public sealed class InstallerClientRegistrationTests
         Assert.Equal(RegisterAiTool.FolderName, Pinned(script, "RegisterAiPublishFolder"));
         Assert.Equal(RegisterAiTool.FileName, Pinned(script, "RegisterAiFileName"));
         // publish\* is the installer's one rule for the payload, so publish\RegisterAI lands at {app}\RegisterAI.
-        Assert.Contains("Source: \"publish\\*\"; DestDir: \"{app}\"; Flags: ignoreversion recursesubdirs createallsubdirs", InstallerScript.Text(), StringComparison.Ordinal);
+        Assert.Contains("Source: \"publish\\*\"; DestDir: \"{app}\"; Excludes: \"\\McpServer\\OutlookAI.McpServer.exe\"; Flags: ignoreversion recursesubdirs createallsubdirs", InstallerScript.Text(), StringComparison.Ordinal);
     }
 
     [Fact]

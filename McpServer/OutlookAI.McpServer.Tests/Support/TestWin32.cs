@@ -29,6 +29,10 @@ internal static class TestWin32
     [DllImport("user32.dll")]
     internal static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetCursorPos(int x, int y);
+
     /// <summary>
     /// Asks for the foreground for a window the way a program a person clicked would have it: attached to the input of
     /// whatever has it now, so Windows' foreground lock lets the window have it. Whether it got it is

@@ -95,33 +95,37 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Whether the signature in the draft can go without taking a person's own words with it. Word takes text typed
         /// right in front of the signature into the signature's region, so the region can hold a whole paragraph of the
-        /// mail, typed before the pane was used or between two edits, and replacing it deletes that paragraph. So its
-        /// words must be a signature's and nothing else: those this pane put in and nobody touched since
-        /// (<paramref name="namePut"/>, <paramref name="regionBefore"/>), or exactly those of a candidate's file. Any
-        /// other word leaves the draft alone: typed before, in or after the signature, a line of it changed or taken
-        /// out by hand, or a signature whose file has changed since, which reads just like that. A region without words
-        /// is no signature, or pictures alone.
+        /// mail, typed before the pane was used or between two edits, and replacing it deletes that paragraph. So nobody
+        /// may have changed it since <paramref name="regionBefore"/>, and it must be a signature and nothing else
+        /// (<see cref="IsNothingButASignature"/>).
         /// </summary>
         public static bool MayBeReplaced(
-            string? regionNow, string? regionBefore, string? namePut, IReadOnlyList<SignatureInfo> candidates)
-        {
-            if (ChangedByPerson(regionNow, regionBefore))
-            {
-                return false;
-            }
+            string? regionNow, string? regionBefore, string? namePut, IReadOnlyList<SignatureInfo> candidates) =>
+            !ChangedByPerson(regionNow, regionBefore) && IsNothingButASignature(regionNow, regionBefore, namePut, candidates);
 
-            string words = Words(regionNow);
-            return words.Length == 0 || (namePut != null && regionBefore != null) || WithWords(words, candidates).Any();
-        }
+        /// <summary>
+        /// Whether the signature's region holds a signature and nothing else: what this pane put in and nobody touched
+        /// since (<paramref name="namePut"/>, <paramref name="regionWhenPut"/>), or exactly the words of a candidate's
+        /// file and no more pictures than it has. Anything else may be a person's own: typed or pasted before, in or after
+        /// the signature, a line of it changed or taken out by hand, or a signature whose file has changed since, which
+        /// reads just like that. "Select the best signature" asks before it replaces such a region
+        /// (<see cref="DraftReplacement.SignatureQuestion"/>); the automatic choice leaves it. An empty region is no
+        /// signature, and nothing is lost there.
+        /// </summary>
+        public static bool IsNothingButASignature(
+            string? region, string? regionWhenPut, string? namePut, IReadOnlyList<SignatureInfo> candidates) =>
+            (Words(region).Length == 0 && Pictures(region) == 0)
+            || (namePut != null && regionWhenPut != null && !ChangedByPerson(region, regionWhenPut))
+            || ReadingAs(region, candidates).Any();
 
         /// <summary>
         /// Whether the AI's choice goes into the draft, asked once the AI has answered (Q248): yes, whoever put the
         /// signature that is there - Outlook, as the account's default, an agent, or a person before the pane was used -
         /// unless it may hold a person's own words (<see cref="MayBeReplaced"/>), or it is the AI's choice already. That is
         /// the signature this pane put in, <paramref name="namePut"/>, or one whose words are those of the chosen
-        /// signature's file and of no other candidate's: the letters and digits in order, since Word lays out spacing,
-        /// punctuation and pictures its own way. Put in over itself, a signature would gain nothing and add steps to
-        /// Word's undo list. Two signatures with the same words, told apart by their pictures alone, cannot be told
+        /// signature's file and of no other candidate's: the letters and digits in order, since Word lays out spacing and
+        /// punctuation its own way. Put in over itself, a signature would gain nothing and add steps to
+        /// Word's undo list. Two signatures with the same words and as many pictures cannot be told
         /// apart in the draft, and a signature without words reads as none: the AI's choice goes in. Reads the
         /// candidates' files (<see cref="SignatureCatalog.TryReadPlainText"/>).
         /// </summary>
@@ -139,8 +143,9 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
 
-            List<SignatureInfo> readAs = WithWords(Words(regionNow), candidates).Take(2).ToList();
-            return !(readAs.Count == 1 && string.Equals(readAs[0].Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
+            List<SignatureInfo> readAs = ReadingAs(regionNow, candidates).Take(2).ToList();
+            return !(Words(regionNow).Length > 0 && readAs.Count == 1
+                && string.Equals(readAs[0].Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -209,15 +214,27 @@ namespace OutlookAI.Core.AddIn
         private static string Normalize(string? regionText) => (regionText ?? string.Empty).Trim();
 
         /// <summary>
-        /// The candidates one of whose files has exactly these words: the file that goes into a mail, or the .txt, which
-        /// Outlook puts in a plain-text mail and which spells a link's address out. None for no words.
+        /// The candidates the region can be: one of its files has exactly the region's words, and at least as many
+        /// pictures. That is the file that goes into a mail, or the .txt, which Outlook puts in a plain-text mail and which
+        /// spells a link's address out.
         /// </summary>
-        private static IEnumerable<SignatureInfo> WithWords(string words, IReadOnlyList<SignatureInfo>? candidates) =>
-            (candidates ?? Array.Empty<SignatureInfo>()).Where(c => words.Length > 0
-                && new[] { c.PreferredFilePath, c.TextPath }.Any(f => string.Equals(WordsOfFile(f), words, StringComparison.Ordinal)));
+        private static IEnumerable<SignatureInfo> ReadingAs(string? region, IReadOnlyList<SignatureInfo>? candidates)
+        {
+            string words = Words(region);
+            int pictures = Pictures(region);
+            return (candidates ?? Array.Empty<SignatureInfo>()).Where(c => new[] { c.PreferredFilePath, c.TextPath }.Any(file =>
+            {
+                // With the accents its HTML may spell as names (&eacute;), which the catalog's reading leaves.
+                string? text = WebUtility.HtmlDecode(SignatureCatalog.TryReadPlainText(file, out int inFile));
+                return text != null && string.Equals(Words(text), words, StringComparison.Ordinal) && pictures <= Pictures(text) + inFile;
+            }));
+        }
 
-        /// <summary>A file's words, with the accents its HTML may spell as names (<c>&amp;eacute;</c>), which the catalog's reading leaves.</summary>
-        private static string WordsOfFile(string? path) => Words(WebUtility.HtmlDecode(SignatureCatalog.TryReadPlainText(path) ?? string.Empty));
+        /// <summary>
+        /// The pictures and lines across the page in a text Word gives, which shows each as one of these characters. A
+        /// slash of the text itself counts too, on both sides.
+        /// </summary>
+        private static int Pictures(string? text) => (text ?? string.Empty).Count(c => c is '/' or '\u0001' or '\uFFFC');
 
         /// <summary>The letters and digits in order, and an emoji, which is two characters that are neither.</summary>
         private static string Words(string? text) =>

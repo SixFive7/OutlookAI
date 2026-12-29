@@ -45,6 +45,12 @@ namespace OutlookAI.TaskPane
         /// <summary>Ends the request that runs, or null while none does. Only the UI thread sets it.</summary>
         private CancellationTokenSource _stop;
 
+        /// <summary>
+        /// What had the keyboard when an action began, or null: it is off while the action runs, and a control that is off has no
+        /// keyboard. Stop has it meanwhile, and it comes back here at the end.
+        /// </summary>
+        private Control _pressed;
+
         /// <summary>Whether the last request ended because the person pressed Stop.</summary>
         private bool _stoppedByPerson;
 
@@ -65,6 +71,10 @@ namespace OutlookAI.TaskPane
         private readonly DraftReplacement _draftReplacement =
             new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime));
         private readonly Stopwatch _draftClock = Stopwatch.StartNew();
+
+        /// <summary>"Select the best signature" on a signature with something of the person's own: asked in the status line, as long as it says so.</summary>
+        private readonly DraftReplacement _signatureReplacement =
+            new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime), stands: TimeSpan.MaxValue);
         private readonly System.Windows.Forms.Timer _draftQuestionTimer;
         private readonly string _draftButtonText;
         private ToolTip _toolTip;
@@ -260,8 +270,17 @@ namespace OutlookAI.TaskPane
                 lblVersion.Click -= lblVersion_Click;
                 lblVersion.Click += (s, ev) =>
                 {
-                    if (_debugLog.Length > 0)
+                    if (_debugLog.Length == 0)
+                        return;
+                    try
+                    {
                         Clipboard.SetText(_debugLog.ToString());
+                        ShowStatus("The debug log is on the clipboard.", false);
+                    }
+                    catch (ExternalException)
+                    {
+                        ShowStatus("Another program is using the clipboard. Click again to copy the debug log.", true);
+                    }
                 };
             }
         }
@@ -324,7 +343,7 @@ namespace OutlookAI.TaskPane
         {
             var error = UpdateService.LastError;
             if (error != null)
-                MessageBox.Show(error, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "OutlookAI could not update itself. It tries again by itself, so you do not have to do anything.\n\n" + error, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         /// <param name="mail">The mail the window shows now.</param>
@@ -433,6 +452,8 @@ namespace OutlookAI.TaskPane
                     // pane can offer at any width, so the honest end of that road is "MMMM..." plus
                     // a tooltip, not a caption sliced off mid-glyph.
                     btn.AutoEllipsis = true;
+                    // The name as the person wrote it: an "&" in it is no shortcut key.
+                    btn.UseMnemonic = false;
                     btn.Font = _quickButtonFont;
                     btn.Text = button.Name;
                     // The instruction, and also the label this turn goes into the edit history
@@ -445,7 +466,7 @@ namespace OutlookAI.TaskPane
                     // The tip IS the prompt. It used to be a second hand-written copy of the same
                     // wording, which could only ever drift once the prompt became editable.
                     if (_toolTip != null)
-                        _toolTip.SetToolTip(btn, button.Prompt);
+                        _toolTip.SetToolTip(btn, PaneLayout.TipLines(button.Prompt));
                 }
             }
             finally
@@ -575,7 +596,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private static Size MeasureCaption(Control control, int availableWidth)
         {
-            using (var ruler = new Label { AutoEllipsis = true, Font = control.Font, Text = control.Text })
+            using (var ruler = new Label { AutoEllipsis = true, UseMnemonic = false, Font = control.Font, Text = control.Text })
                 return ruler.GetPreferredSize(new Size(availableWidth, 0));
         }
 
@@ -738,6 +759,9 @@ namespace OutlookAI.TaskPane
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
 
+        /// <summary>What the pane says when Outlook gives it no way to the mail's text.</summary>
+        private const string NoMailText = "OutlookAI cannot reach the text of this mail. Click in it and try again.";
+
         // === D38: Select the best signature ===
 
         /// <summary>
@@ -746,13 +770,15 @@ namespace OutlookAI.TaskPane
         /// and applies it through the SAME _MailAutoSig bookmark machinery that
         /// anchors every other pane action - draft text and quoted thread are never
         /// touched, only the signature region is replaced (or inserted above the
-        /// quote / at the end when none exists yet).
+        /// quote / at the end when none exists yet). A region that holds something of
+        /// the person's own is replaced on a second press only.
         /// </summary>
         private async Task ProcessSelectSignature()
         {
             IReadOnlyList<SignatureInfo> signatures = null;
             string draftText = null;
             string threadText = null;
+            string region = null;
             await RunDocumentActionAsync(
                 "SelectSignature",
                 ready: () =>
@@ -766,6 +792,9 @@ namespace OutlookAI.TaskPane
                 },
                 read: doc =>
                 {
+                    region = ComposeDocument.ReadSignatureText(doc);
+                    if (!MayReplaceSignature(region, signatures))
+                        return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
                     threadText = ComposeDocument.ReadThreadText(doc);
                     return true;
@@ -802,6 +831,9 @@ namespace OutlookAI.TaskPane
                             {
                                 // From here the status line says how it ended.
                                 _requestTimer.Stop();
+                                string now = ComposeDocument.ReadSignatureText(doc);
+                                if (SignatureAutoChoice.ChangedByPerson(now, region) && !MayReplaceSignature(now, signatures))
+                                    return;
                                 if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                                     return;
 
@@ -818,20 +850,37 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
+        /// Whether the signature may go: at once when it is a signature and nothing else, whoever chose it (Q248), else on
+        /// a second press. Word takes what is typed right in front of the signature into it, so it can hold a paragraph of
+        /// the mail.
+        /// </summary>
+        private bool MayReplaceSignature(string region, IReadOnlyList<SignatureInfo> signatures)
+        {
+            // Only a question that can still be read is answered.
+            if (!lblStatus.Visible || lblStatus.Text != DraftReplacement.SignatureQuestion)
+                _signatureReplacement.Reset();
+            bool nothingElse = SignatureAutoChoice.IsNothingButASignature(region, _signatureRegionWhenPut, _signatureNamePut, signatures);
+            if (_signatureReplacement.Press(_draftClock.Elapsed, new DraftContent(nothingElse ? null : region, 0, 0)))
+                return true;
+
+            ShowStatus(DraftReplacement.SignatureQuestion, true);
+            return false;
+        }
+
+        /// <summary>
         /// Puts the chosen signature in the signature region, through OutlookAI.Core's
         /// <see cref="ComposeDocument.ApplySignature"/>: the region replaced when there is one, else
         /// inserted above the quoted thread, else at the end, and the marker recreated over it. The
         /// draft and the quoted thread are never modified. It is one step for Ctrl+Z, apart from the text's.
-        /// A picture Word inserted as a link to the
-        /// signature's folder is then embedded, so that the mail carries it (D47) - what the MCP
-        /// server's drafts have done since they were written, and what the pane did not do until the
-        /// code-sharing refactor's stage S4.
+        /// A picture Word inserted as a link to the signature's folder is then embedded, so that the mail
+        /// carries it (D47) - what the MCP server's drafts have done since they were written, and what the
+        /// pane did not do until the code-sharing refactor's stage S4.
         /// </summary>
         private bool ApplySignatureToDocument(object capturedDoc, string signatureFilePath)
         {
             if (capturedDoc == null)
             {
-                ShowStatus("Could not access email editor.", true);
+                ShowStatus(NoMailText, true);
                 return false;
             }
 
@@ -842,7 +891,7 @@ namespace OutlookAI.TaskPane
             if (applied.Applied)
                 return true;
 
-            Debug.WriteLine("ApplySignatureToDocument: " + applied.Error);
+            DebugLog("ApplySignature failed", extra: applied.Error);
             if (partlyChanged)
                 ShowStatus("The signature did not go in as it should (" + applied.Error + "). Check it before you send the mail.", true);
             else if (applied.Error == ComposeDocument.SignatureFileMissing)
@@ -850,7 +899,7 @@ namespace OutlookAI.TaskPane
             else if (applied.Error == "InsertFileAddedNothing")
                 ShowStatus("The signature file inserted no content.", true);
             else
-                ShowStatus("Could not apply signature (" + applied.Error + ").", true);
+                ShowStatus("The signature could not be put in. Click in the text of the mail and try again.", true);
             return false;
         }
 
@@ -1316,6 +1365,7 @@ namespace OutlookAI.TaskPane
             _isProcessing = true;
             object preAsyncDoc = null;
             bool applied = false;
+            _pressed = ContainsFocus ? ActiveControl : null;
             try
             {
                 SetUIEnabled(false);
@@ -1328,7 +1378,7 @@ namespace OutlookAI.TaskPane
                     doc = GetWordDocument();
                     if (doc == null)
                     {
-                        ShowStatus("Could not access email editor.", true);
+                        ShowStatus(NoMailText, true);
                         return false;
                     }
 
@@ -1367,7 +1417,11 @@ namespace OutlookAI.TaskPane
                 ThisAddIn.ReleaseCom(preAsyncDoc);
                 _isProcessing = false;
                 if (!_disposed && !IsDisposed)
+                {
                     SetUIEnabled(true);
+                    _pressed?.Focus();
+                }
+                _pressed = null;
             }
 
             return applied;
@@ -1395,6 +1449,8 @@ namespace OutlookAI.TaskPane
             btnStop.Enabled = true;
             if (showsProgress)
             {
+                if (_pressed != null)
+                    btnStop.Focus();
                 ShowProgress();
                 _requestTimer.Start();
             }
@@ -1411,6 +1467,9 @@ namespace OutlookAI.TaskPane
                         return;
                     _stop = null;
                     _requestTimer.Stop();
+                    // The person went on in the mail meanwhile, and the keyboard stays there.
+                    if (!btnStop.Focused && !_stoppedByPerson)
+                        _pressed = null;
                     btnStop.Visible = false;
                 });
                 stop.Dispose();
@@ -1655,12 +1714,14 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void SetupTooltips()
         {
-            _toolTip = new ToolTip();
+            // A quick button's tip is its whole prompt, which takes longer to read than the five seconds a tip stands by
+            // itself: the longest Windows takes.
+            _toolTip = new ToolTip { AutoPopDelay = short.MaxValue };
             _toolTip.SetToolTip(btnDraft, "Draft a new email from scratch based on your instruction, with a title when it has none.\nIt replaces the draft. When there is something in it, you are asked to press again.");
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
-            _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nPreserves conversation history for iterative refinement.");
+            _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nClaude is told what you asked for before in this mail.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
-            _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched.");
+            _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
             // The interval is asked for, never restated: it used to be spelled out here in
             // English, on screen, where changing PollInterval would have left it lying. The
             // trailing clause is there for the same reason - the automatic check now slows down

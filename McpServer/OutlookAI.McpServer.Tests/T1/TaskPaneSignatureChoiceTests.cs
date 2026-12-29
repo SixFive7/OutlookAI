@@ -22,6 +22,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "ProcessAction",                        // the edit buttons: reads the region, then the choice after the body
         "ReadDraftVersion",                     // what an edit's request is given from the draft, read for every call
         "ProcessSelectSignature",               // "Select the best signature"
+        "MayReplaceSignature",                  // whether that takes something of the person's own along
         "ChooseSignatureAutomaticallyAsync",    // the AI's choice, asked by ProcessAction alone
         "PutAutomaticSignature",                // puts that choice in
         "ApplySignatureToDocument",             // puts the chosen signature in
@@ -36,6 +37,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "SignatureAutoChoice.Plan(",
         "SignatureAutoChoice.MayBeReplaced(",
         "SignatureAutoChoice.GoesIn(",
+        "SignatureAutoChoice.IsNothingButASignature(",
         "ClaudeService.SelectSignatureAsync(",
         "ReadSignatureCandidates(",
     };
@@ -142,6 +144,24 @@ public sealed class TaskPaneSignatureChoiceTests
         Assert.Single(IndexesOf(choice, "_signatureNamePut"));
         Assert.Single(IndexesOf(puts, "_signatureNamePut"));
         Assert.Matches(@"string region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!SignatureAutoChoice\.GoesIn\(", puts);
+    }
+
+    [Fact]
+    public void SelectTheBestSignature_AsksBeforeItReplacesAPersonsOwnWords()
+    {
+        // Until 2026-12-28 the button replaced the whole region, and with it a paragraph typed in front of the signature.
+        // It is asked before the request, and again of a region that changed while the AI chose.
+        string source = PaneSource();
+        string pressed = MethodText(source, "ProcessSelectSignature");
+
+        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
+        Assert.Matches(
+            @"if \(SignatureAutoChoice\.ChangedByPerson\(now, region\) && !MayReplaceSignature\(now, signatures\)\)\s*return;\s*if \(!ApplySignatureToDocument\(",
+            pressed);
+        Assert.Single(IndexesOf(pressed, "ApplySignatureToDocument("));
+        Assert.Matches(
+            @"_signatureReplacement\.Press\(_draftClock\.Elapsed, new DraftContent\(nothingElse \? null : region, 0, 0\)\)\)\s*return true;",
+            MethodText(source, "MayReplaceSignature"));
     }
 
     // ------------------------------------------------------------------ reading the source

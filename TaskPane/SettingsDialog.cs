@@ -179,21 +179,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool _showUpdateError;
 
-        /// <summary>
-        /// What a manual registration would name, refreshed by <see cref="RefreshFromState"/>.
-        /// Cached in a field so the theme handler can redraw the status line without probing
-        /// the disk again.
-        /// </summary>
-        private string _preferredCommand = "";
-
-        /// <summary>
-        /// The server's real path. The copy button uses this rather than the portable
-        /// <c>${LOCALAPPDATA}</c> spelling on purpose: PowerShell expands <c>${NAME}</c>
-        /// itself - quoted or not - so a copied command carrying that form would arrive at
-        /// the CLI with the path blanked out. Claude Code expands it when it READS the
-        /// config, which is why the file the button writes can use it and a shell command
-        /// cannot.
-        /// </summary>
+        /// <summary>The installed mail server's full path, or "" where there is none; refreshed by <see cref="RefreshFromState"/>.</summary>
         private string _resolvedServerPath = "";
 
         // ===== Single instance, modeless =====
@@ -250,25 +236,6 @@ namespace OutlookAI.TaskPane
             catch (Exception ex)
             {
                 Debug.WriteLine("CloseIfOpen: " + ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// Repaints an open window from stored state. Called when something OUTSIDE it changed
-        /// the registration - the startup prompt being answered - so the tick box and the
-        /// status line can never sit there contradicting what was just chosen. UI thread; a
-        /// no-op when the window is closed. Never throws.
-        /// </summary>
-        internal static void RefreshIfOpen()
-        {
-            try
-            {
-                if (IsOpen)
-                    _open.RefreshFromState();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("RefreshIfOpen: " + ex.Message);
             }
         }
 
@@ -659,6 +626,8 @@ namespace OutlookAI.TaskPane
                 Text = text,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                // An & in a folder or a name is shown, and is no shortcut key: this window has none.
+                UseMnemonic = false,
             };
 
             if (wrap)
@@ -695,6 +664,7 @@ namespace OutlookAI.TaskPane
                 Text = text,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                UseMnemonic = false,
             };
         }
 
@@ -1654,7 +1624,7 @@ namespace OutlookAI.TaskPane
                               + "answer it - the add-in deliberately does not.");
                 sb.AppendLine();
                 sb.Append(".mcp.json is normally committed to source control. ");
-                if (McpConfigEditor.ContainsEnvironmentReference(_preferredCommand))
+                if (McpConfigEditor.ContainsEnvironmentReference(McpConfigEditor.PreferredCommand(_resolvedServerPath, McpConfigEditor.ProcessEnvironmentLookup())))
                 {
                     sb.Append("Because the entry points at ${LOCALAPPDATA} rather than a fixed path, it is "
                               + "portable: teammates who have OutlookAI installed get a working mail server, "
@@ -1685,6 +1655,8 @@ namespace OutlookAI.TaskPane
                 if (string.IsNullOrEmpty(_resolvedServerPath))
                     return;
 
+                // Not the ${LOCALAPPDATA} form the button writes: PowerShell expands ${NAME} itself, quoted or not,
+                // so the path would reach the CLI blanked out. Claude Code expands it when it reads the file.
                 string command = "claude mcp add --scope project outlookai -- \"" + _resolvedServerPath + "\"";
                 Clipboard.SetText(command);
                 MessageBox.Show(
@@ -1863,14 +1835,11 @@ namespace OutlookAI.TaskPane
             _updating = true;
             try
             {
-                _preferredCommand = McpRegistrationService.ResolvePreferredCommand();
                 _resolvedServerPath = McpRegistrationService.ResolveInstalledServerPath() ?? "";
                 LoadClientSettings();
                 chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
                 chkDraftFiles.Checked = ClaudeService.GiveDraftFiles;
-                bool haveServer = !string.IsNullOrEmpty(_preferredCommand);
-                btnAddProject.Enabled = haveServer;
-                btnCopyCommand.Enabled = haveServer && !string.IsNullOrEmpty(_resolvedServerPath);
+                btnAddProject.Enabled = btnCopyCommand.Enabled = _resolvedServerPath.Length > 0;
             }
             catch (Exception ex)
             {
@@ -1887,7 +1856,7 @@ namespace OutlookAI.TaskPane
 
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
             // either repaints the AI apps tab: a switch and a line for every app.
-            RefreshApps(false);
+            RefreshApps();
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 

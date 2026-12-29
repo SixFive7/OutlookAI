@@ -94,7 +94,7 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>Outlook is up but not answering. Fail immediately; a COM call would not return.</summary>
         Hung = 1,
 
-        /// <summary>Outlook is coming up. Tell the caller to retry shortly rather than blocking it.</summary>
+        /// <summary>Outlook is coming up. A tool's request waits for it; outlook_health says so at once.</summary>
         Starting = 2,
 
         /// <summary>Outlook is not running and may be started now.</summary>
@@ -571,6 +571,16 @@ namespace OutlookAI.ComHost.Supervision
         internal static long DeadlineAfterQueue(bool readsOnly, ComHostOperationClass operationClass, long deadlineMilliseconds)
         {
             return readsOnly ? deadlineMilliseconds : Math.Max(deadlineMilliseconds, DeadlineFor(operationClass, null));
+        }
+
+        /// <summary>
+        /// How long a request whose caller set no limit waits, for its turn or for Outlook to start: as long as the longest
+        /// request there is may take. By then the one in front has answered or was ended, and an Outlook that hangs in its
+        /// start has long been reported (<see cref="OutlookStartPolicy.StartingLimitMilliseconds"/>).
+        /// </summary>
+        internal static long LongestWaitFor(long deadlineMilliseconds)
+        {
+            return Math.Max(deadlineMilliseconds, DeadlineFor(ComHostOperationClass.FreshnessSweep, null));
         }
 
         /// <summary>

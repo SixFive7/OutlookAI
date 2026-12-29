@@ -244,8 +244,8 @@ namespace OutlookAI.Core.AddIn
 
         // The last RegisterAI status reading, shared by every process of the user (Q246, the
         // coordinator's rule of 2026-12-15): outlook_health shows one at most McpClientStatusCache.MaxAge
-        // old and takes a new one in the background, never inside a call; OutlookAI Settings' Check
-        // again and its passes write one too; a pass by setup's helper clears it. On the Clients key:
+        // old and takes a new one in the background, never inside a call. Every pass writes one too, and an
+        // uninstall and a switch a person used clear it. On the Clients key:
 
         /// <summary>String: ISO 8601 ("o") UTC time the reading was taken; absent when there is none.</summary>
         public const string McpClientsStatusReadUtcValueName = "StatusReadUtc";
@@ -259,28 +259,17 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String: the same as outlook_health has it, where that says more than a person is shown; else empty.</summary>
         public const string McpClientsStatusLogValueName = "StatusLog";
 
-        /// <summary>String: the RegisterAI that was asked.</summary>
-        public const string McpClientsStatusRegisterAiValueName = "StatusRegisterAi";
+        // ===== OutlookAI's entry in an app =====
+        // RegisterAI writes it in every app under the one name, and the add-in's project button writes the same
+        // name into a project's .mcp.json (McpConfigEditor's splice discipline).
 
-        // ===== Claude Code's configuration =====
-        // RegisterAI writes OutlookAI's entry in the user configuration, through Claude Code's own command
-        // line, and the add-in's project button writes a project's .mcp.json (McpConfigEditor's splice
-        // discipline); the server only ever reads, to answer "is this executable the one Claude Code is
-        // configured to spawn?". Every side has to agree on three names in the file.
-
-        /// <summary>
-        /// User-scope configuration file name, beside the profile or in <c>CLAUDE_CONFIG_DIR</c> - unless
-        /// Claude Code's <c>.config.json</c> is there (<c>McpConfigEditor.UserConfigPath</c>).
-        /// </summary>
-        public const string ClaudeConfigFileName = ".claude.json";
-
-        /// <summary>The top-level object holding the servers, in both the user- and project-scope shapes.</summary>
+        /// <summary>The top-level object holding the servers in Claude Code's files.</summary>
         public const string ServersProperty = "mcpServers";
 
         /// <summary>Our member under <see cref="ServersProperty"/>. Renaming it deregisters the server on every machine.</summary>
         public const string ServerName = "outlookai";
 
-        /// <summary>The stdio server's executable, the one member of our entry both sides read.</summary>
+        /// <summary>The stdio server's executable, the member of our entry the project button looks at.</summary>
         public const string CommandProperty = "command";
     }
 }

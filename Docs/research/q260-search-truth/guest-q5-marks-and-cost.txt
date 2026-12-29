@@ -1,0 +1,395 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.0 Windows build 26200.8037 25H2
+000.0   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.0   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.0   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssphtb.dll absent
+000.1   NaturalLanguage6.dll 10.0.26100.7309
+000.1   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   Outlook 16.0.0.17932
+000.1   store 'tier@vm.invalid' type 3 data file True instant search True
+000.1   store 'identity@vm.invalid' type 3 data file True instant search True
+000.1   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.1   store 'Corpus A' type 3 data file True instant search True
+000.1   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.1   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+002.4 handed 30 raw mails to the sink
+002.6 mails by subject in the index: 0 of 30
+010.6 mails by subject in the index: 4 of 30
+037.7 mails by subject in the index: 30 of 30
+042.7 Q5 mails indexed 30 of 30
+059.1 Q5 trace start: 4 providers: The command completed successfully.
+196.9 Q5 trace stop: The command completed successfully.; 15012121 characters, 200 events with a query
+196.9 Q5 statements logged: 200, by processes 6332 876; dividers seen 50
+196.9 Q5 properties looked in: System.Subject, System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress, System.Message.BccName, System.Message.CcName, System.Message.ToName, System.Message.AttachmentContents, System.Message.ToAddress, System.Message.CcAddress, System.Message.BccAddress, System.Search.Contents, A7, System.Message.AttachmentNames, System.Keywords, A4, A0, A5, System.Calendar.Location, System.Message.ToDoTitle, A6, A3, A2, A1
+196.9 Q5 properties looked in: System.Message.FromName, System.Message.FromAddress, System.Message.SenderName, System.Message.SenderAddress
+196.9 Q5 properties looked in: System.Message.ToName, System.Message.ToAddress
+196.9 Q5 properties looked in: System.Message.AttachmentContents, A0, System.Message.AttachmentNames
+196.9 Q5 [zebrafinch.txt] box 3: acrossattachment attachcontent attachname
+196.9 Q5 [zebrafinch.txt]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+196.9 Q5 [zebrafinch.txt]   Outlook asked: ((CONTAINS(#G0, '"txt*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch.txt*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+196.9 Q5 [zebrafinch.txt]   Outlook's words, the 17 named properties: SAME
+196.9 Q5 [zebrafinch.txt]   Outlook's words, every property: SAME
+197.0 Q5 [zebrafinch.txt]   our rule, the 17 named properties: SAME
+197.0 Q5 [zebrafinch.txt]   our rule, every property: SAME
+197.0 Q5 [zebrafinch.tx] box 3: acrossattachment attachcontent attachname
+197.0 Q5 [zebrafinch.tx]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.0 Q5 [zebrafinch.tx]   Outlook asked: ((CONTAINS(#G0, '"tx*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch.tx*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+197.0 Q5 [zebrafinch.tx]   Outlook's words, the 17 named properties: SAME
+197.0 Q5 [zebrafinch.tx]   Outlook's words, every property: SAME
+197.0 Q5 [zebrafinch.tx]   our rule, the 17 named properties: SAME
+197.0 Q5 [zebrafinch.tx]   our rule, every property: SAME
+197.0 Q5 ["zebrafinch.txt"] box 1: attachname
+197.0 Q5 ["zebrafinch.txt"]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.0 Q5 ["zebrafinch.txt"]   Outlook asked: (CONTAINS(#G0, '"zebrafinch txt"', 8192) OR CONTAINS(#G0, '"zebrafinch.txt"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+197.0 Q5 ["zebrafinch.txt"]   Outlook's words, the 17 named properties: SAME
+197.0 Q5 ["zebrafinch.txt"]   Outlook's words, every property: SAME
+197.1 Q5 ["zebrafinch.txt"]   our rule, the 17 named properties: SAME
+197.1 Q5 ["zebrafinch.txt"]   our rule, every property: SAME
+197.1 Q5 [notes.txt] box 3: OTHER acrossattachment attachcontent
+197.1 Q5 [notes.txt]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.1 Q5 [notes.txt]   Outlook asked: ((CONTAINS(#G0, '"txt*"', 8192) AND CONTAINS(#G0, '"notes*"', 8192)) OR CONTAINS(#G0, '"notes.txt*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+197.1 Q5 [notes.txt]   Outlook's words, the 17 named properties: SAME
+197.1 Q5 [notes.txt]   Outlook's words, every property: SAME
+197.2 Q5 [notes.txt]   our rule, the 17 named properties: SAME
+197.2 Q5 [notes.txt]   our rule, every property: SAME
+197.2 Q5 [zebrafinch.docx] box 1: bodydot
+197.2 Q5 [zebrafinch.docx]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.2 Q5 [zebrafinch.docx]   Outlook asked: ((CONTAINS(#G0, '"docx*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch.docx*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+197.2 Q5 [zebrafinch.docx]   Outlook's words, the 17 named properties: SAME
+197.2 Q5 [zebrafinch.docx]   Outlook's words, every property: SAME
+197.2 Q5 [zebrafinch.docx]   our rule, the 17 named properties: SAME
+197.2 Q5 [zebrafinch.docx]   our rule, every property: SAME
+197.2 Q5 [zebrafinch@example.com] box 25: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.2 Q5 [zebrafinch@example.com]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.2 Q5 [zebrafinch@example.com]   Outlook asked: ((CONTAINS(#G0, '"com*"', 8192) AND CONTAINS(#G0, '"example*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch@example.com*"', 8192))
+197.2 Q5 [zebrafinch@example.com]   Outlook's words, the 17 named properties: SAME
+197.2 Q5 [zebrafinch@example.com]   Outlook's words, every property: SAME
+197.2 Q5 [zebrafinch@example.com]   our rule, the 17 named properties: SAME
+197.2 Q5 [zebrafinch@example.com]   our rule, every property: SAME
+197.2 Q5 ["zebrafinch@example.com"] box 3: ccaddress fromaddress fromdomain
+197.2 Q5 ["zebrafinch@example.com"]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.2 Q5 ["zebrafinch@example.com"]   Outlook asked: (CONTAINS(#G0, '"zebrafinch example com"', 8192) OR CONTAINS(#G0, '"zebrafinch@example.com"', 8192))
+197.3 Q5 ["zebrafinch@example.com"]   Outlook's words, the 17 named properties: SAME
+197.3 Q5 ["zebrafinch@example.com"]   Outlook's words, every property: SAME
+197.3 Q5 ["zebrafinch@example.com"]   our rule, the 17 named properties: SAME
+197.3 Q5 ["zebrafinch@example.com"]   our rule, every property: SAME
+197.3 Q5 [zebrafinch@exam] box 25: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.3 Q5 [zebrafinch@exam]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.3 Q5 [zebrafinch@exam]   Outlook asked: ((CONTAINS(#G0, '"exam*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch@exam*"', 8192))
+197.3 Q5 [zebrafinch@exam]   Outlook's words, the 17 named properties: SAME
+197.3 Q5 [zebrafinch@exam]   Outlook's words, every property: SAME
+197.3 Q5 [zebrafinch@exam]   our rule, the 17 named properties: SAME
+197.3 Q5 [zebrafinch@exam]   our rule, every property: SAME
+197.3 Q5 [other@example.com] box 2: attachname fromname
+197.3 Q5 [other@example.com]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.3 Q5 [other@example.com]   Outlook asked: ((CONTAINS(#G0, '"com*"', 8192) AND CONTAINS(#G0, '"example*"', 8192) AND CONTAINS(#G0, '"other*"', 8192)) OR CONTAINS(#G0, '"other@example.com*"', 8192))
+197.3 Q5 [other@example.com]   Outlook's words, the 17 named properties: SAME
+197.3 Q5 [other@example.com]   Outlook's words, every property: SAME
+197.3 Q5 [other@example.com]   our rule, the 17 named properties: SAME
+197.3 Q5 [other@example.com]   our rule, every property: SAME
+197.3 Q5 [example.com] box 30: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing phrase reversed secondlonger secondonly subject toname twowords
+197.3 Q5 [example.com]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.3 Q5 [example.com]   Outlook asked: ((CONTAINS(#G0, '"com*"', 8192) AND CONTAINS(#G0, '"example*"', 8192)) OR CONTAINS(#G0, '"example.com*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+197.4 Q5 [example.com]   Outlook's words, the 17 named properties: SAME
+197.4 Q5 [example.com]   Outlook's words, every property: SAME
+197.4 Q5 [example.com]   our rule, the 17 named properties: SAME
+197.4 Q5 [example.com]   our rule, every property: SAME
+197.4 Q5 [someone@zebrafinch.example.com] box 1: fromdomain
+197.4 Q5 [someone@zebrafinch.example.com]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.4 Q5 [someone@zebrafinch.example.com]   Outlook asked: ((CONTAINS(#G0, '"com*"', 8192) AND CONTAINS(#G0, '"example*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192) AND CONTAINS(#G0, '"someone*"', 8192)) OR CONTAINS(#G0, '"someone@zebrafinch.example.com*"', 8192))
+197.4 Q5 [someone@zebrafinch.example.com]   Outlook's words, the 17 named properties: SAME
+197.4 Q5 [someone@zebrafinch.example.com]   Outlook's words, every property: SAME
+197.4 Q5 [someone@zebrafinch.example.com]   our rule, the 17 named properties: SAME
+197.4 Q5 [someone@zebrafinch.example.com]   our rule, every property: SAME
+197.4 Q5 [zebra-finch] box 2: bodyapart bodyhyphen
+197.4 Q5 [zebra-finch]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.4 Q5 [zebra-finch]   Outlook asked: ((CONTAINS(#G0, '"finch*"', 8192) AND CONTAINS(#G0, '"zebra*"', 8192)) OR CONTAINS(#G0, '"zebra-finch*"', 8192))
+197.4 Q5 [zebra-finch]   Outlook's words, the 17 named properties: SAME
+197.4 Q5 [zebra-finch]   Outlook's words, every property: SAME
+197.4 Q5 [zebra-finch]   our rule, the 17 named properties: SAME
+197.5 Q5 [zebra-finch]   our rule, every property: SAME
+197.5 Q5 ["zebra-finch"] box 2: bodyapart bodyhyphen
+197.5 Q5 ["zebra-finch"]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.5 Q5 ["zebra-finch"]   Outlook asked: (CONTAINS(#G0, '"zebra finch"', 8192) OR CONTAINS(#G0, '"zebra-finch"', 8192))
+197.5 Q5 ["zebra-finch"]   Outlook's words, the 17 named properties: SAME
+197.5 Q5 ["zebra-finch"]   Outlook's words, every property: SAME
+197.5 Q5 ["zebra-finch"]   our rule, the 17 named properties: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydot bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.5 Q5 ["zebra-finch"]   our rule, every property: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydot bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.5 Q5 [zebrafinch_part] box 1: bodyunderscore
+197.5 Q5 [zebrafinch_part]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.5 Q5 [zebrafinch_part]   Outlook asked: CONTAINS(#G0, '"zebrafinch_part*"', 8192)
+197.5 Q5 [zebrafinch_part]   Outlook's words, the 17 named properties: SAME
+197.5 Q5 [zebrafinch_part]   Outlook's words, every property: SAME
+197.5 Q5 [zebrafinch_part]   our rule, the 17 named properties: SAME
+197.5 Q5 [zebrafinch_part]   our rule, every property: SAME
+197.5 Q5 [zebrafinch2026] box 1: bodydigits
+197.5 Q5 [zebrafinch2026]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.5 Q5 [zebrafinch2026]   Outlook asked: CONTAINS(#G0, '"zebrafinch2026*"', 8192)
+197.5 Q5 [zebrafinch2026]   Outlook's words, the 17 named properties: SAME
+197.5 Q5 [zebrafinch2026]   Outlook's words, every property: SAME
+197.5 Q5 [zebrafinch2026]   our rule, the 17 named properties: SAME
+197.5 Q5 [zebrafinch2026]   our rule, every property: SAME
+197.5 Q5 [https://example.com/zebrafinch/page] box 1: linkaddress
+197.5 Q5 [https://example.com/zebrafinch/page]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.5 Q5 [https://example.com/zebrafinch/page]   Outlook asked: ((CONTAINS(#G0, '"page*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192) AND CONTAINS(#G0, '"com*"', 8192) AND CONTAINS(#G0, '"example*"', 8192) AND CONTAINS(#G0, '"https*"', 8192)) OR CONTAINS(#G0, '"https://example.com/zebrafinch/page*"', 8192))
+197.5 Q5 [https://example.com/zebrafinch/page]   Outlook's words, the 17 named properties: SAME
+197.6 Q5 [https://example.com/zebrafinch/page]   Outlook's words, every property: SAME
+197.6 Q5 [zebrafinch/walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.6 Q5 [zebrafinch/walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.6 Q5 [zebrafinch/walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch/walnut*"', 8192))
+197.6 Q5 [zebrafinch/walnut]   Outlook's words, the 17 named properties: SAME
+197.6 Q5 [zebrafinch/walnut]   Outlook's words, every property: SAME
+197.6 Q5 [zebrafinch/walnut]   our rule, the 17 named properties: SAME
+197.6 Q5 [zebrafinch/walnut]   our rule, every property: SAME
+197.6 Q5 [zebrafinch,walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.6 Q5 [zebrafinch,walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.6 Q5 [zebrafinch,walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch,walnut*"', 8192))
+197.6 Q5 [zebrafinch,walnut]   Outlook's words, the 17 named properties: SAME
+197.6 Q5 [zebrafinch,walnut]   Outlook's words, every property: SAME
+197.6 Q5 [zebrafinch,walnut]   our rule, the 17 named properties: SAME
+197.6 Q5 [zebrafinch,walnut]   our rule, every property: SAME
+197.6 Q5 [zebrafinch;walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.6 Q5 [zebrafinch;walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.6 Q5 [zebrafinch;walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch;walnut*"', 8192))
+197.6 Q5 [zebrafinch;walnut]   Outlook's words, the 17 named properties: SAME
+197.6 Q5 [zebrafinch;walnut]   Outlook's words, every property: SAME
+197.6 Q5 [zebrafinch;walnut]   our rule, the 17 named properties: SAME
+197.6 Q5 [zebrafinch;walnut]   our rule, every property: SAME
+197.6 Q5 [(zebrafinch)] box 25: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.6 Q5 [(zebrafinch)]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.6 Q5 [(zebrafinch)]   Outlook asked: CONTAINS(#G0, '"zebrafinch*"', 8192)
+197.6 Q5 [(zebrafinch)]   Outlook's words, the 17 named properties: SAME
+197.6 Q5 [(zebrafinch)]   Outlook's words, every property: SAME
+197.7 Q5 [(zebrafinch)]   our rule, the 17 named properties: SAME
+197.7 Q5 [(zebrafinch)]   our rule, every property: SAME
+197.7 Q5 [zebrafinch+walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.7 Q5 [zebrafinch+walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.7 Q5 [zebrafinch+walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch+walnut*"', 8192))
+197.7 Q5 [zebrafinch+walnut]   Outlook's words, the 17 named properties: SAME
+197.7 Q5 [zebrafinch+walnut]   Outlook's words, every property: SAME
+197.7 Q5 [zebrafinch+walnut]   our rule, the 17 named properties: SAME
+197.7 Q5 [zebrafinch+walnut]   our rule, every property: SAME
+197.7 Q5 [zebrafinch&walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.7 Q5 [zebrafinch&walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.7 Q5 [zebrafinch&walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch&walnut*"', 8192))
+197.7 Q5 [zebrafinch&walnut]   Outlook's words, the 17 named properties: SAME
+197.7 Q5 [zebrafinch&walnut]   Outlook's words, every property: SAME
+197.7 Q5 [zebrafinch&walnut]   our rule, the 17 named properties: SAME
+197.7 Q5 [zebrafinch&walnut]   our rule, every property: SAME
+197.7 Q5 [zebrafinch's] box 25: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+197.7 Q5 [zebrafinch's]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.7 Q5 [zebrafinch's]   Outlook asked: ((CONTAINS(#G0, '"s*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch's*"', 8192))
+197.8 Q5 [zebrafinch's]   Outlook's words, the 17 named properties: SAME
+197.8 Q5 [zebrafinch's]   Outlook's words, every property: SAME
+197.8 Q5 [zebrafinch's]   our rule, the 17 named properties: SAME
+197.8 Q5 [zebrafinch's]   our rule, every property: SAME
+197.8 Q5 [zebrafinch:walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+197.8 Q5 [zebrafinch:walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.8 Q5 [zebrafinch:walnut]   Outlook asked: ((CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch:walnut*"', 8192))
+197.8 Q5 [zebrafinch:walnut]   Outlook's words, the 17 named properties: SAME
+197.8 Q5 [zebrafinch:walnut]   Outlook's words, every property: SAME
+197.8 Q5 [zebrafinch#1] box 0: (none)
+197.8 Q5 [zebrafinch#1]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+197.8 Q5 [zebrafinch#1]   Outlook asked: ((CONTAINS(#G0, '"1*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR CONTAINS(#G0, '"zebrafinch#1*"', 8192))
+197.9 Q5 [zebrafinch#1]   Outlook's words, the 17 named properties: SAME
+197.9 Q5 [zebrafinch#1]   Outlook's words, every property: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+198.0 Q5 [zebrafinch#1]   our rule, the 17 named properties: SAME
+198.0 Q5 [zebrafinch#1]   our rule, every property: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+198.0 Q5 [C#] box 31: OTHER acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing phrase reversed secondlonger secondonly subject toname twowords
+198.0 Q5 [C#]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.0 Q5 [C#]   Outlook asked: (CONTAINS(#G0, '"C*"', 8192) OR CONTAINS(#G0, '"C#*"', 8192))
+198.0 Q5 [C#]   Outlook's words, the 17 named properties: SAME
+198.1 Q5 [C#]   Outlook's words, every property: SAME
+198.1 Q5 [C#]   our rule, the 17 named properties: SAME
+198.2 Q5 [C#]   our rule, every property: SAME
+198.2 Q5 [C++] box 31: OTHER acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing phrase reversed secondlonger secondonly subject toname twowords
+198.2 Q5 [C++]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.2 Q5 [C++]   Outlook asked: (CONTAINS(#G0, '"C*"', 8192) OR CONTAINS(#G0, '"C++*"', 8192))
+198.2 Q5 [C++]   Outlook's words, the 17 named properties: SAME
+198.2 Q5 [C++]   Outlook's words, every property: SAME
+198.3 Q5 [C++]   our rule, the 17 named properties: SAME
+198.3 Q5 [C++]   our rule, every property: SAME
+198.3 Q5 [28-12-2026] box 0: (none)
+198.3 Q5 [28-12-2026]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.3 Q5 [28-12-2026]   Outlook asked: ((CONTAINS(#G0, '"2026*"', 8192) AND CONTAINS(#G0, '"12*"', 8192) AND CONTAINS(#G0, '"28*"', 8192)) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ) OR CONTAINS(#G0, '"28-12-2026*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+198.3 Q5 [28-12-2026]   Outlook's words, the 17 named properties: SAME
+198.4 Q5 [28-12-2026]   Outlook's words, every property: SAME
+198.4 Q5 [28-12-2026]   our rule, the 17 named properties: SAME
+198.4 Q5 [28-12-2026]   our rule, every property: SAME
+198.4 Q5 [2026-12-28] box 0: (none)
+198.4 Q5 [2026-12-28]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.4 Q5 [2026-12-28]   Outlook asked: ((CONTAINS(#G0, '"28*"', 8192) AND CONTAINS(#G0, '"12*"', 8192) AND CONTAINS(#G0, '"2026*"', 8192)) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ) OR CONTAINS(#G0, '"2026-12-28*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+198.4 Q5 [2026-12-28]   Outlook's words, the 17 named properties: SAME
+198.5 Q5 [2026-12-28]   Outlook's words, every property: SAME
+198.5 Q5 [2026-12-28]   our rule, the 17 named properties: SAME
+198.5 Q5 [2026-12-28]   our rule, every property: SAME
+198.5 Q5 [28/12/2026] box 0: (none)
+198.5 Q5 [28/12/2026]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.5 Q5 [28/12/2026]   Outlook asked: ((CONTAINS(#G0, '"2026*"', 8192) AND CONTAINS(#G0, '"12*"', 8192) AND CONTAINS(#G0, '"28*"', 8192)) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ) OR CONTAINS(#G0, '"28/12/2026*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL AND System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+198.5 Q5 [28/12/2026]   Outlook's words, the 17 named properties: SAME
+198.6 Q5 [28/12/2026]   Outlook's words, every property: SAME
+198.6 Q5 [28/12/2026]   our rule, the 17 named properties: SAME
+198.6 Q5 [28/12/2026]   our rule, every property: SAME
+198.6 Q5 [1.234,56] box 0: (none)
+198.6 Q5 [1.234,56]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.6 Q5 [1.234,56]   Outlook asked: CONTAINS(#G0, '"1.234,56*"', 8192)
+198.6 Q5 [1.234,56]   Outlook's words, the 17 named properties: SAME
+198.6 Q5 [1.234,56]   Outlook's words, every property: SAME
+198.6 Q5 [1.234,56]   our rule, the 17 named properties: SAME
+198.7 Q5 [1.234,56]   our rule, every property: SAME
+198.7 Q5 [12:30] box 0: (none)
+198.7 Q5 [12:30]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.7 Q5 [12:30]   Outlook asked: ((CONTAINS(#G0, '"30*"', 8192) AND CONTAINS(#G0, '"12*"', 8192)) OR CONTAINS(#G0, '"12:30*"', 8192))
+198.7 Q5 [12:30]   Outlook's words, the 17 named properties: SAME
+198.7 Q5 [12:30]   Outlook's words, every property: SAME
+198.7 Q5 [-walnut] box 23: OTHER attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing subject toname
+198.7 Q5 [-walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.7 Q5 [-walnut]   Outlook asked: NOT (CONTAINS(#G0, '"walnut*"', 8192))
+198.7 Q5 [-walnut]   Outlook's words, the 17 named properties: contains the box; beyond the box: acrossattachment
+198.7 Q5 [-walnut]   Outlook's words, every property: contains the box; beyond the box: acrossattachment
+198.7 Q5 [-walnut]   our rule, the 17 named properties: MISSES attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing subject toname; beyond the box: acrossattachment acrosssender acrosssubject phrase reversed secondlonger secondonly twowords
+198.7 Q5 [-walnut]   our rule, every property: MISSES attachcontent attachname body bodyaccent bodyapart bodycapitals bodydigits bodydot bodyhyphen bodyinside bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress linktext nothing subject toname; beyond the box: acrossattachment acrosssender acrosssubject phrase reversed secondlonger secondonly twowords
+198.7 Q5 [*finch] box 3: OTHER bodyapart bodyhyphen
+198.7 Q5 [*finch]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.7 Q5 [*finch]   Outlook asked: (CONTAINS(#G0, '"finch*"', 8192) OR CONTAINS(#G0, '"*finch*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+198.7 Q5 [*finch]   Outlook's words, the 17 named properties: SAME
+198.8 Q5 [*finch]   Outlook's words, every property: SAME
+198.8 Q5 [*finch]   our rule, the 17 named properties: SAME
+198.8 Q5 [*finch]   our rule, every property: SAME
+198.8 Q5 [zeb*finch] box 2: bodyapart bodyhyphen
+198.8 Q5 [zeb*finch]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.8 Q5 [zeb*finch]   Outlook asked: ((CONTAINS(#G0, '"finch*"', 8192) AND CONTAINS(#G0, '"zeb*"', 8192)) OR CONTAINS(#G0, '"zeb*finch*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL ))
+198.8 Q5 [zeb*finch]   Outlook's words, the 17 named properties: SAME
+198.8 Q5 [zeb*finch]   Outlook's words, every property: SAME
+198.8 Q5 [zeb*finch]   our rule, the 17 named properties: SAME
+198.8 Q5 [zeb*finch]   our rule, every property: SAME
+198.8 Q5 [a] box 15: OTHER acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodyapart bodycapitals bodyhyphen linktext secondlonger secondonly twowords
+198.8 Q5 [a]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.8 Q5 [a]   Outlook asked: CONTAINS(#G0, '"a*"', 8192)
+198.8 Q5 [a]   Outlook's words, the 17 named properties: SAME
+198.9 Q5 [a]   Outlook's words, every property: SAME
+198.9 Q5 [a]   our rule, the 17 named properties: SAME
+198.9 Q5 [a]   our rule, every property: SAME
+198.9 Q5 [the] box 7: OTHER acrossattachment acrosssender acrosssubject attachcontent phrase reversed
+198.9 Q5 [the]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+198.9 Q5 [the]   Outlook asked: CONTAINS(#G0, '"the*"', 8192)
+198.9 Q5 [the]   Outlook's words, the 17 named properties: SAME
+199.0 Q5 [the]   Outlook's words, every property: SAME
+199.0 Q5 [the]   our rule, the 17 named properties: SAME
+199.0 Q5 [the]   our rule, every property: SAME
+199.0 Q5 [zebrafinch and walnut] box 1: secondlonger
+199.0 Q5 [zebrafinch and walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.0 Q5 [zebrafinch and walnut]   Outlook asked: (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"and*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192))
+199.0 Q5 [zebrafinch and walnut]   Outlook's words, the 17 named properties: SAME
+199.0 Q5 [zebrafinch and walnut]   Outlook's words, every property: SAME
+199.0 Q5 [zebrafinch and walnut]   our rule, the 17 named properties: SAME
+199.0 Q5 [zebrafinch and walnut]   our rule, every property: SAME
+199.0 Q5 [zebrafinch or walnut] box 0: (none)
+199.0 Q5 [zebrafinch or walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.0 Q5 [zebrafinch or walnut]   Outlook asked: (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"or*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192))
+199.0 Q5 [zebrafinch or walnut]   Outlook's words, the 17 named properties: SAME
+199.0 Q5 [zebrafinch or walnut]   Outlook's words, every property: SAME
+199.1 Q5 [zebrafinch or walnut]   our rule, the 17 named properties: SAME
+199.1 Q5 [zebrafinch or walnut]   our rule, every property: SAME
+199.1 Q5 [zebrafinch not walnut] box 1: acrossattachment
+199.1 Q5 [zebrafinch not walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.1 Q5 [zebrafinch not walnut]   Outlook asked: (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"not*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192))
+199.1 Q5 [zebrafinch not walnut]   Outlook's words, the 17 named properties: SAME
+199.1 Q5 [zebrafinch not walnut]   Outlook's words, every property: contains the box; beyond the box: acrosssender acrosssubject phrase reversed secondlonger twowords
+199.1 Q5 [zebrafinch not walnut]   our rule, the 17 named properties: SAME
+199.1 Q5 [zebrafinch not walnut]   our rule, every property: contains the box; beyond the box: acrosssender acrosssubject phrase reversed secondlonger twowords
+199.1 Q5 [zebrafinch AND walnut] box 7: acrossattachment acrosssender acrosssubject phrase reversed secondlonger twowords
+199.1 Q5 [zebrafinch AND walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.1 Q5 [zebrafinch AND walnut]   Outlook asked: (CONTAINS(#G0, '"walnut*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192))
+199.1 Q5 [zebrafinch AND walnut]   Outlook's words, the 17 named properties: SAME
+199.2 Q5 [zebrafinch AND walnut]   Outlook's words, every property: SAME
+199.2 Q5 [zebrafinch AND walnut]   our rule, the 17 named properties: MISSES acrossattachment acrosssender acrosssubject phrase reversed twowords
+199.2 Q5 [zebrafinch AND walnut]   our rule, every property: MISSES acrossattachment acrosssender acrosssubject phrase reversed twowords
+199.2 Q5 [zebrafinch OR walnut] box 26: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger secondonly subject toname twowords
+199.2 Q5 [zebrafinch OR walnut]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.2 Q5 [zebrafinch OR walnut]   Outlook asked: (CONTAINS(#G0, '"walnut*"', 8192) OR CONTAINS(#G0, '"zebrafinch*"', 8192))
+199.2 Q5 [zebrafinch OR walnut]   Outlook's words, the 17 named properties: SAME
+199.2 Q5 [zebrafinch OR walnut]   Outlook's words, every property: SAME
+199.2 Q5 [zebrafinch OR walnut]   our rule, the 17 named properties: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger secondonly subject toname twowords
+199.2 Q5 [zebrafinch OR walnut]   our rule, every property: MISSES acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger secondonly subject toname twowords
+199.2 Q5 [zébrafinch] box 25: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject toname twowords
+199.2 Q5 [zébrafinch]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.2 Q5 [zébrafinch]   Outlook asked: CONTAINS(#G0, '"zébrafinch*"', 8192)
+199.3 Q5 [zébrafinch]   Outlook's words, the 17 named properties: SAME
+199.3 Q5 [zébrafinch]   Outlook's words, every property: SAME
+199.3 Q5 [zébrafinch]   our rule, the 17 named properties: SAME
+199.3 Q5 [zébrafinch]   our rule, every property: SAME
+199.3 Q5 [müller] box 0: (none)
+199.3 Q5 [müller]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [müller]   Outlook asked: CONTAINS(#G0, '"müller*"', 8192)
+199.3 Q5 [müller]   Outlook's words, the 17 named properties: SAME
+199.3 Q5 [müller]   Outlook's words, every property: SAME
+199.3 Q5 [müller]   our rule, the 17 named properties: SAME
+199.3 Q5 [müller]   our rule, every property: SAME
+199.3 Q5 [from:zebrafinch@example.com] box 2: fromaddress fromdomain
+199.3 Q5 [from:zebrafinch@example.com]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [from:zebrafinch@example.com]   Outlook asked: ((CONTAINS(System.Message.FromName, '"com*"', 8192) AND CONTAINS(System.Message.FromName, '"example*"', 8192) AND CONTAINS(System.Message.FromName, '"zebrafinch*"', 8192)) OR CONTAINS(System.Message.SenderName, '"zebrafinch@example.com*"', 8192) OR CONTAINS(System.Message.SenderAddress, '"zebrafinch@example.com*"', 8192) OR CONTAINS(System.Message.FromName, '"zebrafinch@example.com*"', 8192) OR CONTAINS(System.Message.FromAddress, '"zebrafinch@example.com*"', 8192))
+199.3 Q5 [from:"Zebrafinch Person"] box 2: acrosssender fromname
+199.3 Q5 [from:"Zebrafinch Person"]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [from:"Zebrafinch Person"]   Outlook asked: CONTAINS(#G0, '"Zebrafinch Person"', 8192)
+199.3 Q5 [from:"Zebrafinch Person"]   Outlook's words, the 17 named properties: contains the box; beyond the box: ccname toname
+199.3 Q5 [from:"Zebrafinch Person"]   Outlook's words, every property: contains the box; beyond the box: ccname toname
+199.3 Q5 [to:zebrafinch] box 1: toname
+199.3 Q5 [to:zebrafinch]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [to:zebrafinch]   Outlook asked: CONTAINS(#G0, '"zebrafinch*"', 8192)
+199.3 Q5 [to:zebrafinch]   Outlook's words, the 17 named properties: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject twowords
+199.3 Q5 [to:zebrafinch]   Outlook's words, every property: contains the box; beyond the box: acrossattachment acrosssender acrosssubject attachcontent attachname body bodyaccent bodycapitals bodydigits bodydot bodyhyphen bodylonger bodyunderscore ccaddress ccname fromaddress fromdomain fromname linkaddress phrase reversed secondlonger subject twowords
+199.3 Q5 [subject:zebrafinch.txt] box 0: (none)
+199.3 Q5 [subject:zebrafinch.txt]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [subject:zebrafinch.txt]   Outlook asked: ((CONTAINS(System.Subject, '"txt*"', 8192) AND CONTAINS(System.Subject, '"zebrafinch*"', 8192)) OR CONTAINS(System.Subject, '"zebrafinch.txt*"', 8192))
+199.3 Q5 [attachment:zebrafinch.txt] box 3: acrossattachment attachcontent attachname
+199.3 Q5 [attachment:zebrafinch.txt]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.3 Q5 [attachment:zebrafinch.txt]   Outlook asked: (CONTAINS(A0, '"zebrafinch.txt*"', 8192) OR CONTAINS(System.Message.AttachmentNames, '"zebrafinch.txt*"', 8192) OR CONTAINS(System.Message.AttachmentContents, '"zebrafinch.txt*"', 8192) OR (CONTAINS(#G0, '"txt*"', 8192) AND CONTAINS(#G0, '"zebrafinch*"', 8192)))
+199.4 Q5 [attachment:zebrafinch.txt]   Outlook's words, the 17 named properties: ERROR 0x80040E55 Column does not exist.
+IErrorInfo.GetDescription failed with E_FAIL(0x80004005).
+199.4 Q5 [attachment:zebrafinch.txt]   Outlook's words, every property: ERROR 0x80040E55 Column does not exist.
+IErrorInfo.GetDescription failed with E_FAIL(0x80004005).
+199.4 Q5 [zebrafinch walnut.txt] box 1: acrossattachment
+199.4 Q5 [zebrafinch walnut.txt]   Outlook asked: UNREAD SELECT WorkID FROM SystemIndex..SCOPE() WHERE Directory='mapi16://{<sid>}/tier@vm.invalid($93f42b43)/0/Inbox/'
+199.4 Q5 [zebrafinch walnut.txt]   Outlook asked: ((((CONTAINS(#G0, '"txt*"', 8192) AND CONTAINS(#G0, '"walnut*"', 8192)) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL )) AND CONTAINS(#G0, '"zebrafinch*"', 8192)) OR ((CONTAINS(#G0, '"walnut.txt*"', 8192) OR ( System.DateModified IS NOT NULL AND System.DateModified IS NULL )) AND CONTAINS(#G0, '"zebrafinch*"', 8192)))
+199.4 Q5 [zebrafinch walnut.txt]   Outlook's words, the 17 named properties: SAME
+199.5 Q5 [zebrafinch walnut.txt]   Outlook's words, every property: SAME
+199.5 Q5 [zebrafinch walnut.txt]   our rule, the 17 named properties: SAME
+199.5 Q5 [zebrafinch walnut.txt]   our rule, every property: SAME
+199.5 Q5 statement, with an attachment's extension by number: 28 rows in 9 ms
+199.5 Q5 statement, and the clause on other folders: 25 rows in 11 ms
+199.5 Q5 statement, rows that clause would leave out: 38 rows in 5 ms
+199.5 Q5 statement, the 17 named properties, language 8192: 28 rows in 9 ms
+199.6 Q5 statement, the 17 named properties, no language: 28 rows in 8 ms
+199.6 Q5 statement, every property, language 8192: 28 rows in 7 ms
+199.6 Q5 statement, the folder alone, as Outlook asks: 25 rows in 6 ms
+200.8 Q5 the large mailbox: a number 0000001, an address , a file (none)
+201.1 Q5 cost [invoice] today: subject or text, whole words: first 96 ms, then middle 38 and slowest 39 ms; 26 rows in 37 ms
+201.4 Q5 cost [invoice] every property, word beginnings: first 40 ms, then middle 39 and slowest 42 ms; 26 rows in 42 ms
+201.7 Q5 cost [invoice] Outlook's 17 named properties, word beginnings: first 42 ms, then middle 40 and slowest 43 ms; 26 rows in 40 ms
+202.1 Q5 cost [invoice firewall] today: subject or text, whole words: first 60 ms, then middle 49 and slowest 53 ms; 26 rows in 48 ms
+202.5 Q5 cost [invoice firewall] every property, word beginnings: first 59 ms, then middle 62 and slowest 70 ms; 26 rows in 54 ms
+202.8 Q5 cost [invoice firewall] Outlook's 17 named properties, word beginnings: first 53 ms, then middle 50 and slowest 51 ms; 26 rows in 50 ms
+203.2 Q5 cost [invoice firewall outage] today: subject or text, whole words: first 62 ms, then middle 57 and slowest 62 ms; 26 rows in 62 ms
+203.7 Q5 cost [invoice firewall outage] every property, word beginnings: first 71 ms, then middle 73 and slowest 95 ms; 26 rows in 95 ms
+204.3 Q5 cost [invoice firewall outage] Outlook's 17 named properties, word beginnings: first 92 ms, then middle 76 and slowest 91 ms; 26 rows in 90 ms
+204.7 Q5 cost [inv] today: subject or text, whole words: first 138 ms, then middle 48 and slowest 52 ms; 26 rows in 51 ms
+205.2 Q5 cost [inv] every property, word beginnings: first 83 ms, then middle 70 and slowest 82 ms; 26 rows in 60 ms
+205.5 Q5 cost [inv] Outlook's 17 named properties, word beginnings: first 54 ms, then middle 38 and slowest 42 ms; 26 rows in 36 ms
+205.7 Q5 cost [i] today: subject or text, whole words: first 72 ms, then middle 26 and slowest 28 ms; 26 rows in 28 ms
+206.7 Q5 cost [i] every property, word beginnings: first 105 ms, then middle 150 and slowest 158 ms; 26 rows in 108 ms
+207.0 Q5 cost [i] Outlook's 17 named properties, word beginnings: first 51 ms, then middle 52 and slowest 57 ms; 26 rows in 54 ms
+207.3 Q5 cost [0000001] today: subject or text, whole words: first 34 ms, then middle 32 and slowest 37 ms; 26 rows in 36 ms
+207.8 Q5 cost [0000001] every property, word beginnings: first 65 ms, then middle 82 and slowest 91 ms; 26 rows in 91 ms
+208.3 Q5 cost [0000001] Outlook's 17 named properties, word beginnings: first 80 ms, then middle 62 and slowest 66 ms; 26 rows in 60 ms
+208.4 Q5 cost [notes.txt] today: subject or text, whole words: first 17 ms, then middle 22 and slowest 24 ms; 0 rows in 21 ms
+208.5 Q5 cost [notes.txt] every property, word beginnings: first 8 ms, then middle 8 and slowest 12 ms; 0 rows in 8 ms
+208.5 Q5 cost [notes.txt] Outlook's 17 named properties, word beginnings: first 8 ms, then middle 9 and slowest 11 ms; 0 rows in 9 ms
+208.6 Q5 cost [zebrafinch] today: subject or text, whole words: first 10 ms, then middle 13 and slowest 16 ms; 0 rows in 13 ms
+208.7 Q5 cost [zebrafinch] every property, word beginnings: first 10 ms, then middle 12 and slowest 13 ms; 0 rows in 12 ms
+208.8 Q5 cost [zebrafinch] Outlook's 17 named properties, word beginnings: first 14 ms, then middle 12 and slowest 15 ms; 0 rows in 9 ms
+220.8 removed 60 tagged items

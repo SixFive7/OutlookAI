@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using OutlookAI.Core.Audit;
+using Xunit;
 
 namespace OutlookAI.McpServer.Tests;
 
@@ -51,6 +52,17 @@ internal static class AuditIsolation
         ?? throw new InvalidOperationException(
             "The test assembly's module initializer never redirected the audit log, so audit lines from this run "
             + "would reach the real log. Nothing in this assembly may run before it - find out what did.");
+
+    /// <summary>
+    /// Holds the throwaway log open with no sharing at all, so nothing can read it or write to it. On code that does
+    /// not isolate, the log is the real one, so it checks that first.
+    /// </summary>
+    internal static FileStream HoldTheLog()
+    {
+        Assert.True(AuditLog.IsRedirected, "not redirected - refusing to touch the audit log");
+        Assert.Equal(ThrowawayDirectory, AuditLog.EffectiveDirectory, ignoreCase: true);
+        return new FileStream(AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.None);
+    }
 
     [ModuleInitializer]
     [SuppressMessage(

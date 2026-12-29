@@ -312,7 +312,7 @@ public sealed class SignatureManagerTests : IDisposable
     {
         // As Word writes them: windows-1252 HTML with a charset meta and a line wrap inside the
         // text, RTF with \'xx escapes and a picture, a UTF-16 text file.
-        Encoding w1252 = CodePage(1252);
+        Encoding w1252 = SignatureText.CodePage(1252);
         string html = "<html><head><meta http-equiv=Content-Type content=\"text/html; charset=windows-1252\"></head>"
             + "<body><p class=MsoNormal>Jan Modaal &#8211; Café de\r\nBuren</p><p>Tel 010 123</p></body></html>";
         _folder.Write("Word.htm", html, w1252);
@@ -988,12 +988,6 @@ public sealed class SignatureManagerTests : IDisposable
         return Directory.GetFiles(Dir, "*", SearchOption.AllDirectories)
             .Where(f => Path.GetFileName(f).StartsWith(name, StringComparison.Ordinal) || f.Contains(name + "_files", StringComparison.Ordinal))
             .ToDictionary(f => f, File.ReadAllBytes);
-    }
-
-    private static Encoding CodePage(int codePage)
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(codePage);
     }
 
     /// <summary>

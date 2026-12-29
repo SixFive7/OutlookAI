@@ -44,7 +44,7 @@ internal sealed class TestSignature : IDisposable
         if (withPicture)
         {
             Directory.CreateDirectory(_resourceDir);
-            File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), pictureSide == 1 ? TinyPng : T1.SampleFiles.Scene(pictureSide, pictureSide, System.Drawing.Imaging.ImageFormat.Png));
+            File.WriteAllBytes(PicturePath, pictureSide == 1 ? TinyPng : T1.SampleFiles.Scene(pictureSide, pictureSide, System.Drawing.Imaging.ImageFormat.Png));
         }
 
         File.WriteAllText(FilePath,

@@ -134,7 +134,7 @@ public static class ComCorpusMailbox
     /// <param name="RefusedByRule">Items the two-key rule declined to delete.</param>
     /// <param name="AlreadyGone">Manifest entries whose item no longer exists.</param>
     /// <param name="Failed">Deletes that threw.</param>
-    /// <param name="FoldersRemoved">Builder-created folders removed.</param>
+    /// <param name="FoldersMoved">Builder-created folders it deleted, which in a data file moves them to Deleted Items.</param>
     /// <param name="RemainingInStore">Corpus items a final read-only scan still found.</param>
     /// <param name="LegacyTagged">
     /// Items found carrying the OLD corpus tag. Non-zero means NOTHING was attempted: the
@@ -147,7 +147,7 @@ public static class ComCorpusMailbox
         int RefusedByRule,
         int AlreadyGone,
         int Failed,
-        int FoldersRemoved,
+        int FoldersMoved,
         int RemainingInStore,
         int LegacyTagged);
 
@@ -1248,7 +1248,7 @@ public static class ComCorpusMailbox
             accessor = item.PropertyAccessor;
             accessor!.SetProperty(PrMessageDeliveryTime, DateTime.SpecifyKind(deliveryUtc, DateTimeKind.Utc));
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return (null, ToolFailure.Describe(ex));
         }
@@ -1261,7 +1261,7 @@ public static class ComCorpusMailbox
         {
             item.Save();
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return (null, ToolFailure.Describe(ex));
         }
@@ -1283,11 +1283,7 @@ public static class ComCorpusMailbox
             object? value = accessor!.GetProperty(PrMessageDeliveryTime);
             return value is DateTime d ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : null;
         }
-        catch (COMException)
-        {
-            return null;
-        }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return null;
         }
@@ -1308,20 +1304,11 @@ public static class ComCorpusMailbox
             RemoveDeliveryTime(item);
             return null;
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return ToolFailure.Describe(ex);
         }
     }
-
-    /// <summary>
-    /// A COM call failure, or <see cref="UnauthorizedAccessException"/> - the shape E_ACCESSDENIED takes
-    /// through the interop, and the one the PropertyAccessor's refused <c>DeleteProperty</c> took on
-    /// OAI-UNINDEXED, 2026-09-27. <see cref="OutlookComSession.IsComCallFailure"/> does not include it,
-    /// and that is how the refusal escaped the undated probe and ended the run.
-    /// </summary>
-    private static bool IsUndatedWriteRefusal(Exception ex)
-        => OutlookComSession.IsComCallFailure(ex) || ex is UnauthorizedAccessException;
 
     /// <summary>
     /// Removes PR_MESSAGE_DELIVERY_TIME from a SAVED undated item and saves it again. An item that does
@@ -1546,7 +1533,7 @@ public static class ComCorpusMailbox
             whileHeld?.Invoke(kind, subject);
             return verified;
         }
-        catch (Exception ex) when (IsUndatedWriteRefusal(ex))
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
             return new CorpusUndatedProbe(kind, folder != null, false, false, false, false, true, ToolFailure.Describe(ex));
         }
@@ -2228,7 +2215,7 @@ public static class ComCorpusMailbox
                 int refused = 0;
                 int gone = 0;
                 int failed = 0;
-                int foldersRemoved = 0;
+                int foldersMoved = 0;
                 int remaining;
                 string storeId = (string)store.StoreID;
 
@@ -2290,11 +2277,11 @@ public static class ComCorpusMailbox
                     }
                 }
 
-                foldersRemoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
+                foldersMoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
                 remaining = ScanStore(store!, manifest, corpusId, checkpoint, population).Items.Count;
 
                 return new TeardownOutcome(
-                    considered, deleted, refused, gone, failed, foldersRemoved, remaining, 0);
+                    considered, deleted, refused, gone, failed, foldersMoved, remaining, 0);
             });
     }
 
@@ -3121,7 +3108,7 @@ public static class ComCorpusMailbox
     private static int RemoveCreatedFolders(
         dynamic ns, string storeId, CorpusManifest manifest, ComStaCheckpoint checkpoint)
     {
-        int removed = 0;
+        int moved = 0;
         foreach (CorpusManifestFolder record in checkpoint.Steps(manifest.Folders, "remove created folder"))
         {
             dynamic? folder = null;
@@ -3140,7 +3127,7 @@ public static class ComCorpusMailbox
                 }
 
                 folder.Delete();
-                removed++;
+                moved++;
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
@@ -3153,7 +3140,7 @@ public static class ComCorpusMailbox
             }
         }
 
-        return removed;
+        return moved;
     }
 
     /// <summary>

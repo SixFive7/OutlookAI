@@ -1,5 +1,7 @@
 using System.Reflection;
+using System.Text.Json;
 
+using ModelContextProtocol.Protocol;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
@@ -413,31 +415,41 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
             session.Calls);
     }
 
-    [Fact]
-    public void AnUpdateThatNeverGotItsTurn_LeavesNothingToFinish()
+    [Theory]
+    [MemberData(nameof(NotReadyFailures.Names), MemberType = typeof(NotReadyFailures))]
+    public async Task AnUpdateOutlookWasNotReadyFor_SaysNothingChanged_AndLeavesNothingToFinish(string why)
     {
-        RecordingSession session = new RecordingSession { NextUpdateIsBusy = true };
+        RecordingSession session = new RecordingSession { NextUpdateThrows = () => NotReadyFailures.Create(why) };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
-        _ = Assert.Throws<OutlookBusyException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+        CallToolResult result = await OutlookTools.GuardAsync(
+            CancellationToken.None, () => service.UpdateDraft(DraftId, subject: "New subject"));
 
-        session.NextUpdateIsBusy = false;
+        Assert.True(result.IsError);
+        using JsonDocument parsed = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        JsonElement error = parsed.RootElement.GetProperty("error");
+        Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
+        Assert.Equal(NotReadyFailures.Create(why).Message, error.GetProperty("message").GetString());
+
+        session.NextUpdateThrows = null;
         Assert.NotEqual(true, service.UpdateDraft(DraftId, subject: "New subject").Resumed);
         Assert.Null(session.LastResume);
     }
 
-    [Fact]
-    public void ARepeatOfAKilledUpdate_ThatFindsOutlookBusy_StillHasSomethingToFinish()
+    [Theory]
+    [MemberData(nameof(NotReadyFailures.Names), MemberType = typeof(NotReadyFailures))]
+    public void ARepeatOfAKilledUpdate_ThatFindsOutlookNotReady_StillHasSomethingToFinish(string why)
     {
         RecordingSession session = new RecordingSession { FailNextUpdate = true };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
         _ = Assert.Throws<OperationOutcomeException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
 
         session.FailNextUpdate = false;
-        session.NextUpdateIsBusy = true;
-        _ = Assert.Throws<OutlookBusyException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+        session.NextUpdateThrows = () => NotReadyFailures.Create(why);
+        Exception failure = Assert.ThrowsAny<Exception>(() => service.UpdateDraft(DraftId, subject: "New subject"));
+        Assert.Equal(why, failure.GetType().Name);
 
-        session.NextUpdateIsBusy = false;
+        session.NextUpdateThrows = null;
         Assert.True(service.UpdateDraft(DraftId, subject: "New subject").Resumed);
     }
 
@@ -662,8 +674,8 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         /// <summary>True to make the next update die the way a killed child does.</summary>
         internal bool FailNextUpdate { get; set; }
 
-        /// <summary>True to have the next update give up before its turn, never sent.</summary>
-        internal bool NextUpdateIsBusy { get; set; }
+        /// <summary>What the next update ends with before Outlook has it, or null.</summary>
+        internal Func<Exception>? NextUpdateThrows { get; set; }
 
         /// <summary>COM-side refusal token to answer the update with, instead of a result.</summary>
         internal string? UpdateRefusal { get; set; }
@@ -713,9 +725,9 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                 case nameof(IOutlookSession.TryDiscardDraft):
                     return new ComDraftDiscardResult(DraftId, DraftId, "Work", "Drafts", "Deleted Items", "A subject");
                 case nameof(IOutlookSession.TryUpdateDraft):
-                    if (NextUpdateIsBusy)
+                    if (NextUpdateThrows != null)
                     {
-                        throw new OutlookBusyException(method.Name, null, 5_000);
+                        throw NextUpdateThrows();
                     }
 
                     LastResume = args?[12] as ComDraftUpdateResume;
