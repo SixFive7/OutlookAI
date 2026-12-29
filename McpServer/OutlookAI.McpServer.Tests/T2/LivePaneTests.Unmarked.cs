@@ -22,12 +22,12 @@ public sealed partial class LivePaneTests
     [Trait("Requires", "LocalSignatures")]
     public void AReplyBegunInAnotherMailProgram_IsNotWrittenOver_AndThePaneSaysWhyBeforeItAsksClaude() => OnTheTestedAddIn(() =>
     {
-        foreach ((string program, string mark) in new[]
+        foreach ((string mark, bool wordKeepsIt) in new[]
         {
-            ("the Outlook apps", "<div id=\"divRplyFwdMsg\" dir=\"ltr\">"), ("Gmail", "<div class=\"gmail_quote\">"), ("Thunderbird", "<blockquote type=\"cite\">"),
+            ("<div id=\"divRplyFwdMsg\" dir=\"ltr\">", true), ("<div class=\"gmail_quote\">", false), ("<blockquote type=\"cite\">", false),
         })
         {
-            DriveAReplyBegunElsewhere(program, mark);
+            DriveAReplyBegunElsewhere(mark, wordKeepsIt);
         }
     });
 
@@ -39,7 +39,7 @@ public sealed partial class LivePaneTests
     [Trait("Requires", "Transport")]
     public void ASavedPlainTextReply_GetsAnotherSignatureInThePlaceOfItsOwn() => OnTheTestedAddIn(DriveASavedPlainTextReply);
 
-    private void DriveAReplyBegunElsewhere(string program, string mark)
+    private void DriveAReplyBegunElsewhere(string mark, bool wordKeepsIt)
     {
         using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: "No answer was chosen", bodyAnswer: "NOT WANTED " + Marker);
         string quoted = "QUOTED" + Marker;
@@ -66,7 +66,8 @@ public sealed partial class LivePaneTests
             Assert.Empty(standIn.Prompts());
             Assert.Equal(before, Whole(id));
 
-            // Measured: whether the mark is still there once Outlook has saved a letter typed in its window.
+            // Once Outlook has saved what a person changed in its window, the HTML is Word's: of the three marks it keeps the
+            // Outlook apps' alone (measured on LTSC 2021 and 2024, runbook 4.22), and a reply of the other two is not known then.
             LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, nameof(DriveAReplyBegunElsewhere));
             Assert.True(
                 LiveOutlookTestMailer.WorkOnOpenDraftItem(Hub, id, Marker, (item, document) =>
@@ -78,9 +79,8 @@ public sealed partial class LivePaneTests
                 "no open window shows the draft");
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
             Assert.Contains("Typed.", html, StringComparison.Ordinal);
-            _output.WriteLine(program + ": the mark after Outlook saved it: "
-                + (Regex.Match(html, "divRplyFwdMsg|gmail_quote|type=\"?cite") is { Success: true } still ? still.Value : "gone")
-                + "; told as another program's: " + StoredBody.OfHtml(html).QuotedByAnotherProgram);
+            Assert.Equal(wordKeepsIt, Regex.IsMatch(html, "divRplyFwdMsg|gmail_quote|type=\"?cite"));
+            Assert.Equal(wordKeepsIt, StoredBody.OfHtml(html).QuotedByAnotherProgram);
         }
         finally
         {
