@@ -3816,6 +3816,11 @@ published under the MIT License and stay under it.
   the same way before it searches, because a search of one folder goes over the folder that is
   shown. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
 
+- 🐛 **`list_accounts` calls a shared mailbox a delegate, also when it has the name of your own.**
+  Whether a mailbox is the one an account's mail comes in was decided by its name, so a shared
+  mailbox with the name of an account's own got `isDelegate: false`. It goes by the mailbox's own ID
+  now. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a

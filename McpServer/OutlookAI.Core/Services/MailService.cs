@@ -5970,14 +5970,7 @@ namespace OutlookAI.Core.Services
                 indexAnswered = false;
             }
 
-            HashSet<string> deliveryStores = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ComAccountInfo account in accounts)
-            {
-                if (account.DeliveryStoreDisplayName != null)
-                {
-                    deliveryStores.Add(account.DeliveryStoreDisplayName);
-                }
-            }
+            HashSet<string?> deliveryStores = new HashSet<string?>(accounts.Select(account => DeliveryStoreIdOf(account, stores)).Where(id => id != null));
 
             List<StoreView> storeViews = new List<StoreView>(stores.Count);
             IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
@@ -6005,7 +5998,7 @@ namespace OutlookAI.Core.Services
                 // locally cached AND indexed, IsCachedExchange=false - so index
                 // presence, not the cached flag, is the searchability ground truth
                 // (D22/D25). Non-default account mailboxes report type 4.
-                bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(store.DisplayName);
+                bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(StoreIdOf(store));
 
                 bool? inLocalIndex = null;
                 if (indexAnswered)
