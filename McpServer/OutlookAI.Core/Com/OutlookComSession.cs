@@ -2370,7 +2370,7 @@ namespace OutlookAI.Core.Com
 
             bytesSpent = spent;
             truncated = kept < body.Length;
-            return kept == body.Length ? body : body.Substring(0, kept);
+            return TextCut.Start(body, kept);
         }
 
         /// <summary>Bytes one UTF-16 code unit can cost inside a JSON string (see <see cref="EncodedBodyByteCeiling"/>).</summary>

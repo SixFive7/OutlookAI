@@ -1520,10 +1520,7 @@ namespace OutlookAI.Core.Services
             if (headers != null)
             {
                 headersTruncated = headers.Length > maxHeaderChars;
-                if (headersTruncated.Value)
-                {
-                    headers = headers.Substring(0, maxHeaderChars);
-                }
+                headers = TextCut.Start(headers, maxHeaderChars);
             }
 
             IReadOnlyList<RecipientView> recipients = CapRecipients(detail.Recipients, out int recipientTotal, out bool recipientsTruncated);
@@ -1541,7 +1538,7 @@ namespace OutlookAI.Core.Services
                 string html = detail.HtmlBody ?? string.Empty;
                 bodyHtmlTotalChars = html.Length;
                 bodyHtmlTruncated = html.Length > maxHtmlChars;
-                bodyHtml = html.Length > maxHtmlChars ? html.Substring(0, maxHtmlChars) : html;
+                bodyHtml = TextCut.Start(html, maxHtmlChars);
             }
 
             return new ReadOutcome
@@ -4964,7 +4961,9 @@ namespace OutlookAI.Core.Services
         /// the effective window start (the requested offset clamped to the body length),
         /// the window text of at most <paramref name="maxChars"/> characters, and
         /// whether more body exists BEYOND the window (the bodyTruncated contract - text
-        /// before the window was skipped on request and does not count as truncation).
+        /// before the window was skipped on request and does not count as truncation). A window
+        /// ends before an emoji that does not fit whole, except when it would then hold nothing:
+        /// the next one starts where this one ended, and has to get past it.
         /// </summary>
         public static (int Start, string Window, bool MoreBeyondWindow) ComputeBodyWindow(string fullBody, int offset, int maxChars)
         {
@@ -4975,8 +4974,14 @@ namespace OutlookAI.Core.Services
 
             // The shared window (Q119): offset clamped into the body, a negative size read as 0.
             PageWindow window = PageWindow.Of(fullBody.Length, offset, maxChars);
-            string text = window.Count > 0 ? fullBody.Substring(window.Start, window.Count) : string.Empty;
-            return (window.Start, text, window.HasMore);
+            string rest = fullBody.Substring(window.Start);
+            string text = TextCut.Start(rest, window.Count);
+            if (text.Length == 0 && window.Count > 0)
+            {
+                text = TextCut.Start(rest, 2);
+            }
+
+            return (window.Start, text, text.Length < rest.Length);
         }
 
         public static IReadOnlyList<AttachmentView> CapAttachments(
@@ -6219,13 +6224,9 @@ namespace OutlookAI.Core.Services
             string hitId = NextHitId();
             _hits[hitId] = new CachedHit { IndexHit = hit };
             string? snippet = hit.AutoSummary;
-            if (snippet != null && snippetChars == 0)
+            if (snippet != null)
             {
-                snippet = null;
-            }
-            else if (snippet != null && snippet.Length > snippetChars)
-            {
-                snippet = snippet.Substring(0, snippetChars);
+                snippet = snippetChars == 0 ? null : TextCut.Start(snippet, snippetChars);
             }
 
             return new HitSummary
@@ -6267,8 +6268,7 @@ namespace OutlookAI.Core.Services
             string? snippet = null;
             if (snippetChars > 0 && item.Body != null)
             {
-                string collapsed = item.Body.Replace("\r", " ").Replace("\n", " ").Trim();
-                snippet = collapsed.Length > snippetChars ? collapsed.Substring(0, snippetChars) : collapsed;
+                snippet = TextCut.Start(item.Body.Replace("\r", " ").Replace("\n", " ").Trim(), snippetChars);
             }
 
             return new HitSummary

@@ -4026,9 +4026,10 @@ published under the MIT License and stay under it.
 - 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
   An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box
   or a question mark. The AI pane could do so with an error of Claude Code, and the tools with the first
-  lines of a signature and with a signature too long to give whole. One piece of code now makes every
-  such cut and leaves that emoji out, as the name of a saved attachment and the user's words in the
-  audit log already did.
+  lines of a signature, a signature too long to give whole, the snippet of a hit, the HTML of a mail and
+  each piece of a long mail that `read` gives. One piece of code now makes every such cut and leaves that
+  emoji out, as the name of a saved attachment and the user's words in the audit log already did. A long
+  mail loses nothing by it: the next piece starts with the emoji that did not fit.
 
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is

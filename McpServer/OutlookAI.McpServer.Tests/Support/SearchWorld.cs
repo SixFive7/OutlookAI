@@ -361,7 +361,7 @@ internal sealed class SearchWorld
         _mode = mode;
         Connection = new ComConnectionModes(
             mode,
-            _mailboxes.Where(m => m.Detail.ExchangeStoreType == 0).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, mode))
+            _mailboxes.Where(m => m.Detail.ExchangeStoreType == StoreTypes.OwnMailbox).Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, mode))
                 .Concat(_imap.Select(m => new ComAccountConnection(m.Name, m.StoreEntryId, 0, accountType: 1)))
                 .ToList());
     }
