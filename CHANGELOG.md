@@ -73,7 +73,8 @@ When the mail of a search result had been moved or deleted, and another with the
 come in exactly some hours earlier or later, as an hourly report does, it read or moved that one.
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
-settings. A Claude Code session that was open then needs Reconnect in `/mcp`, or a new session.
+settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. In a
+terminal, type `/mcp reconnect outlookai` or start a new session.
 
 Releases are now built and signed on the maintainer's own computer, so they no longer carry GitHub's
 build-provenance attestation. Many of the entries are about the test machines the project now runs
@@ -433,7 +434,11 @@ published under the MIT License and stay under it.
   has created its windows is reported as stuck past 120 seconds, and so is a connection that has
   waited that long in one start-up step. An Outlook that had windows and closed them is shutting
   down, and is reported when its process still runs 120 seconds later (Q176 (c)): no new Outlook
-  opens before it has ended. OutlookAI lets go of a closing Outlook at the first call that finds it
+  opens before it has ended. In its first two minutes an Outlook whose windows do not answer is
+  waited for as one that is starting: loading its add-ins keeps it from answering for longer than the
+  five seconds after which Windows calls a window hung, and on 2026-12-29 the first question after an
+  update was answered with how to end an Outlook of seven seconds, which answered seventeen seconds
+  later. OutlookAI lets go of a closing Outlook at the first call that finds it
   so, because Outlook, told to quit by another program, waits for whoever still uses it; and it lets
   go of one that gave no answer as soon as it has said so. The two minutes hold on a PC whose clock
   is set back, too: they are also counted on a clock nobody can set. `outlook_health` gains an `outlook.start` block: the process
@@ -664,6 +669,21 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
+  Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
+  shows when you point at the version.
+
+- ✅ **An update is practised with an AI chat open, a full disk, a busy Outlook and two setups at once.**
+  Four more cases of `Testbed/host/Invoke-ReleaseRehearsal.ps1`, run when they are named. The real
+  Claude Code and Codex stand open on the test guest while OutlookAI updates itself, never logged in
+  and with no network: `Testbed/guest/OpenChat.cs` answers them as their model would, with nothing
+  but "call the mail tool" and what the tool answered. Each is asked about mail before the update and
+  after it. The other cases update a candidate to a later one on an older .NET runtime and from the
+  installer a refused update left, start chats and mail servers while setup has the folder empty,
+  double-click the installer twice, fill the disk at three moments, and run setup over an Outlook
+  that has mails open, waits for an answer or runs as administrator, on a PC with .NET for every
+  user, and for a user whose folder has an apostrophe in it.
+  Runbook section 4.19 says what was seen; ARM64, a real power cut and Microsoft's own download
+  could not be practised, and `Docs/release-manual-checks.md` says so.
 
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
@@ -2518,8 +2538,8 @@ published under the MIT License and stay under it.
 
 - ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
   The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
-  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second,
-  by a search too, which refuses then. When Windows sees nothing wrong and two requests in a row
+  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second
+  once it is two minutes old, by a search too, which refuses then; before that it counts as starting. When Windows sees nothing wrong and two requests in a row
   still got no answer from Outlook in their time, the server answers straight away too, instead of
   letting every request wait that long again. A search or a check for new mail that uses up the time
   it was given does not count as such a failure: that says the mailbox is large, not that Outlook is

@@ -6919,6 +6919,23 @@ scale, in seven minutes, for a second look at the pane. `-Cases NoCertificate`: 
 OutlookAI, with its certificate taken out of the trusted publishers before Outlook first starts, for what setup says when
 it could not put it there.
 
+**The practice cases**, for what the cases above do not reach (2026-12-29). They run only when they are named, together
+in about 90 minutes, and two of them need a second installer, of a version after the candidate, which its own updater then
+finds:
+
+    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate <the candidate> -Next <a later one> -Cases OpenChat,NextUpdate,BusyPc,OtherPc -LimitMinutes 160 -Execute
+
+| Case | What happens |
+|---|---|
+| `OpenChat` | the released version updates itself to the candidate while a chat of Claude Code stands open in a terminal and one as its VS Code extension runs it; each is asked about mail before, and again after |
+| `NextUpdate` | the candidate updates itself to `-Next`, with Codex' two ways of a chat open as well: on an older .NET runtime, which is replaced; once refused for a file in use, and taken up again from the installer that left; then a chat that is asked and one that is opened while setup has the folder empty, a mail server started every two seconds during an update, and the installer double-clicked twice |
+| `BusyPc` | the same two versions: the updater's download on a full disk; setup double-clicked over an Outlook with two mails being written, with OutlookAI Settings open, with a window of its own that waits for an answer, and one that runs as administrator; setup on a disk that is full, that fills up while it copies, and that has no room for the runtime |
+| `OtherPc` | the candidate on a PC that has .NET 11 for every user, and then for a Windows user whose folder is called `o'practice` |
+
+The chats are the real programs, never logged in and with no network. They ask `guest/OpenChat.cs` on the guest for what
+the model says, and it says only "call the mail tool" and what the tool answered: so everything in them is real but the
+model's words.
+
 **The case `Update`**, a phase at a time (`guest/Measure-ReleaseRehearsal.ps1`):
 
 | Phase | What happens | What has to hold |

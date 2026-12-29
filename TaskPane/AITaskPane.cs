@@ -268,6 +268,7 @@ namespace OutlookAI.TaskPane
                 _debugLog.Clear();
                 _versionTimer.Stop();
                 lblVersion.Text = "Debug enabled (click to copy)";
+                _toolTip.SetToolTip(lblVersion, null);
                 lblVersion.Click -= lblVersion_Click;
                 lblVersion.Click += (s, ev) =>
                 {
@@ -1720,6 +1721,7 @@ namespace OutlookAI.TaskPane
                 "Look for a newer version now, instead of waiting for the next\nautomatic check. "
                 + "OutlookAI checks every " + UpdateService.PollIntervalDescription + " on its own,\n"
                 + "and less often while checks keep failing.");
+            _toolTip.SetToolTip(lblVersion, UpdateService.OpenChats);
         }
 
         private void InvokeOnUI(Action action)
