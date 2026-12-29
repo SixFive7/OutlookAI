@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -45,8 +44,8 @@ namespace OutlookAI.Core.Services
             @"<!--.*?-->|<(?<block>style|script|head|title|xml)\b[^>]*>.*?</\k<block>\s*>|<[^>]*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-        private static readonly Regex Name = new Regex(
-            "&[a-zA-Z][a-zA-Z0-9]*;", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        private static readonly Regex Entity = new Regex(
+            "&(?<e>#?[a-zA-Z0-9]+);", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>
         /// The references a signature's HTML makes - <c>src</c>, <c>href</c> and <c>background</c>
@@ -162,7 +161,7 @@ namespace OutlookAI.Core.Services
 
             if (accepted.Count == 0)
             {
-                string visible = AddIn.HtmlToText.Convert(html);
+                string visible = HtmlToText.Convert(html);
                 bool present = Collapse(visible).IndexOf(Collapse(find), StringComparison.Ordinal) >= 0;
                 return new SignatureTextReplacement(html, 0, present);
             }
@@ -185,13 +184,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A regex matching <paramref name="find"/> however <paramref name="html"/> spells it: each letter as itself, by its
-        /// number, or by any name the file has for it.
+        /// A regex matching <paramref name="find"/> however <paramref name="html"/> spells it: each letter as itself, or by any
+        /// name or number the file has for it.
         /// </summary>
         private static string FindPattern(string find, string html)
         {
-            ILookup<string, string> names = Name.Matches(html).Cast<Match>().Select(m => m.Value).Distinct()
-                .ToLookup(name => WebUtility.HtmlDecode(name), StringComparer.Ordinal);
+            ILookup<string, string> entities = Entity.Matches(html).Cast<Match>().Select(m => m.Groups["e"].Value).Distinct()
+                .ToLookup(entity => HtmlToText.DecodeEntity(entity) ?? string.Empty, entity => "&" + entity + ";", StringComparer.Ordinal);
             StringBuilder pattern = new StringBuilder(find.Length * 12);
             bool inSpace = false;
             for (int i = 0; i < find.Length; i++)
@@ -210,16 +209,13 @@ namespace OutlookAI.Core.Services
 
                 inSpace = false;
                 string unit = char.IsSurrogatePair(find, i) ? find.Substring(i++, 2) : ch.ToString();
-                List<string> forms = names[unit].ToList();
+                List<string> forms = entities[unit].ToList();
                 if (unit != "&" && unit != "<")
                 {
                     // Those two never stand in HTML as themselves.
                     forms.Add(Regex.Escape(unit));
                 }
 
-                int code = unit.Length == 2 ? char.ConvertToUtf32(unit[0], unit[1]) : unit[0];
-                forms.Add("&#0*" + code.ToString(CultureInfo.InvariantCulture) + ";");
-                forms.Add("&#[xX]0*(?i:" + code.ToString("x", CultureInfo.InvariantCulture) + ");");
                 pattern.Append("(?:").Append(string.Join("|", forms)).Append(')');
             }
 
