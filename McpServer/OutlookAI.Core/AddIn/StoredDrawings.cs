@@ -63,10 +63,11 @@ namespace OutlookAI.Core.AddIn
 
         private static string NameOf(string attributes)
         {
-            Match id = Id.Match(attributes);
-            string name = Escaped.Replace(
-                WebUtility.HtmlDecode(id.Groups["id"].Value), found => ((char)Convert.ToInt32(found.Groups[1].Value, 16)).ToString()).Trim();
-            return name.Length == 0 || name.StartsWith("_x0000_", StringComparison.OrdinalIgnoreCase) ? "a drawing" : name;
+            // _x0000_s1031 is a number of Word's own, for a drawing without a name.
+            string id = WebUtility.HtmlDecode(Id.Match(attributes).Groups["id"].Value).Trim();
+            return id.Length == 0 || id.StartsWith("_x0000_", StringComparison.OrdinalIgnoreCase)
+                ? "a drawing"
+                : Escaped.Replace(id, found => ((char)Convert.ToInt32(found.Groups[1].Value, 16)).ToString()).Trim();
         }
     }
 }
