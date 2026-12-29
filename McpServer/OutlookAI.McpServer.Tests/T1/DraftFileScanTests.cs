@@ -59,7 +59,7 @@ public sealed class DraftFileScanTests
                 "quoted picture 3 (picture): file of 11",
             },
             Read(document));
-        foreach (string token in new[] { "[[picture:1]]", "[[chart:2]]", "[[table:3", "[[object:4]]" })
+        foreach (string token in new[] { "[[picture:1 400x300]]", "[[chart:2 500x300]]", "[[table:3 ", "[[object:4 400x200]]" })
         {
             Assert.Contains(token, ComposeDocument.ReadDraftText(document), StringComparison.Ordinal);
         }
@@ -202,14 +202,23 @@ public sealed class DraftFileScanTests
     [Fact]
     public void PicturesThatStandAgainstEachOther_AreReadWithTheirNeighbours()
     {
-        FakeWordDocument document = Draft("One {P 400x300}{P 400x300}{C 400x300}{P 400x300}{P 400x300}{P 400x300}|{P 400x300}|", null, null);
+        FakeWordDocument document = Draft("One {P 600x450}{P 600x450}{C 400x300}{P 600x450}{P 600x450}{P 600x450}|{P 600x450}|", null, null);
         _ = document.LeftOutAtTheStart.Add(7);
         int[] numbers = { 1, 2, 4, 5, 6, 7 };
         string[] read = Read(document);
         Assert.Equal(numbers.Select(n => "picture:" + n + " (picture): file of " + n), read.Where(line => line.StartsWith("picture", StringComparison.Ordinal)));
         Assert.Equal("chart:3 (chart): drawing of 3", read[2]);
-        Assert.Single(document.Slow, asked => asked.StartsWith("drawing", StringComparison.Ordinal));
-        Assert.InRange(document.Slow.Count, 7, 12);
+        Assert.Equal(
+            new[]
+            {
+                "xml 4-5",                              // the first photo, by itself
+                "xml 5-6", "xml 5-7",                   // the second: not by itself, but with the chart behind it
+                "drawing 6-7",                          // the chart
+                "xml 7-8", "xml 7-9",                   // the next, and with it the one behind it
+                "xml 9-10", "xml 9-11",                 // the last of the paragraph, with the paragraph's end
+                "xml 11-12", "xml 11-13", "xml 10-13",  // the last of the mail, with what stands before it
+            },
+            document.Slow);
     }
 
     /// <summary>One that is only linked, or that Word's XML does not give, is the picture that Word draws of it.</summary>

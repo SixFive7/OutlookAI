@@ -52,7 +52,8 @@ namespace OutlookAI.Core.AddIn
         /// <param name="view">How the draft shows it.</param>
         public DraftFile Object(string name, string what, ContentSource picture, PictureView view)
         {
-            return Made(name, what, true, "object " + view.Key, picture, () =>
+            // The word for it is in what was made, and a drawing beside a picture can look the same as that picture.
+            return Made(name, what, true, "object " + what + " " + view.Key, picture, () =>
                 Drawn(name, true, picture, view, what)
                 ?? DraftFile.ByName(name, true, picture.Length, picture.Hash(), what, OtherPicture));
         }
