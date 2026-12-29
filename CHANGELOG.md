@@ -3895,8 +3895,10 @@ published under the MIT License and stay under it.
   that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
   Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
   moment still share one list: the second waits up to a second for the first one's, and then asks for
-  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
-  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  itself. An Outlook that Windows reports as hung is not asked for its mailboxes at all, and what
+  `outlook_health` then says of each mailbox comes from the index alone, as with Outlook closed.
+  And a list that was asked for before Outlook closed is no longer taken for a new one when it comes in
+  afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
   Found by reading the code. Tests with an Outlook whose list never comes hold it.
 
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**

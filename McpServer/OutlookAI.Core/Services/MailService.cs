@@ -5147,8 +5147,10 @@ namespace OutlookAI.Core.Services
             // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
             // gateway would wait out the settle inside this report.
-            bool comProbeFailed = false;
             string? outlookBusy = null;
+
+            // Has a value once Outlook has answered. Without one nothing below asks it for its mailboxes again: not an Outlook
+            // that Windows reports as hung, nor one that is starting, nor one that did not answer here in its 5 seconds.
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
@@ -5186,7 +5188,6 @@ namespace OutlookAI.Core.Services
                 catch (OutlookNotRespondingException ex)
                 {
                     // The connection found Outlook not responding while it waited: its report is the problem.
-                    comProbeFailed = true;
                     problems.Add(ex.Message);
                 }
                 catch (Com.OutlookBusyException ex)
@@ -5194,13 +5195,10 @@ namespace OutlookAI.Core.Services
                     // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
                     // answer, nothing further down may read it as "not connected", and no problem either: an Outlook at
                     // work for this chat is a healthy one, and "degraded" would be relayed to the user.
-                    comProbeFailed = true;
                     outlookBusy = DescribeStoreProbeFailure(ex, HealthProbeBudgetMs);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    comProbeFailed = true;
-
                     // Only claim a wait when there actually was one. When the liveness
                     // check above already found Outlook hung or starting, this call was
                     // refused in microseconds - saying it "did not answer within 5s" would
@@ -5286,7 +5284,7 @@ namespace OutlookAI.Core.Services
                 // whether anything lies below its root (a root alone is what a catalog reset or a
                 // rename leaves behind). The index's other stores - other profiles', renamed or
                 // moved ones - are listed apart, as information.
-                StoreIndexMap? storeMap = outlookRunning && !comProbeFailed
+                StoreIndexMap? storeMap = storesReachable.HasValue
                     ? TryGetStoreIndexMap(HealthIndexTimeoutSeconds, HealthProbeBudgetMs)
                     : null;
                 if (storeMap != null)
@@ -5299,13 +5297,12 @@ namespace OutlookAI.Core.Services
                 // The unordered discovery sample misses tiny idle stores (Phase-1 fact
                 // 5); when Outlook is already running, its store list closes the gap via
                 // targeted per-address discovery. Never STARTS Outlook here.
-                // Skipped when the probe above already timed out: Outlook is demonstrably
-                // not answering right now, and this step is an ENRICHMENT whose result is
-                // optional. Asking again only costs the caller another full budget to
-                // learn what we just learned.
+                // Skipped when Outlook gave the probe above no answer: this step is an ENRICHMENT
+                // whose result is optional. Asking again only costs the caller another full budget
+                // to learn what we just learned.
                 if (storeMap == null)
                 {
-                    if (outlookRunning && !comProbeFailed)
+                    if (storesReachable.HasValue)
                     {
                         try
                         {
