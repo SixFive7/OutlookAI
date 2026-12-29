@@ -1406,7 +1406,8 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.True(flipped > declared && flipped < delete, "TryDiscardDraft must flip the marker before the delete");
         Assert.Equal(1, CountOccurrences(body, Flip));
         Assert.Equal(1, CountOccurrences(body, ".Delete();"));
-        Assert.Equal("((dynamic)item!)", body.Substring(flipped + Flip.Length, delete - flipped - Flip.Length).Trim());
+        Assert.Equal("((dynamic)toDelete)", body.Substring(flipped + Flip.Length, delete - flipped - Flip.Length).Trim());
+        Assert.EndsWith("object toDelete = inWindow ?? item!;", body[..flipped].TrimEnd(), StringComparison.Ordinal);
 
         string aboveTheMarker = body.Substring(0, flipped);
         foreach (string mutating in new[] { ".Delete(", ".Move(", ".Save()", ".Send(", "PermanentlyDelete" })
