@@ -1,6 +1,5 @@
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
-using OutlookAI.Core.SearchCheck;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -39,8 +38,7 @@ internal static class LiveSharedMailboxArrival
                 ComServerFolders server = outlook.Run(s => s.CountFoldersOnServer(question, MapiQuestions.TimeLimitMs))[0];
                 IReadOnlyDictionary<string, int> tree = OutlookAsks.FolderCounts(store);
                 ComServerFolder[] away = server.Folders.Where(f => f.IsMailFolder && !f.IsHidden && !tree.ContainsKey("/" + f.Path)).ToArray();
-                ComServerFolder[] fewer = server.Folders.Where(f => f.IsMailFolder && !f.IsHidden && !NotSearchableFolder.Holds(f.Path)
-                    && tree.TryGetValue("/" + f.Path, out int items) && items < f.Items).ToArray();
+                ComServerFolder[] fewer = server.Folders.Where(f => f.IsMailFolder && !f.IsHidden && tree.TryGetValue("/" + f.Path, out int items) && items < f.Items).ToArray();
                 string now = server.NotReadBecause ?? $"{server.Folders.Count} folders on the server, {tree.Count} in Outlook; of the folders of mail {away.Length} are on the server alone"
                     + $"{Names(away)}, and {fewer.Length} have fewer items in Outlook{Names(fewer)}";
                 bool isHere = server.NotReadBecause == null && away.Length == 0 && fewer.Length == 0;
