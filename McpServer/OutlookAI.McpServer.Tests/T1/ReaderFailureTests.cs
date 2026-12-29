@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -86,6 +87,36 @@ public sealed class ReaderFailureTests
 
         Assert.Equal(ComItemDetail.BodyUnreadable, OriginOf(new Part(new Calls()) { ["EntryID"] = "00C3" }));
         Assert.Equal("none", OriginOf(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty }));
+    }
+
+    [Fact]
+    public void ATextOutlookDoesNotGive_IsSaidInTheAnswer()
+    {
+        static ReadOutcome Read(Part mail)
+        {
+            using MailService service = new(new DirectGateway(ForwardingSession.Create(
+                (method, _) => method.Name == nameof(IOutlookSession.TryReadItem)
+                    ? OutlookComSession.SnapshotDetail(mail, includeHeaders: false, includeBody: true, includeHtml: true)
+                    : null,
+                defaultsForTheRest: true)));
+            return service.Read(new string('A', 48), includeHtml: true);
+        }
+
+        ReadOutcome noText = Read(new Part(new Calls()) { ["EntryID"] = "00C3" });
+        Assert.Empty(noText.Body);
+        Assert.Null(noText.BodyHtml);
+        Assert.Contains("did not give the text", noText.Advice, StringComparison.Ordinal);
+
+        ReadOutcome noHtml = Read(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = "Please confirm." });
+        Assert.Equal("Please confirm.", noHtml.Body);
+        Assert.Null(noHtml.BodyHtml);
+        Assert.Null(noHtml.BodyHtmlTotalChars);
+        Assert.Contains("no HTML", noHtml.Advice, StringComparison.Ordinal);
+
+        ReadOutcome empty = Read(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty, ["HTMLBody"] = string.Empty });
+        Assert.Equal(string.Empty, empty.BodyHtml);
+        Assert.Equal("none", empty.BodyOrigin);
+        Assert.Null(empty.Advice);
     }
 
     [Fact]

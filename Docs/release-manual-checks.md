@@ -25,7 +25,9 @@ A check that fails holds the release until it is understood. Write down what the
    certificate under **Root Certificate Store**, answer Yes. Then open Outlook.
    *See:* **OutlookAI Settings**, the **Settings** button of the **OutlookAI** group on the Home ribbon, shows
    the new version on its **Updates** tab, and your model, prompts, buttons and tuning are as they were. On a
-   narrow screen the group stands behind the **...** at the end of the ribbon.
+   narrow screen the group stands behind the **...** at the end of the ribbon. The **AI apps** tab says nothing
+   of a .NET runtime that is missing: setup has then fetched it from Microsoft, about 40 MB, for the first time
+   over a real network (see the end of this page).
    A PC that updates by itself asks nothing: 6 to 8 seconds after Outlook closes a progress window comes, and
    after about 30 seconds it is done (seen on a clean test machine that had 3.1.0.325).
 2. **The switch per AI app** (3 minutes). In OutlookAI Settings, tab **AI apps**.
@@ -95,3 +97,19 @@ Ask for each step in plain words; the names of the tools and their answers are t
    to my mail in the last hour?"
    *See:* the Outbox is empty, nothing with that subject is left in S, and the answer, from OutlookAI's audit
    log, has a line for every draft, send, move and archive above.
+
+## What nobody could try before the release
+
+The update was practised on clean test machines, also with a chat open, a full disk, a busy Outlook and a setup
+that is cancelled or ended by force (`Docs/live-tier-on-the-vm.md` section 4.19 has every case). Three things
+could not be, and none of them holds the release:
+
+- **Microsoft's download of the .NET runtime over a real network.** The test machines have no network. A stand-in
+  for Microsoft gave them the real file, refused it, and stopped half-way. Your own update in check 1 is the first
+  real one. If it fails, setup says so, the pane works all the same, and OutlookAI tries again at every start of
+  Outlook.
+- **A real power cut during an update.** A setup that was ended by force while it wrote its files stands for it:
+  Outlook then opened without OutlookAI, and the installer, run again, made it whole. A power cut can also lose
+  files that Windows had not written to the disk yet; the way back is the same.
+- **A PC with an ARM64 processor.** There is none here. OutlookAI's mail server and its .NET runtime are made for
+  x64 processors, which Windows 11 on ARM imitates; nobody has seen OutlookAI run there.

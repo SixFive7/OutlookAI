@@ -91,15 +91,38 @@ public sealed class OutlookStartPolicyTests
     // ------------------------------------------------------------------ hung and stuck
 
     [Theory]
-    [InlineData(Young)]
-    [InlineData(Settled)]
     [InlineData(Old)]
-    public void Hung_IsNotResponding_AtAnyAge(long age)
+    [InlineData(Old * 100)]
+    [InlineData(null)]
+    public void Hung_PastTheTimeAStartMayTake_IsNotResponding(long? age)
     {
         OutlookStartVerdict verdict = Decide(OutlookLivenessState.Hung, age: age);
         Assert.Equal(OutlookStartState.NotResponding, verdict.State);
         Assert.Equal(OutlookStuckKind.Hung, verdict.Stuck);
         Assert.Equal(OutlookStartPolicy.NotRespondingRetryAfterSeconds, verdict.RetryAfterSeconds);
+    }
+
+    [Theory]
+    [InlineData(7_000, false, false)]
+    [InlineData(7_000, true, true)]
+    [InlineData(Settled, true, true)]
+    [InlineData(Old - 1, true, true)]
+    public void Hung_WhileOutlookMayStillBeStarting_IsWaitedFor(long age, bool stamped, bool finishedBefore)
+    {
+        // A server had started this Outlook 7 s before, its add-ins held its main thread, and the calling AI was told how to
+        // end it in Task Manager; it answered 17 s later. The add-in's stamp says that the add-in is done, not that Outlook is.
+        OutlookStartVerdict verdict = Decide(
+            OutlookLivenessState.Hung, age: age, stamped: stamped, finishedBefore: finishedBefore, lockElsewhere: true, stepMs: age);
+        Assert.Equal((OutlookStartState.Settling, "not-answering-yet"), (verdict.State, verdict.ReasonCode));
+        Assert.Equal(LivenessVerdict.Starting, ComHostPolicy.DecideLiveness(verdict.State, long.MaxValue, true));
+        Assert.Equal(OutlookStartPolicy.SettlingRetryAfterSeconds(age), verdict.RetryAfterSeconds);
+    }
+
+    [Fact]
+    public void Hung_WithAConnectionPastTheLimit_IsStillReported_HoweverYoungOutlookIs()
+    {
+        OutlookStartVerdict verdict = Decide(OutlookLivenessState.Hung, age: Young, lockElsewhere: true, stepMs: Old);
+        Assert.Equal((OutlookStartState.NotResponding, OutlookStuckKind.ConnectStuck), (verdict.State, verdict.Stuck));
     }
 
     [Fact]

@@ -63,7 +63,11 @@ public sealed class SameMailTests
     {
         // The index cuts a time off at its second, and Outlook does not.
         Assert.True(SameMail.CanBe(Marks(Ten), Marks(Ten.AddMilliseconds(999))));
-        foreach (double seconds in new[] { -7200, -3600, -120, -5, -1, -0.001, 1, 5, 120, 3600, 7200 })
+
+        // Stored as 0.9996 s, which .NET rounds up when it reads Outlook's date.
+        Assert.True(SameMail.CanBe(Marks(Ten), Marks(DateTime.SpecifyKind(DateTime.FromOADate(Ten.ToOADate() + 0.9996 / 86400), DateTimeKind.Utc))));
+        Assert.False(SameMail.CanBe(Marks(Ten), Marks(Ten.AddMilliseconds(1001))));
+        foreach (double seconds in new[] { -7200, -3600, -120, -5, -1, -0.001, 2, 5, 120, 3600, 7200 })
         {
             Assert.False(SameMail.CanBe(Marks(Ten), Marks(Ten.AddSeconds(seconds))), seconds.ToString(CultureInfo.InvariantCulture));
         }
@@ -196,9 +200,8 @@ public sealed class SameMailTests
         SearchWorld.Mail mail = world.PutIndexed(inbox, Report, SearchWorld.Noon.AddHours(-1));
         inbox.AttachmentsInIndex.Add(new SearchWorld.AttachmentText(mail, "invoice.txt", "document"));
         using MailService service = world.Service();
-        SearchRequest attachments = new() { Query = SearchWorld.Word, AttachmentHitsOnly = true };
 
-        MoveItemView moved = Assert.Single(service.MoveMail(new[] { Assert.Single(service.Search(attachments).Hits).Id }, filed.Id).Items);
+        MoveItemView moved = Assert.Single(service.MoveMail(new[] { Assert.Single(service.Search(SearchWorld.Request()).Hits, h => h.IsAttachmentHit).Id }, filed.Id).Items);
         Assert.Equal(mail.EntryId, moved.OldEntryId, ignoreCase: true);
         Assert.Contains(earlier, inbox.InOutlook);
 

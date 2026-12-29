@@ -46,11 +46,12 @@ namespace OutlookAI.Core.AddIn
 
             FormattedText now = draft != null ? FormattedText.Of(lines) : string.Join("\n", lines.Select(DraftMarkdown.WithoutFormat));
             DraftWritePlan plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
-            if (plan.LacksRoomAbove && ComposeDocument.MakeRoomAbove(document, ref objects))
+            int room = ComposeDocument.MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove);
+            if (room > 0)
             {
                 // Everything from the table on has moved by the empty paragraph that is above it now.
-                end++;
-                draftEnd++;
+                end += room;
+                draftEnd += room;
                 draft = draft == null ? null : DraftRegion.Read(document, start, end, objects);
                 plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
             }
@@ -72,7 +73,8 @@ namespace OutlookAI.Core.AddIn
                     DraftLine? emptied = i == plan.Gaps.Count - 1 && plan.Gaps[i].Text.Length == 0
                         ? lines.LastOrDefault(l => l.Text.Length > 0) ?? lines[lines.Count - 1]
                         : null;
-                    any |= new Stretch(document, draft, plan.Gaps[i], emptied, ownMarkBehind, formatted).Write(noParagraph ? freshLook : null);
+                    bool aboveATable = i < objects.Count && objects[i].Kind == DraftObjectKind.Table;
+                    any |= new Stretch(document, draft, plan.Gaps[i], emptied, ownMarkBehind, aboveATable, formatted).Write(noParagraph ? freshLook : null);
                 }
                 else
                 {
@@ -267,6 +269,7 @@ namespace OutlookAI.Core.AddIn
             private readonly int _start;
             private readonly int _end;
             private readonly bool _ownMarkBehind;
+            private readonly bool _aboveATable;
             private readonly Action _formatted;
             private readonly List<DraftRegion.At> _old;
             private readonly List<FormattedChar> _new;
@@ -298,14 +301,17 @@ namespace OutlookAI.Core.AddIn
             /// <param name="gap">What this stretch of it is to hold.</param>
             /// <param name="emptied">The line it ends in, when it holds nothing any more that says so.</param>
             /// <param name="ownMarkBehind">Whether the region ends at a paragraph mark that is the draft's.</param>
+            /// <param name="aboveATable">Whether a table follows: what is written where it starts goes into its first cell.</param>
             /// <param name="formatted">Told of every change the text does not show.</param>
-            public Stretch(object document, DraftRegion draft, DraftGap gap, DraftLine? emptied, bool ownMarkBehind, Action formatted)
+            public Stretch(
+                object document, DraftRegion draft, DraftGap gap, DraftLine? emptied, bool ownMarkBehind, bool aboveATable, Action formatted)
             {
                 _document = document;
                 _draft = draft;
                 _start = gap.Start;
                 _end = gap.End;
                 _ownMarkBehind = ownMarkBehind && _end == draft.End;
+                _aboveATable = aboveATable;
                 _formatted = formatted;
                 _old = draft.Chars.Where(c => c.Start >= _start && c.End <= _end && c.End > c.Start && c.Shown.Run?.IsObject != true).ToList();
                 _new = gap.Content.Chars.ToList();
@@ -353,14 +359,20 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>
             /// Pairs the lines: the ones that stayed as they are, and between those the ones that say most of the same, so that
-            /// a line written anew keeps its paragraph's look. What is left over on one side was taken out, or came in.
+            /// a line written anew keeps its paragraph's look. What is left over on one side was taken out, or came in. Above a
+            /// table the last line of both is none, but the place where the table starts: that stays, and new lines go above the
+            /// paragraph mark in front of it.
             /// </summary>
             private void Pair()
             {
                 int oldLine = 0;
                 int newLine = 0;
+                int fixedEnd = _aboveATable && IsNone(_oldLines) && IsNone(_newLines) ? 1 : 0;
+                bool IsNone(List<Line> lines) => lines.Count > 1 && lines[lines.Count - 1] is Line last && last.From == last.To;
                 foreach (DraftDiff.Change change in DraftDiff.Between(
-                    _oldLines.Select(l => l.Key).ToList(), _newLines.Select(l => l.Key).ToList(), i => _oldLines[i].Weight))
+                    _oldLines.Take(_oldLines.Count - fixedEnd).Select(l => l.Key).ToList(),
+                    _newLines.Take(_newLines.Count - fixedEnd).Select(l => l.Key).ToList(),
+                    i => _oldLines[i].Weight))
                 {
                     KeepUntil(change.Old);
                     PairByWords(change);

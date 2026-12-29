@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Mapi;
@@ -31,6 +32,25 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class StoreTwins
     {
+        /// <summary>More than one mailbox of the profile has the name, and the name is all that is known of the one that is meant.</summary>
+        public const string NameNotUnique = "StoreNameNotUnique";
+
+        /// <summary>
+        /// The position of the one mailbox with this name, by the entry that presents it; for where its id is not known. -1 with a
+        /// content-free error when none has it, and when more than one does, because the first in the profile's order is a guess. Pure.
+        /// </summary>
+        public static int OnlyOneNamed(IReadOnlyList<ComStoreDetail> stores, string? displayName, out string? error)
+        {
+            int[] keptEntryOf = KeptEntryOf(stores);
+            List<int> named = Enumerable.Range(0, stores.Count)
+                .Where(i => string.Equals(stores[i].DisplayName, displayName, StringComparison.OrdinalIgnoreCase))
+                .Select(i => keptEntryOf[i] < 0 ? i : keptEntryOf[i])
+                .Distinct()
+                .ToList();
+            error = named.Count == 1 ? null : named.Count == 0 ? "StoreNotFound" : NameNotUnique;
+            return named.Count == 1 ? named[0] : -1;
+        }
+
         /// <summary>
         /// For each store, in the order given: the position of the entry that presents its mailbox when it is
         /// ANOTHER entry of a mailbox that entry presents, or -1 when it is its mailbox's kept entry or alone.

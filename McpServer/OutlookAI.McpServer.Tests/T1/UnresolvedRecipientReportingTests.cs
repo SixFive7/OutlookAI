@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -25,8 +24,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// the full COM-side list); this one cannot.
 /// </para>
 /// <para>
-/// Two tiers here, deliberately. The pure classifiers pin the DECISION; the two private
-/// mapping methods are invoked by reflection to pin that the decision actually reaches the
+/// Two tiers here, deliberately. The pure classifiers pin the DECISION; the two internal
+/// mapping methods are called themselves to pin that the decision actually reaches the
 /// payload - that half is what a classifier test alone cannot prove, and it was exactly the
 /// half that was missing. No Outlook, no mailbox, no audit line: the mappers are pure
 /// functions of a snapshot plus a gateway they only ever use for a best-effort attachment
@@ -231,7 +230,7 @@ public sealed class UnresolvedRecipientReportingTests
     }
 
     /// <summary>
-    /// Drives the real <c>MailService.ToDraftOutcome</c>. Private, so reflection - the
+    /// Drives the real <c>MailService.ToDraftOutcome</c>, internal for this test: the
     /// alternative is <c>NewDraft</c>, which writes a real audit line under
     /// %LOCALAPPDATA% and needs a whole compose path stubbed to prove one mapping.
     /// </summary>
@@ -248,12 +247,12 @@ public sealed class UnresolvedRecipientReportingTests
             displayed: false,
             unresolvedRecipients: Addresses(unresolvedCount));
 
-        return (DraftOutcome)Invoke(
-            "ToDraftOutcome",
+        using MailService service = new MailService(new DeadGateway(), null, null);
+        return service.ToDraftOutcome(
             "new",
             created,
-            null,
-            null,
+            hitId: null,
+            sourceEntryId: null,
             ComDraftBody.FromText("body"),
             Array.Empty<string>(),
             Array.Empty<DraftAttachmentFile>());
@@ -277,26 +276,14 @@ public sealed class UnresolvedRecipientReportingTests
             signatureOverrideError: null,
             conversationTopicPreserved: null);
 
-        return (UpdateDraftOutcome)Invoke(
-            "ToUpdateOutcome", updated, null, null, Array.Empty<string>(), Array.Empty<string>(), false);
-    }
-
-    private static object Invoke(string method, params object?[] args)
-    {
         using MailService service = new MailService(new DeadGateway(), null, null);
-        MethodInfo target = typeof(MailService)
-            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException(
-                "MailService." + method + " is gone - this test pins the mapping it performs.");
-
-        try
-        {
-            return target.Invoke(service, args)
-                ?? throw new InvalidOperationException(method + " returned null.");
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException != null)
-        {
-            throw ex.InnerException;
-        }
+        return service.ToUpdateOutcome(
+            updated,
+            hitId: null,
+            body: null,
+            Array.Empty<string>(),
+            Array.Empty<DraftAttachmentFile>(),
+            Array.Empty<string>(),
+            resumed: false);
     }
 }

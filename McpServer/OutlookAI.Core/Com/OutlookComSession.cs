@@ -915,11 +915,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error, string? storeEntryId = null)
         {
-            error = null;
-            dynamic? store = FindStore(storeDisplayName, storeEntryId);
+            dynamic? store = FindStore(storeDisplayName, storeEntryId, out error);
             if (store == null)
             {
-                error = "StoreNotFound";
                 return null;
             }
 
@@ -1165,32 +1163,28 @@ namespace OutlookAI.Core.Com
         /// gets a numeric suffix. Returns the full saved path. Every file it writes is written by
         /// <see cref="Services.AttachmentFileWriter"/>.
         /// </summary>
-        /// <param name="attemptedPath">
-        /// The path the write was aimed at, reported even when the call fails. A
-        /// <c>SaveAsFile</c> that throws part-way leaves whatever it had written, and without
-        /// this the caller was told the save failed and never told where to look for the
-        /// remains - a file at a name it could not predict, because a clashing name gets a
-        /// numeric suffix chosen in here.
+        /// <param name="targetDirectory">
+        /// The folder as the caller asked for it, null for the download folder itself. Not its final path: a network
+        /// share is refused in what a caller asks for, and the download folder itself may stand on one.
+        /// </param>
+        /// <param name="leftPath">
+        /// The file a <c>SaveAsFile</c> that threw part-way left behind, at a name the caller cannot predict, because
+        /// a clashing name gets a numeric suffix chosen in here. Null when nothing was left.
         /// </param>
         public string? TrySaveAttachment(
             string entryIdHex,
             string? storeId,
             int attachmentIndex,
-            string targetDirectory,
+            string? targetDirectory,
             out long sizeBytes,
-            out string? attemptedPath,
+            out string? leftPath,
             out string? error)
         {
             EnsureNotDisposed();
-            attemptedPath = null;
+            leftPath = null;
             if (string.IsNullOrWhiteSpace(entryIdHex))
             {
                 throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
-            }
-
-            if (string.IsNullOrWhiteSpace(targetDirectory))
-            {
-                throw new ArgumentException("Target directory must not be blank.", nameof(targetDirectory));
             }
 
             // Q198 (a): the folder is checked here as well as by the caller, because this is the
@@ -1247,11 +1241,9 @@ namespace OutlookAI.Core.Com
                     // Everything from here to the file on disk is the writer's: the folder checked
                     // again and made, the sender's name made safe, a free name claimed, the write,
                     // and the size read back - which is reporting, not saving, so it cannot turn a
-                    // completed save into a reported failure. The claimed path is published BEFORE
-                    // the write, so a SaveAsFile that throws part-way can still tell the caller
-                    // where the remains are.
+                    // completed save into a reported failure.
                     (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(
-                        attachment!, targetDirectory, claimed => capturedPath = claimed);
+                        attachment!, targetDirectory, left => capturedPath = left);
                     capturedSize = savedSize;
                     return savedPath;
                 }
@@ -1262,14 +1254,9 @@ namespace OutlookAI.Core.Com
                     capturedError = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
                     return null;
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
                 {
-                    capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                catch (IOException ex)
-                {
-                    capturedError = "IOException: " + ex.GetType().Name;
+                    capturedError = WhyNotSaved(ex);
                     return null;
                 }
                 finally
@@ -1281,9 +1268,18 @@ namespace OutlookAI.Core.Com
             });
 
             sizeBytes = capturedSize;
-            attemptedPath = capturedPath;
+            leftPath = capturedPath;
             error = capturedError;
             return path;
+        }
+
+        /// <summary>
+        /// Why a save failed, in Windows' or Outlook's own words after the kind of failure: a full disk, a folder this
+        /// account may not write in. The words can hold the file's name, which whoever asked for the save has read.
+        /// </summary>
+        internal static string WhyNotSaved(Exception ex)
+        {
+            return DescribeComFailure(ex) + ": " + ex.Message;
         }
 
         /// <summary>Lists the profile's mail accounts (list_accounts, D22/D25 flags built by the caller).</summary>
@@ -1527,19 +1523,29 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private sealed class HeldStores : IDisposable
         {
-            internal HeldStores(IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> objects)
+            private readonly List<object?> _objects;
+
+            internal HeldStores(IReadOnlyList<ComStoreDetail> entries, List<object?> objects)
             {
                 Entries = entries;
-                Objects = objects;
+                _objects = objects;
                 KeptEntryOf = StoreTwins.KeptEntryOf(entries);
             }
 
             internal IReadOnlyList<ComStoreDetail> Entries { get; }
 
-            internal IReadOnlyList<object?> Objects { get; }
+            internal IReadOnlyList<object?> Objects => _objects;
 
             /// <summary><see cref="StoreTwins.KeptEntryOf"/> over <see cref="Entries"/>.</summary>
             internal int[] KeptEntryOf { get; }
+
+            /// <summary>One store for the caller to keep and release; null when it would not open.</summary>
+            internal object? Take(int position)
+            {
+                object? store = _objects[position];
+                _objects[position] = null;
+                return store;
+            }
 
             public void Dispose()
             {
@@ -2817,18 +2823,49 @@ namespace OutlookAI.Core.Com
             return result;
         }
 
-        /// <summary>Pumped wait between re-reads of a just-created Explorer whose CurrentFolder still reads empty.</summary>
+        /// <summary>Pumped wait between re-reads of an Explorer that does not show the folder it was sent to yet.</summary>
         private const int ExplorerFolderSettleDelayMs = 250;
 
-        /// <summary>How many times an empty CurrentFolder is re-read before the state is reported as-is.</summary>
+        /// <summary>How many times its folder is read again before the window counts as showing another one.</summary>
         private const int ExplorerFolderSettleAttempts = 6;
+
+        /// <summary>
+        /// STA-side: sends a window to a folder, and gives its state once it shows that folder; null, with what it shows, when it does
+        /// not. A just-created window (headless cold start) can report an empty CurrentFolder for a beat while it initializes. The wait
+        /// is PUMPED, and that is load-bearing (soak fix 21, PumpedStaRunner remarks): a plain Thread.Sleep on this thread blocks the
+        /// very message queue the window needs to get there. Internal so T1 can hand it a window.
+        /// </summary>
+        internal static ComExplorerState? ShowFolder(object explorer, object folder, out string? error)
+        {
+            string? asked = TryReadFolderEntryId(folder);
+            ((dynamic)explorer).CurrentFolder = folder;
+            for (int attempt = 0; ; attempt++)
+            {
+                ComExplorerState state = SnapshotExplorer(explorer);
+                if (asked != null && string.Equals(state.CurrentFolderEntryId, asked, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = null;
+                    return state;
+                }
+
+                if (attempt == ExplorerFolderSettleAttempts)
+                {
+                    error = string.IsNullOrEmpty(state.CurrentFolderPath)
+                        ? "Outlook does not say which folder its window shows"
+                        : "Outlook's window shows '" + state.CurrentFolderPath + "'";
+                    return null;
+                }
+
+                PumpedStaRunner.PumpedWait(ExplorerFolderSettleDelayMs);
+            }
+        }
 
         /// <summary>
         /// goto_folder backbone: resolves the store-relative folder path (empty path:
         /// the store's Inbox, falling back to its root folder), makes sure a VISIBLE
         /// Explorer window exists (created + shown when Outlook runs headless, D17/D30),
-        /// sets ActiveExplorer().CurrentFolder to it and returns the resulting explorer
-        /// state for verification.
+        /// sets ActiveExplorer().CurrentFolder to it and returns the explorer's state once it
+        /// shows that folder (<see cref="ShowFolder"/>).
         /// </summary>
         public ComExplorerState? TryGotoFolder(string? folderEntryId, string? storeEntryId, out string? error)
         {
@@ -2859,27 +2896,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    ((dynamic)explorer!).CurrentFolder = folder;
-
-                    // A just-created window (headless cold start) can report an empty
-                    // CurrentFolder for a beat while it initializes - retry briefly.
-                    //
-                    // PUMPED, and that is load-bearing (soak fix 21, PumpedStaRunner
-                    // remarks): this runs inside a _runner.Run work item on the pumped STA
-                    // thread, and a plain Thread.Sleep there blocks the very message queue
-                    // the just-created Explorer needs in order to finish initializing. The
-                    // state being waited for could not change during the wait, so the six
-                    // attempts were 1.5 s of guaranteed-stale reads.
-                    ComExplorerState state = SnapshotExplorer(explorer!);
-                    for (int attempt = 0;
-                        attempt < ExplorerFolderSettleAttempts && string.IsNullOrEmpty(state.CurrentFolderPath);
-                        attempt++)
-                    {
-                        PumpedStaRunner.PumpedWait(ExplorerFolderSettleDelayMs);
-                        state = SnapshotExplorer(explorer!);
-                    }
-
-                    return state;
+                    return ShowFolder(explorer!, folder!, out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -2942,13 +2959,13 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    dynamic e = explorer!;
-                    if (folder != null)
+                    // Not before the window shows the folder: a search of one folder goes over the one shown.
+                    if (folder != null && ShowFolder(explorer!, folder, out capturedError) == null)
                     {
-                        e.CurrentFolder = folder;
+                        return null;
                     }
 
-                    e.Search(query, olSearchScope);
+                    ((dynamic)explorer!).Search(query, olSearchScope);
                     return SnapshotExplorer(explorer!);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
@@ -4109,10 +4126,9 @@ namespace OutlookAI.Core.Com
             string? capturedError = null;
             ComDefaultFolderInfo? result = _runner.Run<ComDefaultFolderInfo?>(() =>
             {
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, null, out capturedError);
                 if (store == null)
                 {
-                    capturedError = "StoreNotFound";
                     return null;
                 }
 
@@ -4264,7 +4280,7 @@ namespace OutlookAI.Core.Com
         {
             // Nothing to report as created: the read-only resolution never calls the creating
             // lookup (ArchiveFolderResolution.ResolveReadOnly), so its Created is always false.
-            return ResolveArchiveFolderCore(storeDisplayName, allowCreate: false, out _, out error);
+            return ResolveArchiveFolderCore(storeDisplayName, null, allowCreate: false, out _, out error);
         }
 
         /// <summary>
@@ -4277,14 +4293,16 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(
             string storeDisplayName,
+            string? storeEntryId,
             out string? createdFolderPath,
             out string? error)
         {
-            return ResolveArchiveFolderCore(storeDisplayName, allowCreate: true, out createdFolderPath, out error);
+            return ResolveArchiveFolderCore(storeDisplayName, storeEntryId, allowCreate: true, out createdFolderPath, out error);
         }
 
         private ComArchiveFolderInfo? ResolveArchiveFolderCore(
             string storeDisplayName,
+            string? storeEntryId,
             bool allowCreate,
             out string? createdFolderPath,
             out string? error)
@@ -4299,10 +4317,9 @@ namespace OutlookAI.Core.Com
             string? capturedCreated = null;
             ComArchiveFolderInfo? result = _runner.Run<ComArchiveFolderInfo?>(() =>
             {
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, storeEntryId, out capturedError);
                 if (store == null)
                 {
-                    capturedError = "StoreNotFound";
                     return null;
                 }
 
@@ -5747,10 +5764,8 @@ namespace OutlookAI.Core.Com
                     // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
                     // It is a window of the draft's own, or the main one with the draft in its reading pane.
                     object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
-                    DraftBefore? stored = null;
                     if (inWindow != null)
                     {
-                        stored = DraftBefore.Read(item!);
                         Release(item);
                         item = inWindow;
                     }
@@ -5765,7 +5780,6 @@ namespace OutlookAI.Core.Com
 
                     // What the draft holds now, for the read-back at the end.
                     DraftBefore before = DraftBefore.Read(item!);
-                    before.QuotedByAnotherProgram |= stored?.QuotedByAnotherProgram == true;
                     DraftExpectation expected = new DraftExpectation();
                     DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
@@ -8076,15 +8090,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the account whose DeliveryStore matches the given StoreID or (as a
-        /// robustness fallback - store EntryID wrappings can differ between retrieval
-        /// paths) the given store display name. Caller releases; null when no match.
+        /// STA-side: the account that delivers into the store with this StoreID or, where no account's store reads with it, this display name
+        /// (<see cref="AccountDeliveringInto"/>). Caller releases; null when no match.
         /// </summary>
         private object? FindAccountByDeliveryStore(string? storeId, string? storeDisplayName)
         {
             dynamic ns = _namespace!;
             object? session = null;
             object? accounts = null;
+            List<object?> found = new List<object?>();
+            List<(string? StoreId, string? Name)> deliveryStores = new List<(string?, string?)>();
             try
             {
                 session = ns.Session;
@@ -8094,46 +8109,43 @@ namespace OutlookAI.Core.Com
                 for (int i = 1; i <= count; i++)
                 {
                     object? account = collection[i];
-                    object? deliveryStore = null;
-                    try
-                    {
-                        deliveryStore = ((dynamic)account!).DeliveryStore;
-                        if (deliveryStore != null)
-                        {
-                            string? deliveryStoreId = TryGetString(() => (string?)((dynamic)deliveryStore!).StoreID);
-                            string? deliveryStoreName = TryGetString(() => (string?)((dynamic)deliveryStore!).DisplayName);
-                            if (IsDeliveryStoreFor(storeId, storeDisplayName, deliveryStoreId, deliveryStoreName))
-                            {
-                                return account;
-                            }
-                        }
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(deliveryStore);
-                    }
-
-                    Release(account);
+                    found.Add(account);
+                    object? deliveryStore = ComObjects.TryRead(() => (object?)((dynamic)account!).DeliveryStore, out object? read) ? read : null;
+                    deliveryStores.Add(deliveryStore == null
+                        ? (null, null)
+                        : (TryGetString(() => (string?)((dynamic)deliveryStore).StoreID), TryGetString(() => (string?)((dynamic)deliveryStore).DisplayName)));
+                    Release(deliveryStore);
                 }
 
-                return null;
+                int at = AccountDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName);
+                object? delivers = at < 0 ? null : found[at];
+                if (at >= 0)
+                {
+                    found[at] = null;
+                }
+
+                return delivers;
             }
             finally
             {
+                found.ForEach(Release);
                 Release(accounts);
                 Release(session);
             }
         }
 
+        /// <summary>STA-side: whether one mailbox of the profile has this name, and no other.</summary>
+        private bool IsOneMailboxesName(string displayName)
+        {
+            object? store = FindStore(displayName, null, out _);
+            Release(store);
+            return store != null;
+        }
+
         /// <summary>
-        /// Whether an account whose delivery store reads (<paramref name="deliveryStoreId"/>,
-        /// <paramref name="deliveryStoreName"/>) delivers into the store an item lives in
-        /// (<paramref name="storeId"/>, <paramref name="storeDisplayName"/>) - the one decision
-        /// <see cref="FindAccountByDeliveryStore"/> makes per account. It is the whole of the
-        /// send identity: the account a confirmed send goes out as, and the account a reply or
+        /// Which account delivers into the store an item lives in (<paramref name="storeId"/>, <paramref name="storeDisplayName"/>), by what
+        /// each account's delivery store reads; -1 for none - the one decision of <see cref="FindAccountByDeliveryStore"/>. It is the whole of
+        /// the send identity: the account a confirmed send goes out as, and the account a reply or
         /// forward is pinned to. It is also why a draft in a delegate or shared mailbox that is
         /// not itself an account of the profile cannot be sent (send refuses it as
         /// <c>no_sending_account</c>) and why a reply to mail there reports
@@ -8141,24 +8153,27 @@ namespace OutlookAI.Core.Com
         /// InternalsVisibleTo (V5) - so T1 pins it (Q74 D1): delegate
         /// mailboxes exist only on Exchange, so no live tier can write into one.
         /// <para>
-        /// StoreID first, display name as the fallback, because store EntryID wrappings can
-        /// differ between retrieval paths. Both comparisons are whole-string and
+        /// By StoreID over all the accounts first. By display name only when no account's store has that id, because store EntryID wrappings can
+        /// differ between retrieval paths, and only when one mailbox of the profile has the name: with two data files of one name, a draft in
+        /// the one went out from the account of the other. Both comparisons are whole-string and
         /// case-insensitive, and a value that would not read matches nothing: a delivery store
         /// whose identity could not be read must never adopt a draft, or the send would go out
         /// from whichever such account the profile happens to list first.
         /// </para>
         /// </summary>
-        internal static bool IsDeliveryStoreFor(
+        internal static int AccountDeliveringInto(
             string? storeId,
             string? storeDisplayName,
-            string? deliveryStoreId,
-            string? deliveryStoreName)
+            IReadOnlyList<(string? StoreId, string? Name)> deliveryStores,
+            Func<string, bool> isOneMailboxesName)
         {
-            bool idMatch = storeId != null && deliveryStoreId != null
-                && string.Equals(deliveryStoreId, storeId, StringComparison.OrdinalIgnoreCase);
-            bool nameMatch = storeDisplayName != null && deliveryStoreName != null
-                && string.Equals(deliveryStoreName, storeDisplayName, StringComparison.OrdinalIgnoreCase);
-            return idMatch || nameMatch;
+            int First(string? value, Func<(string? StoreId, string? Name), string?> of) => value == null
+                ? -1
+                : deliveryStores.ToList().FindIndex(d => string.Equals(of(d), value, StringComparison.OrdinalIgnoreCase));
+
+            int byId = First(storeId, d => d.StoreId);
+            int byName = byId >= 0 ? -1 : First(storeDisplayName, d => d.Name);
+            return byName >= 0 && isOneMailboxesName(storeDisplayName!) ? byName : byId;
         }
 
         // ------------------------------------------------------------------ folder tables: sort, dates, one folder's sweep
@@ -8877,7 +8892,7 @@ namespace OutlookAI.Core.Com
             // The raw markup, only on request (read include_html): the plain-text
             // rendering above collapses exactly the structure an agent needs to verify -
             // formatting, where the signature region starts, where the quote begins.
-            string? htmlBody = includeHtml ? (TryGetString(() => (string?)item.HTMLBody) ?? string.Empty) : null;
+            string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
 
             // Recipients with SMTP resolution (PR_SMTP_ADDRESS via PropertyAccessor).
             List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
@@ -8947,7 +8962,7 @@ namespace OutlookAI.Core.Com
         /// The folders of one store by their names, for a search in a shared mailbox and for an item the index files under its
         /// folder's own name: the index leaves out the folders above it there, and only Outlook has them.
         /// </summary>
-        public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap)
+        public ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(storeDisplayName))
@@ -8966,7 +8981,7 @@ namespace OutlookAI.Core.Com
                 object? root = null;
                 try
                 {
-                    store = FindStoreByDisplayName(storeDisplayName);
+                    store = FindStore(storeDisplayName, storeEntryId, out _);
                     root = store == null ? null : ((dynamic)store).GetRootFolder();
                     return root == null ? new ComFolderPathList(Array.Empty<string>()) : PathsFrom(root, absoluteWalkCap);
                 }
@@ -9320,10 +9335,10 @@ namespace OutlookAI.Core.Com
                 return walked;
             }
 
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
+            dynamic? store = FindStore(storeDisplayName, null, out string? storeError);
             if (store == null)
             {
-                throw new InvalidOperationException("Store '" + storeDisplayName + "' was not found in Outlook.");
+                throw new InvalidOperationException("Store '" + storeDisplayName + "' was not found in Outlook (" + storeError + ").");
             }
 
             try
@@ -9535,10 +9550,10 @@ namespace OutlookAI.Core.Com
             return _runner.Run(() =>
             {
                 List<ComWalkedItem> result = new List<ComWalkedItem>();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, null, out string? storeError);
                 if (store == null)
                 {
-                    throw new InvalidOperationException("Store not found by display name.");
+                    throw new InvalidOperationException("Store not found by display name (" + storeError + ").");
                 }
 
                 object? root = null;
@@ -9602,25 +9617,6 @@ namespace OutlookAI.Core.Com
             finally
             {
                 Release(items);
-            }
-        }
-
-        /// <summary>
-        /// The store whose display name is <paramref name="displayName"/>, or null - through
-        /// <see cref="OutlookAutomation.FindStore"/>, the one find-by-name, which walks the stores with
-        /// <see cref="StoreWalker"/> and so passes over a store that will not open (question 243). CALLER releases.
-        /// </summary>
-        private dynamic? FindStoreByDisplayName(string displayName)
-        {
-            dynamic ns = _namespace!;
-            object stores = ns.Stores;
-            try
-            {
-                return OutlookAutomation.FindStore(stores, displayName);
-            }
-            finally
-            {
-                Release(stores);
             }
         }
 

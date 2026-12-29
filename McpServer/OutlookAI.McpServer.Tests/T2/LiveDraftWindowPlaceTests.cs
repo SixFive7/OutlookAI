@@ -33,8 +33,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// It writes drafts in the hub alone, tagged with this collection's marker, through the product and the tested mailer, and
 /// deletes them before it ends; every window it opened it closes as a person closes one (WM_CLOSE). Outlook is ended by the
-/// shared stop (<see cref="LiveOutlookRestart"/>) or by that close, which the test notes as an end on purpose. That is why it
-/// sits in the Lifecycle collection, which runs last because it bounces Outlook.
+/// shared stop (<see cref="LiveOutlookRestart"/>) or by that close. That is why it sits in the Lifecycle collection,
+/// which runs last because it bounces Outlook.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
@@ -283,11 +283,10 @@ public sealed class LiveDraftWindowPlaceTests
 
     /// <summary>
     /// Closes the window of the item <paramref name="label"/> names as a person closes it, and waits until it has gone; true
-    /// when that ended Outlook, which is then noted as an end on purpose (stream K2, question 9 (a)).
+    /// when that ended Outlook.
     /// </summary>
     private bool ThePersonCloses(string label)
     {
-        IReadOnlyList<int> outlook = LiveOutlookRestart.OutlookProcessIds();
         List<OutlookWindowReadings.Frame> shown = Frames(label).Where(f => f.Visible && f.Tagged).ToList();
         Assert.True(shown.Count == 1, "the person was to close one window, and " + shown.Count.ToString(CultureInfo.InvariantCulture) + " show");
         WindowProbe.PostClose(shown[0].Handle);
@@ -298,7 +297,7 @@ public sealed class LiveDraftWindowPlaceTests
         }
 
         Assert.False(LiveOutlookRestart.OutlookProcessCount() > 0 && NativeWindows.IsWindowVisible(shown[0].Handle), "the window did not close: " + shown[0].Describe());
-        bool ended = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+        bool ended = LiveOutlookRestart.EndedWithItsLastWindow();
         _output.WriteLine("the person closed the window of " + label + (ended ? "; it was Outlook's last, and Outlook ended" : string.Empty));
         return ended;
     }

@@ -68,6 +68,10 @@
 .PARAMETER ExpectedUser
     The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
 
+.PARAMETER Root
+    Whose part of the registry: this user's own unless another user's is loaded and named here, as RehearsalPractice.ps1
+    does for a user who may not write the policy keys himself.
+
 .EXAMPLE
     .\Set-OfficeFirstRunSuppressed.ps1
     .\Set-OfficeFirstRunSuppressed.ps1 -Execute
@@ -77,6 +81,7 @@
 param(
     [string] $OfficeVersion = '16.0',
     [string[]] $ExpectedUser = @('vmadmin'),
+    [string] $Root = 'HKCU:',
     [switch] $Execute,
     [switch] $Verify
 )
@@ -148,6 +153,8 @@ $settings = @(
        Name = 'NewOutlookMigrationUserSetting'; Type = 'DWord'; Value = 0
        Why  = 'Policy form of the same block. Documented by Microsoft.' }
 )
+
+foreach ($s in $settings) { $s.Key = $s.Key.Replace('HKCU:', $Root) }
 
 if (-not ($Execute -or $Verify)) {
     Say 'DRY RUN. Would set:'

@@ -252,7 +252,7 @@ mutating call, it may not assert the negative.
 | `MaxScopedSweepFolders` / time budget / depth of the check of new mail | 40 / 585 s, the whole check's / 64 | Not told: what the check did not reach shows in the numbers, and the search refuses |
 | `SweptFolderListCap` | 12 | `sweep.folderListOmitted:true` |
 | The check of new mail could not run | — | `sweep.error`; refused where a number does not come out |
-| The check of new mail is always made | — | `after` and `before` no longer spare it, because the numbers come out only with every mail the index lacks. Only a search of attachments alone goes without: `sweep.error` says why |
+| The check of new mail is always made | — | `after` and `before` no longer spare it, because the numbers come out only with every mail the index lacks |
 | Stores the index holds no mail for | - | `search` and `thread` refuse (`notInTheIndex`); `outlook_health` says it as `index.perStore[].inLocalIndex:false` (A3) and `list_accounts` as `inLocalIndex`/`locallySearchable` (A5) |
 | Folders of a shared mailbox, filed by their bare names | 40 paths | `scope.shape`, `scope.folderNamesMatched`. Beyond 40 the whole mailbox is asked and the rows of other folders are no hits; of two folders of one name the other's mail is no hit either |
 | `read` body/html/headers/recipients/attachments | 500k/100k/64k/100/100 | `bodyTruncated`+`bodyTotalChars`, `bodyHtmlTruncated`+`bodyHtmlTotalChars`, `headersTruncated`, `recipientsTruncated`+`recipientsTotal`, `attachmentsTruncated`+`attachmentsTotal`; the last two flags also, without a total, when Outlook did not give every recipient or attachment it counted |

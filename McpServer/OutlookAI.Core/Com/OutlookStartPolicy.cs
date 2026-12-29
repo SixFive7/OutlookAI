@@ -25,7 +25,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Not stuck.</summary>
         None = 0,
 
-        /// <summary>Windows reports every Outlook UI window as not responding.</summary>
+        /// <summary>Windows reports every Outlook UI window as not responding, and Outlook is past its start.</summary>
         Hung = 1,
 
         /// <summary>Running past the starting limit and still without its windows: its start never finished.</summary>
@@ -162,6 +162,9 @@ namespace OutlookAI.Core.Com
     /// <b>And when starting has gone on too long</b> (Q176 (c)): an Outlook that has not created its windows
     /// <see cref="StartingLimitMilliseconds"/> after it started, or an OutlookAI connection that has waited
     /// that long in one step, is reported as not responding, where it used to read as "starting" for ever.
+    /// Until then an Outlook whose windows do not answer is starting too: it loads its add-ins on the thread that
+    /// answers for them, and Windows calls a window hung after five seconds of that. One of 7 s was reported as
+    /// hung, with how to end it, and answered 17 s later (measured 2026-12-29, the first start after an update).
     /// An Outlook that responds but has not met every settle condition by then - its add-in disabled, say -
     /// is used anyway: the conditions narrow a start-up race, and there is no start-up left to race. An Outlook that
     /// closes gets the same limit: one that hung on its way out used to be waited for by every call, and nobody was
@@ -247,7 +250,8 @@ namespace OutlookAI.Core.Com
                     : new OutlookStartVerdict(OutlookStartState.NotRunning, OutlookStuckKind.None, "not-running", "Outlook is not running", 0);
             }
 
-            if (facts.Liveness == OutlookLivenessState.Hung)
+            bool mayStillBeStarting = facts.AgeMilliseconds is long started && started < StartingLimitMilliseconds;
+            if (facts.Liveness == OutlookLivenessState.Hung && !mayStillBeStarting)
             {
                 return Stuck(OutlookStuckKind.Hung, "hung", "Windows reports every Outlook window as not responding");
             }
@@ -279,6 +283,12 @@ namespace OutlookAI.Core.Com
 
                 return new OutlookStartVerdict(OutlookStartState.Ready, OutlookStuckKind.None, SettledByAgeCode,
                     "Outlook started " + Seconds(age) + " s ago", 0);
+            }
+
+            if (facts.Liveness == OutlookLivenessState.Hung)
+            {
+                return Settling("not-answering-yet", "Outlook started " + Seconds(facts.AgeMilliseconds) + " s ago and does not answer Windows yet",
+                    SettlingRetryAfterSeconds(facts.AgeMilliseconds));
             }
 
             if (facts.Liveness == OutlookLivenessState.Starting)

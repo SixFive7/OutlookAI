@@ -36,7 +36,7 @@ public sealed class SweepScopeShapeTests
     [Fact]
     public void WithoutAFolder_TheSubfolderFlagCannotWidenTheDefaultSet()
     {
-        // The default set is shallow by construction (SweepFolder, not SweepFolderTree), so
+        // The default set is shallow by construction (SweepFolder, not SweepScopedFolderById), so
         // include_subfolders means nothing there - and a shape that implied otherwise would
         // be the E2 hole restated in a field.
         Assert.Equal(
@@ -83,20 +83,6 @@ public sealed class SweepScopeShapeTests
         SearchOutcome outcome = service.Search(request);
 
         Assert.Equal((expected, MailService.DescribeSweepScope(expected)), (outcome.Sweep!.ScopeShape, outcome.Sweep.Scope));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void ACheckThatDidNotRun_SaysNowhere()
-    {
-        // Only the index has an attachment's text, so a search of attachments alone reads no new mail.
-        SearchRequest request = SearchWorld.Request();
-        request.AttachmentHitsOnly = true;
-        using MailService service = SearchWorld.OneDataFile(out _).Service();
-
-        SweepInfo sweep = service.Search(request).Sweep!;
-
-        Assert.Equal((false, null, null), (sweep.Performed, sweep.Scope, sweep.ScopeShape));
     }
 
     // ===================================================================== fixtures

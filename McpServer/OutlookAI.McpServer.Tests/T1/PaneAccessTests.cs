@@ -4,10 +4,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What a person who works with a screen reader or with the keyboard alone gets of the task pane. That a message really
-/// reaches such a program is the live pane test's to show; this holds what in the source it rests on.
+/// What a screen reader, the keyboard and the mouse get of the task pane, and when it says nothing. That it works in Outlook
+/// is the live pane test's to show; this holds what in the source it rests on.
 /// </summary>
-public sealed class PaneScreenReaderTests
+public sealed class PaneAccessTests
 {
     private const string PaneFile = "TaskPane/AITaskPane.cs";
 
@@ -40,6 +40,48 @@ public sealed class PaneScreenReaderTests
 
         Assert.Contains("new[] { \"\", \".2\", \".3\" }", first, StringComparison.Ordinal);
         Assert.Contains("AppContext.SetSwitch(\"Switch.UseLegacyAccessibilityFeatures\" + improvements, false);", first, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A click on the pane while another program is in front: Office answers 2, "bring the window to the front and drop the
+    /// click", and the pane makes that 1, which keeps the click.
+    /// </summary>
+    [Fact]
+    public void AClickFromAnotherProgram_IsLetThrough_AfterOfficeHasAnswered()
+    {
+        string code = SourceText.CodeOnly(string.Join("\n", Pane));
+        Assert.Contains("WM_MOUSEACTIVATE = 0x0021;", code, StringComparison.Ordinal);
+        Assert.Contains("MA_ACTIVATE = (IntPtr)1;", code, StringComparison.Ordinal);
+        Assert.Contains("MA_ACTIVATEANDEAT = (IntPtr)2;", code, StringComparison.Ordinal);
+        Assert.Matches(
+            @"base\.WndProc\(ref m\);\s*if \(m\.Msg == WM_MOUSEACTIVATE && m\.Result == MA_ACTIVATEANDEAT\)\s*m\.Result = MA_ACTIVATE;",
+            SourceText.CodeOnly(SourceText.MemberBody(Pane, "protected override void WndProc(", "        ", PaneFile)));
+    }
+
+    /// <summary>
+    /// The pane says nothing of a request that was cancelled and not by the person, because its mail is gone from the pane
+    /// then. So nothing may be called cancelled but what the request's own Stop ended, and nothing else may pull that.
+    /// </summary>
+    [Fact]
+    public void ARequestEndsWithoutAWord_OnlyWhenItsMailIsGoneFromThePane()
+    {
+        string root = RepoPaths.RepoRoot();
+        string[] cancels = Directory.GetFiles(Path.Combine(root, "McpServer", "OutlookAI.Core", "AddIn"), "*.cs")
+            .Append(Path.Combine(root, "Services", "ClaudeServices.cs")).Append(Path.Combine(root, PaneFile))
+            .SelectMany(file => SourceText.Lines(File.ReadAllText(file))).ToArray();
+        int[] thrown = Enumerable.Range(1, cancels.Length - 1).Where(i => cancels[i].Contains("throw new OperationCanceledException", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(thrown);
+        Assert.All(thrown, i => Assert.Contains("stop.IsCancellationRequested", cancels[i - 1], StringComparison.Ordinal));
+
+        string code = SourceText.CodeOnly(string.Join("\n", Pane));
+        string[] mayStop =
+        {
+            "public void ResetForNewEmail(", "private async Task<T> RunRequestAsync<T>(", "internal bool EndRequestWithItsReply(",
+            "private void btnStop_Click(", "partial void DisposeCustomResources(",
+        };
+        Assert.All(mayStop, member => Assert.Contains("StopRequest();", SourceText.MemberBody(Pane, member, "        ", PaneFile), StringComparison.Ordinal));
+        Assert.Equal(mayStop.Length, Regex.Matches(code, @"\bStopRequest\(\);").Count);
+        Assert.Single(Regex.Matches(code, @"\.Cancel\(\)"));
     }
 
     /// <summary>

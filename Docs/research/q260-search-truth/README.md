@@ -384,6 +384,24 @@ and 24):
   reboot. So restarting the service - the cure for a stuck index - can itself leave entries over when such a removal was under way.
 - `ISearchCatalogManager::Reset` took them out at once. It is the whole index, and an ordinary program may call it (section 3).
 
+**Taken in again, the mailbox stays empty, measured on the indexed guest** (run 20261229-092038, a data file of 56 mails). With the
+rule gone and Windows saying that it takes the mailbox in, the index held none of its mails 90 seconds later, two minutes after
+`ReindexMatchingURLs` for everything below the mailbox (answered with `0x00000000`), and five minutes after a restart of Outlook.
+Outlook tells Windows Search of a mail once. What makes it tell of all of them again is a reset of the catalog, which is what
+Rebuild in Indexing Options does (section 3). Not measured: the same with an Exchange or IMAP mailbox.
+
+**Going through everything does not bring it back either** (`QS`, run 20261229-124522, a data file of 68 mails beside three others with
+342, 8 and 160,000). `ReindexSearchRoot` refuses the mailbox's own address, `0x80070057`: only what is registered as a root can be asked
+for. For the root of all mail of the user it answers `0x00000000` in 5 ms. Windows Search was busy for some two minutes, took in
+nothing of the mailbox, and stood at `IDLE 0/0/0` with 0 of its 68 mails when the watch ended after six minutes. The
+others lost not one entry, and searches in them answered in 0.6 to 1.8 seconds all the time.
+
+**Nor does asking for its mails by their addresses** (run 20261229-123311, the same mailbox). Windows Search took the request for one of
+the 68 and held none 130 seconds later; it took the request for all 68, and held none another 130 seconds later. In a mailbox
+it never lost, the same request brought back 16 of 16 mails, which its fetcher had passed over and its log named (section 3). So the
+request seems to reach only what Windows Search still knows by its address: not measured, but both results fit it. A rebuild of the index is
+the one way that is left.
+
 **Follows from section 3:** Windows offers no question about one address, so a leftover and a missing mail cannot be told apart by
 asking Windows. The folder's count says only the difference of the two. Comparing the lists of a folder whose counts differ
 is the sure way, and it costs 2.5 s for 110,000 mails (measured on this workstation, the brief of question 260).
@@ -418,5 +436,6 @@ only in a run given `-SearchServiceRequests`: in any other it writes a NOT RUN l
 | `QA` | whether a word begins after an apostrophe, by the language of the mail | measured, section 2 |
 | `QD` | a full disk | measured, section 3 |
 | `QR` | an index built again, and whether Windows says that it is done before it is | measured for its first 22 minutes, section 3 |
+| `QS` | a mailbox that was left out and is taken in again: whether going through one mailbox, or through all mail of the user, brings it back, and what the others answer meanwhile | measured, section 4 |
 | `Q4` | leftover entries after a delete | measured, section 4 |
 | `Q3` | the states of Windows Search while mail comes in and while its service is stopped | measured, section 3 |

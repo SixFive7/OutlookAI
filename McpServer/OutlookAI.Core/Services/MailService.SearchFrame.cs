@@ -72,6 +72,9 @@ namespace OutlookAI.Core.Services
             /// <summary>How many of those Windows Search passed over and was asked to read again (<see cref="AskForTheirAttachments"/>).</summary>
             internal int AttachmentsPassedOver { get; set; }
 
+            /// <summary>Whether Windows Search takes in what was announced just now, and none of those has waited for longer than that takes.</summary>
+            internal bool AttachmentsSoon { get; set; }
+
             /// <summary>
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
@@ -144,6 +147,9 @@ namespace OutlookAI.Core.Services
 
             /// <summary>See <see cref="NewMailCheck.AttachmentsPassedOver"/>.</summary>
             internal int AttachmentsPassedOver { get; set; }
+
+            /// <summary>See <see cref="NewMailCheck.AttachmentsSoon"/>.</summary>
+            internal bool AttachmentsSoon { get; set; }
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
@@ -225,8 +231,8 @@ namespace OutlookAI.Core.Services
 
             NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail(scope.LeavingOut);
 
-            // An attachment is matched by the index alone, and so is everything when the caller wants the index alone.
-            bool askedAgain = request.IndexOnly || request.AttachmentHitsOnly;
+            // A caller that wants the index alone gets no second look at Outlook either.
+            bool askedAgain = request.IndexOnly;
             IndexFolderCounts? counts = null;
             OutlookSide? outlook = null;
             for (int round = 1; ; round++)
@@ -261,7 +267,7 @@ namespace OutlookAI.Core.Services
 
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
-                        || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
+                        || cannot.Any(m => m.Obstacle != null || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
                             || m.ReadAgainInSeconds != null || m.UnreadableIn != null)
                         || cannot.All(m => m.Verdict == SearchVerdict.UnreadableMails))
                     {
@@ -305,7 +311,7 @@ namespace OutlookAI.Core.Services
                 if (query.FolderPathsAnyOf != null)
                 {
                     query.FolderPathsAnyOf = FoldersCompared(standing);
-                    _index.Value.MakeItFit(query);
+                    _index.MakeItFit(query);
                 }
 
                 IndexSearchResult found = OrRefuse("the index's answer to the search", () => SearchIndex(query, standing, folderScope));
@@ -352,11 +358,11 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IndexSearchResult SearchIndex(IndexQuery query, SearchStanding standing, FolderScopeResolution? folderScope)
         {
-            IndexSearchResult found = _index.Value.Search(query, SearchIndexTimeoutSeconds);
+            IndexSearchResult found = _index.Search(query, SearchIndexTimeoutSeconds);
             MailboxVerdict? searched = folderScope?.RequestedFolder == null || found.RowsScanned > 0
                 ? null
                 : standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Mailbox.IndexStore != null && m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
-            if (searched == null || _index.Value.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
+            if (searched == null || _index.FolderScopeHasAnyItem(query.Scope, query.FolderPathsAnyOf, SearchIndexTimeoutSeconds))
             {
                 return found;
             }
@@ -365,12 +371,12 @@ namespace OutlookAI.Core.Services
             query.FolderPathsAnyOf = FoldersCompared(standing);
 
             // Without the paths another folder with such an address would count as this one.
-            if (query.FolderPathsAnyOf == null || !_index.Value.Fits(query))
+            if (query.FolderPathsAnyOf == null || !_index.Fits(query))
             {
                 throw SearchRefusalTexts.AddressLeadsNowhere(searched.Mailbox.Name, searched.Mailbox.StoreId, folderScope!.RequestedFolder!);
             }
 
-            return _index.Value.Search(query, SearchIndexTimeoutSeconds);
+            return _index.Search(query, SearchIndexTimeoutSeconds);
         }
 
         /// <summary>
@@ -399,6 +405,7 @@ namespace OutlookAI.Core.Services
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
                 SyncIssues = SyncIssuesOf(asked),
                 AttachmentsPassedOver = newMail?.AttachmentsPassedOver ?? 0,
+                AttachmentsSoon = newMail?.AttachmentsSoon == true,
                 NewMailWithAttachments =
                     newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
@@ -723,8 +730,12 @@ namespace OutlookAI.Core.Services
             NewMailCheck? newMail, IReadOnlyList<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex,
             LeftOutHere leftOut, SearchJudgement judged)
         {
-            var with = new HashSet<string>(
-                (newMail?.WithAttachments ?? new List<ComMailBrief>()).Where(m => !leftOut.IsOut(m.StoreId)).Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+            if (newMail == null)
+            {
+                return;
+            }
+
+            var with = new HashSet<string>(newMail.WithAttachments.Where(m => !leftOut.IsOut(m.StoreId)).Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
             List<MissingMailView> mails = notInTheIndex
                 .Where(n => !n.Mailbox.Compared.SetAside.Contains(n.Folder))
                 .SelectMany(n => n.Mails)
@@ -735,8 +746,11 @@ namespace OutlookAI.Core.Services
             if (passedOver.Count > 0 && ComesToThem(judged, passedOver.Count))
             {
                 AskToReadAgain(passedOver, _ => DateTime.MinValue, judged, now);
-                newMail!.AttachmentsPassedOver = passedOver.Count(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) != null);
+                newMail.AttachmentsPassedOver = passedOver.Count(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) != null);
             }
+
+            // More that waits before them than comes in together, or one that goes through everything it holds: nobody knows for how long then.
+            newMail.AttachmentsSoon = passedOver.Count == 0 && ComesToThem(judged, mails.Count) && judged.Reading.Waiting <= SearchPatience.FewMails;
         }
 
         /// <summary>

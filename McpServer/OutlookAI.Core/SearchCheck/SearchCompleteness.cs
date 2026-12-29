@@ -168,6 +168,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The index store its mail is filed under - for a shared mailbox, that of the account which opened it.</summary>
         public StoreScopeInfo? IndexStore { get; set; }
 
+        /// <summary>How many items the index holds of it, whatever folders are asked about.</summary>
+        internal long HeldInAll { get; set; }
+
         /// <summary>
         /// The name the index files its folders under, flat, below the account that opened it: <c>mailbox/folder</c>. That
         /// is a shared mailbox's place. Null for a mailbox with a place of its own.

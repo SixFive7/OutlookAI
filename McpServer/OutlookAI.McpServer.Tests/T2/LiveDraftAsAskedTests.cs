@@ -293,7 +293,8 @@ public sealed class LiveDraftAsAskedTests
 
     /// <summary>
     /// A reply that was started on a phone, in a browser or in another mail program has that program's mark on the quoted
-    /// mail and none of Outlook's, and Word shows nothing of it: a new text is refused, and the draft stays as it is.
+    /// mail and none of Outlook's, and Word shows nothing of it: a new text is refused, and the draft stays as it is. That goes
+    /// too for a draft whose window the person changed and Outlook saved, which has the HTML Word wrote.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -301,22 +302,44 @@ public sealed class LiveDraftAsAskedTests
     [Trait("Requires", "LocalSignatures")]
     public void AReplyStartedInAnotherMailProgram_KeepsTheMailItQuotes()
     {
+        string? open = null;
         try
         {
             Windowed();
-            foreach (string mark in new[] { "<div id=\"divRplyFwdMsg\" dir=\"ltr\">", "<div class=\"gmail_quote\">", "<blockquote type=\"cite\">" })
+            foreach (string program in new[] { AsOutlooksApps, AsGmail, AsAppleMail })
             {
-                string draft = AReplyStartedElsewhere("elsewhere", mark);
-                Exception refused = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(draft, body: "Herzien", display: false));
-                _output.WriteLine(mark + " " + refused.GetType().Name + ": " + refused.Message);
-                Assert.Contains(DraftPart.Quote, refused.Message, StringComparison.Ordinal);
-                string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft);
-                AssertHasInOrder(mark, html, new[] { "Mijn antwoord.", QuoteToken });
-                Assert.Equal(new[] { "importance" }, Service.UpdateDraft(draft, importance: "high", display: false).Changed);
+                string draft = open = AReplyStartedElsewhere("elsewhere", program);
+
+                // One word each: Word puts a mark of its spelling check round one it does not know, and the full stop after that.
+                void NoNewText(string when, params string[] text)
+                {
+                    string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft);
+                    _output.WriteLine(when + ": " + Regex.Replace(html.Split("<body", 2)[^1], "\\s+", " "));
+                    Exception refused = Assert.ThrowsAny<Exception>(() => Service.UpdateDraft(draft, body: "Herzien", display: false));
+                    _output.WriteLine("  " + refused.GetType().Name + ": " + refused.Message);
+                    Assert.Contains(DraftPart.Quote, refused.Message, StringComparison.Ordinal);
+                    AssertHasInOrder(when, LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft), text.Append(QuoteToken));
+                }
+
+                NoNewText("as it came", "antwoord");
+                Assert.Equal(new[] { "importance" }, Service.UpdateDraft(draft, importance: "high", display: true).Changed);
+                NoNewText("open in its window", "antwoord");
+                Assert.True(TypedInTheWindow(draft, " typed", "Zelf getypt. "), "no window shows the draft");
+                NoNewText("typed in, and not saved", "antwoord");
+                Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft, _fixture.RunMarker), "no window shows the draft");
+                NoNewText("typed in, and saved", "getypt", "antwoord");
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft, _fixture.RunMarker);
+                NoNewText("closed again", "getypt", "antwoord");
+                open = null;
             }
         }
         finally
         {
+            if (open != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker);
+            }
+
             CleanUp();
         }
     }
@@ -409,10 +432,10 @@ public sealed class LiveDraftAsAskedTests
 
             SendOutcome preview = Service.Send(open);
             Assert.StartsWith(typed, preview.Body, StringComparison.Ordinal);
-            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+            Assert.Contains(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
             SendOutcome again = Service.Send(open);
             Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
-            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(MailService.WindowHeldChanges, again.Warning, StringComparison.Ordinal);
 
             _ = Service.DiscardDraft(open);
             for (int i = 0; i < 30 && LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker) != null; i++)
@@ -549,20 +572,20 @@ public sealed class LiveDraftAsAskedTests
 
             Assert.Equal(outlook, LiveOutlookRestart.OutlookProcessIds());
             Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker), "no window shows the draft");
-            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow(outlook) ? "ended with it" : "runs on"));
+            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow() ? "ended with it" : "runs on"));
             Windowed();
             ReadOutcome stored = Service.Read(open);
             Assert.Equal(subject, stored.Subject);
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open);
             AssertInOrder("new", html, revised, SignatureWord);
-            Assert.DoesNotContain("Zelf getypt", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("getypt", html, StringComparison.Ordinal);
             open = null;
         }
         finally
         {
             if (open != null && LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker))
             {
-                _ = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+                _ = LiveOutlookRestart.EndedWithItsLastWindow();
             }
 
             CleanUp();
@@ -625,7 +648,7 @@ public sealed class LiveDraftAsAskedTests
             Assert.Equal(subject, Service.Read(open).Subject);
             string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open);
             AssertInOrder("reply", html, revised, signature: null);
-            Assert.DoesNotContain("Zelf getypt", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("getypt", html, StringComparison.Ordinal);
         }
         finally
         {
@@ -656,7 +679,7 @@ public sealed class LiveDraftAsAskedTests
         try
         {
             Windowed();
-            open = AReplyStartedElsewhere("refused", "<div class=\"gmail_quote\">");
+            open = AReplyStartedElsewhere("refused", AsGmail);
             _ = Service.UpdateDraft(open, importance: "high", display: true);
             Assert.True(TypedInTheWindow(open, " typed", "Zelf getypt. "), "no window shows the draft");
 
@@ -669,7 +692,7 @@ public sealed class LiveDraftAsAskedTests
             Assert.DoesNotContain(revised, still.DraftText, StringComparison.Ordinal);
 
             Assert.EndsWith(" typed", Service.UpdateDraft(open, importance: "low", display: false).Subject, StringComparison.Ordinal);
-            AssertHasInOrder("refused", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open), new[] { "Zelf getypt. ", "Mijn antwoord.", QuoteToken });
+            AssertHasInOrder("refused", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open), new[] { "getypt", "antwoord", QuoteToken });
         }
         finally
         {
@@ -682,13 +705,25 @@ public sealed class LiveDraftAsAskedTests
         }
     }
 
-    /// <summary>A saved reply of another mail program: its text, and the quoted mail under <paramref name="mark"/>, that program's.</summary>
-    private string AReplyStartedElsewhere(string label, string mark)
+    /// <summary>How Outlook on the web and on a phone, Gmail, and Apple Mail and Thunderbird write a mail they quote, where <c>{0}</c> stands.</summary>
+    private const string AsOutlooksApps =
+        "<hr style=\"display:inline-block;width:98%\"><div id=\"divRplyFwdMsg\" dir=\"ltr\"><b>From:</b> A. Sender</div><div>{0}</div>";
+
+    private const string AsGmail =
+        "<br><div class=\"gmail_quote gmail_quote_container\"><div dir=\"ltr\" class=\"gmail_attr\">On Monday, A. Sender wrote:<br></div>"
+        + "<blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\">"
+        + "<div dir=\"ltr\">{0}</div></blockquote></div>";
+
+    private const string AsAppleMail = "<div><br><blockquote type=\"cite\"><div>On Monday, A. Sender wrote:</div><br><div>{0}</div></blockquote></div>";
+
+    /// <summary>A saved reply of another mail program: its text, and the mail it answers, quoted as that <paramref name="program"/> does.</summary>
+    private string AReplyStartedElsewhere(string label, string program)
     {
         string draft = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-            Hub, LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, label), "Mijn antwoord.", Array.Empty<string>());
+            Hub, "Re: " + LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, label), "Mijn antwoord.", Array.Empty<string>());
         LiveOutlookTestMailer.SetDraftHtmlBody(
-            Hub, draft, _fixture.RunMarker, "<html><body><div>Mijn antwoord.</div>" + mark + "<p>" + QuoteToken + "</p></body></html>");
+            Hub, draft, _fixture.RunMarker,
+            "<html><body><div>Mijn antwoord.</div>" + program.Replace("{0}", QuoteToken, StringComparison.Ordinal) + "</body></html>");
         return draft;
     }
 

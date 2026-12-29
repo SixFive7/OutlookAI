@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Not located.</summary>
         Failed = 0,
 
-        /// <summary>By the id in the hit's address, which is the mail's own in a data file and in an IMAP mailbox.</summary>
+        /// <summary>By the id in the hit's address, which is the mail's own in a data file.</summary>
         EntryId = 1,
 
         /// <summary>In the folder the hit's address names.</summary>
@@ -53,7 +53,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Finds the mail a search hit stands for. In a data file and in an IMAP mailbox the id in the hit's address opens it. A mailbox on
+    /// Finds the mail a search hit stands for. In a data file, and by what is known of its file in an IMAP mailbox, the id in the hit's address opens it. A mailbox on
     /// Exchange refuses that id (0x80040107): there the mail is looked for in its folder, by everything the index says of it
     /// (<see cref="SameMail"/>). What only looks like it is not taken for it: the hit is refused, and the mails it could be are named.
     /// <para>
@@ -136,18 +136,17 @@ namespace OutlookAI.Core.Com
                 return Failed("EmptySubjectAndNoReceivedTime");
             }
 
-            string? storeId = mail.StoreType == 1 ? null : mail.StoreEntryId;
             string? urlError = "UrlNotParsable";
             if (TryMapUrlTarget(mail, out string? storeName, out IReadOnlyList<string>? folders))
             {
-                IReadOnlyList<ComMailCandidate> there = session.FindMails(storeName!, storeId, folders!, asked, out urlError);
+                IReadOnlyList<ComMailCandidate> there = session.FindMails(storeName!, mail.StoreEntryId, folders!, asked, out urlError);
                 HitLocationResult? found = Choose(HitLocationTier.UrlSegments, asked, there);
                 if (found?.EntryId == null && mail.StoreType == 1 && folders!.Count == 1
                     && urlError is null or "FolderNotFound" or NoSuchMail or FoldersNotAllRead)
                 {
                     found = Choose(
                         HitLocationTier.DelegateLeafName, asked,
-                        there.Concat(FindInFoldersNamed(session, storeName!, folders![0], asked, ref urlError)).ToList());
+                        there.Concat(FindInFoldersNamed(session, storeName!, mail.StoreEntryId, folders![0], asked, ref urlError)).ToList());
                 }
 
                 if (found != null)
@@ -161,7 +160,7 @@ namespace OutlookAI.Core.Com
             {
                 HitLocationResult? found = Choose(
                     HitLocationTier.ItemPathDisplay, asked,
-                    session.FindMails(fallback.StoreDisplayName, storeId, fallback.FolderPath, asked, out fallbackError));
+                    session.FindMails(fallback.StoreDisplayName, mail.StoreEntryId, fallback.FolderPath, asked, out fallbackError));
                 if (found != null)
                 {
                     return found;
@@ -201,7 +200,7 @@ namespace OutlookAI.Core.Com
         /// files a mail in <c>Archive/Orders</c> under <c>Orders</c>, as if that stood right below the top.
         /// </summary>
         private static IReadOnlyList<ComMailCandidate> FindInFoldersNamed(
-            IOutlookSession session, string storeDisplayName, string leafName, ComMailMarks asked, ref string? error)
+            IOutlookSession session, string storeDisplayName, string? storeEntryId, string leafName, ComMailMarks asked, ref string? error)
         {
             // A busy Outlook refuses some of the many calls of a walk, and the folder looked for can be the one it refused:
             // a name that is not among the folders of a walk that did not read them all is looked for again.
@@ -216,7 +215,7 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    ComFolderPathList tree = session.ListFolderPaths(storeDisplayName, DelegateLeafWalkCap);
+                    ComFolderPathList tree = session.ListFolderPaths(storeDisplayName, storeEntryId, DelegateLeafWalkCap);
                     paths = PathsTo(tree, leafName);
                     notAllRead = tree.Incomplete;
                 }
@@ -229,7 +228,7 @@ namespace OutlookAI.Core.Com
             List<ComMailCandidate> found = new List<ComMailCandidate>();
             foreach (IReadOnlyList<string> path in paths.Where(path => path.Count > 1))
             {
-                found.AddRange(session.FindMails(storeDisplayName, null, path, asked, out string? folderError));
+                found.AddRange(session.FindMails(storeDisplayName, storeEntryId, path, asked, out string? folderError));
                 error = MoreInformative(error, folderError);
             }
 

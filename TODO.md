@@ -4,9 +4,7 @@
   The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
   built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
   restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
-  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
-  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
-  seen on a machine.
+  for administrator rights, a service that depends on it. Done when both have been seen on a machine.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -54,16 +52,3 @@
   Deleted Items, many at once, in every mailbox he may write in - a shared one only when the call names it - with a copy kept
   for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
   asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
-
-- [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
-  refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or
-  Codex chat that is open across the update, and its next mail call; a server or chat that starts while setup copies;
-  setup by double-click over an Outlook with a dialog, several windows or administrator rights; a full disk, two
-  setups at once, a real power cut (a setup that was killed and then run again was practised on 2026-12-29);
-  the next update, from 3.2 on, also made from the installer that a refused one left, with the runtime already there or
-  an older one being replaced; a PC with .NET 11 for the whole machine, an ARM64 PC, a user folder with an apostrophe.
-
-- [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
-  changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
-    running time, "Select the best signature" and the version line.

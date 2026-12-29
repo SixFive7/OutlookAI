@@ -178,7 +178,15 @@ public sealed class FolderWalkReportingTests
         FindFolderOutcome found = service.FindFolder("2026");
         Assert.Equal("Projects", Assert.Single(found.FoldersNotRead!).Folder);
         Assert.Contains(found.Advice!, a => a.Contains("can be missing here", StringComparison.Ordinal));
-        Assert.Null(MailService.MatchFolders(new ComFolderTree(tree.Folders), "2026", null).FoldersNotRead);
+        FindFolderOutcome whole = MailService.MatchFolders(new ComFolderTree(tree.Folders), "2026", null);
+        Assert.Null(whole.FoldersNotRead);
+
+        // A folder that was not read can be the one asked for, so the way to make it is offered only where all were.
+        Assert.Contains(whole.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
+        Assert.DoesNotContain(found.Advice!, a => a.Contains("create_folder", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            MailService.MatchFolders(new ComFolderTree(tree.Folders, walkCapReached: true), "2026", null).Advice!,
+            a => a.Contains("create_folder", StringComparison.Ordinal));
     }
 
     [Fact]

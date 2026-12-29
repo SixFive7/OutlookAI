@@ -16,6 +16,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Services;
 using OutlookAI.TaskPane;
 
 namespace OutlookAI
@@ -47,6 +48,7 @@ namespace OutlookAI.AuditLogStress
         private const int Yes = 6;
         private const int No = 7;
         private const int TextOfABox = 0xFFFF;
+        private const int ThemeChanged = 0x031A;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
@@ -197,6 +199,7 @@ namespace OutlookAI.AuditLogStress
                     say("tab: " + page.Text);
                 }
 
+                LoadTheStyleAnew(say);
                 TurnTheWheelOverEveryList(window, tabs, say);
                 KeepWhatIsTyped(window, say);
             }
@@ -259,6 +262,33 @@ namespace OutlookAI.AuditLogStress
             say("after " + named + ": the button is " + (unlock.Visible ? "shown" : "hidden") + ", "
                 + Below(window).OfType<ComboBox>().Count(c => c.Name.StartsWith("cmbCachedMode", StringComparison.Ordinal) && c.Enabled) + " of the settings can be changed, "
                 + "the line on a restart is " + (Find(window, "restart line", c => c.Name == "lblRestart").Visible ? "shown" : "hidden"));
+        }
+
+        /// <summary>
+        /// Tells Windows Forms, and no window of ours, that Windows loaded its drawing style anew, as it does for another scale
+        /// of the screen: what was painted just before came out without edges, so the window has to be painted again. Whether
+        /// it was asked to is all that shows here: no window is painted where nobody is signed in.
+        /// </summary>
+        private static void LoadTheStyleAnew(Action<string> say)
+        {
+            int asked = 0;
+            EventHandler count = (s, e) => asked++;
+            ThemeService.ThemeChanged += count;
+            NativeWindows.EnumWindows((h, l) =>
+            {
+                StringBuilder name = new StringBuilder(256);
+                NativeWindows.GetClassNameW(h, name, name.Capacity);
+                NativeWindows.GetWindowThreadProcessId(h, out uint process);
+                if (process == NativeWindows.GetCurrentProcessId() && name.ToString().StartsWith(".NET-BroadcastEventWindow", StringComparison.Ordinal))
+                {
+                    SendMessage(h, ThemeChanged, IntPtr.Zero, IntPtr.Zero);
+                }
+
+                return true;
+            }, IntPtr.Zero);
+            Application.DoEvents();
+            ThemeService.ThemeChanged -= count;
+            say("the drawing style loaded anew: " + (asked == 0 ? "nobody was told to paint again" : "told to paint again"));
         }
 
         /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>

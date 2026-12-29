@@ -752,7 +752,7 @@ public sealed partial class LivePaneTests
             _ = WaitForWindow("the question taken back", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email"));
             Assert.Equal(before, standIn.Prompts().Count);
 
-            MeasureAClickOnAWindowBehind(opened.Window, fresh);
+            ClickFromAnotherProgram(opened.Window, fresh, prompt);
 
             // And two presses replace it.
             PressDraftNewEmailTwice(standIn, opened.Window, fresh);
@@ -782,25 +782,30 @@ public sealed partial class LivePaneTests
     }
 
     /// <summary>
-    /// Whether the pane takes the click with which a person comes back from another program, on "Draft new email", which
-    /// asks and does nothing else. It only says it: on 2026-12-29 such a click started no request.
+    /// The click with which a person comes back from another program counts: on "Draft new email", which asks and does
+    /// nothing else, and in the instruction box, which has the keyboard after it. Office dropped it until 2026-12-29.
     /// </summary>
-    private void MeasureAClickOnAWindowBehind(IntPtr window, IntPtr fresh)
+    private void ClickFromAnotherProgram(IntPtr window, IntPtr fresh, IntPtr prompt)
     {
         using Q149ForegroundHolder other = new();
-        bool behind = other.TakeForeground();
-        string took = "not measured: another window lies over the button";
-        if (PaneControls.IsOnTop(fresh))
+        void Click(IntPtr control)
         {
-            PaneControls.PressTheMouse(fresh);
-            took = SpinWait.SpinUntil(() => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question) != IntPtr.Zero, 4000)
-                ? "taken" : "LOST";
+            Assert.True(other.TakeForeground(), "the other program did not come to the front");
+            Thread.Sleep(500);
+            Assert.True(PaneControls.IsOnTop(control), "another window lies over the pane");
+            PaneControls.PressTheMouse(control);
+            PaneControls.ParkPointer();
         }
 
-        PaneControls.ParkPointer();
-        _output.WriteLine($"MEASURED a click on the pane while another program is in front ({behind}): {took}; the draft's window in front after: "
-            + (TestWin32.GetForegroundWindow() == window));
+        Click(fresh);
+        _ = WaitForWindow("the question on the button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", DraftReplacement.Question));
+        WaitForTheKeyboardOn(fresh);
         _ = WaitForWindow("the question taken back", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Draft new email"));
+        Click(prompt);
+        WaitForTheKeyboardOn(prompt);
+        Thread.Sleep(1000);
+        Assert.Equal(prompt, Q149ForegroundHolder.KeyboardIsAt()); // Outlook does not give it back to the mail
+        _output.WriteLine("a click from another program: taken by the button and by the instruction box");
     }
 
     private void DriveAWindowOpenBeforeTheAddIn()

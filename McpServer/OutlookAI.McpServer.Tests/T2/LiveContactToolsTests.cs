@@ -326,10 +326,11 @@ public sealed class LiveContactToolsTests : IDisposable
         string folder = MakeFolder("People");
         Assert.True(ListsEmpty(folder), "The list has no line for the new folder.");
 
-        // The id the contact was listed with goes on leading to it.
+        // From a move on the contact goes by the id in its answer: in an Exchange mailbox the old one leads nowhere.
         foreach (string target in new[] { folder, contactsFolder })
         {
             ContactChangeView moved = Change(Entry("move", Read(id), folder: target)).Entries[0];
+            id = moved.Id!;
             Assert.Equal(target, moved.FolderId);
             Assert.Equal(target, Read(id).FolderId);
             FullContact there = Assert.Single(Own());
@@ -406,9 +407,21 @@ public sealed class LiveContactToolsTests : IDisposable
         SearchRequest question = new() { Query = Marker, StoreId = LiveIds.StoreId(Service, Hub) };
         MailboxCheckView Counted(string when)
         {
-            _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
-            MailboxCheckView counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!);
-            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}");
+            // The test account on the Exchange machine keeps part of its mail there, for which every search of it is refused.
+            if (_fixture.Settings.MachineProfile == LiveMachineProfile.Portable)
+            {
+                _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
+            }
+
+            // A search answers at once, because it reads from Outlook what has just come in. Later ones go by the index, which has to take it in too.
+            LiveWaitBudget budget = LiveWaitBudget.OfSeconds(LiveInboxArrival.DeadlineSeconds);
+            MailboxCheckView counted;
+            while ((counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!)).InOutlook != counted.InIndex && budget.HasTimeLeft)
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(1));
+            }
+
+            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}, after {budget.Elapsed.TotalSeconds:F0} s");
             Assert.Equal(counted.InOutlook, counted.InIndex);
             return counted;
         }

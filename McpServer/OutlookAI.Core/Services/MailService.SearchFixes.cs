@@ -288,7 +288,7 @@ namespace OutlookAI.Core.Services
                 return RecordCreatedFolder(created, topId).FolderId;
             }
 
-            return ExistingFolderIdOf(error) ?? throw DescribeCreateFolderFailure(error, topId, NotSearchableFolder.Name);
+            return ExistingFolderIdOf(error) ?? throw CreateFolderFailure(error, topId, NotSearchableFolder.Name);
         }
 
         /// <summary>A plan and what lets it be carried out.</summary>

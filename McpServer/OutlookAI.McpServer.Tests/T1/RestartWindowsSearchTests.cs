@@ -335,7 +335,7 @@ public sealed class RestartWindowsSearchTests
     [Fact]
     public void TheCommand_IsWindowsOwn_FromSystem32_ThroughThePrompt_WithoutAWindow_AndStartsAgainWhatItStopped()
     {
-        ProcessStartInfo start = WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" });
+        ProcessStartInfo start = WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, Before);
 
         Assert.Equal(Path.Combine(Environment.SystemDirectory, "cmd.exe"), start.FileName);
         Assert.Equal(Environment.SystemDirectory, start.WorkingDirectory);
@@ -344,11 +344,13 @@ public sealed class RestartWindowsSearchTests
         // /d leaves out the user's own AutoRun command, which would run with administrator rights.
         string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\" ";
 
-        // Only a stop that failed ends the program.
-        string end = "\"" + Path.Combine(Environment.SystemDirectory, "taskkill.exe") + "\" /f /t /im SearchIndexer.exe";
-        Assert.Equal(
-            "/d /s /c \"" + net + "stop WSearch /y || " + end + " & " + net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"",
-            start.Arguments);
+        // Whatever net.exe says of the stop, the program that ran before is ended when it still runs, and no other: with those it started, and alone.
+        string end = "\"" + Path.Combine(Environment.SystemDirectory, "taskkill.exe") + "\" /f /fi \"PID eq 100\" /im SearchIndexer.exe";
+        string starts = net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"";
+        Assert.Equal("/d /s /c \"" + net + "stop WSearch /y & " + end + " /t & " + end + " & " + starts, start.Arguments);
+
+        // Where none ran there is none to end.
+        Assert.Equal("/d /s /c \"" + net + "stop WSearch /y & " + starts, WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, null).Arguments);
     }
 
     [Theory]
@@ -359,6 +361,6 @@ public sealed class RestartWindowsSearchTests
     [InlineData("caf\u00e9")]
     public void ANameThatTheCommandProcessorCouldReadAsMore_StaysOutOfTheCommand(string name)
     {
-        Assert.Equal(WindowsSearchService.StartInfo(Array.Empty<string>()).Arguments, WindowsSearchService.StartInfo(new[] { name }).Arguments);
+        Assert.Equal(WindowsSearchService.StartInfo(Array.Empty<string>(), Before).Arguments, WindowsSearchService.StartInfo(new[] { name }, Before).Arguments);
     }
 }

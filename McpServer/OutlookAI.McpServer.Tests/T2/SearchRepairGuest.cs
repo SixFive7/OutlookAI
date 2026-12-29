@@ -6,6 +6,7 @@ using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
+using OutlookAI.Testbed.SearchScope;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T2;
@@ -37,6 +38,52 @@ internal static class SearchGuest
 
     /// <summary>The indexer's process, or null while the service does not run.</summary>
     public static int? Indexer() => HealthReporting.TryProcessId(LiveWindowsSearch.IndexerProcessName);
+
+    /// <summary>Has Windows Search leave out the mailbox at this place in the index, and fails when it does not say so then.</summary>
+    public static string LeaveOut(string scope)
+    {
+        CrawlScope.SetUserRule(scope + "/", false, false, 0);
+        Assert.True(CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0, "Windows Search was told to leave a mailbox out and still says it takes it in, so this says nothing about OutlookAI");
+        return "the mailbox left out of Windows Search";
+    }
+
+    /// <summary>Takes that rule away; where Windows Search still leaves the mailbox out then, a rule takes it in.</summary>
+    public static string TakeIn(string scope)
+    {
+        string removed = CatalogAsks.Code(CrawlScope.RemoveUserRule(scope + "/"));
+        if (CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0)
+        {
+            CrawlScope.SetUserRule(scope + "/", true, true, 0);
+        }
+
+        return "the mailbox in Windows Search again: rule removed " + removed + ", taken in " + CrawlScope.IncludedInCrawlScope(scope + "/")[0];
+    }
+
+    /// <summary>
+    /// What Windows' own programs say to a service that the repair did not get to stop, each with its exit code: the repair runs them where nobody can
+    /// read them. It ends the service's program when that can be done.
+    /// </summary>
+    public static string WhyItDidNotStop(int? indexer)
+    {
+        string said = Path.Combine(DependentTestServices.Folder, "why-it-did-not-stop.txt");
+        string end = "taskkill /f /fi \"PID eq " + indexer?.ToString(CultureInfo.InvariantCulture) + "\" /im SearchIndexer.exe";
+        string[] steps =
+        {
+            "sc query WSearch", "sc qprotection WSearch", "tasklist /fi \"imagename eq SearchIndexer.exe\"", "net stop WSearch /y", end + " /t", end, "sc query WSearch", "net start WSearch",
+        };
+        ProcessStartInfo start = new(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            Arguments = "/d /v:on /s /c \"(" + string.Join(" & ", steps.Select(s => "echo ^> " + s.Replace("\"", string.Empty, StringComparison.Ordinal) + " & " + s + " & echo exit code !errorlevel!"))
+                + ") > \"" + said + "\" 2>&1\"",
+            WorkingDirectory = Environment.SystemDirectory, UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+        };
+        using (Process program = Process.Start(start)!)
+        {
+            program.WaitForExit(TimeSpan.FromMinutes(4));
+        }
+
+        return File.Exists(said) ? Regex.Replace(File.ReadAllText(said), "\\s*[\\r\\n]+\\s*", " | ", RegexOptions.CultureInvariant) : "nothing was written";
+    }
 }
 
 /// <summary>

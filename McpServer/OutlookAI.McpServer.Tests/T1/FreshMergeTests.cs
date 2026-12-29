@@ -372,26 +372,4 @@ public sealed class FreshMergeTests
     {
         Assert.Equal("alice@example.com", FreshMerge.ResolveHitStore(Hit()));
     }
-
-    // ============================================== D47: what the sweep cannot answer
-
-    [Fact]
-    public void Sweep_IsRefused_ForAnAttachmentOnlySearch_BecauseItNeverOpensAnAttachment()
-    {
-        // THE DEFECT THIS PINS: the sweep reads the mail itself through COM, so every row it
-        // can produce is a MESSAGE row. Merging those under an attachment-ONLY filter
-        // returned precisely the rows the filter excludes.
-        Assert.Equal(
-            FreshMerge.AttachmentContentNotSweepable,
-            FreshMerge.SweepRefusalReason(attachmentHitsOnly: true));
-    }
-
-    [Fact]
-    public void Sweep_Runs_WhenAttachmentHitsAreMerelyExcluded_TheMirrorImageCase()
-    {
-        // The mirror image is NOT symmetric, and deliberately so: excluding attachment
-        // hits asks for message rows, which is all the sweep produces. It must still run,
-        // or freshness coverage would be lost for no reason.
-        Assert.Null(FreshMerge.SweepRefusalReason(attachmentHitsOnly: false));
-    }
 }

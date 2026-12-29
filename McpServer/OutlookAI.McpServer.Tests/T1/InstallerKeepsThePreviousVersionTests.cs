@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// An update that does not finish leaves the version it was replacing, mail server included. Setup deleted the old programs
 /// before it wrote the first new one, so an update that a person aborted at a file in use left no mail server until the next
 /// update, and files of two versions side by side. Now it renames the folder it replaces, which Windows does in one step and
-/// refuses while Outlook has the add-in loaded. Its Pascal runs nowhere in this suite, so these tests hold where each step
+/// refuses while a program works in it. Its Pascal runs nowhere in this suite, so these tests hold where each step
 /// stands; what the steps do on a PC is the release rehearsal's to check
 /// (<c>Testbed/host/Invoke-ReleaseRehearsal.ps1</c>, the cases <c>AbortedUpdate</c> and <c>AbortedSetup</c>).
 /// </summary>
@@ -18,11 +18,10 @@ public sealed class InstallerKeepsThePreviousVersionTests
 {
     private static readonly string Iss = InstallerScript.Text();
     private static readonly string NewAppFolder = InstallerScript.Routine(Iss, "function", "NewAppFolder");
-    private static readonly string SetAside = InstallerScript.Routine(Iss, "function", "SetAside");
+    private static readonly string EmptyAppFolder = InstallerScript.Routine(Iss, "function", "EmptyAppFolder");
 
     /// <summary>
-    /// [Dirs] is the one place between Windows' closing of the programs and the first file where <c>Abort</c> ends setup:
-    /// out of a <c>Check</c> or a <c>BeforeInstall</c> Inno Setup catches it and goes on.
+    /// [Dirs] is the one place just before the first file where <c>Abort</c> ends setup: out of a <c>Check</c> or a <c>BeforeInstall</c> Inno Setup catches it and goes on.
     /// </summary>
     [Fact]
     public void TheOldVersionIsSetAsideWhole_BeforeTheFirstFile_AndNothingIsDeletedFirst()
@@ -31,7 +30,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
         Assert.Equal(new[] { "Name: \"{code:NewAppFolder|{app}}\"; Flags: uninsalwaysuninstall" }, InstallerScript.Section(Iss, "Dirs"));
         Assert.DoesNotContain("[InstallDelete]", SourceText.Lines(Iss));
         Assert.DoesNotContain("DeleteFile", InstallerScript.Routine(Iss, "procedure", "StopRunningMcpServers"), StringComparison.Ordinal);
-        Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+Result := MoveFolder\(App, PreviousFolder\)", SetAside);
+        Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+Result := MoveFolder\(App, PreviousFolder\)", EmptyAppFolder);
         Assert.Contains("RenameFile(Source, Target)", InstallerScript.Routine(Iss, "function", "MoveFolder"), StringComparison.Ordinal);
     }
 
@@ -77,19 +76,19 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// Setup may stop every mail server but one that an app started which runs as administrator, and Windows names it by its
-    /// program: the person is told to close the app, not a program they have never heard of.
+    /// Setup may stop every mail server but one that an app started which runs as administrator: the person is told to close
+    /// that app, not a program they have never heard of. Outlook is never in the way: it runs the add-in from copies that
+    /// Office's runtime makes elsewhere (measured 2026-12-29).
     /// </summary>
     [Fact]
-    public void ARefusalNamesTheProgramThatIsInTheWay()
+    public void ARefusalSaysWhatToClose_AndNeverOutlook()
     {
-        string user = InstallerScript.Routine(Iss, "function", "UserOfOurFiles");
         string text = InstallerScript.Routine(Iss, "function", "InUseText");
 
-        foreach (string file in new[] { @"OutlookAI.dll", @"McpServer\OutlookAI.McpServer.exe", @"McpServer\OutlookAI.ComHost.exe" })
-            Assert.Contains(@"ExpandConstant('{app}\" + file + "')", user, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)if Pos\('OutlookAI', User\) > 0 then\s+Result := 'An AI app that runs as administrator uses its mail server\.'.*Please close that app, then click Retry\.", text);
-        Assert.Contains("'An AI app that runs as administrator keeps them open too, and so does a window that shows a folder of '", text, StringComparison.Ordinal);
+        Assert.Matches(
+            @"(?s)if IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.McpServer\.exe'\)\) or IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.ComHost\.exe'\)\) then\s+Result := 'An AI app that runs as administrator uses its mail server\.'.*Please close that app, then click Retry\.'\s+else\s+Result := 'A program uses its folder, ' \+ ExpandConstant\('\{app\}'\) \+ ",
+            text);
+        Assert.DoesNotContain("close Outlook", Iss, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The updater makes the next update from the copy, and asks for the release's own number in it.</summary>
@@ -149,22 +148,25 @@ public sealed class InstallerKeepsThePreviousVersionTests
 
         Assert.StartsWith(@"Source: ""publish\McpServer\OutlookAI.McpServer.exe""; DestDir: ""{app}\McpServer"";", last, StringComparison.Ordinal);
         Assert.Contains("Result := FileExists(App + '\\McpServer\\OutlookAI.McpServer.exe');", InstallerScript.Routine(Iss, "function", "IsWhole"), StringComparison.Ordinal);
-        Assert.Matches(@"else if IsWhole\(App\) then\s+begin\s+MoveAcross\(PreviousFolder, App\);\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\);\s+end\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", SetAside);
+        Assert.Matches(@"else if IsWhole\(App\) then\s+begin\s+MoveAcross\(PreviousFolder, App\);\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\);\s+end\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", EmptyAppFolder);
         Assert.Contains("PreviousIsAside := DirExists(PreviousFolder);", NewAppFolder, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// An Outlook opened in the second in which the folder is empty finds no add-in and switches it off for good. A person who
-    /// switched it off after the update had been fetched keeps it off.
+    /// An Outlook opened in the second in which the files were not there showed Office's error window "Downloading ... did not
+    /// succeed" (the rehearsal of 2026-12-29), and switched the add-in off for good. Off beforehand, it starts without OutlookAI
+    /// and asks nothing. A person who switched the add-in off after the update had been fetched keeps it off.
     /// </summary>
     [Fact]
-    public void AnAddInThatOutlookSwitchedOffMeanwhileIsSwitchedOnAgain_AndAPersonsChoiceStays()
+    public void TheAddInIsOffWhileItsFilesAreNotThere_AndAPersonsChoiceStays()
     {
+        string aside = InstallerScript.Routine(Iss, "function", "SetAside");
         string back = InstallerScript.Routine(Iss, "procedure", "PutPreviousVersionBack");
 
         Assert.Single(InstallerScript.Section(Iss, "Registry"), l => l.Contains("ValueName: \"LoadBehavior\"; ValueData: \"3\"; Flags: uninsdeletekey; Check: AddInGoesOn", StringComparison.Ordinal));
         Assert.Contains("Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;", InstallerScript.Routine(Iss, "function", "AddInGoesOn"), StringComparison.Ordinal);
-        Assert.Contains("if AddInGoesOn and RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> AddInIsOn) then", InstallerScript.Routine(Iss, "procedure", "SwitchAddInOnAgain"), StringComparison.Ordinal);
+        // Off, time for an Outlook that had read "on" to copy the files, and on again when the folder was not to be had.
+        Assert.Matches(@"(?s)WasOn := RegQueryDWordValue\(HKCU, AddInKey, 'LoadBehavior', Before\) and \(Before = AddInIsOn\);\s+if WasOn then\s+begin\s+RegWriteDWordValue\(HKCU, AddInKey, 'LoadBehavior', AddInIsOff\);\s+Sleep\(3000\);\s+end;\s+Result := EmptyAppFolder\(App\);\s+if WasOn and not Result then\s+RegWriteDWordValue\(HKCU, AddInKey, 'LoadBehavior', AddInIsOn\);", aside);
         // Read before the folder is empty, and with half a version there it is Outlook's word, not a person's.
         Assert.Matches(@"(?s)if not RegQueryDWordValue\(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore\) or DirExists\(PreviousFolder\) then\s+LoadBehaviorBefore := AddInIsOn;.*SetAside\(App\)", NewAppFolder);
         Assert.Matches(@"\(Now <> LoadBehaviorBefore\) then\s+RegWriteDWordValue\(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore\);", back);

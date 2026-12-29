@@ -144,8 +144,22 @@ public sealed class SearchRefusalTextsTests
             SearchRefusedException done = Refusal(WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(obstacle, WindowsSearchCondition.Done));
             Assert.Equal(Never, SearchWorld.WaitsFor(done.Refusal));
             Assert.NotNull(done.Refusal.LeaveOut);
-            Assert.Contains("that does not change by itself", done.Message, StringComparison.Ordinal);
+            Assert.Contains("that does not change by itself. A rebuild of the index brings it in: " + SearchRefusalTexts.RebuildSteps, done.Message, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// A mailbox that was left out and taken in again did not come back when Outlook was restarted (measured 2026-12-29), so nothing tells the user to do
+    /// that. An index that is built again is told of every mail.
+    /// </summary>
+    [Fact]
+    public void AMailboxWindowsSearchLeavesOut_GetsTheStepsThatBringItBack_AndNoRestartOfOutlook()
+    {
+        SearchRefusedException refused = Refusal(
+            WindowsSearchCondition.Done, TimeSpan.Zero, AtObstacle(MailboxObstacle.LeftOutOfWindowsSearch, WindowsSearchCondition.Done));
+        Assert.Contains("Microsoft Outlook has to be ticked there.", refused.Refusal.ByHand, StringComparison.Ordinal);
+        Assert.EndsWith("a rebuild of the index brings it: " + SearchRefusalTexts.RebuildSteps, refused.Refusal.ByHand, StringComparison.Ordinal);
+        Assert.DoesNotContain("restart", refused.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -517,6 +531,13 @@ public sealed class SearchRefusalTextsTests
         Reads(index, null);
         Assert.Equal(("notChecked", InTime), (index.Refusal.Reason, SearchWorld.WaitsFor(index.Refusal)));
         Assert.Contains("the index's count per folder did not come. The catalog is broken.", index.Message, StringComparison.Ordinal);
+
+        // A statement that ran into its time limit: the library's own words for it are "IErrorInfo.GetDescription failed with E_FAIL(0x80004005)."
+        SearchRefusedException brokenOff = Of(
+            "the index's count per folder", new ExternalException("IErrorInfo.GetDescription failed with E_FAIL(0x80004005).", unchecked((int)0x80040E31)));
+        Reads(brokenOff, null);
+        Assert.Contains(
+            "the index's count per folder did not come. Windows Search broke it off and gave no reason, only the number 0x80040E31. ", brokenOff.Message, StringComparison.Ordinal);
 
         // The index does not answer and neither does its service, which can be busy: that is said, and nothing is restarted for it.
         SearchRefusedException service = Of("the index's count per folder", new InvalidOperationException("No connection."), WindowsSearchCondition.NoAnswer);
