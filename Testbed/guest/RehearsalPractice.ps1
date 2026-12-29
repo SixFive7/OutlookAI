@@ -1082,7 +1082,7 @@ function Invoke-OtherUserRun {
     $loaded = Wait-Until 240 {
         $q = Find-Window $TrustPromptTitle
         if ($q) { $script:trusted = $true; $b = Find-Control $q 'Install'; if ($b) { [OaiRehearsalDesk]::ClickOn($b) } }
-        @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Modules } catch { } } | Where-Object { $_.FileName -eq (Join-Path $SetupDir 'OutlookAI.dll') -or $_.FileName -like "*\OutlookAI.dll" }).Count -gt 0
+        $null -ne (Get-AddInStart)
     }
     Start-Sleep -Seconds 10
     Save-Picture 'other-user-outlook'

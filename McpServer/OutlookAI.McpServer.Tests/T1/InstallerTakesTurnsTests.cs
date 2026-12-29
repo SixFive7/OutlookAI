@@ -39,7 +39,7 @@ public sealed class InstallerTakesTurnsTests
     /// <summary>
     /// With an AI chat open, a setup started by hand stopped at a page of Inno Setup's that named OutlookAI.McpServer and
     /// OutlookAI.ComHost and asked whether to close them (seen in the practice of 2026-12-29). Setup ends those two by itself,
-    /// and asks about Outlook in its own words. In an update by itself that directive closes an open Outlook.
+    /// and no other program has its files open.
     /// </summary>
     [Fact]
     public void InnoSetupClosesNoProgramOfItsOwnAccord()
@@ -48,23 +48,23 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// Windows does not delete what Outlook has loaded, so an uninstall with Outlook open left files behind and said only that
-    /// "some elements could not be removed". Inno Setup's step before the first change, after its own question, is where it
-    /// asks; a silent uninstall has nobody to ask.
+    /// Outlook runs the add-in from copies elsewhere, so setup and the uninstaller do their work beside an open one, which goes
+    /// on with the version it has loaded. Nobody said so: an update by hand looked as if it had done nothing (found in the
+    /// practice of 2026-12-29). Setup's page grows with what is said there; its last lines fell off before.
     /// </summary>
     [Fact]
-    public void AnUninstallHasOutlookClosedBeforeItsFirstChange()
+    public void WithOutlookOpenBothSayThatItGoesOnAsItWas()
     {
         string iss = InstallerScript.Text();
-        string wait = InstallerScript.Routine(iss, "procedure", "WaitForOutlookToClose");
 
-        Assert.Equal(new[] { "WaitForOutlookToClose" }, InstallerScript.StepsAt(InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"), "usAppMutexCheck"));
-        Assert.Contains(@"AddIn := ExpandConstant('{app}\OutlookAI.dll');", wait, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)while IsHeld\(AddIn\) do\s+begin\s+if UninstallSilent then\s+begin\s+Log\([^)]*\);\s+exit;\s+end;\s+if MsgBox\(.*MB_RETRYCANCEL\) <> IDRETRY then\s+Abort;", wait);
+        Assert.Matches(
+            @"(?s)if FindWindowByClassName\('rctrl_renwnd32'\) <> 0 then\s+First := First \+ 'Outlook is open\. Close it and open it again afterwards: .*WizardForm\.ReadyLabel\.Caption := First \+ WizardForm\.ReadyLabel\.Caption;\s+WizardForm\.AdjustLabelHeight\(WizardForm\.ReadyLabel\);",
+            InstallerScript.Routine(iss, "procedure", "CurPageChanged"));
+        Assert.Contains("UninstalledAll=%1 was successfully removed from your computer.%n%nAn Outlook that is open keeps it until you close that Outlook.", InstallerScript.Section(iss, "Messages"));
     }
 
     /// <summary>
-    /// What was in use all the same goes at the next sign-in, which needs no administrator. OutlookAI can be installed again
+    /// What was in use goes at the next sign-in, which needs no administrator. OutlookAI can be installed again
     /// before that, so the command never names its own folder.
     /// </summary>
     [Fact]
@@ -164,14 +164,11 @@ public sealed class InstallerTakesTurnsTests
     [Fact]
     public void AnInstallByHandSaysWhatItDoesInTheAiApps_AndWhatOutlookWillAsk_OnThePageBeforeInstall()
     {
-        string label = Assert.Single(InstallerScript.Section(InstallerScript.Text(), "Messages"));
-
-        Assert.StartsWith(
+        Assert.Contains(InstallerScript.Section(InstallerScript.Text(), "Messages"), label => label.StartsWith(
             "ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. "
             + "You change both in OutlookAI Settings, under AI apps.%n%n"
             + "When Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%n",
-            label,
-            StringComparison.Ordinal);
+            StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -182,7 +179,7 @@ public sealed class InstallerTakesTurnsTests
     public void ThatPageSaysForWhichWindowsUserSetupInstalls()
     {
         Assert.Matches(
-            @"if CurPageID = wpReady then\s+WizardForm\.ReadyLabel\.Caption := 'OutlookAI is installed for the Windows user ' \+ GetUserNameString \+ '\.'",
+            @"if CurPageID <> wpReady then\s+exit;\s+First := 'OutlookAI is installed for the Windows user ' \+ GetUserNameString \+ '\.'",
             InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurPageChanged"));
     }
 

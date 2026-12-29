@@ -50,9 +50,12 @@ public sealed class UpdateInstallerTests : IDisposable
         string source = Path.Combine(_folder, "standin.cs");
         File.WriteAllText(source, Source);
         ClaudeCliStandIn.Compile(source, _outlook);
-        File.Copy(_outlook, _installer);
+        // Inno Setup fills the version up with spaces.
+        string installerSource = Path.Combine(_folder, "standin-installer.cs");
+        File.WriteAllText(installerSource, Source.Replace("class Program", "[assembly: System.Reflection.AssemblyInformationalVersion(\"3.10.0.1900          \")]\nclass Program", StringComparison.Ordinal));
+        ClaudeCliStandIn.Compile(installerSource, _installer);
         File.WriteAllText(Path.Combine(_folder, "go"), "");
-        Registry.CurrentUser.CreateSubKey(Key).Dispose();
+        SetInstalled("3.9.0.2000");
     }
 
     public void Dispose()
@@ -63,6 +66,12 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     private string Key => @"Software\OutlookAI-UpdateInstallerTests-" + _id;
+
+    private void SetInstalled(string version)
+    {
+        using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key);
+        key.SetValue("DisplayVersion", version);
+    }
 
     private string MutexName => "OutlookAI-UpdateInstallerTests-" + _id;
 
@@ -128,6 +137,34 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(File.Exists(_installer), "the installer stays behind");
     }
 
+    /// <summary>
+    /// The installer waits for as long as Outlook stays open, and a person can install a release meanwhile. The updater's went
+    /// over it all the same: the same version once more, or an older one (found in the practice of 2026-12-29).
+    /// </summary>
+    [Theory]
+    [InlineData("3.10.0.1900")]
+    [InlineData("3.10.0.1901")]
+    [InlineData("4.0.0.1")]
+    [InlineData("not a version")]
+    public void WithThisVersionOrANewerOneInstalledMeanwhile_NothingRunsAndTheFileGoes(string installed)
+    {
+        SetInstalled(installed);
+
+        AwaitEnd(StartScript());
+
+        Assert.False(File.Exists(Ran), "an update was installed over " + installed);
+        Assert.False(File.Exists(_installer), "the installer stays behind");
+    }
+
+    /// <summary>The key with the braces is Inno Setup's own form: the script's AppId, whose first brace is written twice there.</summary>
+    [Fact]
+    public void TheInstalledVersionIsReadWhereSetupWritesIt()
+    {
+        string id = Assert.Single(InstallerScript.Section(InstallerScript.Text(), "Setup"), l => l.StartsWith("AppId=", StringComparison.Ordinal));
+
+        Assert.EndsWith(@"\Uninstall\" + id["AppId={".Length..] + "_is1", UpdateInstaller.UninstallKey, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WhileSetupOrTheUninstallerIsAtWork_NothingRunsAndTheFileGoes()
     {
@@ -153,7 +190,7 @@ public sealed class UpdateInstallerTests : IDisposable
         AwaitEnd(script);
 
         Assert.False(second.HasExited);
-        Assert.False(File.Exists(Ran), "setup was started while Outlook is open, and would close it");
+        Assert.False(File.Exists(Ran), "setup was started while Outlook is open");
         Assert.False(File.Exists(_installer), "the installer stays behind");
     }
 
