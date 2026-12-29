@@ -155,7 +155,7 @@ namespace OutlookAI.Core.Services
         private IndexFolderCounts CountIndex(IReadOnlyList<StoreScopeInfo> indexStores, int indexSeconds)
         {
             return IndexFolderCounts.Read(
-                _index.Value, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, indexSeconds);
+                _index, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, indexSeconds);
         }
 
         private SearchJudgement JudgeSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
@@ -321,7 +321,7 @@ namespace OutlookAI.Core.Services
         private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
             StoreIndexMap? map = TryGetStoreIndexMap(indexSeconds, outlookMs, retryNow: true);
-            if (map != null || _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0)
+            if (map != null || _index.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0)
             {
                 return map;
             }
@@ -389,7 +389,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyDictionary<string, long> older = IndexFolderCounts.Read(
-                _index.Value, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
+                _index, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
             mailbox.Folders = mailbox.Folders
                 .GroupBy(mailbox.IndexPathOf, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(together =>
@@ -493,7 +493,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, long held, DateTime? receivedFromUtc = null)
         {
-            return _index.Value.ReadFolderRows(
+            return _index.ReadFolderRows(
                 store.StorePrefix, FolderPathInIndex(store, indexPath), receivedFromUtc == null ? SecondsToReadAFolder(held) : SearchIndexTimeoutSeconds,
                 receivedFromUtc);
         }

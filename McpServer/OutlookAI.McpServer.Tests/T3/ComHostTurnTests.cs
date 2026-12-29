@@ -131,6 +131,7 @@ public sealed class ComHostTurnTests
     /// the list of mailboxes, which outlook_health needs too, so health stood behind it for minutes.
     /// </summary>
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public async Task WhileATool_WaitsForTheMailboxes_OutlookHealthAnswersInItsOwnTime_AndNamesWhatItWaitedFor()
     {
         ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.GetStoreDetails) + AnswersTheRest);

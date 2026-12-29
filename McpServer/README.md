@@ -1704,7 +1704,7 @@ of them, in this order:
 
 - The index answers one statement for all mail of the user (`WsSqlBuilder.BuildFolderCounts`): 180,418 mails
   in 78 to 102 ms on the indexed guest. It counts by folder path, which has the store's name and not its hash,
-  so index stores of one name each get a statement of their own. `OleDbIndexClient` hands it to ADODB,
+  so index stores of one name each get a statement of their own. `WorkingIndexClient` hands it to ADODB,
   because `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
 - The index files a shared mailbox's folders flat (fact 3). Those of one name are added up and compared as one.
 - Outlook's side is one table per mailbox, read by a MAPI session of the COM host's own (`MailboxTables`,

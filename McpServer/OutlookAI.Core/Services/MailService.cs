@@ -298,7 +298,7 @@ namespace OutlookAI.Core.Services
             + "short and orders it in its own way. RECOMMENDED: the user turns on the Search tuning group in OutlookAI Settings, and "
             + "Outlook then searches on this PC.";
 
-        private readonly Lazy<IndexSearchService> _index;
+        private readonly IndexSearchService _index;
         private readonly IComGateway _gateway;
         private readonly ISendHistory _sendHistory;
         private readonly HeldBackOnce _heldBack = new HeldBackOnce();
@@ -316,7 +316,6 @@ namespace OutlookAI.Core.Services
         private readonly object _catalogLock = new object();
         private Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> _folderPaths = NoFolderPaths();
 
-        private string? _providerReport;
         private IReadOnlyList<StoreScopeInfo>? _catalog;
         private StoreIndexMap? _storeIndexMap;
 
@@ -369,21 +368,15 @@ namespace OutlookAI.Core.Services
         /// ordinary shape of a PST-only machine, a fresh install, or one where indexing is
         /// off or still building - and a store-scoped search failed outright on all of them.
         /// <para>
-        /// <paramref name="indexClient"/> null keeps production behaviour: the real provider,
-        /// attached lazily on first use so nothing touches Windows Search until a search does.
+        /// <paramref name="indexClient"/> null keeps production behaviour: the real index, which
+        /// nothing touches until something is asked of it.
         /// </para>
         /// </summary>
         public MailService(IComGateway gateway, ISendHistory? sendHistory, IIndexClient? indexClient)
         {
             _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
             _sendHistory = sendHistory ?? new SendHistory();
-            _index = indexClient == null
-                ? new Lazy<IndexSearchService>(
-                    () => IndexSearchService.CreateDefault(out _providerReport),
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)
-                : new Lazy<IndexSearchService>(
-                    () => new IndexSearchService(indexClient),
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _index = new IndexSearchService(indexClient ?? new WorkingIndexClient());
 
             _gateway.OutlookGone += ForgetOutlook;
         }
@@ -587,16 +580,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public const int MinimumItemBudgetMs = 1_000;
 
-        /// <summary>Provider report captured when the index client was created (diagnostics).</summary>
-        public string? ProviderReport
-        {
-            get
-            {
-                _ = _index.Value;
-                return _providerReport;
-            }
-        }
-
         // ------------------------------------------------------------------ search
 
         /// <summary>
@@ -659,7 +642,7 @@ namespace OutlookAI.Core.Services
                 // folders it takes fewer, and then the whole mailbox is asked: what stands in other folders is no hit here either.
                 OrRefuse("the index", () =>
                 {
-                    _index.Value.MakeItFit(query);
+                    _index.MakeItFit(query);
                     return true;
                 });
             }
@@ -811,7 +794,7 @@ namespace OutlookAI.Core.Services
                 IndexAddressable = indexAddressable,
                 CopiesLeftOut = map?.Copies ?? Array.Empty<StoreIndexCopies>(),
                 Staleness = indexAddressable
-                    ? OrRefuse("the index's newest mail", () => _index.Value.GetStaleness(StalenessScopeFor(folderScope), SearchIndexTimeoutSeconds))
+                    ? OrRefuse("the index's newest mail", () => _index.GetStaleness(StalenessScopeFor(folderScope), SearchIndexTimeoutSeconds))
                     : IndexStalenessReport.NoRows(),
             };
         }
@@ -1089,7 +1072,7 @@ namespace OutlookAI.Core.Services
                 foreach ((string storeEntryId, string storePrefix) in StoreFrontierScopes(map))
                 {
                     IndexStalenessReport scoped =
-                        _index.Value.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
+                        _index.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
                     if (!scoped.NewestIndexedReceivedUtc.HasValue)
                     {
                         // It has a place in the index, and no mail there.
@@ -5236,8 +5219,7 @@ namespace OutlookAI.Core.Services
             List<string>? storesNotInProfile = null;
             try
             {
-                IndexSearchService index = _index.Value;
-                provider = index.Provider.ToString();
+                IndexSearchService index = _index;
 
                 // ONE clock over the WHOLE index block, started before the first statement.
                 // It used to start after catalog discovery and the COM-assisted enrichment,
@@ -5250,6 +5232,7 @@ namespace OutlookAI.Core.Services
                 // and the default 30 s per query across a global probe plus one per store
                 // would let this block alone run into minutes.
                 IndexStalenessReport staleness = index.GetStaleness(commandTimeoutSeconds: HealthIndexTimeoutSeconds);
+                provider = index.Provider.ToString();
                 newestIndexed = staleness.NewestIndexedReceivedUtc;
                 ageMinutes = staleness.Age?.TotalMinutes;
 
@@ -6407,7 +6390,7 @@ namespace OutlookAI.Core.Services
             IndexHit? mail;
             try
             {
-                mail = _index.Value.FindItem(attachment.StorePrefix, attachment.ParentItemUrl, SearchIndexTimeoutSeconds);
+                mail = _index.FindItem(attachment.StorePrefix, attachment.ParentItemUrl, SearchIndexTimeoutSeconds);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -6879,7 +6862,7 @@ namespace OutlookAI.Core.Services
             }
 
             return mailbox.Root != null
-                ? _index.Value.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds)
+                ? _index.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds)
                 : mailbox.Store.SharedNames.Any(name => SharedPlacesOf(name, map, timeoutSeconds).Count > 0);
         }
 
@@ -6892,7 +6875,7 @@ namespace OutlookAI.Core.Services
         {
             return map.Tied
                 .Select(account => DelegateScope(account, sharedName))
-                .Where(scope => _index.Value.ScopeHasAnyItem(scope, timeoutSeconds))
+                .Where(scope => _index.ScopeHasAnyItem(scope, timeoutSeconds))
                 .ToList();
         }
 
@@ -6990,7 +6973,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                StoreScopeInfo? targeted = _index.Value.TryDiscoverStoreScopeByAddress(
+                StoreScopeInfo? targeted = _index.TryDiscoverStoreScopeByAddress(
                     store.DisplayName, HealthIndexTimeoutSeconds);
                 if (targeted != null)
                 {
@@ -7100,7 +7083,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            IReadOnlyList<StoreScopeInfo> discovered = _index.Value.DiscoverStoreScopes(StoreDiscoverySampleSize, commandTimeoutSeconds);
+            IReadOnlyList<StoreScopeInfo> discovered = _index.DiscoverStoreScopes(StoreDiscoverySampleSize, commandTimeoutSeconds);
             lock (_catalogLock)
             {
                 return _catalog ??= discovered;
@@ -7223,7 +7206,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<StoreScopeInfo> roots;
             try
             {
-                roots = _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), commandTimeoutSeconds);
+                roots = _index.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), commandTimeoutSeconds);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

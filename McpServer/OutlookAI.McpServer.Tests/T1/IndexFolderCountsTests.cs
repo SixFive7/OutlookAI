@@ -153,20 +153,26 @@ public sealed class IndexFolderCountsTests
 
     /// <summary>
     /// System.Data.OleDb cannot read an answer in groups, and every search asks for one. The choice of who reads it is the
-    /// client's own, because a live fixture put a client of its own round the product's and had every search refused.
+    /// client's own, because a live fixture put a client of its own around the product's and had every search refused.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void TheCountPerFolder_NeverGoesThroughOleDb_AlsoWithAClientAroundIt()
     {
         CountingClient counting = new(new() { [User] = new (string?, long)[] { ("/a/Inbox", 3) } });
-        IndexSearchService index = new(new TimedIndexClient(() => new OleDbIndexClient(counting)));
+        CountingClient oleDb = new(new() { [User + "a($1)"] = Array.Empty<(string?, long)>() });
+        IndexSearchService index = new(new TimedIndexClient(() => new WorkingIndexClient(oleDb, counting)));
 
         Assert.Equal(3, Assert.Single(index.CountItemsPerFolder(User, 10, out _)).Items);
-        Assert.StartsWith("GROUP ON", Assert.Single(counting.Statements), StringComparison.Ordinal);
+        Assert.Empty(index.ReadFolderRows(User + "a($1)", "/a/Inbox"));
+        Assert.Equal(3, Assert.Single(index.CountItemsPerFolder(User, 10, out _)).Items);
+
+        Assert.All(counting.Statements, sql => Assert.StartsWith("GROUP ON", sql, StringComparison.Ordinal));
+        Assert.StartsWith("SELECT", Assert.Single(oleDb.Statements), StringComparison.Ordinal);
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public void OnlyTheCountPerFolder_AnswersInGroups()
     {
         string store = User + "a($1)";

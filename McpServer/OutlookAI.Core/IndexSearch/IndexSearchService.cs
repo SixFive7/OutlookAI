@@ -239,8 +239,8 @@ namespace OutlookAI.Core.IndexSearch
         public IndexProviderKind Provider => _client.Provider;
 
         /// <summary>
-        /// Creates a service on the auto-selected provider (OleDb primary, ADODB COM
-        /// fallback); <paramref name="providerReport"/> records the choice.
+        /// The same service as the server's, with the index asked for one row at once; <paramref name="providerReport"/>
+        /// says by which way it answered.
         /// </summary>
         public static IndexSearchService CreateDefault(out string providerReport)
         {

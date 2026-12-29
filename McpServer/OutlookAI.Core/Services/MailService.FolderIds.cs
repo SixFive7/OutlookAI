@@ -604,13 +604,13 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                IReadOnlyList<StoreScopeInfo> roots = _index.Value.FindStoreRootsByProviderUid(folderUid, SearchIndexTimeoutSeconds);
+                IReadOnlyList<StoreScopeInfo> roots = _index.FindStoreRootsByProviderUid(folderUid, SearchIndexTimeoutSeconds);
                 if (roots.Count != 1)
                 {
                     return null;
                 }
 
-                IReadOnlyList<string> rows = _index.Value.FindRowUrlsByProviderItemId(roots[0].StorePrefix, providerItemId, SearchIndexTimeoutSeconds);
+                IReadOnlyList<string> rows = _index.FindRowUrlsByProviderItemId(roots[0].StorePrefix, providerItemId, SearchIndexTimeoutSeconds);
                 if (rows.Count != 1)
                 {
                     return null;

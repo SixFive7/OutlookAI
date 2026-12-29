@@ -42,7 +42,7 @@ public sealed class StoreListAfterOutlookTests
     {
         using Scene scene = new(waits: 1);
         Task first = scene.StartMove();
-        scene.Gateway.SayOutlookIsGone();
+        await Task.Run(scene.Gateway.SayOutlookIsGone).WaitAsync(Ample);
         scene.LetOutlookAnswer();
         await first.WaitAsync(Ample);
 
@@ -75,6 +75,7 @@ public sealed class StoreListAfterOutlookTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
     public async Task WithAListThatDoesNotCome_OutlookHealthAnswers_AndSaysThatOutlookDoesNot()
     {
         using Scene scene = new(waits: int.MaxValue);

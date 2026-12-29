@@ -4460,6 +4460,16 @@ published under the MIT License and stay under it.
   v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
   reading the code before the release; a test holds the two places.
 
+- 🐛 **Searches work again once Windows Search runs, also in a chat that began without it.**
+  OutlookAI has two ways to ask the Windows Search index, and the first question of a chat decided which
+  one it uses. When that question failed, the failure was kept: a chat whose first search came while
+  Windows Search was stopped had every later search refused, until the chat was closed and opened again.
+  Now the first question that is answered decides, and one that fails decides nothing. v3.1.0.325 has the
+  same fault. Found by reading the code: a stopped Windows Search fails every question, as measured on a
+  test machine, and a test holds that such a failure is not kept. That first question also had 60 seconds
+  for the one way and 30 for the other, whatever the caller allowed, so `outlook_health`, which allows 4,
+  could wait 90. Both ways now share the time the caller gives.
+
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older
   part of Windows. That way was handed the time limit of each question and ignored it, and ADO's own
