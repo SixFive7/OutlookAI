@@ -7242,15 +7242,22 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    which types no password when Windows still holds the sign-in). Then Outlook closes again, for that account's two
    default signatures, both test signatures (`guest/Set-SignatureSettings.ps1 -Scenario NoSetting`), which it reads when
    it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
-   signatures to the mailbox are set (section 4.4a, R3). The settings are `machineProfile` `ExchangeGuest`: every write is
+   signatures to the mailbox are set (section 4.4a, R3). With Outlook still closed the runner also turns on OutlookAI's
+   setting "Keep shared mailboxes fully cached" (`DisableSyncSliderForSharedMailbox` 1 under
+   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Without it a search of the shared mailbox refuses: Outlook
+   keeps such a mailbox as many months as the account that opened it, 12 in a new profile, and a search answers only for a
+   mailbox that is kept whole. That refusal advises this very setting and a restart of Outlook, so the run tries the advice
+   too. The summary's line `shared` says when it was set and when Outlook started after it, and a run in which it did not
+   stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
+   mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
    The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
-3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, and that run
-   sweeps the eight mails by the first run's marker. The runner refuses an ordinary run on the second profile that does
-   not name a checkpoint.
+3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, the one
+   for shared mailboxes too, and that run sweeps the eight mails by the first run's marker. The runner refuses an
+   ordinary run on the second profile that does not name a checkpoint.
 
 **What Outlook does there (2026-12-29, Outlook 16.0.17932).** `20261229-084340-exchange-a8882278d7eb` put the mails in
 and `20261229-090740-exchange-a8882278d7eb` measured, 7 of 7 tests passed, nothing more or less in either mailbox after
