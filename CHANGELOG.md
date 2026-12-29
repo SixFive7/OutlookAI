@@ -686,6 +686,13 @@ published under the MIT License and stay under it.
   Runbook section 4.19 says what was seen; ARM64, a real power cut and Microsoft's own download
   could not be practised, and `Docs/release-manual-checks.md` says so.
 
+- ✅ **Two tests hold that a saved attachment keeps the mark of a file from the internet.**
+  Windows calls it the mark of the web, and Office opens a file that has it protected, until a person
+  allows more. Nobody had looked whether a file from `save_attachment` has it. It has: measured on a
+  test machine on 2026-12-29, Outlook puts it on every file it saves for a program, from a mail of an
+  outside address, one the mailbox sent itself and a draft, and on a mail attached to another. The
+  tool keeps it, so nothing had to change.
+
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
@@ -3828,6 +3835,19 @@ published under the MIT License and stay under it.
   and its hit said "moved or deleted" and could never be opened. OutlookAI now reads the time from the
   mail's own property, which is in UTC. v3.1.0.325 has the same fault. Found by reading the code.
 
+- 🐛 **A save of an attachment that fails says why, and names a file only when one is left.**
+  `save_attachment` answered `IOException: IOException` when Windows refused the file, which says
+  neither that the disk is full nor that the folder may not be written in, and only a number when
+  Outlook refused it. The answer now has Windows' or Outlook's own words. It looks at the disk after a
+  failure as well: a file that Outlook wrote in part is named, with the advice to check it, and when
+  nothing is there the answer says that nothing was written, with the outcome `unchanged`.
+
+- 🐛 **The audit log no longer holds the subject of an attached mail that is saved.**
+  Outlook names the file of a mail attached to another mail after its subject, and the audit log held
+  the whole path of every file saved, while it is meant to hold no subject at all. Of a mail's file,
+  `.msg` or `.eml`, it now holds the folder and `*.msg`; the time and the size on the same line tell which
+  file in the folder it is. Any other file is still there by its full path.
+
 - 🐛 **A signature whose name ends in a full stop, such as `Example B.V.`, can be chosen by the AI.**
   The AI names the signature it chose, and the quotes and full stop it may put around a name were
   taken off its answer before that was compared with your signatures. So a name that ends in one
@@ -5777,7 +5797,8 @@ published under the MIT License and stay under it.
   refused on their text; junctions, symbolic links and 8.3 short names are followed to the folder's
   final path before it is compared. The server checks the folder before Outlook is asked anything,
   its Outlook process checks it again before it opens the mail, and the writer checks it before and
-  after it makes the folder. The sender's file name is made safe: separators, `:` and the other
+  after it makes the folder. OutlookAI's own download folder may stand on a network share, as it does
+  where a company keeps its people's Windows folders on a server. The sender's file name is made safe: separators, `:` and the other
   characters Windows cannot store become `_`, a device name such as `CON` gets a leading `_`,
   trailing dots and spaces go, and so do the Unicode controls that can make `exe.pdf` read as
   `fdp.exe`. A file is never replaced. The name is claimed by creating an empty file that must not

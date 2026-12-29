@@ -1618,15 +1618,16 @@ namespace OutlookAI.Core.Services
             }
 
             // The folder is decided here, on the disk, before Outlook is started or asked anything; the
-            // COM host checks it again, and the writer once more right before the write. What travels on
-            // is its final path, so the write never goes through the spelling the agent gave.
-            string directory = AttachmentFileWriter.CheckFolder(targetDirectory);
+            // COM host checks it again, and the writer once more right before the write, under its final
+            // path. What travels on is what was asked: the final path of a download folder on a network
+            // share is a path that is refused when a caller asks for it.
+            AttachmentFileWriter.CheckFolder(targetDirectory);
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             (string path, long size) = _gateway.Run(s =>
             {
                 string? saved = s.TrySaveAttachment(
-                    entryId, storeId, attachmentIndex, directory, out long sizeBytes, out string? attempted, out string? error);
+                    entryId, storeId, attachmentIndex, targetDirectory, out long sizeBytes, out string? left, out string? error);
                 if (ShouldSearchOtherStores(storeId, saved != null, error))
                 {
                     // Direct EntryID without a known store, and ONLY when the item could not
@@ -1639,7 +1640,7 @@ namespace OutlookAI.Core.Services
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         saved = s.TrySaveAttachment(
-                            entryId, store.StoreId, attachmentIndex, directory, out sizeBytes, out attempted, out error);
+                            entryId, store.StoreId, attachmentIndex, targetDirectory, out sizeBytes, out left, out error);
                         if (!KeepSearchingStores(saved != null, error))
                         {
                             break;
@@ -1649,7 +1650,7 @@ namespace OutlookAI.Core.Services
 
                 if (saved == null)
                 {
-                    throw BuildAttachmentSaveFailure(error, attempted, directory);
+                    throw BuildAttachmentSaveFailure(error, left);
                 }
 
                 return (saved, sizeBytes);
@@ -1662,7 +1663,7 @@ namespace OutlookAI.Core.Services
                 Audit.AuditLog.Append(
                     "save_attachment",
                     ("entryId", entryId),
-                    ("path", path),
+                    ("path", PathForTheLog(path)),
                     ("bytes", size.ToString(CultureInfo.InvariantCulture)));
             }
             catch (InvalidOperationException ex)
@@ -1675,11 +1676,25 @@ namespace OutlookAI.Core.Services
             return new SaveAttachmentOutcome
             {
                 Id = hitId,
-                EntryId = entryId,                AttachmentIndex = attachmentIndex,
+                EntryId = entryId,
+                AttachmentIndex = attachmentIndex,
                 FileName = Path.GetFileName(path),
                 SavedPath = path,
                 SizeBytes = size,
             };
+        }
+
+        /// <summary>
+        /// A saved file's path as the audit log holds it, which never holds a subject. Outlook names the file of an
+        /// attached mail after that mail's subject, and so do other mail programs, so of a mail's file the log has the
+        /// folder and the kind, <c>*.msg</c>. The line's time and size tell which file there it is. Pure.
+        /// </summary>
+        internal static string PathForTheLog(string savedPath)
+        {
+            string ending = Path.GetExtension(savedPath);
+            bool isMail = string.Equals(ending, ".msg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ending, ".eml", StringComparison.OrdinalIgnoreCase);
+            return isMail ? Path.Combine(Path.GetDirectoryName(savedPath)!, "*" + ending) : savedPath;
         }
 
         /// <summary>
@@ -1689,8 +1704,8 @@ namespace OutlookAI.Core.Services
         /// "Attachment could not be saved" was false in two directions at once. A
         /// <c>SaveAsFile</c> that throws part-way leaves whatever it had already written, at
         /// a path the caller was never told - and a clashing name gets a numeric suffix
-        /// chosen inside the COM layer, so the caller could not even guess it. The path is
-        /// now reported on the failure path and named here.
+        /// chosen inside the COM layer, so the caller could not even guess it. The writer looks
+        /// for that file after the failure, and it is named here when it is there.
         /// </para>
         /// <para>
         /// The other direction was worse and is fixed at its source: the size read that
@@ -1700,7 +1715,7 @@ namespace OutlookAI.Core.Services
         /// <c>OutlookComSession.TrySaveAttachment</c>.
         /// </para>
         /// </summary>
-        private static Exception BuildAttachmentSaveFailure(string? comError, string? attemptedPath, string directory)
+        private static Exception BuildAttachmentSaveFailure(string? comError, string? leftPath)
         {
             if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.SaveFolderRefused, out string refusal))
             {
@@ -1709,24 +1724,21 @@ namespace OutlookAI.Core.Services
                 return new AttachmentFolderRefusedException(refusal);
             }
 
-            bool nothingWasWritten =
-                string.Equals(comError, Com.ComErrorTokens.ItemNotFound, StringComparison.Ordinal)
-                || (comError != null && comError.StartsWith("AttachmentIndexOutOfRange", StringComparison.Ordinal));
-
-            if (nothingWasWritten)
+            if (leftPath == null)
             {
-                // Both are decided before AttachmentFileWriter.Save makes the folder, so nothing
-                // reached the disk - the only two codes here that can say so.
+                bool askedForWhatIsNotThere =
+                    string.Equals(comError, Com.ComErrorTokens.ItemNotFound, StringComparison.Ordinal)
+                    || (comError != null && comError.StartsWith("AttachmentIndexOutOfRange", StringComparison.Ordinal));
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
-                    "The attachment could not be saved (" + comError + "). Nothing was written to disk. "
-                    + "Re-run read for a current attachment list, or re-run search for a fresh id.");
+                    "The attachment could not be saved (" + (comError ?? "unknown") + "). Nothing was written to disk."
+                    + (askedForWhatIsNotThere ? " Re-run read for a current attachment list, or re-run search for a fresh id." : string.Empty));
             }
 
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unknown,
                 "The attachment save failed (" + (comError ?? "unknown") + "). A PARTIAL OR COMPLETE FILE MAY EXIST at "
-                + (attemptedPath ?? directory)
+                + leftPath
                 + " - check it before retrying, and delete it if it is truncated. Retrying writes to a NEW name rather "
                 + "than replacing it, because this tool never overwrites.");
         }
