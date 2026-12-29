@@ -812,6 +812,7 @@ function Invoke-BusyOutlook {
 
     $what = 'OutlookAI Settings open'
     $s = Open-Settings
+    if ($s) { [void](Select-SettingsPage $s 'Version and updates') }
     Add-Check "$what`: the window is there" ([bool]$s) (Get-OutlookWindows)
     [void](Invoke-BusyRound $what 'busy-settings' { Close-EveryOutlookWindow })
     Complete-BusyRound $what
