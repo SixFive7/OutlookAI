@@ -147,8 +147,9 @@ published under the MIT License and stay under it.
   written. A contact that changed since it was read is not written over, one in somebody else's mailbox
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
   is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
-  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
-  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
+  uninstalled. `undo_contact_changes` puts one call back from them, leaves a contact that was changed
+  since as it is, and can itself be undone.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
   a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.

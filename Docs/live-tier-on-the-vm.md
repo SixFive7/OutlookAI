@@ -6876,7 +6876,7 @@ it could not put it there.
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
 | QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
 | Scaled | the pane at 125, 150 and 200 %, asked with the real Claude Code, not logged in; then the mail's window made so low that the pane scrolls | the same as at 100 %; the error stands there to its last words, also scrolled down |
-| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left; OutlookAI's entries in the AI apps go, the others stay |
+| Uninstall | the uninstaller, with RegisterAI's file held as a running program's is until it says that it waits | every setting stays but setup's own, with the audit log, signature backups and saved attachments; nothing else is left, a copy of a changed contact neither; OutlookAI's entries in the AI apps go, the others stay |
 | InstallAgain | the candidate's own setup, double-clicked | the prompt and the choices from before the uninstall are in use |
 
 **Where it differs from a person's PC**, and so what it does not prove:

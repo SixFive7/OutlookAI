@@ -193,11 +193,13 @@ Type: filesandordirs; Name: "{localappdata}\OutlookAI\dotnet"
 Type: filesandordirs; Name: "{localappdata}\OutlookAI\dotnet.setup-*"
 Type: files; Name: "{localappdata}\OutlookAI\dotnet-setup.log"
 ; What OutlookAI wrote there for itself: the texts of drafts on their way to Outlook, the empty folders Claude Code is
-; run in, and its note of the Outlooks it uses. The rest there stays, for the user to read or keep: the audit log, the
-; start log, the backups of signatures and the saved attachments.
+; run in, its note of the Outlooks it uses, and the copies of changed contacts. Those hold what stands in address books;
+; OutlookAI deletes each after 90 days itself, and after an uninstall nothing would. The rest there stays, for the user to
+; read or keep: the audit log, the start log, the backups of signatures and the saved attachments.
 Type: filesandordirs; Name: "{localappdata}\OutlookAI\tmp"
 Type: dirifempty; Name: "{localappdata}\OutlookAI\claude-work*"
 Type: files; Name: "{localappdata}\OutlookAI\outlook-sessions.txt"
+Type: filesandordirs; Name: "{localappdata}\OutlookAI\contacts"
 ; What a setup that was ended by force left: the version it was replacing, and what was on its way out (NewAppFolder).
 Type: filesandordirs; Name: "{app}.previous"
 Type: filesandordirs; Name: "{app}.unwanted"

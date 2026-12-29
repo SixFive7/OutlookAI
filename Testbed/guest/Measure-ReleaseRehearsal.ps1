@@ -1133,9 +1133,10 @@ function Test-AfterUpdate {
 # The uninstaller from beginning to end, on a PC where a person set something and used the tools: what stays, what goes.
 function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI'
-    # A backup of a signature and a saved attachment, as the mail server leaves them; its audit log is there once it ran.
-    foreach ($f in @('signature-backups\rehearsal\kept.htm', 'scratch\attachments\kept.txt')) { $at = Join-Path $own $f; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $at) | Out-Null; [System.IO.File]::WriteAllText($at, 'kept') }
-    function Get-OwnFiles { return @(Get-ChildItem -LiteralPath $own -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($own.Length + 1) } | Where-Object { $_ -notmatch '^(Setup[\\.]|dotnet|tmp\\|outlook-sessions\.txt$)' } | Sort-Object) }
+    # A backup of a signature and a saved attachment, as the mail server leaves them; its audit log is there once it ran. And
+    # a run of changed contacts, which goes: the server deletes it after 90 days, and after an uninstall nobody would.
+    foreach ($f in @('signature-backups\rehearsal\kept.htm', 'scratch\attachments\kept.txt', 'contacts\20261003T090000Z-ab12\journal.jsonl')) { $at = Join-Path $own $f; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $at) | Out-Null; [System.IO.File]::WriteAllText($at, 'kept') }
+    function Get-OwnFiles { return @(Get-ChildItem -LiteralPath $own -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($own.Length + 1) } | Where-Object { $_ -notmatch '^(Setup[\\.]|dotnet|tmp\\|contacts\\|outlook-sessions\.txt$)' } | Sort-Object) }
     $kept = @(Get-OwnFiles)
     $before = @(Get-SettingLines $AppKey)
     [System.IO.File]::WriteAllLines((Join-Path $results "settings-before-$Label.txt"), $before)
@@ -1181,7 +1182,7 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     if ($after -match '\\OutlookAI\\InstallDir = ') { $left += 'InstallDir' }
     if (Test-Path -LiteralPath $SetupDir) { $left += "the Setup folder with $(@(Get-SetupFiles '').Count) file(s)" }
     $left += @(Get-FoldersBeside)
-    foreach ($f in @('dotnet', 'dotnet-setup.log', 'tmp', 'outlook-sessions.txt')) { if (Test-Path -LiteralPath (Join-Path $own $f)) { $left += $f } }
+    foreach ($f in @('dotnet', 'dotnet-setup.log', 'tmp', 'contacts', 'outlook-sessions.txt')) { if (Test-Path -LiteralPath (Join-Path $own $f)) { $left += $f } }
     if (Test-Path -LiteralPath $AddInKey) { $left += 'the add-in''s registration' }
     foreach ($v in @('15.0', '16.0', '17.0')) { if ($null -ne (Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Office\$v\Outlook\Resiliency\DoNotDisableAddinList" -ErrorAction SilentlyContinue).OutlookAI) { $left += "the 'do not disable' value of $v" } }
     if (@(Get-ChildItem Cert:\CurrentUser\TrustedPublisher -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*OutlookAI*' }).Count -gt 0) { $left += 'the certificate in TrustedPublisher' }
