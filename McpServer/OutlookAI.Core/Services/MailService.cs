@@ -661,7 +661,7 @@ namespace OutlookAI.Core.Services
 
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(request, words, sender, recipient, ground.Staleness));
+                leavingOut => CheckNewMail(request, words, sender, recipient, ground.Staleness, leavingOut));
             IndexSearchResult indexResult = proven.Index;
             UseOutlookStoreNames(indexResult.Hits);
             string? notOnThisPc = GoThrough(request, proven);
@@ -679,7 +679,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ComMailBrief> freshOnly = FreshMerge.SelectFreshOnly(
-                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates);
+                proven.NewMail, indexResult.Hits, DedupeToleranceSeconds, out int duplicates, proven.ReadFromOutlook);
             foreach (ComMailBrief item in freshOnly)
             {
                 summaries.Add(RegisterLiveHit(item, snippetChars));
@@ -1058,8 +1058,13 @@ namespace OutlookAI.Core.Services
 
             if (request.ScopeStoreName != null)
             {
-                // Scoped: the search's own probe was already scoped to this store.
+                // Scoped: the search's own probe was already scoped to this store. It is named as well, which says that the index has mail of it.
                 plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
+                if (staleness.NewestIndexedReceivedUtc is DateTime newest && request.ScopeStoreEntryId is string scopedTo)
+                {
+                    plan.PerStoreBaseUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [scopedTo] = newest };
+                }
+
                 return plan;
             }
 
@@ -1106,12 +1111,13 @@ namespace OutlookAI.Core.Services
         /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
         /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
         /// by what Outlook gave some seconds ago would miss it and call itself complete. When it fails, the search refuses
-        /// (<see cref="NewMailCheck.Failure"/>). <paramref name="isMember"/> decides in place of the words and filters where the question
+        /// (<see cref="NewMailCheck.Failure"/>). Of the mailboxes in <paramref name="leavingOut"/>, by entry id, nothing is read.
+        /// <paramref name="isMember"/> decides in place of the words and filters where the question
         /// is which mails are of one conversation.
         /// </summary>
         private NewMailCheck CheckNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
-            Func<ComMailBrief, bool?>? isMember = null)
+            IReadOnlyCollection<string> leavingOut, Func<ComMailBrief, bool?>? isMember = null)
         {
             SweepInfo info = new SweepInfo();
             NewMailCheck check = new NewMailCheck(info);
@@ -1184,7 +1190,7 @@ namespace OutlookAI.Core.Services
                 sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
                         baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
-                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId),
+                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId, leavingOut),
                     SweepBudgetMs,
                     allowConnectFloor: true);
             }
@@ -3260,6 +3266,11 @@ namespace OutlookAI.Core.Services
                         "That item has already been sent, so it is no longer a draft and cannot be "
                         + (operation == "discard_draft" ? "discarded" : "revised")
                         + ". Only saved, UNSENT drafts can be. A sent mail can never be changed or deleted by this server.");
+                case Com.ComErrorTokens.OpenWithUnsavedChanges:
+                    return RefuseDraft("open_with_unsaved_changes", operation, entryId,
+                        "The user has this draft open in Outlook with changes that are not saved: they are working in it. Nothing "
+                        + "was deleted. Ask them whether it may go; if so, they save the draft or close its window, and then the call "
+                        + "goes through.");
                 case "NotInDraftsFolder":
                     return RefuseDraft("not_in_drafts_folder", operation, entryId,
                         "That item does not stand in a Drafts folder, so it is not a draft this server may touch. If it really is an "
@@ -3620,6 +3631,8 @@ namespace OutlookAI.Core.Services
             // Snapshot the draft's sendable state (across-store retry for direct
             // EntryIDs, same pattern as read/reply).
             string? openError = null;
+            string? windowNotSaved = null;
+            bool userChanged = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
                 string? error = null;
@@ -3642,7 +3655,17 @@ namespace OutlookAI.Core.Services
                 }
 
                 openError = error;
-                return st;
+                if (st == null || st.IsSent || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out windowNotSaved))
+                {
+                    return st;
+                }
+
+                // The person had the draft open with something in it that was not saved. It is saved now, and what is shown and
+                // sent is what stands in his window.
+                AuditSavedWindow(st);
+                ComSendableDraftState? now = s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
+                userChanged = now != null && Reads(now) != Reads(st);
+                return now;
             });
 
             // What earlier calls did with this draft, asked once and before anything else decides. A draft
@@ -3691,6 +3714,11 @@ namespace OutlookAI.Core.Services
                     + "from list_accounts.");
             }
 
+            if (windowNotSaved != null)
+            {
+                throw RefuseUnsavedWindow(windowNotSaved, state, sendStarted: false);
+            }
+
             string? unread = state.UnreadPart();
             if (unread != null)
             {
@@ -3703,7 +3731,7 @@ namespace OutlookAI.Core.Services
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, userChanged);
             }
 
             // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
@@ -3800,6 +3828,7 @@ namespace OutlookAI.Core.Services
             {
                 Status = "sent",
                 Sent = true,
+                Warning = userChanged ? UserChangedTheDraft + "The mail went out with those changes: tell the user." : null,
                 Id = hitId,
                 EntryId = sent.EntryIdAtSend,
                 Store = sent.StoreDisplayName,
@@ -3904,7 +3933,7 @@ namespace OutlookAI.Core.Services
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
         private SendOutcome PreviewSend(
-            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway)
+            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool userChanged)
         {
             string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
@@ -3929,6 +3958,11 @@ namespace OutlookAI.Core.Services
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
+            if (userChanged)
+            {
+                warning += " " + UserChangedTheDraft + "This is the mail with those changes: say so when you ask.";
+            }
+
             if (thrownAway != null)
             {
                 _ = _heldBack.WasTold(HeldBackAs(state, contentHash));
@@ -4019,6 +4053,40 @@ namespace OutlookAI.Core.Services
                 sendStarted);
         }
 
+        /// <summary>What the preview and the answer of a send begin with when the draft stood in its window with changes not saved.</summary>
+        internal const string UserChangedTheDraft =
+            "The user had changed this draft in its open window and not saved it, so it was saved first. ";
+
+        /// <summary>What a person reads of a draft (<see cref="Com.OpenDraftWindow"/>).</summary>
+        private static string Reads(ComSendableDraftState state) =>
+            Com.OpenDraftWindow.Reads(state.Subject, state.BodyText, state.Recipients, state.Attachments);
+
+        /// <summary>The line of a draft that was saved in the user's window before it was shown or sent: best effort, for it is their own text.</summary>
+        private static void AuditSavedWindow(ComSendableDraftState state)
+        {
+            try
+            {
+                Audit.AuditLog.Append("draft_window_saved", ("entryId", state.EntryId), ("store", state.StoreDisplayName));
+            }
+            catch (InvalidOperationException)
+            {
+                // No send goes on without a log it can write to, and says so itself.
+            }
+        }
+
+        /// <summary>
+        /// The refusal of a draft whose open window holds what Outlook would not save: the text that is stored is not the one
+        /// the user sees.
+        /// </summary>
+        private static SendRefusedException RefuseUnsavedWindow(string reason, ComSendableDraftState state, bool sendStarted)
+        {
+            return RefuseSend("open_window_not_saved", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                "The user has this draft open in Outlook with changes that are not saved, and Outlook would not save them ("
+                + reason + "). What would go out is not what they see, so nothing was sent. Ask them to save the draft with "
+                + "Ctrl+S, or to close its window, and then call send again.",
+                sendStarted);
+        }
+
         /// <summary>
         /// The line of a call that sent nothing, a refusal or not: best effort.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
@@ -4088,6 +4156,11 @@ namespace OutlookAI.Core.Services
             if (sendError != null && sendError.StartsWith(OutlookComSession.DraftNotReadWholePrefix, StringComparison.Ordinal))
             {
                 return RefuseUnreadDraft(sendError.Substring(OutlookComSession.DraftNotReadWholePrefix.Length), state, sendStarted: true);
+            }
+
+            if (Com.ComErrorTokens.TryRead(sendError, Com.ComErrorTokens.OpenWindowNotSaved, out string notSaved))
+            {
+                return RefuseUnsavedWindow(notSaved, state, sendStarted: true);
             }
 
             if (sendError == "ContentChangedSinceToken")
@@ -4251,8 +4324,8 @@ namespace OutlookAI.Core.Services
         /// and undo semantics agents must know.
         /// </summary>
         public const string MoveEntryIdAdvice =
-            "Each mail has a new EntryID now: use newEntryId from now on, not its old id or its hit id. To undo a move, call move_mail "
-            + "with newEntryId and folder_id = its fromFolderId.";
+            "Each mail has a new EntryID now: use newEntryId from now on, not the old one. To undo a move, call move_mail with "
+            + "newEntryId and folder_id = its fromFolderId.";
 
         /// <summary>
         /// Archives 1-50 items (hit ids or EntryIDs): moves each to ITS OWN store's
@@ -4995,16 +5068,12 @@ namespace OutlookAI.Core.Services
                 problems.Add("Outlook is still starting up (" + start.Reason + "). A call that needs it waits for it by itself.");
             }
 
-            // Which Office hive every registry-backed answer below is coming out of. Reported
-            // FIRST among the registry problems because it is the one that explains the others:
-            // an unsupported major makes accounts, signature defaults and the search settings all
-            // read empty at once, which is otherwise indistinguishable from a broken install.
-            string? officeVersion = HealthReporting.DetectedOfficeVersion();
-            if (officeVersion == null)
+            // Reported first among the registry problems, because it explains the others.
+            string? outlookVersion = HealthReporting.TryGetOutlookVersion();
+            if (HealthReporting.UnsupportedOutlook(outlookVersion) is string unsupported)
             {
-                problems.Add(HealthReporting.NoOfficeVersionProblem);
+                problems.Add(unsupported);
             }
-
 
             // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
@@ -5317,10 +5386,7 @@ namespace OutlookAI.Core.Services
                     // Headless probe AFTER the store attach above: window presence is
                     // re-read here so a just-promoted Outlook reports false (SF-3).
                     Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless() : null,
-                    Version = HealthReporting.TryGetOutlookVersion(),
-                    // Null exactly when no supported Office major is registered - the state
-                    // NoOfficeVersionProblem above spells out.
-                    OfficeVersion = officeVersion,
+                    Version = outlookVersion,
                     InstallerMutexHeld = mutexHeld,
                     // PROBED liveness (SF-1 fix): never report a dead held session as
                     // connected; the probe also releases a dead session's refs.

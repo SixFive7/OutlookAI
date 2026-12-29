@@ -268,6 +268,88 @@ public sealed class SendWaysTests
         Assert.Equal("sent", service.Send(draft.EntryId, again.ConfirmToken).Status);
     }
 
+    /// <summary>
+    /// The assistant's draft stands open, the person corrects it there without saving and says "send it". Until 2026-12-29 the
+    /// text of before the correction was shown and went out, and nothing said so.
+    /// </summary>
+    [Fact]
+    public void WhatTheUserTypedInTheOpenDraft_IsInThePreview_AndTheMail()
+    {
+        Draft draft = new Draft { TypedInItsWindow = "Dear supplier,\r\nplease confirm the order by Friday." };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.EndsWith("by Friday.", preview.Body, StringComparison.Ordinal);
+        Assert.StartsWith("NOT SENT.", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+        Assert.Contains(AuditLines.Of(draft.EntryId), l => l.Contains(" op=draft_window_saved ", StringComparison.Ordinal));
+
+        // A correction after the preview is the same as any other change: a new preview.
+        draft.TypedInItsWindow = "Dear supplier,\r\nplease confirm the order by Monday.";
+        Assert.Equal("draft_changed", Assert.Throws<SendRefusedException>(() => service.Send(draft.EntryId, preview.ConfirmToken)).Reason);
+        Assert.Equal(0, draft.SendCalls);
+
+        preview = service.Send(draft.EntryId);
+        Assert.EndsWith("by Monday.", preview.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+        SendOutcome sent = service.Send(draft.EntryId, preview.ConfirmToken);
+        Assert.Equal(("sent", null), (sent.Status, sent.Warning));
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+    }
+
+    /// <summary>Told to send without asking, the assistant sends what stands in the window, and hears that it was not what it wrote.</summary>
+    [Fact]
+    public void TheUsersWords_SendWhatStandsInTheOpenWindow_AndTheAnswerSaysSo()
+    {
+        Draft draft = new Draft { TypedInItsWindow = "Dear supplier,\r\nplease confirm the order by Friday." };
+        using MailService service = draft.Service();
+
+        SendOutcome sent = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal("sent", sent.Status);
+        Assert.EndsWith("by Friday.", draft.Body, StringComparison.Ordinal);
+        Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
+        Assert.StartsWith(MailService.UserChangedTheDraft, sent.Warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>A window saved for its layout alone holds the same mail: nobody is told that it was changed.</summary>
+    [Fact]
+    public void AWindowThatHeldTheSameWords_IsNotCalledAChange()
+    {
+        Draft draft = new Draft();
+        draft.TypedInItsWindow = draft.Body.Replace("\r\n", "\r\n\r\n", StringComparison.Ordinal);
+        using MailService service = draft.Service();
+
+        Assert.DoesNotContain(MailService.UserChangedTheDraft, service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>What Outlook would not save is not what would go out, in the preview and in the moment before the send.</summary>
+    [Fact]
+    public void AWindowOutlookWouldNotSave_StopsTheSend_WithTheReasonAndWhatToDo()
+    {
+        Draft draft = new Draft { TypedInItsWindow = "Another text", WillNotSave = "COMException 0x80004005" };
+        using MailService service = draft.Service();
+        Draft sending = new Draft { SendRefusal = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, "COMException 0x80004005") };
+        using MailService sendingService = sending.Service();
+
+        foreach (Func<SendOutcome> call in new Func<SendOutcome>[]
+        {
+            () => service.Send(draft.EntryId),
+            () => service.Send(draft.EntryId, userDirection: UserWords),
+            () => sendingService.Send(sending.EntryId, userDirection: UserWords),
+        })
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(call);
+            Assert.Equal("open_window_not_saved", refusal.Reason);
+            Assert.Contains("COMException 0x80004005", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("nothing was sent", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("Ctrl+S", refusal.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, draft.SendCalls);
+    }
+
     [Fact]
     public void AnotherDraftsCode_IsRefused_AndSendsNothing()
     {
@@ -884,6 +966,12 @@ public sealed class SendWaysTests
 
         internal bool Gone { get; set; }
 
+        /// <summary>What the person has typed in the draft's open window and not saved, or null; saved there, it is the draft's text.</summary>
+        internal string? TypedInItsWindow { get; set; }
+
+        /// <summary>Why Outlook will not save that, or null.</summary>
+        internal string? WillNotSave { get; set; }
+
         /// <summary>The draft as Outlook's object model shows it; when set, both calls read it with the product's own read and check.</summary>
         internal FakeOutlookItem? Item { get; set; }
 
@@ -922,6 +1010,16 @@ public sealed class SendWaysTests
 
                 case nameof(IOutlookSession.GetStoreDetails):
                     return Array.Empty<ComStoreDetail>();
+
+                case nameof(IOutlookSession.TrySaveOpenDraft):
+                    ProxyArgs.SetOut(method, args, "error", TypedInItsWindow == null ? null : WillNotSave);
+                    if (TypedInItsWindow == null || WillNotSave != null)
+                    {
+                        return false;
+                    }
+
+                    (Body, TypedInItsWindow) = (TypedInItsWindow, null);
+                    return true;
 
                 case nameof(IOutlookSession.TrySendDraft):
                     SendCalls++;

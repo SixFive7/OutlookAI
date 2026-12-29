@@ -11,7 +11,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class OpenDraftWindowTests
 {
-    private static readonly IntPtr OnTheScreen = GetDesktopWindow();
+    /// <summary>The one window of these tests that shows: the build machine runs them where no window does.</summary>
+    private static readonly IntPtr OnTheScreen = new(0x1234);
+
+    private static object? MailIn(StandInOutlook outlook, StandInMail draft, out IntPtr window, out object? mainWindow) =>
+        OpenDraftWindow.MailIn(outlook, draft, shown => shown == OnTheScreen, out window, out mainWindow);
 
     [Fact]
     public void AReplyInTheReadingPane_IsFoundInTheMainWindow_ThatHasIt()
@@ -23,7 +27,7 @@ public sealed class OpenDraftWindowTests
         outlook.Explorers.All.AddRange(new[] { new StandInWindow(OnTheScreen), new StandInWindow(IntPtr.Zero) { ActiveInlineResponse = reply }, main });
         outlook.Inspectors.All.Add(new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("B2") });
 
-        Assert.Same(reply, OpenDraftWindow.MailIn(outlook, new StandInMail("a1"), out IntPtr window, out object? mainWindow));
+        Assert.Same(reply, MailIn(outlook, new StandInMail("a1"), out IntPtr window, out object? mainWindow));
 
         Assert.Equal(OnTheScreen, window);
         Assert.Same(main, mainWindow);
@@ -43,7 +47,7 @@ public sealed class OpenDraftWindowTests
         outlook.Explorers.All.Add(new StandInWindow(OnTheScreen) { ActiveInlineResponse = new StandInMail("B2") });
         outlook.Inspectors.All.Add(new StandInWindow(OnTheScreen) { CurrentItem = draft });
 
-        Assert.Same(draft, OpenDraftWindow.MailIn(outlook, new StandInMail("A1"), out IntPtr window, out object? mainWindow));
+        Assert.Same(draft, MailIn(outlook, new StandInMail("A1"), out IntPtr window, out object? mainWindow));
 
         Assert.Equal(OnTheScreen, window);
         Assert.Null(mainWindow);
@@ -60,13 +64,57 @@ public sealed class OpenDraftWindowTests
 
         foreach (string? id in new[] { "A1", null })
         {
-            Assert.Null(OpenDraftWindow.MailIn(outlook, new StandInMail(id), out IntPtr window, out object? mainWindow));
+            Assert.Null(MailIn(outlook, new StandInMail(id), out IntPtr window, out object? mainWindow));
             Assert.Equal((IntPtr.Zero, null), (window, mainWindow));
         }
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetDesktopWindow();
+    /// <summary>
+    /// What a person typed there Outlook calls unsaved; what a program wrote in the text it does not, so the words are compared
+    /// too. A picture that Outlook named anew is no change, and an Outlook that does not say counts as one.
+    /// </summary>
+    [Fact]
+    public void AWindowThatHoldsWhatIsNotSaved_IsTold()
+    {
+        FakeOutlookItem Mail(
+            string body = "See you Friday.", string subject = "The plan", string to = "ann@example.com", string file = "plan.pdf",
+            string picture = "image001.png", bool saved = true) => new()
+        {
+            Saved = saved,
+            Subject = subject,
+            Body = body,
+            Recipients = FakeOutlookList.Of(new FakeOutlookRecipient("Ann", to)),
+            Attachments = FakeOutlookList.Of(new FakeOutlookAttachment(file, new byte[4]), new FakeOutlookAttachment(picture, new byte[2])),
+        };
+
+        FakeOutlookItem stored = Mail();
+        Assert.False(OpenDraftWindow.HoldsUnsaved(stored, Mail()));
+        Assert.False(OpenDraftWindow.HoldsUnsaved(stored, Mail(body: "See you\r\n Friday.")));
+        Assert.False(OpenDraftWindow.HoldsUnsaved(stored, Mail(picture: "image002.png")));
+
+        foreach (FakeOutlookItem changed in new[]
+        {
+            Mail(body: "See you Monday."), Mail(subject: "Plans"), Mail(to: "bob@example.com"), Mail(file: "other.pdf"), Mail(saved: false),
+        })
+        {
+            Assert.True(OpenDraftWindow.HoldsUnsaved(stored, changed));
+        }
+
+        Assert.True(OpenDraftWindow.HoldsUnsaved(stored, new StandInMail("A1")));
+    }
+
+    /// <summary>Saved as a change of the person's own, and with the importance it had.</summary>
+    [Fact]
+    public void AWindowsMail_IsSaved_OrSaysWhyNot()
+    {
+        StandInMail mail = new("A1") { Importance = 2 };
+
+        Assert.Null(OpenDraftWindow.Save(mail));
+        Assert.Equal((2, 1), (mail.Importance, mail.Saves));
+
+        mail.Refuses = true;
+        Assert.Equal("COMException 0x80004005", OpenDraftWindow.Save(mail));
+    }
 
     // Public: the product binds them dynamically.
 
@@ -123,6 +171,8 @@ public sealed class OpenDraftWindowTests
 
         internal int Saves { get; private set; }
 
-        public void Save() => Saves++;
+        internal bool Refuses { get; set; }
+
+        public void Save() => Saves += Refuses ? throw new COMException("refused", unchecked((int)0x80004005)) : 1;
     }
 }

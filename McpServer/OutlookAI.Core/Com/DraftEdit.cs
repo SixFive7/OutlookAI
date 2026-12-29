@@ -29,23 +29,24 @@ namespace OutlookAI.Core.Com
             try
             {
                 item = ((dynamic)inspector).CurrentItem;
-                if (item == null)
-                {
-                    return "NoCurrentItem";
-                }
-
-                dynamic mail = item;
-                int importance = (int)mail.Importance;
-                mail.Importance = importance == NormalImportance ? HighImportance : NormalImportance;
-                mail.Importance = importance;
-
-                // The mail may be one the person has open: it is never saved with an importance nobody chose.
-                return (int)mail.Importance == importance ? null : "ImportanceNotRestored";
+                return item == null ? "NoCurrentItem" : MarkMailChanged(item);
             }
             finally
             {
                 OutlookComSession.Release(item);
             }
+        }
+
+        /// <summary>The same for a window's own mail, which the caller holds.</summary>
+        internal static string? MarkMailChanged(object item)
+        {
+            dynamic mail = item;
+            int importance = (int)mail.Importance;
+            mail.Importance = importance == NormalImportance ? HighImportance : NormalImportance;
+            mail.Importance = importance;
+
+            // The mail may be one the person has open: it is never saved with an importance nobody chose.
+            return (int)mail.Importance == importance ? null : "ImportanceNotRestored";
         }
 
         /// <summary>

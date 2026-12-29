@@ -114,7 +114,8 @@ namespace OutlookAI.Core.Services
 
             string? notOnThisPc = GoThrough(request, proven);
 
-            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _);
+            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(
+                walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _, proven.ReadFromOutlook);
             live.MembersAdded = added.Count(walked.Contains);
 
             // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive
@@ -165,8 +166,8 @@ namespace OutlookAI.Core.Services
                 walk.StoreEntryId, (mailbox, judgedBy) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy));
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(
-                    request, null, null, null, ground.Staleness,
+                leavingOut => CheckNewMail(
+                    request, null, null, null, ground.Staleness, leavingOut,
                     mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
                 given);
             UseOutlookStoreNames(proven.Index.Hits);

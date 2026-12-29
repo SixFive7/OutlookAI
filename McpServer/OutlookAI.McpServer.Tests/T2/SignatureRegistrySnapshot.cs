@@ -35,22 +35,22 @@ public sealed class SignatureRegistrySnapshot
     public IReadOnlyDictionary<string, string> Values { get; }
 
     /// <summary>The keys and value names covered, outside the profiles (which are enumerated).</summary>
-    public static IReadOnlyList<(string Key, string Value)> FixedLocations(string officeVersion)
+    public static IReadOnlyList<(string Key, string Value)> FixedLocations()
     {
         List<(string Key, string Value)> locations = new()
         {
-            (OutlookProfileRegistry.BuildOutlookRootKeyPath(officeVersion), LiveProfileAccountRegistry.DefaultProfileValueName),
-            (@"Software\Microsoft\Office\" + officeVersion + @"\Common\General", SignatureFolder.RegistryValueName),
+            (OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName),
+            (SignatureFolder.RegistryKeyPath, SignatureFolder.RegistryValueName),
         };
         foreach (SignaturePolicySource source in new[] { SignaturePolicySource.Preference, SignaturePolicySource.GroupPolicy, SignaturePolicySource.CloudPolicy })
         {
-            string key = SignaturePolicy.KeyPath(source, officeVersion);
+            string key = SignaturePolicy.KeyPath(source);
             locations.Add((key, SignaturePolicy.DisableSignaturesValueName));
             locations.Add((key, SignaturePolicy.NewSignatureValueName));
             locations.Add((key, SignaturePolicy.ReplySignatureValueName));
         }
 
-        foreach (string key in SignatureRoaming.SwitchKeyPaths(officeVersion))
+        foreach (string key in SignatureRoaming.SwitchKeyPaths())
         {
             locations.Add((key, SignatureRoaming.DisableValueName));
             locations.Add((key, SignatureRoaming.DisableTemporaryToggleValueName));
@@ -132,9 +132,8 @@ public sealed class SignatureRegistrySnapshot
 
     private static IEnumerable<(string Key, string ValueName, object? Value)> ReadLive()
     {
-        string office = OutlookProfileRegistry.OfficeVersion;
         List<(string, string, object?)> values = new();
-        foreach ((string key, string valueName) in FixedLocations(office))
+        foreach ((string key, string valueName) in FixedLocations())
         {
             values.Add((key, valueName, RawRegistryValues.Read(key, valueName)));
         }

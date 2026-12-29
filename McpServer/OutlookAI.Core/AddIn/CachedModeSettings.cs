@@ -12,7 +12,7 @@ namespace OutlookAI.Core.AddIn
     ///
     /// <para>
     /// THE USER'S OWN SETTINGS, AND NOTHING ELSE - Q145 (a), decided by the maintainer: OutlookAI writes
-    /// them under <c>HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Cached Mode</c>, which the user
+    /// them under <c>HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode</c>, which the user
     /// may write, so nothing ever needs an administrator. Until then - 3.0.0.319 to 3.1.0.325, and the
     /// unreleased Q128 builds after them - five of them were written as Outlook POLICY, under
     /// <c>HKCU\Software\Policies</c>, which Windows lets a user read and not change: Q128 added a
@@ -254,9 +254,9 @@ namespace OutlookAI.Core.AddIn
         // ===== Where they live =====
 
         /// <summary>The three Cached Mode keys: the user's own, which OutlookAI writes, and the two policy keys, which it reads.</summary>
-        public static OfficeSettingKeys Keys(string officeVersion)
+        public static OfficeSettingKeys Keys()
         {
-            return new OfficeSettingKeys(officeVersion, @"Outlook\" + SubKeyName);
+            return new OfficeSettingKeys(@"Outlook\" + SubKeyName);
         }
 
         // ===== The tuning catalog's five entries =====
@@ -267,9 +267,9 @@ namespace OutlookAI.Core.AddIn
         /// a policy sets either half - and written only while its desired number is one offered.
         /// Shipped defaults: All, and the three switches On.
         /// </summary>
-        public static List<TuningEntry> CatalogEntries(string officeVersion)
+        public static List<TuningEntry> CatalogEntries()
         {
-            OfficeSettingKeys keys = Keys(officeVersion);
+            OfficeSettingKeys keys = Keys();
             string[] period = { SyncWindowSetting, SyncWindowSettingDays };
             var entries = new List<TuningEntry>
             {
@@ -304,9 +304,9 @@ namespace OutlookAI.Core.AddIn
         // ===== Who sets each value =====
 
         /// <summary>One value as the three keys hold it, and what an earlier OutlookAI recorded applying.</summary>
-        public static CachedModeValueReading Read(ITuningStore store, string officeVersion, string valueName)
+        public static CachedModeValueReading Read(ITuningStore store, string valueName)
         {
-            OfficeSettingKeys keys = Keys(officeVersion);
+            OfficeSettingKeys keys = Keys();
             return new CachedModeValueReading(
                 valueName,
                 store.ReadDword(keys.CloudPolicy, valueName),
@@ -320,14 +320,14 @@ namespace OutlookAI.Core.AddIn
         /// group (and the master switch) is on; <paramref name="refusedIds"/> the entry ids Windows
         /// refused the last reconcile (Tuning\NeedsAdministrator).
         /// </summary>
-        public static List<CachedModeSettingState> ReadStates(ITuningStore store, string officeVersion, bool managed, ICollection<string> refusedIds)
+        public static List<CachedModeSettingState> ReadStates(ITuningStore store, bool managed, ICollection<string> refusedIds)
         {
             var states = new List<CachedModeSettingState>();
             foreach (CachedModeSetting setting in Settings)
             {
                 var readings = new List<CachedModeValueReading>();
                 foreach (string name in setting.ValueNames)
-                    readings.Add(Read(store, officeVersion, name));
+                    readings.Add(Read(store, name));
                 states.Add(StateOf(store, setting, readings, managed, refusedIds));
             }
             return states;

@@ -59,13 +59,17 @@ public sealed class InstallerTakesTurnsTests
     {
         string iss = InstallerScript.Text();
         string clear = InstallerScript.Routine(iss, "procedure", "ClearUpAfterUninstall");
+        string later = InstallerScript.Routine(iss, "procedure", "DeleteUnwantedAtNextSignIn");
         string held = InstallerScript.Routine(iss, "procedure", "MoveHeldFiles");
 
         Assert.Contains(@"AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';", iss, StringComparison.Ordinal);
-        Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", clear, StringComparison.Ordinal);
+        Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", later, StringComparison.Ordinal);
         // Of {app} only folders that are empty: the person's own files stay.
-        Assert.Contains("DelTree(ExpandConstant('{app}'), True, False, True);", clear, StringComparison.Ordinal);
-        Assert.Contains("if IsHeld(App + Found.Name) and RenameFile(App + Found.Name, UnwantedPlace) then", held, StringComparison.Ordinal);
+        Assert.Matches(@"MoveHeldFiles\(App\);\s+(//[^\r\n]*\s+)*DelTree\(App, True, False, True\);", clear);
+        // A mail server that an app started which runs as administrator holds its runtime too.
+        Assert.Matches(@"(?s)Runtime := ExpandConstant\('\{localappdata\}\\OutlookAI\\dotnet'\);.*MoveHeldFiles\(Runtime\);\s+DelTree\(Runtime, True, True, True\);\s+DeleteUnwantedAtNextSignIn;", clear);
+        Assert.Contains("if IsHeld(Path) and RenameFile(Path, UnwantedPlace) then", held, StringComparison.Ordinal);
+        Assert.Matches(@"FILE_ATTRIBUTE_DIRECTORY <> 0 then\s+begin\s+if \(Found\.Name <> '\.'\) and \(Found\.Name <> '\.\.'\) then\s+MoveHeldFiles\(Path\);", held);
         // A setup that clears the folder itself takes the command back.
         Assert.Matches(@"if DelTree\(UnwantedFolder, True, True, True\) then\s+RegDeleteValue\(HKCU, AtNextSignIn, AtNextSignInName\)", InstallerScript.Routine(iss, "procedure", "DeleteUnwanted"));
     }
@@ -92,15 +96,22 @@ public sealed class InstallerTakesTurnsTests
         Assert.Matches(@"for Round := 1 to 2 do\s+begin\s+StopRunningMcpServers;\s+if \(not FileExists\(Server\)\) or DeleteFile\(Server\) then\s+exit;", take);
     }
 
-    /// <summary>PowerShell ends a text at an apostrophe, so with one in the user's folder no server was stopped at all.</summary>
+    /// <summary>
+    /// PowerShell ends a text at an apostrophe, so with one in the user's folder no server was stopped at all. It takes the
+    /// typographic ones, U+2018 to U+201B, for the same character.
+    /// </summary>
     [Fact]
     public void AnApostropheInTheUsersFolderStopsTheServersToo()
     {
-        string stop = InstallerScript.Routine(InstallerScript.Text(), "procedure", "StopRunningMcpServers");
+        string iss = InstallerScript.Text();
 
-        int doubled = stop.IndexOf("StringChangeEx(AppDir, #39, #39#39, True);", StringComparison.Ordinal);
-        int line = stop.IndexOf("' + AppDir + '", StringComparison.Ordinal);
-        Assert.True(doubled > 0 && line > doubled, "the line for PowerShell is made with the apostrophe once");
+        Assert.Matches(
+            @"StringChangeEx\(Text, #39, #39#39, True\);\s+for Quote := \$2018 to \$201B do\s+StringChangeEx\(Text, Chr\(Quote\), Chr\(Quote\) \+ Chr\(Quote\), True\);\s+Result := #39 \+ Text \+ #39;",
+            InstallerScript.Routine(iss, "function", "ForPowerShell"));
+        Assert.Contains(".StartsWith(' + ForPowerShell(AppDir) + ', '", InstallerScript.Routine(iss, "procedure", "StopRunningMcpServers"), StringComparison.Ordinal);
+        Assert.Contains("$f = ' + ForPowerShell(OwnCopy) + '; '", InstallerScript.Routine(iss, "procedure", "NothingLeftToFinish"), StringComparison.Ordinal);
+        // Every text of ours that goes into a PowerShell command goes in that way.
+        Assert.Equal(2, Regex.Matches(iss, @"Exec\('powershell\.exe'").Count);
     }
 
     /// <summary>
@@ -147,6 +158,18 @@ public sealed class InstallerTakesTurnsTests
             + "When Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%n",
             label,
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Run as administrator with another account's password, setup installs for that account, and until 2026-12-29 it said so
+    /// nowhere: the person who ran it found no OutlookAI in Outlook.
+    /// </summary>
+    [Fact]
+    public void ThatPageSaysForWhichWindowsUserSetupInstalls()
+    {
+        Assert.Matches(
+            @"if CurPageID = wpReady then\s+WizardForm\.ReadyLabel\.Caption := 'OutlookAI is installed for the Windows user ' \+ GetUserNameString \+ '\.'",
+            InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurPageChanged"));
     }
 
     /// <summary>

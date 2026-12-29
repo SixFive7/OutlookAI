@@ -41,7 +41,8 @@ namespace OutlookAI.TaskPane
     ///     is left, when Enter is pressed, on Apply now, and on close, never per keystroke.
     ///     That is why the footer is Apply now + Close and NOT Apply/Cancel: with instant-apply
     ///     tick boxes one tab away, a global Cancel would be a lie about what it undoes. Closing
-    ///     with unsaved prompt edits asks once, through <see cref="ConfirmDiscard"/>.
+    ///     with unsaved prompt edits asks once, through <see cref="ConfirmDiscard"/>; when Outlook
+    ///     or Windows closes the window, they are saved.
     ///
     ///  2. ENTER TYPES A NEWLINE. <see cref="Form.AcceptButton"/> is deliberately null - with a
     ///     default button, Enter in any of the six multi-line editors would press it instead of
@@ -226,8 +227,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Closes the window if it is open, WITHOUT asking about unsaved prompt edits. Reached
-        /// from Outlook shutting down and from the COM automation surface tidying up - neither
+        /// Closes the window if it is open, and saves unsaved prompt edits WITHOUT asking. Reached
+        /// from Outlook closing and from the COM automation surface tidying up - neither
         /// is a moment at which a modal question could be answered. The user's own Close, the
         /// window's X and Escape do ask; they do not come through here.
         /// </summary>
@@ -553,6 +554,7 @@ namespace OutlookAI.TaskPane
             btnClose.Click += (s, e) => Close();
             _pageTabs.SelectedIndexChanged += OnPageChanged;
             WirePromptEvents();
+            KeepTheWheelOffClosedLists(this);
 
             ResumeLayout(false);
 
@@ -576,6 +578,37 @@ namespace OutlookAI.TaskPane
         }
 
         // ===== Construction helpers =====
+
+        /// <summary>
+        /// Windows gives the mouse wheel to a list that is closed, which then takes its next entry. Here every entry is stored
+        /// at once, so scrolling a page past a list chose something nobody clicked. The wheel scrolls the page instead; in an
+        /// open list it scrolls the list.
+        /// </summary>
+        private static void KeepTheWheelOffClosedLists(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                KeepTheWheelOffClosedLists(child);
+                if (child is ComboBox)
+                    child.MouseWheel += OnWheelOverList;
+            }
+        }
+
+        private static void OnWheelOverList(object sender, MouseEventArgs e)
+        {
+            var list = (ComboBox)sender;
+            if (list.DroppedDown)
+                return;
+            ((HandledMouseEventArgs)e).Handled = true;
+            for (Control up = list.Parent; up != null; up = up.Parent)
+            {
+                if (up is Panel page && page.AutoScroll)
+                {
+                    page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, -page.AutoScrollPosition.Y - e.Delta);
+                    return;
+                }
+            }
+        }
 
         private enum LabelRole
         {
@@ -1137,8 +1170,7 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// True when it is all right to throw the prompt and button drafts away. Asked once, by
-        /// whichever of Close, Escape, the X or Alt+F4 got there first - never twice, because
-        /// everything that asks then closes through <see cref="CloseWithoutAsking"/>. The tuning
+        /// whichever of Close, Escape, the X or Alt+F4 got there first. The tuning
         /// tick boxes are not in the question: they wrote when they were clicked, so there is
         /// nothing about them left to discard.
         /// </summary>
@@ -1170,7 +1202,12 @@ namespace OutlookAI.TaskPane
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!_closingWithoutAsking && !ConfirmDiscard())
+            if (_closingWithoutAsking || e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                if (HasChanges())
+                    Commit(closing: true);
+            }
+            else if (!ConfirmDiscard())
             {
                 e.Cancel = true;
                 return;

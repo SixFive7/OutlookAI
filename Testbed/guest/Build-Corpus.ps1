@@ -181,10 +181,6 @@
     How long OUTLOOK.EXE must have been up before this script will drive the tool at it. 180 was
     used successfully; 75 was NOT always enough. Lower it only with a measurement in hand.
 
-.PARAMETER OfficeVersion
-    Force the Office major whose hive the preflight reads, e.g. '16.0'. Only for a machine the
-    detection reads wrongly.
-
 .PARAMETER SkipPreflight
     Run without checking preconditions 1 and 2 (the default profile, a warm Outlook). This does NOT
     weaken any safety guard - the tool's own store guard still refuses a profile that can send, and
@@ -223,7 +219,6 @@ param(
     [string] $LogPath = 'C:\OutlookAI-Q5\corpus-build.log',
     [int]    $ProgressEvery = 250,
     [int]    $WarmupSeconds = 180,
-    [string] $OfficeVersion,
     [string[]] $ExpectedUser = @('vmadmin'),
     [switch] $SkipProbe,
     [switch] $SkipPreflight,
@@ -232,14 +227,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-
-# The Office majors this product supports, IN PROBE ORDER, mirrored from OfficeVersions.Supported
-# exactly as Set-DefaultOutlookProfile.ps1 mirrors it. The two copies exist because there is no
-# shared testbed library to hold one, and adding a file under Testbed/ means adding a row to
-# Testbed/README.md section 5 - the inventory check fails otherwise.
-$script:SupportedOfficeVersions = @('16.0', '17.0')
-$script:InstallerFootprintSubKeyName = 'Resiliency'
-$script:OfficeRootKeyPath = 'HKCU:\Software\Microsoft\Office'
 
 # The per-account container inside a profile. An Outlook-internal GUID, stable across every
 # Outlook version this product supports: OutlookProfileRegistry.AccountsSubKeyName.
@@ -276,9 +263,7 @@ function Test-CorpusImportPrfGuard {
     param([psobject] $Facts)
 
     if ($null -eq $Facts.ImportPrfValue) {
-        $where = $Facts.SetupKeyPath
-        if ([string]::IsNullOrEmpty($where)) { $where = "the Setup key (no Outlook hive was found to hold one)" }
-        return "ImportPRF could not be read from $where, so nothing proves that no Outlook start is waiting to rebuild the profile this corpus goes into. Refused on, unlike an unreadable account count or uptime: nothing downstream re-checks ImportPRF. If the hive detection is wrong for this machine, pass -OfficeVersion."
+        return "ImportPRF could not be read from $($Facts.SetupKeyPath), so nothing proves that no Outlook start is waiting to rebuild the profile this corpus goes into. Refused on, unlike an unreadable account count or uptime: nothing downstream re-checks ImportPRF."
     }
 
     if ($Facts.ImportPrfValue.Length -eq 0) { return $null }
@@ -311,10 +296,7 @@ function Test-CorpusPrecondition {
     $notes = @()
 
     # ---- precondition 1: the default profile is the account-less one -------------------------
-    if ([string]::IsNullOrEmpty($Facts.HivePath)) {
-        $problems += "No Outlook hive found under $script:OfficeRootKeyPath (probed $($script:SupportedOfficeVersions -join ', '), and a key holding nothing but '$script:InstallerFootprintSubKeyName' does not count). Without it there is no way to read which profile is default. If Outlook is installed under another major, pass -OfficeVersion."
-    }
-    elseif ([string]::IsNullOrWhiteSpace($Facts.DefaultProfile)) {
+    if ([string]::IsNullOrWhiteSpace($Facts.DefaultProfile)) {
         $problems += "There is no DefaultProfile value under $($Facts.HivePath). The corpus tool LOGS ON with the default profile, so with nothing named there it gets whatever MAPI decides - which is not something to find out during a 20,000-item build."
     }
     elseif ($Facts.ProfileNames -notcontains $Facts.DefaultProfile) {
@@ -475,34 +457,6 @@ function Invoke-SelfTest {
 
     Write-Host 'Build-Corpus preflight self-test. No registry, no processes, no tool, no Outlook.'
     Write-Host ''
-    Write-Host '== the hive shape rule (OfficeVersions.IsOutlookHive) =='
-
-    Assert-SelfTestEqual 'the installer footprint alone is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'nor is it in another casing' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('RESILIENCY'))
-    Assert-SelfTestEqual 'an empty key is not a hive' $false (Test-IsOutlookHive -ValueNames @() -SubKeyNames @())
-    Assert-SelfTestEqual 'nulls are not a hive, and do not throw' $false (Test-IsOutlookHive -ValueNames $null -SubKeyNames $null)
-    Assert-SelfTestEqual 'one value is enough' $true (Test-IsOutlookHive -ValueNames @('DefaultProfile') -SubKeyNames @('Resiliency'))
-    Assert-SelfTestEqual 'one non-footprint subkey is enough' $true (Test-IsOutlookHive -ValueNames @() -SubKeyNames @('Profiles', 'Resiliency'))
-
-    Write-Host ''
-    Write-Host '== which hive gets read =='
-
-    $real16 = New-OutlookHiveCandidate -Version '16.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles', 'Resiliency')
-    $real17 = New-OutlookHiveCandidate -Version '17.0' -ValueNames @('DefaultProfile') -SubKeyNames @('Profiles')
-    $real15 = New-OutlookHiveCandidate -Version '15.0' -ValueNames @() -SubKeyNames @('Profiles')
-    $shell16 = New-OutlookHiveCandidate -Version '16.0' -SubKeyNames @('Resiliency')
-    $shell17 = New-OutlookHiveCandidate -Version '17.0' -SubKeyNames @('Resiliency')
-
-    Assert-SelfTestEqual '16.0 wins over a real 17.0 (probe order, not highest number)' '16.0' (Select-OutlookHive -Candidates @($real17, $real16)).Chosen.Version
-    Assert-SelfTestEqual '17.0 wins when 16.0 is only the footprint' '17.0' (Select-OutlookHive -Candidates @($shell16, $real17)).Chosen.Version
-    Assert-SelfTestEqual 'Outlook 2013 is not read, also when it is the only real one' $null (Select-OutlookHive -Candidates @($shell16, $shell17, $real15)).Chosen
-    Assert-SelfTestEqual 'all-footprint finds nothing' $null (Select-OutlookHive -Candidates @($shell16, $shell17)).Chosen
-    Assert-SelfTestEqual 'no candidates at all finds nothing' $null (Select-OutlookHive -Candidates @()).Chosen
-    Assert-SelfTestEqual 'a null candidate list finds nothing, and does not throw' $null (Select-OutlookHive -Candidates $null).Chosen
-    Assert-SelfTestEqual '-OfficeVersion overrides the probe order' '17.0' (Select-OutlookHive -Candidates @($real16, $real17) -RequestedVersion '17.0').Chosen.Version
-    Assert-SelfTestEqual '-OfficeVersion does NOT override the shape rule' $null (Select-OutlookHive -Candidates @($real16, $shell17) -RequestedVersion '17.0').Chosen
-
-    Write-Host ''
     Write-Host '== both preconditions met =='
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact)
@@ -518,10 +472,6 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== precondition 1: the default profile =='
-
-    $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -HivePath '')
-    Assert-SelfTestEqual 'no Outlook hive REFUSES' $false $verdict.Ok
-    Assert-SelfTestEqual 'and names the probe order' $true ($verdict.Problems[0] -like '*16.0, 17.0,*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -DefaultProfile '')
     Assert-SelfTestEqual 'no DefaultProfile value REFUSES' $false $verdict.Ok
@@ -717,74 +667,65 @@ function Invoke-Corpus {
     the difference between "no accounts" and "no accounts I could count".
 #>
 function Get-CorpusPreflightFact {
-    param([string] $RequestedOfficeVersion, [int] $WarmupSecondsWanted)
+    param([int] $WarmupSecondsWanted)
 
-    $hive = (Select-OutlookHive -Candidates (Get-OutlookHiveCandidate) -RequestedVersion $RequestedOfficeVersion).Chosen
-
-    $hivePath = ''
-    $defaultProfile = ''
+    $hivePath = Get-OutlookKeyPath
     $profileNames = @()
     $accountsKeyPath = ''
     $accountEntryCount = $null
     $accountEntryNames = @()
-    $setupKeyPath = ''
-    $importPrfValue = $null
-    $firstRunPresent = $null
 
-    if ($null -ne $hive) {
-        $hivePath = $hive.Path
-        $defaultProfile = (Get-ItemProperty -Path $hivePath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
+    $defaultProfile = (Get-ItemProperty -Path $hivePath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
 
-        # ImportPRF and First-Run. An absent Setup key is an ANSWER (nothing set), not a failure to
-        # read one; only an exception leaves $importPrfValue at $null, which precondition 3 refuses.
-        $setupKeyPath = Join-Path $hivePath 'Setup'
+    # ImportPRF and First-Run. An absent Setup key is an ANSWER (nothing set), not a failure to
+    # read one; only an exception leaves $importPrfValue at $null, which precondition 3 refuses.
+    $setupKeyPath = Join-Path $hivePath 'Setup'
+    try {
+        $importPrfValue = ''
+        $firstRunPresent = $false
+        if (Test-Path -LiteralPath $setupKeyPath) {
+            $setupKey = Get-Item -LiteralPath $setupKeyPath -ErrorAction Stop
+            $raw = $setupKey.GetValue('ImportPRF', $null)
+            if ($null -ne $raw) { $importPrfValue = [string] $raw }
+            $firstRunPresent = ($null -ne $setupKey.GetValue('First-Run', $null)) -or ($null -ne $setupKey.GetValue('FirstRun', $null))
+        }
+    }
+    catch {
+        $importPrfValue = $null
+        $firstRunPresent = $null
+    }
+
+    $profilesKeyPath = Join-Path $hivePath 'Profiles'
+    if (Test-Path -LiteralPath $profilesKeyPath) {
+        $profileNames = @(Get-ChildItem -LiteralPath $profilesKeyPath -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.PSChildName })
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($defaultProfile)) {
+        $accountsKeyPath = Join-Path (Join-Path $profilesKeyPath $defaultProfile) $script:AccountsSubKeyName
         try {
-            $importPrfValue = ''
-            $firstRunPresent = $false
-            if (Test-Path -LiteralPath $setupKeyPath) {
-                $setupKey = Get-Item -LiteralPath $setupKeyPath -ErrorAction Stop
-                $raw = $setupKey.GetValue('ImportPRF', $null)
-                if ($null -ne $raw) { $importPrfValue = [string] $raw }
-                $firstRunPresent = ($null -ne $setupKey.GetValue('First-Run', $null)) -or ($null -ne $setupKey.GetValue('FirstRun', $null))
+            if (Test-Path -LiteralPath $accountsKeyPath) {
+                # MAIL accounts, not entries: Test-IsMailAccountEntry (ScriptHelpers.ps1) says why the two differ.
+                $accountEntryCount = 0
+                foreach ($entry in @(Get-ChildItem -LiteralPath $accountsKeyPath -ErrorAction Stop)) {
+                    $clsid = [string] $entry.GetValue('clsid', '')
+                    $serviceName = [string] $entry.GetValue('Service Name', '')
+                    if (Test-IsMailAccountEntry -Clsid $clsid -ServiceName $serviceName) {
+                        $accountEntryCount++
+                        $accountEntryNames += [string] $entry.GetValue('Account Name', $entry.PSChildName)
+                    }
+                }
+            }
+            else {
+                # The key is absent, which is not a failure to read: a profile that never had
+                # an account never had the container either. Measured 2026-09-15 on this
+                # project's guest - New-TierProfile.ps1 -Verify found NOTHING under it on a
+                # profile that had a PST and no internet account.
+                $accountEntryCount = 0
             }
         }
         catch {
-            $importPrfValue = $null
-            $firstRunPresent = $null
-        }
-
-        $profilesKeyPath = Join-Path $hivePath 'Profiles'
-        if (Test-Path -LiteralPath $profilesKeyPath) {
-            $profileNames = @(Get-ChildItem -LiteralPath $profilesKeyPath -ErrorAction SilentlyContinue |
-                    ForEach-Object { $_.PSChildName })
-        }
-
-        if (-not [string]::IsNullOrWhiteSpace($defaultProfile)) {
-            $accountsKeyPath = Join-Path (Join-Path $profilesKeyPath $defaultProfile) $script:AccountsSubKeyName
-            try {
-                if (Test-Path -LiteralPath $accountsKeyPath) {
-                    # MAIL accounts, not entries: Test-IsMailAccountEntry (ScriptHelpers.ps1) says why the two differ.
-                    $accountEntryCount = 0
-                    foreach ($entry in @(Get-ChildItem -LiteralPath $accountsKeyPath -ErrorAction Stop)) {
-                        $clsid = [string] $entry.GetValue('clsid', '')
-                        $serviceName = [string] $entry.GetValue('Service Name', '')
-                        if (Test-IsMailAccountEntry -Clsid $clsid -ServiceName $serviceName) {
-                            $accountEntryCount++
-                            $accountEntryNames += [string] $entry.GetValue('Account Name', $entry.PSChildName)
-                        }
-                    }
-                }
-                else {
-                    # The key is absent, which is not a failure to read: a profile that never had
-                    # an account never had the container either. Measured 2026-09-15 on this
-                    # project's guest - New-TierProfile.ps1 -Verify found NOTHING under it on a
-                    # profile that had a PST and no internet account.
-                    $accountEntryCount = 0
-                }
-            }
-            catch {
-                $accountEntryCount = $null
-            }
+            $accountEntryCount = $null
         }
     }
 
@@ -848,7 +789,7 @@ Invoke-Corpus -Verb 'corpus-plan' -Arguments $identity -Fatal | Out-Null
 
 # --- 0b. the three preconditions. Everything after this line drives Outlook over COM, including
 #         the dry run - corpus-build vets the store whether or not --execute is passed. ---------
-$facts = Get-CorpusPreflightFact -RequestedOfficeVersion $OfficeVersion -WarmupSecondsWanted $WarmupSeconds
+$facts = Get-CorpusPreflightFact -WarmupSecondsWanted $WarmupSeconds
 $importText = '(unreadable)'
 if ($null -ne $facts.ImportPrfValue) {
     $importText = '<not set>'

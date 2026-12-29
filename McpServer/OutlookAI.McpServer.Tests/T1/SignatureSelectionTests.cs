@@ -150,7 +150,7 @@ public sealed class SignatureSelectionTests : IDisposable
 
         Assert.Null(decision.Name);
         Assert.Contains("delegate or shared mailbox", decision.Reason, StringComparison.Ordinal);
-        Assert.Contains("Q160", decision.Reason, StringComparison.Ordinal);
+        Assert.Contains("name one with signature to add it", decision.Reason, StringComparison.Ordinal);
         Assert.Null(decision.Refusal);
     }
 
@@ -365,7 +365,7 @@ public sealed class SignatureSelectionTests : IDisposable
 
     private SignatureEnvironment Environment(FakeProfileAccountRegistry accounts, FakeSignatureSettings? settings = null)
     {
-        return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, "16.0", _folder.Root, _folder.Directory);
+        return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, _folder.Root, _folder.Directory);
     }
 
     private static SignatureDecision Decide(SignatureEnvironment environment, SignatureRequest request, bool? reply, string? running)

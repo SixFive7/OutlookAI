@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using OutlookAI.Core.AddIn;
+using System.Text.RegularExpressions;
 
-namespace OutlookAI.Core.Com
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The signature in a saved draft that has no marker for it, as plain text cannot store one (question 223,
@@ -46,7 +46,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Where a signature stands in <paramref name="text"/> right above <paramref name="end"/>: from the start of its
         /// first line to the end of its last one, line end not included. Null when there is none of
-        /// <paramref name="signatures"/>. Of two that fit, the longer one. Pure.
+        /// <paramref name="signatures"/>. Of two that fit, the longer one. A single word, somebody's first name, is as likely
+        /// what the person typed to end his mail as his signature, and stays part of the text. Pure.
         /// </summary>
         internal static (int Start, int End)? Find(string? text, int end, IReadOnlyCollection<string> signatures)
         {
@@ -75,7 +76,8 @@ namespace OutlookAI.Core.Com
                     below = own + below;
                     foreach (string signature in signatures)
                     {
-                        if (string.Equals(signature, below, StringComparison.Ordinal))
+                        if (string.Equals(signature, below, StringComparison.Ordinal)
+                            && MoreThanOneWord.IsMatch(text.Substring(lineStart, lastLineEnd - lineStart)))
                         {
                             found = (lineStart, lastLineEnd);
                         }
@@ -93,7 +95,7 @@ namespace OutlookAI.Core.Com
         /// (<see cref="UnmarkedQuote"/> first) or at its end. Every member of <see cref="ComposeDocument"/> then treats it as
         /// an HTML draft's.
         /// </summary>
-        internal static bool Mark(object document, IReadOnlyCollection<string> signatures)
+        internal static bool Mark(object document, Func<IReadOnlyCollection<string>> readSignatures)
         {
             dynamic doc = document;
             object? bookmarks = null;
@@ -105,7 +107,13 @@ namespace OutlookAI.Core.Com
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
                 bm.ShowHidden = true;
-                if (signatures.Count == 0 || ComposeDocument.HasItsOwnSignature(bookmarks!))
+                if (ComposeDocument.HasItsOwnSignature(bookmarks!))
+                {
+                    return false;
+                }
+
+                IReadOnlyCollection<string> signatures = readSignatures();
+                if (signatures.Count == 0)
                 {
                     return false;
                 }
@@ -134,6 +142,8 @@ namespace OutlookAI.Core.Com
                 ComObjects.Release(bookmarks);
             }
         }
+
+        private static readonly Regex MoreThanOneWord = new Regex(@"\w\S*\s+\S*\w", RegexOptions.CultureInvariant);
 
         private static bool IsLineEnd(char c) => c == '\r' || c == '\n' || c == '\v';
     }

@@ -31,14 +31,15 @@ namespace OutlookAI.Core.AddIn
         /// Looks into the draft of <paramref name="document"/>, which ends at <paramref name="end"/>, or with
         /// <paramref name="selectionStart"/> into what is selected in it. A read that fails is never taken for "there is
         /// none": the region's own XML then decides, which shows plainly whether it is nothing but text, and when it is not,
-        /// or does not come either, the failure is the answer.
+        /// or does not come either, the failure is the answer. With <paramref name="links"/> a link that is no part of a line
+        /// is an object too (<see cref="DraftObjectKind.Link"/>).
         /// </summary>
-        public static DraftLook At(object document, int end, int? selectionStart = null)
+        public static DraftLook At(object document, int end, bool links, int? selectionStart = null)
         {
             int start = selectionStart ?? 0;
             try
             {
-                IReadOnlyList<DraftObject> objects = DraftObjectScan.Find(document, start, end, selected: selectionStart != null, out int unplaced);
+                IReadOnlyList<DraftObject> objects = DraftObjectScan.Find(document, start, end, selected: selectionStart != null, links, out int unplaced);
                 return new DraftLook(objects, unplaced, null);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -58,13 +59,16 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// The objects in <c>[regionStart, regionEnd)</c>, arranged (<see cref="DraftObject.Arrange"/>). For what a person
         /// <paramref name="selected"/>, a table it lies inside of is not one of them: Word names it for a range in one of its
-        /// cells. In the draft as a whole every table counts, one that runs on into the mail below as well.
+        /// cells. In the draft as a whole every table counts, one that runs on into the mail below as well. The
+        /// <paramref name="links"/> that are no part of a line count for the pane, which writes only what differs; a writer
+        /// that puts a whole new body in the draft puts its own links in it, and an old one is text that goes.
         /// </summary>
-        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected) =>
-            Find(document, regionStart, regionEnd, selected, out _);
+        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected, bool links) =>
+            Find(document, regionStart, regionEnd, selected, links, out _);
 
         /// <summary>As the other; <paramref name="unplaced"/> is <see cref="DraftLook.Unplaced"/>.</summary>
-        public static IReadOnlyList<DraftObject> Find(object document, int regionStart, int regionEnd, bool selected, out int unplaced)
+        public static IReadOnlyList<DraftObject> Find(
+            object document, int regionStart, int regionEnd, bool selected, bool links, out int unplaced)
         {
             unplaced = 0;
             List<DraftObject> found = new List<DraftObject>();
@@ -142,6 +146,13 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 unplaced = AddFloating(document, region!, found);
+                if (links)
+                {
+                    // One in a table's cell, or around a picture, is part of that.
+                    found.AddRange(DraftRegion.FieldsThatAreNoPartOfALine(document, regionStart, regionEnd)
+                        .Where(f => !found.Any(o => o.Start <= f.Start && f.End <= o.End))
+                        .Select(f => new DraftObject(DraftObjectKind.Link, f.Start, f.End)).ToList());
+                }
             }
             finally
             {

@@ -31,6 +31,12 @@ internal sealed class FakeContacts
     /// <summary>What Outlook makes of a contact's values when it saves it.</summary>
     internal Action<Dictionary<string, string>>? OnSave { get; set; }
 
+    /// <summary>What Outlook makes of the other values when one field, by this name, is set.</summary>
+    internal Action<string, Dictionary<string, string>>? OnSet { get; set; }
+
+    /// <summary>The fields each change was given, in order.</summary>
+    internal List<IReadOnlyDictionary<string, string>> Given { get; } = new();
+
     /// <summary>What goes wrong at the given call of a member, from 1.</summary>
     internal Func<string, int, Fault?>? Fails { get; set; }
 
@@ -40,10 +46,10 @@ internal sealed class FakeContacts
     internal IOutlookSession Session => ForwardingSession.Create(Handle);
 
     /// <summary>Adds a folder and gives it back.</summary>
-    internal ComContactFolder AddFolder(string store = "Work", string path = "Contacts", bool shared = false, bool hidden = false)
+    internal ComContactFolder AddFolder(string store = "Work", string path = "Contacts", bool shared = false, bool hidden = false, bool forContacts = true)
     {
         ComContactFolder folder = new(
-            TestFolders.FolderEntryId(store, path), path, StoreEntryId(store), store, shared, hidden, null);
+            TestFolders.FolderEntryId(store, path), path, StoreEntryId(store), store, shared, hidden, null, forContacts);
         _folders.Add(folder);
         return folder;
     }
@@ -142,7 +148,12 @@ internal sealed class FakeContacts
                 });
 
             case nameof(IOutlookSession.TryMoveContact):
-                return Write(member, args, contact => Move(contact, (string?)args[3]));
+                return Write(member, args, contact =>
+                {
+                    string? refused = Move(contact, (string?)args[3]);
+                    ProxyArgs.SetOut(member, args, "savedEntryId", refused == null ? contact.EntryId : null);
+                    return refused;
+                });
 
             default:
                 throw new NotSupportedException("These contacts do not answer " + member.Name + ".");
@@ -214,7 +225,8 @@ internal sealed class FakeContacts
         ComContactFolder? target = targetEntryId != null
             ? FolderOf(targetEntryId)
             : new ComContactFolder(
-                TestFolders.FolderEntryId(store, "Deleted Items"), "Deleted Items", contact.Folder.StoreEntryId, store, contact.Folder.Shared, false, null);
+                TestFolders.FolderEntryId(store, "Deleted Items"), "Deleted Items", contact.Folder.StoreEntryId, store, contact.Folder.Shared, false, null,
+                forContacts: false, deletedItems: true);
         if (target == null || target.EntryId == contact.Folder.EntryId)
         {
             return target == null ? "FolderNotFound" : "AlreadyInTargetFolder";
@@ -228,15 +240,18 @@ internal sealed class FakeContacts
 
     private void Set(Contact contact, IReadOnlyDictionary<string, string> values)
     {
-        foreach ((string name, string value) in values)
+        Given.Add(values);
+        foreach (string name in ContactFields.All.Select(f => f.Name).Append(ContactFields.NotesFile).Append(ContactFields.Photo).Where(values.ContainsKey))
         {
+            string value = values[name];
             if (name == ContactFields.Photo)
             {
-                contact.HasPhoto = value.Length > 0;
+                contact.PhotoBytes = value.Length == 0 ? null : _copies.TryGetValue(value, out Contact? copy) ? copy.PhotoBytes : 1000 + value.Length;
             }
             else if (name == ContactFields.NotesFile)
             {
                 contact.Values["Body"] = _copies[value].Values["Body"];
+                contact.FormattedNotes = _copies[value].FormattedNotes;
             }
             else if (value.Length == 0)
             {
@@ -246,6 +261,13 @@ internal sealed class FakeContacts
             {
                 contact.Values[name] = value;
             }
+
+            if (name == "Body")
+            {
+                contact.FormattedNotes = null;
+            }
+
+            OnSet?.Invoke(name, contact.Values);
         }
 
         OnSave?.Invoke(contact.Values);
@@ -284,7 +306,17 @@ internal sealed class FakeContacts
 
         public bool IsGroup { get; set; }
 
-        public bool HasPhoto { get; set; }
+        /// <summary>The size of its picture; null when it has none.</summary>
+        public int? PhotoBytes { get; set; }
+
+        public bool HasPhoto
+        {
+            get => PhotoBytes != null;
+            set => PhotoBytes = value ? 2048 : null;
+        }
+
+        /// <summary>The hash of its notes with their formatting; null for plain ones.</summary>
+        public string? FormattedNotes { get; set; }
 
         public Dictionary<string, string> Values { get; private set; } = new(StringComparer.Ordinal);
 
@@ -300,7 +332,8 @@ internal sealed class FakeContacts
         {
             Values = new Dictionary<string, string>(other.Values, StringComparer.Ordinal);
             OwnFields = new Dictionary<string, string>(other.OwnFields, StringComparer.Ordinal);
-            HasPhoto = other.HasPhoto;
+            PhotoBytes = other.PhotoBytes;
+            FormattedNotes = other.FormattedNotes;
             IsGroup = other.IsGroup;
         }
 
@@ -308,8 +341,8 @@ internal sealed class FakeContacts
         {
             return new ComContact(
                 EntryId, Folder, IsGroup, Modified, new Dictionary<string, string>(Values), OwnFields.Count == 0 ? null : new Dictionary<string, string>(OwnFields),
-                HasPhoto ? new[] { new ComAttachmentInfo(1, "ContactPicture.jpg", 2048) } : Array.Empty<ComAttachmentInfo>(),
-                HasPhoto ? 1 : null, Unread.ToList());
+                HasPhoto ? new[] { new ComAttachmentInfo(1, "ContactPicture.jpg", PhotoBytes!.Value) } : Array.Empty<ComAttachmentInfo>(),
+                HasPhoto ? 1 : null, Unread.ToList(), FormattedNotes);
         }
     }
 }

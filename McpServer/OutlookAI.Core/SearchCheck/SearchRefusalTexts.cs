@@ -94,7 +94,7 @@ namespace OutlookAI.Core.SearchCheck
         private static IReadOnlyList<SearchWait> WaitsOf(IReadOnlyList<MailboxStanding> cannot, WindowsSearchCondition windows)
         {
             List<SearchWait> waits = cannot
-                .Where(m => m.Verdict == SearchVerdict.Behind)
+                .Where(m => m.Verdict == SearchVerdict.Behind && m.UnreadableIn == null)
                 .Select(m => m.LookedAt != null ? SearchWait.ForLook(m.LookedAt)
                     : m.ReadAgainInSeconds != null ? SearchWait.ForReadingAgain(m.ReadAgainInSeconds.Value)
                     : HasJustChanged(m, windows) ? SearchWait.ForAChange
@@ -229,7 +229,7 @@ namespace OutlookAI.Core.SearchCheck
         internal static string AttachmentTextNotSearched(int mails)
         {
             return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search has "
-                + (mails == 1 ? "it" : "them") + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second") + ".";
+                + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second") + ".";
         }
 
         /// <summary>What an answer says of mails the index holds an older state of, in a folder that was to be read whole.</summary>
@@ -237,7 +237,7 @@ namespace OutlookAI.Core.SearchCheck
         {
             return Count(mails, "mail") + " in " + Quote(folder) + " of " + Quote(mailbox) + (mails == 1 ? " was" : " were")
                 + " searched as Windows Search last read " + (mails == 1 ? "it, and has" : "them, and have") + " changed since: a word that was written in "
-                + (mails == 1 ? "it" : "them") + " after that is not found.";
+                + Them(mails) + " after that is not found.";
         }
 
         /// <summary>What an answer says of mailboxes whose Drafts Outlook did not give, when it gave the rest.</summary>
@@ -298,7 +298,7 @@ namespace OutlookAI.Core.SearchCheck
                 string more = inDoubt == named.Count ? string.Empty : " and " + Number(inDoubt - named.Count) + " more";
                 said.Add("Whether " + Count(inDoubt, "mail") + " waiting in the Outbox to be sent" + (inDoubt == 1 ? " belongs" : " belong")
                     + " to this conversation is not known" + (named.Count == 0 ? string.Empty : ": made " + string.Join(", ", named) + more)
-                    + ". The user can see " + (inDoubt == 1 ? "it" : "them") + " in the Outbox.");
+                    + ". The user can see " + Them(inDoubt) + " in the Outbox.");
             }
 
             said.AddRange(OfWaitingMail(0, notRead == null ? (long?)null : 0, amongMembers));
@@ -319,6 +319,18 @@ namespace OutlookAI.Core.SearchCheck
                 + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
         }
 
+        /// <summary>
+        /// What is said of public folders beside what was <paramref name="done"/> over everything, "searched" or "counted"; null when there are none.
+        /// </summary>
+        internal static string? PublicFoldersNotCovered(IReadOnlyList<string> names, string done)
+        {
+            return names.Count == 0
+                ? null
+                : "Not " + done + ": the public folders " + NamesOf(names, "and") + ", which Outlook reads from their server. " + SearchPublicFolders;
+        }
+
+        private const string SearchPublicFolders = "Outlook itself searches one of them when the user opens it there and uses the search box.";
+
         /// <summary>Goes with asking for a restart of Outlook: the one a mail server started has no window, and opening it is no restart.</summary>
         internal const string CanRunUnseen = "If Outlook shows no window it can still be running, with an icon near the clock: open it, close it, and open it again.";
 
@@ -326,6 +338,14 @@ namespace OutlookAI.Core.SearchCheck
         internal static string OlderMailStillComing(string mailbox)
         {
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
+        }
+
+        /// <summary>What an answer says of the mailboxes whose server did not say how much it holds; null when there is none.</summary>
+        internal static string? ServerDidNotSay(IReadOnlyList<string> mailboxes)
+        {
+            return mailboxes.Count == 0
+                ? null
+                : "Not checked: whether all mail of " + NamesOf(mailboxes, "and") + " is on this PC, because the server did not say how much it holds.";
         }
 
         /// <summary>
@@ -495,8 +515,16 @@ namespace OutlookAI.Core.SearchCheck
                 case SearchVerdict.Behind when worst.ReadAgainInSeconds != null:
                     AboutFolder(refusal, worst);
                     what = "Windows Search passed over " + Count(worst.FolderMissing, "mail") + " in " + AllFolders(refusal, "and") + " of " + Quote(mailbox.Name)
-                        + " although it says it is done, and OutlookAI has asked it to read " + (worst.FolderMissing == 1 ? "it" : "them") + " again."
-                        + FiledAsOne(refusal);
+                        + (judged.Windows == WindowsSearchCondition.Done ? " although it says it is done" : ", or is late with " + Them(worst.FolderMissing))
+                        + ", and OutlookAI has asked it to read " + Them(worst.FolderMissing) + " again." + FiledAsOne(refusal);
+                    break;
+                case SearchVerdict.Behind when worst.UnreadableIn != null:
+                    AboutFolder(refusal, worst);
+                    what = Count(worst.FolderMissing, "mail") + " in " + AllFolders(refusal, "and") + " of " + Quote(mailbox.Name) + " " + (worst.FolderMissing == 1 ? "is" : "are")
+                        + " not in the index, although OutlookAI has asked Windows Search to read " + Them(worst.FolderMissing) + " again. It has other work, and "
+                        + Waiting(judged.Reading) + ", so it may still come to " + Them(worst.FolderMissing) + "." + FiledAsOne(refusal);
+                    help = "What is still missing in " + Count((long)Math.Ceiling(worst.UnreadableIn.Value.TotalMinutes), "minute") + " counts as mail that Windows Search cannot read. "
+                        + "The next search then names it and offers the repair.";
                     break;
                 case SearchVerdict.Behind when HasJustChanged(worst, judged.Windows):
                     AboutFolder(refusal, worst);
@@ -519,9 +547,9 @@ namespace OutlookAI.Core.SearchCheck
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, folderId: refusal.FolderId);
                     IReadOnlyList<string> holding = Holding(refusal, mails);
                     what = "Windows Search cannot read " + Count(mails.Count, "mail") + " in " + NamesOf(holding, "and") + " of " + Quote(mailbox.Name)
-                        + ", so no search finds " + (mails.Count == 1 ? "it" : "them") + ", Outlook's own included: " + Named(mails) + "." + FiledAsOne(refusal);
+                        + ", so no search finds " + Them(mails.Count) + ", Outlook's own included: " + Named(mails) + "." + FiledAsOne(refusal);
                     help = remedy.Fix == null
-                        ? "No repair moves " + (mails.Count == 1 ? "it" : "them") + ", because the folder is Drafts or the Outbox, or Outlook does not say whether it is: "
+                        ? "No repair moves " + Them(mails.Count) + ", because the folder is Drafts or the Outbox, or Outlook does not say whether it is: "
                             + "a mail moved out of the Outbox is never sent. In Outlook the user can send or delete " + (mails.Count == 1 ? "it." : "them.")
                         : (mails.Count == 1 ? "It" : "They") + " can be moved to the folder " + Quote(NotSearchableFolder.Name)
                         + " at the top of the same mailbox. What Windows Search does not read there makes no search refuse, and an answer says how many mails that are. "
@@ -580,7 +608,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>How the user does by hand what <c>move_unreadable_mail</c> does.</summary>
         internal static string MoveByHand(int mails)
         {
-            return "The user can also do it in Outlook: drag " + (mails == 1 ? "it" : "them") + " to " + Quote(NotSearchableFolder.Name) + ", and make that folder first when it is not there.";
+            return "The user can also do it in Outlook: drag " + Them(mails) + " to " + Quote(NotSearchableFolder.Name) + ", and make that folder first when it is not there.";
         }
 
         /// <summary>
@@ -629,6 +657,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
                     return working ? "The first hours after an account or a data file was added are like that." : null;
+                case MailboxObstacle.PublicFolders:
+                    return SearchPublicFolders;
                 case MailboxObstacle.NotConnected:
                     return "That does not change by waiting: the PC needs a connection, and \"Work Offline\" in Outlook's Send/Receive tab has to be off.";
                 default:
@@ -838,6 +868,8 @@ namespace OutlookAI.Core.SearchCheck
         {
             return number.ToString("N0", CultureInfo.InvariantCulture);
         }
+
+        private static string Them(long mails) => mails == 1 ? "it" : "them";
 
         internal static string Count(long number, string unit)
         {

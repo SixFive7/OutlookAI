@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Windows.Forms.Automation;
 using OutlookAI.Services;
 using Outlook = Microsoft.Office.Interop.Outlook;
 using OutlookAI.Core.AddIn;
@@ -378,12 +379,20 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The signature button is enabled only while at least one signature is
-        /// installed (cheap directory listing; re-checked when the pane is reused).
+        /// The signature button is enabled only while at least one signature is installed; looked at when the pane is
+        /// built and when it is reused. A folder that cannot be read holds none, and must not keep the pane from opening.
         /// </summary>
         private void RefreshSignatureAvailability()
         {
-            _signaturesAvailable = ListSignatures().Count > 0;
+            try
+            {
+                _signaturesAvailable = SignatureCatalog.AnySignature();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("AnySignature: " + ex.Message);
+                _signaturesAvailable = false;
+            }
             btnSelectSignature.Enabled = _signaturesAvailable && !_isProcessing;
         }
 
@@ -780,6 +789,11 @@ namespace OutlookAI.TaskPane
                 read: doc =>
                 {
                     region = ComposeDocument.ReadSignatureText(doc);
+                    if (region.Length == 0 && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoSignature, true);
+                        return false;
+                    }
                     if (!MayReplaceSignature(region, signatures))
                         return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
@@ -892,8 +906,7 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// The installed signatures, name-sorted: OutlookAI.Core's catalog, the one the MCP server
-        /// reads. None when the folder cannot be read - the pane asks while it is being built, and
-        /// must not throw then.
+        /// reads. None when the folder cannot be read.
         /// </summary>
         private static IReadOnlyList<SignatureInfo> ListSignatures()
         {
@@ -1177,6 +1190,13 @@ namespace OutlookAI.TaskPane
                             ShowStatus(refusal, true);
                             return false;
                         }
+                    }
+
+                    // A selection is the person's own choice of what may change; the whole draft is not.
+                    if (selection == null && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoNewText, true);
+                        return false;
                     }
 
                     string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft) : null;
@@ -1467,7 +1487,7 @@ namespace OutlookAI.TaskPane
         {
             // A request that is being ended has nothing more to say: the mail in the pane may be another one by now.
             if (_stop != null && !_stop.IsCancellationRequested && !_disposed && !IsDisposed)
-                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail, _incorporating, _requestFiles), false);
+                ShowStatus(ClaudeProgressText.Working(_requestClock.Elapsed, _requestDetail, _incorporating, _requestFiles), false, spoken: false);
         }
 
         /// <summary>
@@ -1568,43 +1588,25 @@ namespace OutlookAI.TaskPane
         // === Word Object Model helpers ===
 
         /// <summary>
-        /// The draft's Word document. In a reply to a plain-text mail Outlook marks no quoted mail, so it is marked
-        /// here (<see cref="UnmarkedQuote"/>): what the pane writes then goes above it, as in any other reply. In an HTML
-        /// draft Outlook marks it itself, and a mark of ours would be stored with the mail.
+        /// The draft's Word document. A plain-text mail holds no mark of its quoted mail, and once saved none of its
+        /// signature, so both are marked here as the mail server marks them (<see cref="UnmarkedDraft.Mark"/>): what the pane
+        /// writes then goes above them, and a signature it puts in takes the place of the one that is there.
         /// </summary>
         private object GetWordDocument()
         {
             object doc = FindWordDocument();
             try
             {
-                if (doc != null && !IsHtmlDraft())
-                    UnmarkedQuote.MarkFromItsHeader(doc);
+                if (doc != null)
+                    WithTheMail<object>(item => { UnmarkedDraft.Mark(doc, item); return null; });
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
-                Debug.WriteLine("GetWordDocument, marking the quoted mail: " + ex.Message);
+                // A signature folder that cannot be read tells no signature; the text can still be written.
+                Debug.WriteLine("GetWordDocument, marking the quoted mail and the signature: " + ex.Message);
             }
 
             return doc;
-        }
-
-        /// <summary>Whether the draft is an HTML one; true too when Outlook will not say.</summary>
-        private bool IsHtmlDraft()
-        {
-            object item = null;
-            try
-            {
-                item = GetCurrentMailItem();
-                return item == null || (int)((dynamic)item).BodyFormat == (int)Outlook.OlBodyFormat.olFormatHTML;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return true;
-            }
-            finally
-            {
-                ThisAddIn.ReleaseCom(item);
-            }
         }
 
         private object FindWordDocument()
@@ -1761,8 +1763,11 @@ namespace OutlookAI.TaskPane
             ThemeService.Paint(this);
         }
 
-        private void ShowStatus(string message, bool isError)
+        /// <param name="spoken">Whether a screen reader says it: every message, but not the clock of a running request.</param>
+        private void ShowStatus(string message, bool isError, bool spoken = true)
         {
+            // Off while the text changes, or Windows Forms has the clock said too.
+            lblStatus.LiveSetting = AutomationLiveSetting.Off;
             lblStatus.Text = message;
             lblStatus.ForeColor = isError ? ThemeService.StatusError : ThemeService.StatusSuccess;
             _lastStatusError = isError;
@@ -1771,6 +1776,11 @@ namespace OutlookAI.TaskPane
             // its time here every second, in a line that stays as high as it is.
             if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, UiScale), StatusTextHeight(_placed.Width)))
                 LayoutPane();
+            if (spoken && lblStatus.IsHandleCreated)
+            {
+                lblStatus.LiveSetting = AutomationLiveSetting.Polite;
+                lblStatus.AccessibilityObject.RaiseLiveRegionChanged();
+            }
         }
 
         /// <summary>

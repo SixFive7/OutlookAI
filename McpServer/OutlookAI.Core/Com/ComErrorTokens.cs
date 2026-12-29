@@ -140,6 +140,18 @@ namespace OutlookAI.Core.Com
         public const string SaveFolderRefused = "SaveFolderRefused";
 
         /// <summary>
+        /// The person has the draft open with changes that Outlook would not save when it was asked to, and the reason follows:
+        /// what would go out is not what stands in the window, so nothing is sent.
+        /// </summary>
+        public const string OpenWindowNotSaved = "OpenWindowNotSaved";
+
+        /// <summary>
+        /// The person has the draft open with changes that are not saved, so it is not thrown away: the copy in Deleted Items
+        /// would not have them.
+        /// </summary>
+        public const string OpenWithUnsavedChanges = "OpenWithUnsavedChanges";
+
+        /// <summary>
         /// A token with its detail, in the <c>Token:detail</c> shape the service layer reads back
         /// with <see cref="TryRead"/>. The detail is content-free (a COM failure's type and
         /// HRESULT), never a subject, a body or a name.

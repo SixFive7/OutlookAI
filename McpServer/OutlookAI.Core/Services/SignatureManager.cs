@@ -382,7 +382,7 @@ namespace OutlookAI.Core.Services
             string name = action == "create" ? ValidateName(request.Name) : ValidateFileName(request.Name);
             ISignatureSettingsRegistry registry = settings ?? new LiveSignatureSettingsRegistry();
             string root = directory ?? SignatureFolder.Read(
-                registry, OutlookProfileRegistry.OfficeVersion, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
+                registry, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
             using (ClaimFolder(root, ClaimWait))
             {
                 return Manage(request, action, name, root, backupRoot ?? DefaultBackupRoot,
@@ -422,9 +422,8 @@ namespace OutlookAI.Core.Services
             Func<DateTime> utcNow,
             ISignatureSettingsRegistry registry)
         {
-            string officeVersion = OutlookProfileRegistry.OfficeVersion;
-            SignaturePolicy policy = SignaturePolicy.Read(registry, officeVersion);
-            SignatureRoaming roaming = SignatureRoaming.Read(registry, officeVersion);
+            SignaturePolicy policy = SignaturePolicy.Read(registry);
+            SignatureRoaming roaming = SignatureRoaming.Read(registry);
             if (roaming.EvidenceDecides)
             {
                 // Outlook's own copies decide on a perpetual Office (Q152): the folder's names against the
