@@ -374,15 +374,15 @@ public sealed class UnmarkedQuoteTests
     }
 
     /// <summary>
-    /// The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source. In an HTML
-    /// draft Outlook marks the quote itself, and a mark of the pane's would be stored with the mail.
+    /// The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source. Which drafts
+    /// get a mark, and that an HTML one gets none, is <see cref="UnmarkedDraftTests"/>.
     /// </summary>
     [Fact]
-    public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument_ExceptInAnHtmlDraft()
+    public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument()
     {
         string source = SourceText.CodeOnly(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "TaskPane", "AITaskPane.cs")));
 
-        Assert.Matches(@"object doc = FindWordDocument\(\);\s*try\s*\{\s*if \(doc != null && !IsHtmlDraft\(\)\)\s*UnmarkedQuote\.MarkFromItsHeader\(doc\);", source);
+        Assert.Matches(@"object doc = FindWordDocument\(\);\s*try\s*\{\s*if \(doc != null\)\s*WithTheMail<object>\(item => \{ UnmarkedDraft\.Mark\(doc, item\); return null; \}\);", source);
         Assert.Equal(3, source.Split("FindWordDocument()").Length); // its declaration and that one call
     }
 }

@@ -419,8 +419,8 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Equal(2, body.Split("UnmarkedQuote.").Length);
         Assert.True(FirstWrite(body) > mark, "the first write must come after the quoted mail is marked");
 
-        Assert.Contains("justDerived: true, out ", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
-        Assert.Contains("justDerived: false, out ", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
+        Assert.Contains("justDerived: true, ref capturedSavedEntryId, out ", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
+        Assert.Contains("justDerived: false, ref capturedSavedEntryId, out ", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
         Assert.Matches(HandsOverTheStoredDraft, CodeOnly(MemberBody("TryUpdateDraft")));
         Assert.Contains("EditorGate(), justDerived, stored: null,", CodeOnly(MemberBody("ComposeReopened")), StringComparison.Ordinal);
     }

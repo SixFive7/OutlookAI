@@ -184,7 +184,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static object InReadingPane(object mainWindow) => new ReadingPane(mainWindow);
 
-        private sealed class ReadingPane
+        // Internal, not private: its two members are read by name (dynamic) in other classes, and C# finds no member of a type
+        // that the class asking cannot see.
+        internal sealed class ReadingPane
         {
             private readonly object _mainWindow;
 

@@ -7246,9 +7246,8 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
   * A draft that is open is updated with its window staying, in an Outlook with a window of its own and in one without:
     the same window holds the new text, Outlook runs on, a minimized window comes up only when the draft is to be shown,
     and after the window is closed without saving the stored draft has the change.
-  * A draft made with a file whose far end the test holds locked, which OutlookAI can open and Outlook cannot copy, has to
-    come back as the error, and the remedies the error names have to work. An address asked for twice may not be called
-    wrong.
+  * A draft made with a file of 21 MB, which Outlook does not take for an internet account, has to come back as the error,
+    and the remedies the error names have to work. An address asked for twice may not be called wrong.
   * A name typed key by key into the To line of the draft's own open window, and a subject and a text put there and not
     saved, stay where an update writes something else. An update that is refused - the draft is a reply of another mail
     program, whose quoted mail Word does not show - leaves that window open with what was typed there, and the next one
@@ -7282,8 +7281,18 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
 **What it does not do.** The read-back counts recipients and does not compare them. A reply started in another mail
 program has that program's mark on the quoted mail and not Outlook's, so `update_draft` and the pane refuse a new text there;
 in a draft whose quoted mail has neither - no mark of Outlook on the web, Gmail, Thunderbird or Apple Mail, and in plain text
-no line that begins with ">" - a new text still takes its place. The read-back opens the saved draft in Outlook and says nothing about the form in
-which the mail leaves it.
+no line that begins with ">" - a new text still takes its place. That is so too once a person changed such a draft in its
+window and Outlook saved it: Word writes the HTML then, and keeps `divRplyFwdMsg`, the mark of Outlook's apps, but neither
+`gmail_quote` nor `type="cite"`. While the change is not saved, the mailbox's copy still has the mark, and `update_draft`
+asks that one (`DraftBefore.QuotedByAnotherProgram`). The read-back opens the saved draft in Outlook and says nothing
+about the form in which the mail leaves it.
+
+**What Outlook does with a file it refuses** (`20261229-083124-unindexed-adea3da6eb50` on LTSC 2021 and
+`20261229-083109-indexed-adea3da6eb50` on LTSC 2024, measuring code adea3da6, never merged; each file tried on a mail with
+its window and without). One of 21, 40 or 120 MB: "The file you're attaching is bigger than the server allows", the mail
+keeps the files it had, and `Save` works. One whose last quarter another program has locked: "Cannot find this file.
+Verify the path and file name are correct", the mail then counts an attachment that cannot be read or removed, and every
+`Save` fails with 0x80070002. So `DraftAttachments.Validate` reads each file to its end before a draft is made.
 
 ## 5. Which tests are in which bucket, and how to find out
 
