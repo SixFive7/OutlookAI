@@ -1,37 +1,30 @@
 using System.Globalization;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Outlook's own Save As for an attachment, used as a person uses it: the file's menu in an open mail, Save As in it, and the
-/// file's place typed into the dialog, through UI Automation (<see cref="HiddenWindowsPowerShell"/>). Outlook's object model
-/// has no call for it.
+/// file's place put into the dialog. Outlook's object model has no call for it.
 /// </summary>
 internal static class OutlookSaveAs
 {
-    private const string Saved = "SAVED";
-
-    private const string Start = """
+    /// <summary>
+    /// Selects the file and presses Save As: in the ribbon, or in the file's own menu, opened with the menu key or else with the
+    /// right mouse button. The press returns when the dialog closes or before.
+    /// </summary>
+    private const string Press = """
         $ErrorActionPreference = 'Stop'
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
         $element = [System.Windows.Automation.AutomationElement]
         $scope = [System.Windows.Automation.TreeScope]
         $any = [System.Windows.Automation.Condition]::TrueCondition
-        $expand = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
         $invoke = [System.Windows.Automation.InvokePattern]::Pattern
-        $value = [System.Windows.Automation.ValuePattern]::Pattern
         $window = $element::FromHandle([IntPtr]{WINDOW})
         $outlook = New-Object System.Windows.Automation.PropertyCondition($element::ProcessIdProperty, $window.Current.ProcessId)
         $patternOf = { param($e, $pattern) $p = $null; if ($e.TryGetCurrentPattern($pattern, [ref]$p)) { $p } }
         $tell = { param($e) $e.Current.ControlType.ProgrammaticName + " '" + $e.Current.Name + "' id='" + $e.Current.AutomationId + "' (" + ((@($e.GetSupportedPatterns()) | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers.Pattern', '' }) -join ' ') + ')' }
-
-        """;
-
-    /// <summary>
-    /// Selects the file and presses Save As: in the ribbon, or in the file's own menu, opened with the menu key or else with the
-    /// right mouse button. The press returns when the dialog closes or before.
-    /// </summary>
-    private const string Press = Start + """
         Add-Type -Namespace Oai -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
         $select = [System.Windows.Automation.SelectionItemPattern]::Pattern
         $named = { param($top, $types) (@($top.FindAll($scope::Descendants, $any)) | Where-Object { $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -match $types } | ForEach-Object { ($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') + ':' + $_.Current.Name } | Select-Object -Unique -First 150) -join ', ' }
@@ -83,62 +76,69 @@ internal static class OutlookSaveAs
         'PRESSED'
         """;
 
-    /// <summary>Waits for the dialog, types the file's place into it and presses Save; a dialog it cannot fill is cancelled.</summary>
-    private const string Fill = Start + """
-        $isDialog = New-Object System.Windows.Automation.PropertyCondition($element::ClassNameProperty, '#32770')
-        $dialog = $null
-        $until = (Get-Date).AddSeconds(100)
-        while ($null -eq $dialog -and (Get-Date) -lt $until) {
-            Start-Sleep -Milliseconds 300
-            foreach ($top in @($element::RootElement.FindAll($scope::Children, $outlook))) {
-                if ($top.Current.ClassName -eq '#32770') { $dialog = $top; break }
-                $dialog = $top.FindFirst($scope::Children, $isDialog)
-                if ($null -ne $dialog) { break }
-            }
-        }
-        if ($null -eq $dialog) { 'NO-DIALOG'; exit }
-        'DIALOG ' + $dialog.Current.Name
-        Start-Sleep -Seconds 1
-        $byId = { param($id) @($dialog.FindAll($scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($element::AutomationIdProperty, $id)))) }
-        $name = @((& $byId '1001') + (& $byId 'FileNameControlHost') + (& $byId '1148') | Where-Object { & $patternOf $_ $value })
-        # A file in the dialog's list has its number for an id, so the ids of the two buttons alone are not enough.
-        $button = { param($id) & $byId $id | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and (& $patternOf $_ $invoke) } | Select-Object -First 1 }
-        $save = & $button '1'
-        if ($name.Count -eq 0 -or $null -eq $save) {
-            foreach ($e in @($dialog.FindAll($scope::Descendants, $any) | Where-Object { & $patternOf $_ $value } | Select-Object -First 30)) { 'FIELD ' + (& $tell $e) }
-            $cancel = & $button '2'
-            if ($null -ne $cancel) { (& $patternOf $cancel $invoke).Invoke(); 'CANCELLED' }
-            exit
-        }
-        (& $patternOf $name[0] $value).SetValue('{PATH}')
-        Start-Sleep -Milliseconds 300
-        (& $patternOf $save $invoke).Invoke()
-        '{SAVED}'
-        """;
-
     /// <summary>
     /// Saves the attachment shown with <paramref name="fileName"/> in the mail window <paramref name="window"/> to
-    /// <paramref name="path"/>. True when the file is there; what the two scripts said goes to <paramref name="say"/>.
+    /// <paramref name="path"/>. True when the file is there; what happened on the way goes to <paramref name="say"/>.
     /// </summary>
     internal static bool Save(IntPtr window, string fileName, string path, Action<string> say)
     {
-        string For(string script) => script
-            .Replace("{WINDOW}", window.ToInt64().ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{FILE}", fileName, StringComparison.Ordinal)
-            .Replace("{PATH}", path, StringComparison.Ordinal)
-            .Replace("{SAVED}", Saved, StringComparison.Ordinal);
-
-        Task<(string Output, string Errors)?> filled = Task.Run(() => HiddenWindowsPowerShell.Run(For(Fill), TimeSpan.FromSeconds(130)));
-        (string Output, string Errors)? pressed = HiddenWindowsPowerShell.Run(For(Press), TimeSpan.FromSeconds(120));
+        _ = NativeWindows.GetWindowThreadProcessId(window, out uint outlook);
+        Task<string> filled = Task.Run(() => Fill(outlook, path, "&Save"));
+        (string Output, string Errors)? pressed = HiddenWindowsPowerShell.Run(
+            Press.Replace("{WINDOW}", window.ToInt64().ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                .Replace("{FILE}", fileName, StringComparison.Ordinal),
+            TimeSpan.FromSeconds(120));
         say("  menu: " + (pressed is null ? "no answer in 120 s" : Lines(pressed.Value)));
-        say("  dialog: " + (filled.Result is null ? "no answer in 130 s" : Lines(filled.Result.Value)));
-        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(10);
-        while (!File.Exists(path) && wait.HasTimeLeft)
+        say("  dialog: " + filled.Result);
+        return File.Exists(path);
+    }
+
+    /// <summary>
+    /// Waits for a dialog of <paramref name="process"/>, gives it the file's place and presses <paramref name="button"/>. One that
+    /// is still open 20 seconds later is cancelled: while it is open, Outlook deletes no mail.
+    /// </summary>
+    internal static string Fill(uint process, string path, string button)
+    {
+        IntPtr dialog = IntPtr.Zero;
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(110);
+        while (dialog == IntPtr.Zero && wait.HasTimeLeft)
+        {
+            Thread.Sleep(300);
+            _ = NativeWindows.EnumWindows((top, lParam) =>
+            {
+                _ = NativeWindows.GetWindowThreadProcessId(top, out uint owner);
+                if (owner == process && NativeWindows.IsWindowVisible(top) && NativeWindows.ClassNameOf(top) == "#32770")
+                {
+                    dialog = top;
+                }
+
+                return dialog == IntPtr.Zero;
+            }, IntPtr.Zero);
+        }
+
+        if (dialog == IntPtr.Zero)
+        {
+            return "none came in 110 s";
+        }
+
+        Thread.Sleep(1000);
+        IntPtr name = LivePaneTests.PaneControls.Find(dialog, "Edit", null);
+        LivePaneTests.PaneControls.SetText(name, path);
+        string said = LivePaneTests.PaneControls.Describe(dialog) + ", name box " + LivePaneTests.PaneControls.Describe(name);
+        LivePaneTests.PaneControls.Click(LivePaneTests.PaneControls.Find(dialog, "Button", button));
+        wait = LiveWaitBudget.OfSeconds(20);
+        while (NativeWindows.IsWindow(dialog) && wait.HasTimeLeft)
         {
             Thread.Sleep(200);
         }
 
-        return File.Exists(path);
+        if (NativeWindows.IsWindow(dialog))
+        {
+            LivePaneTests.PaneControls.Click(LivePaneTests.PaneControls.Find(dialog, "Button", "Cancel"));
+            return said + ", still open after 20 s and cancelled";
+        }
+
+        return said + ", closed by " + button;
     }
 
     private static string Lines((string Output, string Errors) said)
