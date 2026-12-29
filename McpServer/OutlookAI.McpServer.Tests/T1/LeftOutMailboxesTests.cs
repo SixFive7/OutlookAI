@@ -279,7 +279,7 @@ public sealed class LeftOutMailboxesTests
         CultureInfo dutch = CultureInfo.GetCultureInfo("nl-NL"), american = CultureInfo.GetCultureInfo("en-US");
         string day = new DateTime(2026, 6, 29).ToString("d", dutch);
         Assert.Equal(
-            "Archive: the index holds nothing of it. Left out since " + day + ".", LeftOutTexts.Line(Mark(), ComDateValueTests.OddFixedZone, dutch));
+            "Archive: the index lacks most or all of its mail. Left out since " + day + ".", LeftOutTexts.Line(Mark(), ComDateValueTests.OddFixedZone, dutch));
         Assert.EndsWith(" since 6/29/2026.", LeftOutTexts.Line(Mark(), ComDateValueTests.OddFixedZone, american), StringComparison.Ordinal);
         Assert.EndsWith(" since 6/28/2026.", LeftOutTexts.Line(Mark(), TimeZoneInfo.Utc, american), StringComparison.Ordinal);
 

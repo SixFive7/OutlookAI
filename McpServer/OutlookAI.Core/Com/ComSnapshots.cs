@@ -93,7 +93,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Outlook's stored HTMLBody, transferred only when the caller asked for it
         /// (read include_html - batch B, B2). Null otherwise: it is several times the size
-        /// of the text rendering and no other consumer needs it.
+        /// of the text rendering and no other consumer needs it. Null too where Outlook gave none:
+        /// it refused, or the item is of a kind that has no HTML.
         /// </summary>
         public string? HtmlBody { get; }
 

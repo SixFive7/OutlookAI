@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using OutlookAI.Services;
@@ -252,6 +253,8 @@ namespace OutlookAI.TaskPane
 
             Name = "OutlookAISettingsForm";
             Text = "OutlookAI Settings";
+            using (Stream icon = typeof(SettingsDialog).Assembly.GetManifestResourceStream("OutlookAI.ico"))
+                Icon = new Icon(icon);
             Font = new Font("Segoe UI", 9F);
             // Every size in this file is a 96-DPI design value put through Scaled(), which reads
             // the font the form actually has. Letting WinForms scale on top of that would apply

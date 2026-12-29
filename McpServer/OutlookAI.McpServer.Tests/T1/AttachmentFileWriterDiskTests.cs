@@ -60,18 +60,33 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
     public void Save_WritesTheAttachmentIntoItsClaimedFile_AndReturnsItsRealPathAndSize()
     {
         FakeOutlookAttachment attachment = new FakeOutlookAttachment("report.pdf", Bytes("%PDF-1.7 report"));
-        string? claimed = null;
+        string? left = null;
 
-        (string path, long size) = Save(attachment, null, c => claimed = c);
+        (string path, long size) = Save(attachment, null, l => left = l);
 
         Assert.Equal(Path.Combine(RealHome, "report.pdf"), path, ignoreCase: true);
-        Assert.Equal(path, claimed);
+        Assert.Null(left);
         Assert.Equal(attachment.Content, File.ReadAllBytes(path));
         Assert.Equal(attachment.Content.Length, size);
 
         // The name was claimed - an empty file of its own - before Outlook was asked to write.
         Assert.Equal(path, attachment.WrittenTo);
         Assert.True(attachment.ClaimWasEmptyFile);
+    }
+
+    /// <summary>
+    /// Outlook marks what it saves as a file from the internet, in a stream beside the content, and Office opens such a file
+    /// protected. That Outlook does so is measured in <c>T2.LiveSaveAttachmentFolderTests</c>.
+    /// </summary>
+    [Fact]
+    public void Save_KeepsTheMarkOfTheWeb_ThatOutlookGaveTheFile()
+    {
+        const string Mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+
+        (string path, long size) = Save(new FakeOutlookAttachment("report.docx", Bytes("report")) { MarkOfTheWeb = Mark }, null);
+
+        Assert.Equal(Mark, File.ReadAllText(path + ":Zone.Identifier"));
+        Assert.Equal("report".Length, size);
     }
 
     [Fact]
@@ -180,34 +195,58 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
     }
 
     [Fact]
-    public void Save_RemovesTheEmptyClaim_WhenTheWriteFailsBeforeWriting()
+    public void Save_RemovesTheEmptyClaim_AndNamesNoFile_WhenTheWriteFailsBeforeWriting()
     {
         FakeOutlookAttachment attachment = new FakeOutlookAttachment("report.pdf", Bytes("x"))
         {
             FailBeforeWriting = new COMException("Outlook refused.", unchecked((int)0x80004005)),
         };
-        string? claimed = null;
+        string? left = null;
 
-        COMException failure = Assert.Throws<COMException>(() => Save(attachment, null, c => claimed = c));
+        COMException failure = Assert.Throws<COMException>(() => Save(attachment, null, l => left = l));
 
         Assert.Equal(unchecked((int)0x80004005), failure.HResult);
-        Assert.NotNull(claimed);
-        Assert.False(File.Exists(claimed), "an empty claim was left behind");
+        Assert.True(attachment.ClaimWasEmptyFile);
+        Assert.False(File.Exists(attachment.WrittenTo), "an empty claim was left behind");
+        Assert.Null(left);
     }
 
     [Fact]
-    public void Save_KeepsAPartlyWrittenFile_WhenTheWriteFailsPartWay()
+    public void Save_KeepsAPartlyWrittenFile_AndNamesIt_WhenTheWriteFailsPartWay()
     {
         // A partial file is reported to the caller, who is told where it is - never deleted here.
         FakeOutlookAttachment attachment = new FakeOutlookAttachment("report.pdf", Bytes("partial"))
         {
             FailAfterWriting = new COMException("Outlook stopped.", unchecked((int)0x800706BE)),
         };
-        string? claimed = null;
+        string? left = null;
 
-        Assert.Throws<COMException>(() => Save(attachment, null, c => claimed = c));
+        Assert.Throws<COMException>(() => Save(attachment, null, l => left = l));
 
-        Assert.Equal("partial", File.ReadAllText(claimed!));
+        Assert.Equal(attachment.WrittenTo, left);
+        Assert.Equal("partial", File.ReadAllText(left!));
+    }
+
+    [Fact]
+    public void Save_WritesIntoADownloadFolderOnANetworkShare()
+    {
+        string home = @"\\localhost\" + RealHome[0] + "$" + RealHome[2..];
+        if (!Directory.Exists(home))
+        {
+            _output.WriteLine("NOT EXERCISED: this account does not reach '" + home + "'. AttachmentFileWriterTests pins the same case on a disk described by hand.");
+            return;
+        }
+
+        foreach ((string? asked, string at) in new[] { (null, "a.txt"), ("invoices", @"invoices\a.txt") })
+        {
+            (string path, _) = AttachmentFileWriter.Save(
+                new FakeOutlookAttachment("a.txt", Bytes("a")), asked, null, home, AttachmentFileWriter.WindowsDisk);
+
+            Assert.Equal(Path.Combine(home, at), path, ignoreCase: true);
+            Assert.Equal("a", File.ReadAllText(Path.Combine(_home, at)));
+        }
+
+        Assert.Throws<AttachmentFolderRefusedException>(() => AttachmentFileWriter.Resolve(home, home, AttachmentFileWriter.WindowsDisk));
     }
 
     // ------------------------------------------------------------------ links and short names
@@ -321,9 +360,9 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
 
     // ------------------------------------------------------------------ support
 
-    private (string Path, long SizeBytes) Save(FakeOutlookAttachment attachment, string? asked, Action<string>? reserved = null)
+    private (string Path, long SizeBytes) Save(FakeOutlookAttachment attachment, string? asked, Action<string>? left = null)
     {
-        return AttachmentFileWriter.Save(attachment, asked, reserved, _home, AttachmentFileWriter.WindowsDisk);
+        return AttachmentFileWriter.Save(attachment, asked, left, _home, AttachmentFileWriter.WindowsDisk);
     }
 
     private static byte[] Bytes(string text)
@@ -398,6 +437,9 @@ public sealed class FakeOutlookAttachment
     /// <summary>Its size, for the tests that list a draft's attachments (<see cref="FakeOutlookItem"/>).</summary>
     public int Size => Content.Length;
 
+    /// <summary>What Outlook writes into the file's stream <c>Zone.Identifier</c>, when set.</summary>
+    public string? MarkOfTheWeb { get; set; }
+
     /// <summary>Thrown before anything is written, when set.</summary>
     public Exception? FailBeforeWriting { get; set; }
 
@@ -421,6 +463,11 @@ public sealed class FakeOutlookAttachment
         }
 
         File.WriteAllBytes(path, Content);
+        if (MarkOfTheWeb != null)
+        {
+            File.WriteAllText(path + ":Zone.Identifier", MarkOfTheWeb);
+        }
+
         if (FailAfterWriting != null)
         {
             throw FailAfterWriting;

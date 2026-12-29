@@ -52,7 +52,7 @@ Design rules, binding:
 
 - **One STA thread owns all Outlook COM, in the child process.** It pumps messages, and a call that a busy Outlook rejects is tried again (fact 6). Queries to the index run in the server, side by side.
 - **Every COM call has a deadline, and at the deadline the child process is ended** (`Process.Kill`): 300 s for most, 600 s for the new-mail check and for `thread`, 5 s for the question whether Outlook answers (`ComOperationBudgets`). The caller gets the error `Timeout`, and the next call a new child. Outlook gets one request at a time, and the others wait in the server for their turn. After two such ends in a row every COM request is refused for 30 s. The child itself puts no limit on a call: it need not survive an Outlook that hangs. All of this is in [The COM host](Docs/com-host.md).
-- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook has 5 s, and what does not answer costs its own block and not the report ([Health & diagnostics](#health--diagnostics)).
+- **`outlook_health` never joins the failure it reports.** It is asked when Outlook hangs, so its question to Outlook has 5 s, and what does not answer costs its own block and not the report. The lists it shares with the other tools are locked only while one is stored, never while Outlook or the index is asked for one ([Health & diagnostics](#health--diagnostics)).
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches the server's process ID, because a server that is killed runs no clean-up.
 - **Core knows no host.** What several processes share stands under `%LOCALAPPDATA%\OutlookAI\`.
 - **The server never kills or restarts Outlook.** It may start Outlook for a tool that needs it, but not while OutlookAI's setup runs (the mutex `OutlookAISetup`): such a call is refused as `OutlookUnavailable`. Never run the server elevated: COM does not connect two processes at different levels.
@@ -66,6 +66,7 @@ Design rules, binding:
 - **Open every window for a person through `OpenedWindows`.** It sees to it that the window stands on a monitor. `T1/OpenedWindowsTests` reads the sources for it.
 - **The hidden window that keeps a window-less Outlook running** belongs to all sessions together (`OutlookSessionRegistry`). The first draft that needs it makes it, the last session out closes it, and Outlook ends with it. `Docs/com-host.md` has the rules, under "One pin, shared".
 - **`Explorers.Add` can hand back a window that is there already.** For the folder that hidden window shows it returns that window, and once shown it is the user's to close, and Outlook ends with it. So the show-me tools add a window only through `ComposeSurface.AddShowMeExplorer`.
+- **Send a window to a folder through `OutlookComSession.ShowFolder`**, which waits until the window shows it. Outlook's own search goes over the folder that is shown, so one that starts too early searches another folder.
 - **Hold what a COM collection's `Add` returns, and release it.** Dropped, it is released by the garbage collector after its parent is gone. That was the one difference found between a build that crashed Outlook five times in six and one that never did. `T1/ComChildObjectReleaseTests` reads the sources for it.
 - **Watch no file.** An AI app starts the server in the folder of the project at hand, and .NET's host by default watches that whole folder: up to 0.9 of a processor core per server, measured. `ServerHost` turns that off and keeps the server to its own folder; `T1/ServerHostWatchesNothingTests` holds it.
 - **Measure how long something lasted with `MonotonicClock`**, a cache's age above all. `DateTime.UtcNow` jumps when the clock is set, and is for a moment that is compared with a mail's date or written in a log.
@@ -261,10 +262,12 @@ defaults are Outlook's to change. The signature data in the mailbox is never rea
 - **`find_folder`** walks the same tree and gives the folders whose name matches, at most 50, each
   with its `folderId`, store and path: exact names first, then paths that end in the text, then
   names that contain it. It never picks one (Q136 (ii)).
-- **`create_folder`** makes one mail folder directly under `parent_id`; for the top of a store that
-  is its `rootFolderId` (Q134 (i)). The name is taken as given, a `/` included. It refuses Deleted
-  Items and all under it, the Outbox, a parent that is not a mail folder, and a name the parent
-  already has, whose `folderId` it then gives. No tool renames or deletes a folder.
+- **`create_folder`** makes one folder directly under `parent_id`, which for the top of a store is its
+  `rootFolderId` (Q134 (i)): a contacts folder in a contacts folder, and a mail folder anywhere else.
+  The name is taken as given, a `/` included. It refuses Deleted Items and all under it, the Outbox, a
+  parent that is for neither mail nor contacts, and a name the parent already has, whose `folderId` it
+  then gives. Every folder it made has its line in the audit log, also one that Outlook did not give
+  back afterwards. No tool renames or deletes a folder.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or
 not everything was read, and `folderTotal` is only a lower bound: the walk stopped at 10,000 folders
@@ -291,10 +294,11 @@ with `body_offset` cuts its window from that same copy, which `BodyCache` keeps 
 `folder` is written as every tool writes one: the names from the top of the store down, joined by
 `/`.
 
-**A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
-`bodyOrigin: "unreadable"`. An Outlook that goes away in the middle of a read is an error, and never a
-mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`), so write no `try` of
-your own around one value.
+**A value Outlook does not give costs its own field and nothing else**, and a text it does not give
+is `bodyOrigin: "unreadable"`, with an `advice` that says so. HTML asked for with `include_html` is
+left out then, and the `advice` says that too. An Outlook that goes away in the middle of a read is
+an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference
+(`IsRefusal`), so write no `try` of your own around one value.
 
 ### How a draft is composed
 
@@ -522,8 +526,16 @@ the Startup folder. Any other folder is refused with nothing written (`SaveFolde
 `AttachmentFileWriter` does all of it. It judges a folder by the final path Windows gives, so that
 no junction, link or 8.3 name leads out, and never replaces a file: a taken name gets ` (2)`. The
 server checks the folder, the COM host again before it opens the mail, and the writer before and
-after it makes the folder. `WindowsFileNames` has the rules for names, which `attachments` and
-`manage_signature` share.
+after it makes the folder. Each gets the folder as it was asked, not the final path of the one before:
+the download folder may stand on a network share, and a share is refused in what a caller asks.
+`WindowsFileNames` has the rules for names, which `attachments` and `manage_signature` share.
+
+A save that fails says why in Windows' or Outlook's own words (`WhyNotSaved`). Its outcome is
+`unchanged` when it left no file, and `unknown`, with the file's path, when it left one.
+
+Outlook itself marks each file as one from the internet - the stream `Zone.Identifier`, with
+`ZoneId=3` - so that Office opens it protected, and the writer leaves that mark on it. Measured on
+the unindexed guest on 2026-12-29 for a mail from outside, one the mailbox sent itself and a draft.
 
 ### Sending
 
@@ -569,9 +581,14 @@ Each has its own line in the audit log and its own result: `move_mail` with `new
 undoes the move. The EntryID changes (fact 14), and a hit id of this session goes along with it. A hit that
 may stand for another mail is not moved (fact 1).
 
-**A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`); the mails left are
-answered as not attempted. A move that Outlook already has runs on to its own deadline of 300 seconds, so
-one that hangs can take the batch past the 240. That mail is answered with `outcome: unknown`.
+**What goes wrong with one mail is that mail's own result**, finding it in Outlook included, and `unchanged`
+until Outlook was asked to move it. The other mails go on. Only a move whose line in the audit log cannot be
+written stops the rest.
+
+**A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a
+mail counts too; the mails left are answered as not attempted. A move that Outlook already has runs on to
+its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered
+with `outcome: unknown`.
 
 **The target is checked once, before anything moves**, and `create_folder` checks its parent the same way
 (`SpecialFolderGuards`). Refused are the top of a mailbox, a folder that is not for mail, the Outbox, and
@@ -580,11 +597,13 @@ those are, or does not give every folder above the target, the move is refused t
 `TargetPathUnreadable`). `move_mail` never makes a folder (Q134 (i)).
 
 **The Archive folder is the one that Outlook's own Archive button uses**, never one with a fitting name
-(`ArchiveFolderResolution`). `Store.GetDefaultFolder(39)`, a number Microsoft does not document, gives it, and
-**makes it in a mailbox that has none** (measured 2026-09-24 on a POP3 data file). Only `archive_mail` may do
-that (Q84), and names what was made in `createdFolders`. Every other lookup goes by what the mailbox itself
-has recorded (`SpecialFolders.ResolveByDesignation`), and tells "there is none" (`NoDesignatedArchiveFolder`)
-from "it could not be read" (`ArchiveDesignationUnreadable`).
+(`ArchiveFolderResolution`). `Store.GetDefaultFolder(39)`, a number Microsoft does not document, gives it,
+and **makes it in a mailbox that has none** (measured 2026-09-24 on a POP3 data file). Only `archive_mail`
+may do that (Q84). It names what was made in `createdFolders` and writes a `create_folder` line for it in
+the audit log; without that line it moves nothing. It goes by the id of the mail's own mailbox, never by a
+name that two mailboxes have (fact 3). Every other lookup goes by what the mailbox itself has recorded
+(`SpecialFolders.ResolveByDesignation`), and tells "there is none" (`NoDesignatedArchiveFolder`) from "it
+could not be read" (`ArchiveDesignationUnreadable`).
 
 ### Folders a draft tool may create
 
@@ -735,8 +754,9 @@ answer is left alone for five minutes, and the answer says that this was not che
 
 **The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail
 only after a restart, and not always then (`T2/LiveOlderMailTests`, Exchange VM, 2026-12-29: of 12 mails of 10
-to 300 days old all were here 155 seconds after the restart in one run, and none after 45 minutes in the next, with
-Outlook connected; the server's number said so all the time). That mail comes in while both
+to 300 days old all were here 155 seconds after the restart in one run, and none after 45 and after 15 minutes in the
+next two, with Outlook connected; the server's number said so all the time. In the last run their folder was then shown
+in Outlook, and 11 seconds later all twelve were here, so the refusal says that). That mail comes in while both
 sides agree on what is here, so no number shows that it is missing. `AddIn/OfflinePeriodHistory` keeps notes
 in the registry for that: which Outlook ran while the period was shorter. While that Outlook runs, searches
 refuse (`outlookNotRestarted`). For three days after a check first sees another Outlook, and for the first three
@@ -1354,7 +1374,9 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    `/1/<its name>`, and flat: every folder stands right below that name, without the folders above it. The
    id in such an address carries the store UID of the account and not of the mailbox, so go by the folder
    names and never by the UID. Those are the names Outlook shows, in its own language, and once decoded
-   (fact 17) they are the same to the letter.
+   (fact 17) they are the same to the letter. The mailbox itself is the one open mailbox with that name
+   (`MailService.SharedMailboxOf`), and from there on everything goes by its id: two mailboxes can have one
+   name, and by a name alone neither of them is taken (`StoreTwins.OnlyOneNamed`).
 4. **Only `CONTAINS` over named columns uses the index for a sender or a recipient.** `=` and `LIKE` on
    `System.Message.FromAddress` or `ToAddress` read every row: 1 to 10 s against some 60 ms
    (`WsSqlBuilder`). A `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact
@@ -1409,9 +1431,9 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
     `LocateFailureAdvice` says what to do.
 13. **A change that failed has usually changed something already.** A draft is in the mailbox from its first
     `Save()`, before its text, its recipients and its files are; `archive_mail` can have made an Archive
-    folder before it refuses; a save of an attachment can leave half a file. The failure names what is left:
-    `savedDraftEntryId`, `createdFolderPaths`, `attemptedPath`. Add no step after the first change without
-    deciding what the failure then says about it.
+    folder before it refuses; a save of an attachment can leave half a file. The failure names what is left: the
+    draft's EntryID, the folder, the file. Add no step after the first change without deciding what the failure
+    then says about it.
 14. **A move gives an item a NEW EntryID.** `MailItem.Move` returns the moved item: read it there. The old
     id goes stale, though cached Exchange can go on answering it for a short while. A soft delete
     (`Delete()`) in a PST KEEPS the EntryID (measured 2026-10-03), so in a store that is not Exchange
@@ -1591,8 +1613,10 @@ renames it to `outlook-start.1.log`, in place of the one before. So two files of
 the time and, but for signatures, the item's EntryID. So have the steps of a send or of a repair of searches
 (`fix_search`), one of either that was refused or held back once, a refused draft call, a draft saved in the
 user's own window before it was shown or sent (`draft_window_saved`), an outcome that stayed unknown and
-`open_in_outlook`. No line holds a subject or a body. The one free text is `userDirection`, the user's words that
-let a mail go out or a repair start without a question (Q257). A line:
+`open_in_outlook`. No line holds a subject or a body: Outlook names a mail that is attached to a mail after
+its subject, so the line of such a file has its folder and `*.msg` only. The one free text is
+`userDirection`, the user's words that let a mail go out or a repair start without a question (Q257). A
+line:
 
 ```
 ts=2026-07-23T10:11:12.345Z op=new_draft key="value" ... pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"
@@ -1707,8 +1731,8 @@ of them, in this order:
 
 - The index answers one statement for all mail of the user (`WsSqlBuilder.BuildFolderCounts`): 180,418 mails
   in 78 to 102 ms on the indexed guest. It counts by folder path, which has the store's name and not its hash,
-  so index stores of one name each get a statement of their own. It goes through ADODB, because
-  `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
+  so index stores of one name each get a statement of their own. `WorkingIndexClient` hands it to ADODB,
+  because `System.Data.OleDb` fails on a `GROUP ON` answer (the comment on `AdodbIndexClient`).
 - The index files a shared mailbox's folders flat (fact 3). Those of one name are added up and compared as one.
 - Outlook's side is one table per mailbox, read by a MAPI session of the COM host's own (`MailboxTables`,
   `MapiQuestions`). A mailbox that gives none, or that the profile lists twice, is asked folder by folder

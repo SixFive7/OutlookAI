@@ -27,7 +27,7 @@ public static partial class OutlookTools
         + "the Windows Search service. Windows may ask the person at the PC for administrator rights.\n- keep_all_mail "
         + "(store_id): sets the account to keep all its mail on this PC, not only the last months. Works after the user "
         + "restarts Outlook, which should then fetch the older mail; that can take hours and disk space, and Outlook does "
-        + "not always start on it by itself.\n"
+        + "not always start on it by itself: goto_folder makes it fetch that folder.\n"
         + "- leave_mailbox_out (store_id): searches skip the mailbox and name it as not searched, until it can be "
         + "searched again. Only when no other fix exists or the user refused it (then other_fix_refused=true). undo=true "
         + "takes it back, without asking.\n\n"

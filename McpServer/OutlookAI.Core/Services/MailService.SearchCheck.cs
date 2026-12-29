@@ -91,7 +91,7 @@ namespace OutlookAI.Core.Services
                 {
                     Verdict = NameOf(SearchVerdict.CannotJudge),
                     Message = "Whether searches find every mail could not be checked: " + judged.FailedStep + " did not come ("
-                        + ComObjects.DescribeFailure(judged.Failure) + ": " + judged.Failure.Message + ").",
+                        + ComObjects.DescribeFailure(judged.Failure) + ": " + IndexFailures.ReasonOf(judged.Failure) + ").",
                     Failure = judged.Failure,
                     WindowsSearch = DescribeWindowsSearch(judged.Reading, judged.Windows, TimeSpan.Zero),
                     ElapsedMs = judged.ElapsedMs,
@@ -155,7 +155,7 @@ namespace OutlookAI.Core.Services
         private IndexFolderCounts CountIndex(IReadOnlyList<StoreScopeInfo> indexStores, int indexSeconds)
         {
             return IndexFolderCounts.Read(
-                _index.Value, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, indexSeconds);
+                _index, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, indexSeconds);
         }
 
         private SearchJudgement JudgeSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
@@ -303,16 +303,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreListingNow(IOutlookSession session)
         {
-            lock (_catalogLock)
+            IReadOnlyList<ComStoreDetail>? last = LastKnownStoreListing();
+            if (last != null && session.CountStores() != last.Count)
             {
-                if (_storeListing != null && session.CountStores() != _storeListing.Count)
-                {
-                    _storeDetailsFetchedUtc = DateTime.MinValue;
-                    _storeIndexMapBuiltUtc = DateTime.MinValue;
-                }
-
-                return GetStoreListing(session);
+                ForgetMailboxLists();
             }
+
+            return GetStoreListing(session);
         }
 
         /// <summary>
@@ -324,7 +321,7 @@ namespace OutlookAI.Core.Services
         private StoreIndexMap? ReadStoreIndexMap(int indexSeconds, int? outlookMs)
         {
             StoreIndexMap? map = TryGetStoreIndexMap(indexSeconds, outlookMs, retryNow: true);
-            if (map != null || _index.Value.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0)
+            if (map != null || _index.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), indexSeconds).Count == 0)
             {
                 return map;
             }
@@ -392,7 +389,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyDictionary<string, long> older = IndexFolderCounts.Read(
-                _index.Value, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
+                _index, mailbox.IndexStore.StorePrefix, new[] { mailbox.IndexStore }, FolderWalkAbsoluteCap, indexSeconds, border).Of(mailbox.IndexStore);
             mailbox.Folders = mailbox.Folders
                 .GroupBy(mailbox.IndexPathOf, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(together =>
@@ -496,7 +493,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IReadOnlyList<IndexFolderRow> ReadIndexFolder(StoreScopeInfo store, string indexPath, long held, DateTime? receivedFromUtc = null)
         {
-            return _index.Value.ReadFolderRows(
+            return _index.ReadFolderRows(
                 store.StorePrefix, FolderPathInIndex(store, indexPath), receivedFromUtc == null ? SecondsToReadAFolder(held) : SearchIndexTimeoutSeconds,
                 receivedFromUtc);
         }
@@ -936,6 +933,7 @@ namespace OutlookAI.Core.Services
                     // Of a shared mailbox Outlook can keep the calendar here and read the mail from the server. The index then
                     // holds the one and not the other, and that is no mail Windows Search failed to read.
                     IReadOnlyDictionary<string, long> held = counts.Of(mailbox.IndexStore);
+                    mailbox.HeldInAll = held.Values.Sum();
                     if (mailbox.FiledAs != null && !all.Any(f => f.IsMailFolder && held.ContainsKey(mailbox.IndexPathOf(f))))
                     {
                         mailbox.IndexStore = null;

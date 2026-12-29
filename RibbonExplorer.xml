@@ -9,7 +9,7 @@
 							size="large"
 							onAction="OnOpenSettings"
 							supertip="Open OutlookAI Settings: the model, your prompts and quick buttons, the AI apps, Outlook's search, and updates."
-							imageMso="SmartArtInsert" />
+							imageMso="ComAddInsDialog" />
 				</group>
 			</tab>
 			<tab idMso="TabNewMailMessage">

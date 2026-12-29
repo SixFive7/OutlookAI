@@ -25,9 +25,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 [Trait("Category", "Live")]
 public sealed class LiveAttachmentKindRecallTests
 {
-    /// <summary>TOP for the attachment-hit probe search, shared so a re-run is the SAME search.</summary>
-    private const int AttachmentProbeTop = 50;
-
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -232,10 +229,14 @@ public sealed class LiveAttachmentKindRecallTests
 
             IndexSearchService index = new(Client);
             string scope = _fixture.GetScope(hub).StorePrefix;
-            IReadOnlyList<IndexHit> Holding(string text, KindFilter kinds, IndexHit? own) => index.Search(
-                new IndexQuery { Scope = scope, Words = SearchWords.Parse(text, "query"), Kinds = kinds, IsRead = own?.IsRead, HasAttachments = own?.HasAttachments, Top = 50 },
+            IReadOnlyList<IndexHit> Holding(string text, bool attachments, IndexHit? own) => index.Search(
+                new IndexQuery
+                {
+                    Scope = scope, Words = SearchWords.Parse(text, "query"), Admits = h => h.IsAttachmentHit == attachments,
+                    IsRead = own?.IsRead, HasAttachments = own?.HasAttachments, Top = 50,
+                },
                 SeededCrawlPoll.StatementTimeoutSeconds).Hits;
-            IndexHit? Own() => Holding(marker, KindFilter.MessagesOnly, null).FirstOrDefault(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase));
+            IndexHit? Own() => Holding(marker, attachments: false, null).FirstOrDefault(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase));
 
             string[] kinds = { "ics", "eml", "txt", "mail" };
             Dictionary<string, (bool InItsOwn, bool InTheMails)> found = new();
@@ -248,8 +249,8 @@ public sealed class LiveAttachmentKindRecallTests
                 foreach (string kind in kinds.Where(_ => mail != null))
                 {
                     found[kind] = (
-                        Holding(word + kind, KindFilter.AttachmentsOnly, null).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)),
-                        Holding(word + kind, KindFilter.MessagesOnly, mail).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)));
+                        Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)),
+                        Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.EntryIdHex, id, StringComparison.OrdinalIgnoreCase)));
                 }
             }
             while (waited.Elapsed < TimeSpan.FromSeconds(SeededCrawlPoll.WaitSeconds) && !(found.Count > 0 && found.Values.All(f => f.InItsOwn && f.InTheMails)));
@@ -360,8 +361,9 @@ public sealed class LiveAttachmentKindRecallTests
     public void PreviouslyDroppedAttachmentKinds_SurfaceThroughSearch_AndReadOpensTheParent()
     {
         // Deterministic end-to-end proof through the PRODUCT, read-only on the real
-        // corpus: attachment hits whose file type the old kind filter dropped now come
-        // back from search, and reading one opens the PARENT mail. The recall half is
+        // corpus: an attachment whose file type the old kind filter dropped is found by
+        // its name, and reading the hit opens the PARENT mail. The name is that of the
+        // newest one the index lists, so that a search for it has it among its first. The recall half is
         // unconditional; the open half depends on that one real mail still being where the
         // index left it, which is the mailbox's business - see the block above the read.
         using MailService service = MailService.CreateDefault();
@@ -376,40 +378,33 @@ public sealed class LiveAttachmentKindRecallTests
         string? probeStore = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
+            IndexHit? newest = _fixture.Service.Search(new IndexQuery
             {
-                StoreId = LiveIds.StoreId(service, store),
-                AttachmentHitsOnly = true,
-                Top = AttachmentProbeTop,
-                SnippetChars = 0,
-            });
+                Scope = _fixture.GetScope(store).StorePrefix,
+                Admits = h => h.IsAttachmentHit && HasExtension(h.AttachmentFileName, previouslyDropped),
+                Top = 1,
+            }).Hits.FirstOrDefault();
+            if (newest == null)
+            {
+                _output.WriteLine($"store#{Indexed.IndexOf(store)}: no attachment of a type the old kind filter dropped among its newest entries.");
+                continue;
+            }
 
-            int droppedKindHits = outcome.Hits.Count(h => HasExtension(h.AttachmentFileName, previouslyDropped));
+            SearchOutcome outcome = service.SearchWhenReady(ForAttachment(service, store, newest.AttachmentFileName!));
+            HitSummary? hit = outcome.Hits.FirstOrDefault(h =>
+                h.IsAttachmentHit && h.AttachmentFileName == newest.AttachmentFileName && h.ReceivedUtc == newest.DateReceivedUtc);
             _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)}: {outcome.Hits.Count} attachment "
-                + $"hit(s), {droppedKindHits} of a type the old kind filter dropped.");
+                $"store#{Indexed.IndexOf(store)}: asked for the newest {Path.GetExtension(newest.AttachmentFileName)} by its name; "
+                + $"{outcome.Hits.Count} hit(s), {outcome.Hits.Count(h => h.IsAttachmentHit)} of them attachments.");
+            Assert.True(hit != null, $"a search for the name of the newest attachment of a type the old kind filter dropped does not find it in store#{Indexed.IndexOf(store)}");
 
             if (probe == null)
             {
                 // Remember WHICH store it came from: re-running this search is the documented
                 // way to get fresh ids, and search is store-scoped.
-                probe = outcome.Hits.FirstOrDefault(h => HasExtension(h.AttachmentFileName, previouslyDropped));
-                probeStore = probe == null ? null : store;
+                probe = hit;
+                probeStore = store;
             }
-
-            // D47 - THE FILTER IS NOW EXACT, AND THIS IS WHERE IT USED TO LEAK. The
-            // freshness sweep reads Subject/Body through COM and never opens an
-            // attachment, so a sweep row can never be an attachment-content match; it was
-            // nevertheless merged in, and this assertion used to have to exempt every
-            // non-index row to pass. It no longer does: EVERY row must be an attachment
-            // hit, and no row may come from the sweep at all.
-            Assert.All(outcome.Hits, h => Assert.True(
-                h.IsAttachmentHit, $"attachment-only search returned a message row (source={h.Source})"));
-            Assert.DoesNotContain(outcome.Hits, h => h.Source == "live");
-
-            // ...and no new mail was read. The sentence that said so went with question 260: an answer is given only when
-            // the index holds every mail searched, so there is nothing left for it to warn of.
-            Assert.False(outcome.Sweep?.Performed ?? false);
         }
 
         Assert.NotNull(probe);
@@ -622,8 +617,14 @@ public sealed class LiveAttachmentKindRecallTests
             LocateFailureAdvice.Remedy("NoSubjectTimeMatch"), StringComparison.Ordinal);
     }
 
+    /// <summary>What an agent asks for a file: the words of its name, in one mailbox.</summary>
+    private static SearchRequest ForAttachment(MailService service, string store, string fileName)
+    {
+        return new SearchRequest { StoreId = LiveIds.StoreId(service, store), Query = fileName, Top = MailService.SearchTopCap, SnippetChars = 0 };
+    }
+
     /// <summary>
-    /// Re-runs the SAME attachment-only search and returns the hit equivalent to
+    /// Re-runs the SAME search and returns the hit equivalent to
     /// <paramref name="original"/>, or null when it is no longer there. Equivalence is the
     /// attachment file name plus the parent's subject and received time, because the ids are
     /// exactly what went stale: the hit id is minted per search and the EntryID behind it
@@ -631,13 +632,7 @@ public sealed class LiveAttachmentKindRecallTests
     /// </summary>
     private static HitSummary? FindEquivalentHit(MailService service, string store, HitSummary original)
     {
-        SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
-        {
-            StoreId = LiveIds.StoreId(service, store),
-            AttachmentHitsOnly = true,
-            Top = AttachmentProbeTop,
-            SnippetChars = 0,
-        });
+        SearchOutcome outcome = service.SearchWhenReady(ForAttachment(service, store, original.AttachmentFileName!));
 
         return outcome.Hits.FirstOrDefault(h =>
             string.Equals(h.AttachmentFileName, original.AttachmentFileName, StringComparison.OrdinalIgnoreCase)

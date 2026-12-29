@@ -116,6 +116,26 @@ public sealed class AttachmentFileWriterTests
         Assert.Contains("is outside OutlookAI's download folder", refused.Message, StringComparison.Ordinal);
     }
 
+    // ------------------------------------------------------------------ the download folder on a network share
+
+    [Theory]
+    [InlineData(@"\\server\profiles\tester\AppData\Local\OutlookAI\scratch\attachments")]
+    [InlineData(@"H:\AppData\Local\OutlookAI\scratch\attachments")]
+    public void ADownloadFolderOnAShare_IsUsed_AndAShareIsStillRefusedWhenItIsAskedFor(string home)
+    {
+        const string Share = @"\\server\profiles\tester\AppData\Local\OutlookAI\scratch\attachments";
+        FakeDisk disk = Disk().Folder(home, really: Share);
+
+        Assert.Equal(Share, AttachmentFileWriter.Resolve(null, home, disk).Folder);
+        Assert.Equal(Share + @"\invoices", AttachmentFileWriter.Resolve("invoices", home, disk).Folder);
+        foreach (string asked in new[] { Share, Share + @"\invoices", @"\\server\share\inbox" })
+        {
+            AttachmentFolderRefusedException refused = Assert.Throws<AttachmentFolderRefusedException>(
+                () => AttachmentFileWriter.Resolve(asked, home, disk));
+            Assert.Contains("is a network share or a device path", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
     // ------------------------------------------------------------------ the folder: refused on its text
 
     [Theory]

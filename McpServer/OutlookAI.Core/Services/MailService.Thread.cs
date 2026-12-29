@@ -50,10 +50,9 @@ namespace OutlookAI.Core.Services
         private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top)
         {
             CachedHit? referenced = null;
-            bool waits = id != null && _hits.TryGetValue(id, out referenced)
-                && referenced.Live != null && WaitsToBeSent(referenced.Live);
+            bool waits = id != null && _hits.TryGetValue(id, out referenced) && referenced.WaitsToBeSent;
             string? conversationAskedFor = conversationId;
-            conversationId ??= referenced?.IndexHit?.ConversationId ?? referenced?.Live?.ConversationId;
+            conversationId ??= referenced?.ConversationId;
             if (waits && conversationId == null)
             {
                 throw new ArgumentException(
@@ -82,7 +81,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.Live?.EntryId ?? id, storeId);
+            request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.LocatedEntryId ?? id, storeId);
             conversationId ??= walk?.ConversationId;
 
             // Without an ID nothing is looked for, not in the Outbox either: that Outlook did not give that folder would be untrue.
@@ -259,7 +258,7 @@ namespace OutlookAI.Core.Services
             if (sameId
                 && (proven.Index.Hits.Count > top
                     || !TheIndexHoldsOneOf(walk, proven.ByTheIndex)
-                    || IsThisOne(OrRefuse("the index's answer to the search", () => _index.Value.Search(query, SearchIndexTimeoutSeconds)))))
+                    || IsThisOne(OrRefuse("the index's answer to the search", () => _index.Search(query, SearchIndexTimeoutSeconds)))))
             {
                 return null;
             }
@@ -338,7 +337,7 @@ namespace OutlookAI.Core.Services
             // mail has read it: another can lack in a folder that check does not look in.
             IndexSearchResult held = OrRefuse(
                 "the index's answer to the search",
-                () => _index.Value.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
+                () => _index.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits);
             DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);

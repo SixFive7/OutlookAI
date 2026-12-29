@@ -76,17 +76,17 @@ namespace OutlookAI.Core.AddIn
         /// The first entry, and the shipped default since 2026-12-26: the newest Opus, asked for by its
         /// alias and stored as nothing, so a later OutlookAI can move it.
         /// </summary>
-        public const string DefaultLabel = "Newest Opus (recommended)";
+        public const string DefaultLabel = "Newest Opus - best for most mail (recommended)";
 
         /// <summary>
         /// The second entry, the default before that. Deliberately NOT the <c>default</c> alias: sending
         /// no model lets Claude Code apply the user's own <c>model</c> setting first, whereas
         /// <c>--model "default"</c> would override that setting with the account default.
         /// </summary>
-        public const string ClaudeCodeDecidesLabel = "Let Claude Code decide - its own model setting";
+        public const string ClaudeCodeDecidesLabel = "Let Claude Code decide - the model set in that program";
 
         /// <summary>The last entry: enables the free-text box, and stores what it holds.</summary>
-        public const string CustomLabel = "Custom - a specific model id...";
+        public const string CustomLabel = "Custom - a model whose exact name you type...";
 
         /// <summary>
         /// Shown when a hand-typed model id is not one of <see cref="KnownFamilies"/>. Worded as
@@ -115,9 +115,9 @@ namespace OutlookAI.Core.AddIn
             new ModelChoice(ModelChoiceKind.Alias, "fable",
                 "Fable - the most capable, but some plans pay extra for it"),
             new ModelChoice(ModelChoiceKind.Alias, "sonnet",
-                "Sonnet - balanced speed and quality"),
+                "Sonnet - quicker, but less thorough than Opus"),
             new ModelChoice(ModelChoiceKind.Alias, "haiku",
-                "Haiku - the fastest, for short edits"),
+                "Haiku - the quickest, for short edits"),
         };
 
         /// <summary>

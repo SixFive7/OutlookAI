@@ -5,6 +5,7 @@ using OutlookAI.ComHost.Host;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tests.T1;
 using OutlookAI.McpServer.Tools;
 using Xunit;
 
@@ -123,6 +124,35 @@ public sealed class ComHostTurnTests
 
         _ = await longer;
         Assert.True(gateway.ProbeConnected());
+    }
+
+    /// <summary>
+    /// The same Outlook, whose windows answer and whose mailboxes do not come. A tool that waited for them held the lock on
+    /// the list of mailboxes, which outlook_health needs too, so health stood behind it for minutes.
+    /// </summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public async Task WhileATool_WaitsForTheMailboxes_OutlookHealthAnswersInItsOwnTime_AndNamesWhatItWaitedFor()
+    {
+        ComHostSupervisor supervisor = Supervisor("hang:" + nameof(IOutlookSession.GetStoreDetails) + AnswersTheRest);
+        using MailService service = new(
+            new RemoteComGateway(supervisor), null, new StubIndexClient(Array.Empty<string>(), DateTime.UtcNow))
+        {
+            OutlookRuns = () => true,
+            LookAtOutlook = () => new OutlookStartObservation(
+                DateTime.UtcNow, new OutlookLivenessSnapshot(OutlookLivenessState.Responsive, "what a test saw", null, null, IntPtr.Zero, true), null,
+                AddInStartupStamp.Evaluate(null, null, null, null, null, null), connectLockHeldElsewhere: false, connectLockAbandoned: false, connect: null),
+        };
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        Task tool = Task.Run(() => service.MailboxToRepair(TestFolders.StoreId("Work")));
+        await Task.Delay(1_000);
+
+        Stopwatch took = Stopwatch.StartNew();
+        HealthOutcome health = await Task.Run(service.Health).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(15), $"its limit is 5 s and it took {took.Elapsed.TotalSeconds:F1} s");
+        Assert.False(tool.IsCompleted, "the tool should still wait for the mailboxes; without that this test proves nothing");
+        Assert.Contains(nameof(IOutlookSession.GetStoreDetails), health.Outlook.Busy, StringComparison.Ordinal);
     }
 
     [Fact]

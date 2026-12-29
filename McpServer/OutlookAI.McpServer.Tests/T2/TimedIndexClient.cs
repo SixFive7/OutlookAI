@@ -29,7 +29,7 @@ internal sealed class TimedIndexClient : IIndexClient
     private long _totalMs;
 
     internal TimedIndexClient()
-        : this(() => IndexClientFactory.CreateAuto(out _))
+        : this(() => new WorkingIndexClient())
     {
     }
 
