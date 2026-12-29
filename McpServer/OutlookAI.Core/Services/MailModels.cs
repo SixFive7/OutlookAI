@@ -503,7 +503,10 @@ namespace OutlookAI.Core.Services
         /// <summary>True when more body exists BEYOND the returned window.</summary>
         public bool BodyTruncated { get; set; }
 
-        /// <summary>"text" (Outlook's own plain-text rendering), "html-converted", or "none".</summary>
+        /// <summary>
+        /// "text" (Outlook's own plain-text rendering), "html-converted", "none" for a mail without text, or "unreadable" when Outlook
+        /// did not give it.
+        /// </summary>
         public string BodyOrigin { get; set; } = "text";
 
         /// <summary>

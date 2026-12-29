@@ -1503,10 +1503,13 @@ namespace OutlookAI.Core.Services
             {
                 fullBody = detail.Body;
                 bodyOrigin = detail.BodyOrigin;
-                _bodies.Put(detail.EntryId, fullBody, bodyOrigin);
-                if (!string.Equals(detail.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
+                if (bodyOrigin != ComItemDetail.BodyUnreadable)
                 {
-                    _bodies.Put(entryId, fullBody, bodyOrigin);
+                    _bodies.Put(detail.EntryId, fullBody, bodyOrigin);
+                    if (!string.Equals(detail.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _bodies.Put(entryId, fullBody, bodyOrigin);
+                    }
                 }
             }
 
@@ -4410,6 +4413,17 @@ namespace OutlookAI.Core.Services
                 + "is now (search for it, or read it) before re-issuing, and re-issue the rest as a smaller batch.";
         }
 
+        /// <summary>
+        /// The same when the time was up before the move was asked for: while the mail was read, or its mailbox's Archive folder
+        /// looked up, which is the one lookup that can make a folder.
+        /// </summary>
+        internal static string NotMovedInTimeMessage(string detail, bool archiveFolderAsked)
+        {
+            return "Outlook did not answer in time (" + detail + "), before it was asked to move the item. The item was not moved."
+                + (archiveFolderAsked ? " Outlook was looking up the mailbox's Archive folder, and may have made one where there was none." : string.Empty)
+                + " Re-issue it, in a smaller batch when there were more.";
+        }
+
         private MoveItemView ArchiveOne(
             string id,
             Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> archiveByStore,
@@ -4426,6 +4440,8 @@ namespace OutlookAI.Core.Services
                 return unresolved;
             }
 
+            bool archiveFolderAsked = false;
+            bool moveAsked = false;
             try
             {
                 // Learn the item's own store first (cross-store retry for bare EntryIDs),
@@ -4469,6 +4485,7 @@ namespace OutlookAI.Core.Services
 
                     // The create-allowed resolution (Q84 (c)): the one lookup that may make the
                     // Archive folder, because this call is moving mail into it.
+                    archiveFolderAsked = true;
                     archive = _gateway.Run(
                         s =>
                         {
@@ -4496,6 +4513,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 ComArchiveFolderInfo target = archive.Info;
+                moveAsked = true;
                 (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
                     s =>
                     {
@@ -4527,13 +4545,15 @@ namespace OutlookAI.Core.Services
             {
                 // Per item, not per batch. The item's own budget is what expired, so the
                 // rest of the batch is still worth attempting - and the item is a mutation
-                // whose outcome nobody can now state, which the message has to say.
-                return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);
+                // whose outcome nobody can now state, which the message has to say - once it was asked for.
+                return moveAsked
+                    ? FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown)
+                    : FailedItem(id, NotMovedInTimeMessage(ex.Message, archiveFolderAsked));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
                 // Whatever it was, it is this mail's: ending the call here would lose what became of the mails before it.
-                return FailedItem(id, ex.Message, OutcomeOf(ex));
+                return FailedItem(id, ex.Message, moveAsked ? OutcomeOf(ex) : Com.MutationOutcome.Unchanged);
             }
         }
 

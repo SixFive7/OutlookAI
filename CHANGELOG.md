@@ -3033,7 +3033,9 @@ published under the MIT License and stay under it.
   `Testbed/host/TestbedPool.ps1`, beside the narrow queries they ask, and the build-VM runner waits
   for its heartbeat through the same function. So the probe now saves a running guest before it
   restores a checkpoint over it, as the live runner has since 2026-11-18, and asks for a heartbeat
-  with one narrow query where it asked 23 WMI operations. `Restart-Guest.ps1` and
+  with one narrow query where it asked 23 WMI operations. `Restart-Guest.ps1` looks for a running
+  setup of OutlookAI under the one name setup claims, and no longer under a second that no setup ever
+  had. `Restart-Guest.ps1` and
   `Set-GuestClockFrozen.ps1`, which print what a heartbeat reads, share `Get-VmHeartbeatStatus`.
   Check 4 now holds the host's pool and lease files, `TestbedPool.ps1` and `TestbedLeasePath.ps1`,
   to one copy as well. The guest guard went the same way: whether a session is a test guest's - its
@@ -3778,7 +3780,10 @@ published under the MIT License and stay under it.
   more, and when Outlook is still away the answer says so. The other way round, a value Outlook
   refused for lack of rights left one empty field in some readers and ended the whole read in others:
   it now costs its own field and nothing else. A move, an archive or a new folder that failed before
-  anything was changed says that nothing was; it said that the outcome was unknown. Behind it, a value
+  anything was changed says that nothing was; it said that the outcome was unknown. An archive that ran
+  out of time while the mail was read says that the mail was not moved, and one that ran out of time at
+  the mailbox's Archive folder adds that Outlook may have made that folder. A mail whose text Outlook
+  refuses has `bodyOrigin: "unreadable"`; it was given as a mail without text. Behind it, a value
   and a property of an Outlook object each have one reader now, shared by the add-in and the mail
   server, where every file had its own (Q154).
 

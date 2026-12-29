@@ -133,8 +133,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Real total body length in characters before capping.</summary>
         public long BodyTotalChars { get; }
 
-        /// <summary>"text" (native plain text), "html-converted", or "none".</summary>
+        /// <summary>"text" (native plain text), "html-converted", "none" for a mail without text, or <see cref="BodyUnreadable"/>.</summary>
         public string BodyOrigin { get; }
+
+        /// <summary>The <see cref="BodyOrigin"/> of an empty body that Outlook did not give, where the mail may well have one.</summary>
+        public const string BodyUnreadable = "unreadable";
 
         /// <summary>Attachment list (indexes are stable for save_attachment).</summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }

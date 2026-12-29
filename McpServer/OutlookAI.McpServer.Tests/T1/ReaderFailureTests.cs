@@ -80,6 +80,15 @@ public sealed class ReaderFailureTests
     }
 
     [Fact]
+    public void ABodyOutlookDoesNotGive_IsNotAMailWithoutText()
+    {
+        static string OriginOf(Part mail) => OutlookComSession.SnapshotDetail(mail, includeHeaders: false, includeBody: true).BodyOrigin;
+
+        Assert.Equal(ComItemDetail.BodyUnreadable, OriginOf(new Part(new Calls()) { ["EntryID"] = "00C3" }));
+        Assert.Equal("none", OriginOf(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty }));
+    }
+
+    [Fact]
     public void AValue_IsReadOrRefusedOrAnError()
     {
         Assert.True(ComObjects.TryRead(() => (string?)null, out string? text));

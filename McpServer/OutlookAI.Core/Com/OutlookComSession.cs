@@ -9012,7 +9012,7 @@ namespace OutlookAI.Core.Com
             string bodyOrigin = "none";
             if (includeBody)
             {
-                string? nativeBody = TryGetString(() => (string?)item.Body);
+                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out string? nativeBody);
                 if (!string.IsNullOrEmpty(nativeBody))
                 {
                     body = nativeBody!;
@@ -9025,6 +9025,10 @@ namespace OutlookAI.Core.Com
                     {
                         body = OutlookAI.Core.AddIn.HtmlToText.Convert(html);
                         bodyOrigin = "html-converted";
+                    }
+                    else if (!bodyRead)
+                    {
+                        bodyOrigin = ComItemDetail.BodyUnreadable;
                     }
                 }
             }
