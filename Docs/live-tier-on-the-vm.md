@@ -4960,8 +4960,8 @@ had and the S ID store 2 had alike.
 **Reading a top folder** (`Store.GetRootFolder()` and its `EntryID`, each pass on a store object fetched
 afresh, as `GetStoreDetails` does): store 3's first read 2.3-2.8 ms and later reads 2.2-3.0 ms; stores 1 and
 2 2.1-3.5 ms after a first read of up to 49 ms (the probe process's own first call). This Outlook has a
-window, and its folder pane holds every store's top folder open, so these are warm reads; a cold read in a
-headless Outlook, and a read while the server is unreachable, were not measured.
+window, and its folder pane holds every store's top folder open, so these are warm reads; the cold read and
+the one while the server is unreachable are below.
 
 **Opening a folder ID.** Each store's top-folder id opened with `GetFolderFromID` alone and beside every
 store's `StoreID`, twelve ways: store 3's id opened IN STORE 2 every time, whatever `StoreID` was passed; the
@@ -5022,9 +5022,22 @@ store's does, cold and with the server cut, and did not wait in the three reads 
 above belong to `GetFolderFromID` of an
 id no folder has. Both reads were local - with the wire cut, no round trip to the server answers in 2.4 ms -
 and this VM's one online entry is the automapped twin of the cached test mailbox, whose folder ids open in the
-cached entry (above). So what an online-only mailbox with no cached twin pays, such as a shared mailbox
-Outlook does not cache, is still not measured; the shared test mailbox of Q109 is where it can be (TODO.md).
-The exception stays as built.
+cached entry (above).
+
+**A mailbox with no cached twin (2026-12-29).** The same probe, READ-ONLY, on the second Outlook profile of section
+4.21, where the test account's mailbox is somebody else's, with `CacheOthersMail` 0, so that Outlook does not cache it
+(`cached=False`, and no other entry of that mailbox), Outlook started with no window after a restart of Windows:
+
+| The top folder of the mailbox Outlook does not cache | First read | Later reads |
+|---|---|---|
+| in an Outlook that had opened no folder | **225.5 ms**, and 22.9 ms for the reads before it | 2.6 to 3.7 ms |
+| the adapter disconnected; Outlook still said 700, connected | 4.1 ms | 2.6 to 6.3 ms |
+| connected again; Outlook said 400 | 2.1 ms | 1.6 to 22.4 ms |
+
+The cached mailbox beside it read in 43.1 ms, the probe process's first call, and in 2.4 to 13.4 ms after that. So the
+store list pays a quarter of a second for such a mailbox, once in each Outlook, and after that Outlook answers from what
+it holds, also with the server gone. A first read of such a mailbox while the server cannot be reached was not measured:
+for that the exception stays as built.
 
 ### 4.10 Waiting runs that ask Hyper-V nothing - every testbed VM, 2026-11-18
 
@@ -7167,7 +7180,8 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    the test account and nowhere else, and the ledger hands the run's marker to the sweep of the next run there. So no
    other run may use the VM between this one and the next.
 2. **The second profile.** Its display name is the one thing the command line has to give, because no tracked file may
-   hold it: the first run writes it in its `console.txt`, on the line `THE NEXT RUN`. The runner
+   hold it: the first run writes it in its `live.trx`, on the line `THE NEXT RUN` (`console.txt` has it too, in
+   UTF-16, where a plain search misses it). The runner
    closes Outlook and restarts Windows, makes the empty profile `OutlookAI-Shared` and the default one
    (`guest/Set-DefaultOutlookProfile.ps1 -CreateEmpty`), sets both data files aside and has the search index rebuilt - a
    second data file of a mailbox gives its name two roots in the index, and the tests' scope finder never picks between
@@ -7178,19 +7192,42 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    signatures to the mailbox are set (section 4.4a, R3). The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
    The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
-   mail, a reply and a forward there, HTML and plain text, and one reply in which the other test signature is picked from
-   Outlook's own Signature menu, each window closed unsaved within seconds - Outlook saves an open one by itself after
-   three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
+   mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
+   open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
 3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, and that run
    sweeps the eight mails by the first run's marker. The runner refuses an ordinary run on the second profile that does
    not name a checkpoint.
 
+**What Outlook does there (2026-12-29, Outlook 16.0.17932).** `20261229-084340-exchange-a8882278d7eb` put the mails in
+and `20261229-090740-exchange-a8882278d7eb` measured, 7 of 7 tests passed, nothing more or less in either mailbox after
+it. The account had one test signature as its default for new mail and another for replies and forwards:
+
+| The window | The signature Outlook put in | Sent from | On behalf of |
+|---|---|---|---|
+| a new mail of the user's own account (the control) | the account's own, for new mail | the account | nobody |
+| a new mail made in the other mailbox | the account's own, for new mail | Outlook names none | nobody |
+| a reply and a forward of an HTML mail there | the account's own, for replies | the account | the other mailbox |
+| a reply and a forward of a plain-text mail there | the account's own, for replies | the account | the other mailbox |
+
+So Outlook looks at the account and not at the mailbox: whoever answers from a shared mailbox gets his own signature.
+Outlook names the account in `MailItem.SendUsingAccount` as soon as `Reply()` or `Forward()` returns, before any window is
+open, and `OutlookComSession.SignatureAccountOf` goes by that where no account delivers to the mailbox (Q203 (d)). Until
+then `reply_draft` and `forward_draft` put none in there. The test holds the two together: for each reply and forward it
+writes what `SignatureSelector` decides (`DECIDED`) beside what Outlook put in (`MEASURED`), and fails when they differ;
+`20261229-100445-exchange-2eb5cc0cbb8f`, the same run with that change, had them equal, 5 of 5, and passed 7 of 7.
+
+Choosing another signature by hand there was not measured. Outlook said in every window that its Signature button was
+enabled and visible, but the compose window's one-line ribbon kept it behind "More Commands", and UI Automation did not
+reach it there, with those buttons opened either. Nothing OutlookAI does hangs on it: a signature somebody names goes in
+(Q203 (a)).
+
 **The top folder of a mailbox Outlook does not cache** (section 4.9's open question) is read between 2 and 3, by hand
 under a lease (`host/Set-TestbedLease.ps1`), on the second profile: Outlook closed by `host/Restart-Guest.ps1 -Execute`,
 the value `CacheOthersMail` 0 under `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`, which is what Outlook's own
 "Download shared folders" writes when it is off, and then section 4.9's probe:
-`guest/Measure-FolderIdResolution.ps1 -Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`.
+`guest/Measure-FolderIdResolution.ps1 -Section Roots -Repeat 2 -StartWithNoWindow -HostCut <folder>`. The value goes back
+afterwards. Section 4.9 has what it read on 2026-12-29.
 
 ### 4.22 Drafts that are what was asked - the Outlook guests, from 2026-12-28 (question 223 (a))
 

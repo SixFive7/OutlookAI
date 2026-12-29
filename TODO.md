@@ -49,18 +49,6 @@
   '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
   still to be measured is gone.
 
-- [ ] **See what Outlook does in a mailbox that is not one of the user's own accounts, and do the same (Q109, Q160,
-  Q203 (d)).** A reply from a shared mailbox gets no default signature from OutlookAI, and a named one goes in; what
-  Outlook itself does there nobody has seen, so a user may miss a signature Outlook would have placed. The shared test
-  mailbox asked for on 2026-10-03 did not exist on 2026-10-08. Try without it first: on the Exchange VM, make a second
-  Outlook profile with only the real mailbox's account; the test account's mailbox should then open in it as somebody
-  else's mailbox, through the access that account has. Put a tagged mail in the test account beforehand, open replies
-  in the second profile and close them unsaved, so that nothing is written in the real mailbox, and go back to the
-  checkpoint afterwards. Read there: which signature Outlook puts in a reply, by default and when one is picked; the
-  six `Requires=DelegateStore` tests; and how long the mailbox's top folder takes to read when Outlook does not cache
-  it, online and with the network cut (`Measure-FolderIdResolution.ps1 -Section Roots`, runbook 4.9). Then make
-  `SignatureSelector` do as Outlook does. If the mailbox does not appear that way, this waits for the shared one.
-
 - [ ] **Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13, and ask the
   maintainer then for the volume key (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
   2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not

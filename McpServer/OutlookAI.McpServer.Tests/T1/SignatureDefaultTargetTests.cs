@@ -323,7 +323,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
-        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => Manage(
+        OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
             CreateWithDefault(Identity, "new"), new PreFixSelectionStore(registry)));
 
         // The broken selection still wrote the data file - that part is the replay...
@@ -342,7 +342,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
         registry.DropWrites = true;
 
-        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => Manage(
+        OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
             CreateWithDefault(Identity, "new"), new ProfileSignatureDefaultsStore(registry)));
 
         Assert.Equal(MutationOutcome.Applied, failure.Outcome);

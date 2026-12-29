@@ -690,8 +690,8 @@ public static partial class OutlookTools
         + "signatureSuggestion names the account's own default when the draft got another.";
 
     private const string DerivedSignatureHint = SignatureHint
-        + " The sending account is the one the mail arrived in; a delegate or shared mailbox has none, so there the draft "
-        + "gets a signature only when you name one.";
+        + " The sending account is the one the mail arrived in; in a delegate or shared mailbox it is the user's own account "
+        + "that Outlook answers with.";
 
     private const string ReadReceiptHint = "Ask for a read receipt. Only when the user asked for one: the recipients see "
         + "the request. Omit for the account's own setting.";
