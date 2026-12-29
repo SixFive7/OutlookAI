@@ -443,12 +443,18 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
         AssertGiven(_stub.Given(), model, folder);
     }
 
-    /// <summary>The same from the .NET Framework, which the add-in runs on and which starts and feeds a process in code of its own.</summary>
-    [Fact]
-    public void OnTheNetFramework_ClaudeCodeIsGivenTheSame()
+    /// <summary>
+    /// The same from the .NET Framework, which the add-in runs on and which starts and feeds a process in code of its own:
+    /// where the code page is UTF-8, as Windows' "Beta: Use Unicode UTF-8" makes it, it wrote a byte order mark of its own
+    /// in front of our first line. 1252 is the code page of most Western European PCs.
+    /// </summary>
+    [Theory]
+    [InlineData(1252)]
+    [InlineData(65001)]
+    public void OnTheNetFramework_ClaudeCodeIsGivenTheSame(int codePage)
     {
         string folder = _stub.EmptyFolder();
-        using Process host = StartFrameworkHost(folder, AwkwardPrompt);
+        using Process host = StartFrameworkHost(folder, AwkwardPrompt, codePage);
         string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
         Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
 
@@ -477,6 +483,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     {
         Assert.Equal(model == null ? ClaudeRequestTests.TheLine : ClaudeRequestTests.TheLine.Concat(new[] { "--model", model }), given.Arguments);
         Assert.Equal(Path.GetFullPath(folder), given.Folder, ignoreCase: true);
+        Assert.Equal((byte)'{', given.StandardInput[0]);
         using System.Text.Json.JsonDocument message = System.Text.Json.JsonDocument.Parse(given.StandardInput);
         System.Text.Json.JsonElement content = message.RootElement.GetProperty("message").GetProperty("content");
         Assert.Equal(1, content.GetArrayLength());
@@ -485,9 +492,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
 
     /// <summary>
     /// Windows PowerShell, which is the .NET Framework, making one request with the build of OutlookAI.Core the add-in
-    /// carries; it prints the answer.
+    /// carries; it prints the answer. It has the input code page of <paramref name="codePage"/> and, as Outlook, no console.
     /// </summary>
-    private Process StartFrameworkHost(string folder, string prompt)
+    private Process StartFrameworkHost(string folder, string prompt, int codePage = 1252)
     {
         string core = Path.Combine(
             typeof(ClaudeQuestionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AuditLogStressBinDir").Value!,
@@ -497,9 +504,11 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
         File.WriteAllText(promptFile, prompt, new UTF8Encoding(false));
         string script = Path.Combine(_stub.Folder, "host.ps1");
         File.WriteAllText(script, """
-            param($Core, $Claude, $Folder, $PromptFile)
+            param($Core, $Claude, $Folder, $PromptFile, $CodePage)
             $ErrorActionPreference = 'Stop'
             [void][Reflection.Assembly]::LoadFrom($Core)
+            [Console]::InputEncoding = [Text.Encoding]::GetEncoding([int]$CodePage)
+            [void](Add-Type -Namespace Win -Name Console -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool FreeConsole();')::FreeConsole()
             $prompt = [IO.File]::ReadAllText($PromptFile)
             $run = [OutlookAI.Core.AddIn.ClaudeConversation]::AskOnce($Claude, $Folder, 'opus', $prompt, [TimeSpan]::FromMinutes(5), [Threading.CancellationToken]::None, $null)
             if ($run.Answer.Text) { $run.Answer.Text } else { $run.Answer.Error }
@@ -512,7 +521,7 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Core", core, "-Claude", _stub.Executable, "-Folder", folder, "-PromptFile", promptFile })
+        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Core", core, "-Claude", _stub.Executable, "-Folder", folder, "-PromptFile", promptFile, "-CodePage", codePage.ToString(System.Globalization.CultureInfo.InvariantCulture) })
         {
             start.ArgumentList.Add(argument);
         }
@@ -779,7 +788,8 @@ public sealed class ClaudeStub : StubProgram
             private static int Main(string[] args)
             {
                 if (args.Length == 1 && args[0] == "sleep") { Thread.Sleep(60000); return 0; }
-                StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+                // As Claude Code: a byte order mark is no part of a line of JSON, and is not left out here either.
+                StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false), false);
                 string line = input.ReadLine();
                 string prompt = Regex.Match(line, "\"text\":\"([^\"]*)\"").Groups[1].Value;
                 string here = AppDomain.CurrentDomain.BaseDirectory;

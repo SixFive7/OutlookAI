@@ -370,6 +370,28 @@ public sealed class SignatureAutoChoiceTests
         Assert.Equal(expected, SignatureAutoChoice.FindNamed(signatures, answer)?.Name);
     }
 
+    /// <summary>
+    /// A name can end in a full stop or stand in quotes itself. Until 2026-12-29 those were taken off the answer alone, so
+    /// such a signature was never matched. Where two names differ in nothing else, an answer that is neither names none.
+    /// </summary>
+    [Theory]
+    [InlineData("Example B.V.", "Example B.V.")]
+    [InlineData("\"Example B.V.\"", "Example B.V.")]
+    [InlineData("Example B.V", "Example B.V.")]
+    [InlineData("the 'short'", "the 'short'")]
+    [InlineData("Sales", "Sales")]
+    [InlineData("Sales.", "Sales.")]
+    [InlineData("'Sales.'", "Sales")]
+    [InlineData("Team.", "Team.")]
+    [InlineData("Team", null)]
+    public void AName_WithAFullStopOrQuotesOfItsOwn_IsMatchedToo(string answer, string? expected)
+    {
+        IReadOnlyList<SignatureInfo> signatures =
+            new[] { "Example B.V.", "the 'short'", "Sales.", "Sales", "Team.", "'Team'" }.Select(name => Signature(name)).ToArray();
+
+        Assert.Equal(expected, SignatureAutoChoice.FindNamed(signatures, answer)?.Name);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

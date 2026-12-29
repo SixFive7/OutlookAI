@@ -1903,6 +1903,11 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- ⚡ **The AI pane opens without reading all your signatures first.**
+  Each time it opened, or got the next reply, it read the beginning of every signature to know
+  whether to switch "Select the best signature" on, and Outlook waited for that. Now it looks
+  whether there is a signature file. v3.1.0.325 reads them all too.
+
 - 📝 **What an AI reads of OutlookAI's mail tools is a quarter shorter, and true again.**
   Every chat carries the descriptions of the 30 tools and their 143 arguments, whether it uses them
   or not. They were written by many hands and had grown to 89,625 characters; they are 66,374 now,
@@ -1936,7 +1941,10 @@ published under the MIT License and stay under it.
   when the switch for pictures and attachments is turned off, and after a request that failed. The
   next request then begins a new one with everything in it, the earlier edits too, without a question
   or an error. The choice of a signature stays a question of its own. The prompts themselves moved
-  from the add-in to OutlookAI.Core, where tests read them.
+  from the add-in to OutlookAI.Core, where tests read them. What Claude Code gets begins with the
+  first line of JSON, also on a PC with "Beta: Use Unicode UTF-8" of Windows turned on: there .NET
+  writes three bytes of its own in front of what a program is given, until it is told not to. A test
+  reads the first byte a program gets, with that setting and without it.
 
 - 💥 **A search finds every matching mail on this PC, or it refuses and says why.**
   v3.1.0.325 gave its hits also when the Windows index did not have every mail, with a warning
@@ -3702,6 +3710,33 @@ published under the MIT License and stay under it.
   fragment, the definitions the sweep matches with, instead of the incident tool's copy.
 
 ### Fixed
+
+- 🐛 **A signature whose name ends in a full stop, such as `Example B.V.`, can be chosen by the AI.**
+  The AI names the signature it chose, and the quotes and full stop it may put around a name were
+  taken off its answer before that was compared with your signatures. So a name that ends in one
+  itself, or stands in quotes, was never found, and the pane said that the answer matches no
+  installed signature. Now the answer is first compared as it is, then without those, and then with
+  the names without theirs, when that leaves one. v3.1.0.325 has the same fault. Found by reading the
+  code.
+
+- 🐛 **A mail window that was open before the add-in started gets its AI pane, and loses it again.**
+  Outlook can be open already when the add-in starts: when it was opened while setup was at work, or
+  when you turn the add-in on under Outlook's COM add-ins. The add-in then listened only to the main
+  window in front. A mail window that was open got no pane by itself, one opened with the ribbon's
+  button was not cleaned up when that window closed, and a reply in a second main window got none.
+  Now every window that is open is treated as one that opens later: the pane comes the next time you
+  go to the window. Found by reading the code; v3.1.0.325 has the same fault for an add-in that is
+  turned on.
+
+- 🐛 **A screen reader says what the AI pane says.**
+  The line under the buttons says when an answer is in, what went wrong and what to do, and a screen
+  reader said none of it. It now says each new message, and not the running time, which changes every
+  second. Two things were needed. The line is marked as one that speaks. And Windows Forms, which
+  draws the pane, takes an add-in in Outlook for a program from before it could do this, and then
+  tells a screen reader that there is something new without the text: measured on 2026-12-29 with a
+  program that listens as a screen reader does. The add-in now says that it is a newer one. With the
+  Tab key, "check for updates" came between the quick buttons and the box for your instruction; it
+  now comes last, where it stands. v3.1.0.325 has the same fault.
 
 - 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
   Every mail also holds the name of its conversation. By Microsoft's description of the format it goes

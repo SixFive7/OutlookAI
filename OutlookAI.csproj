@@ -126,6 +126,8 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
+    <!-- Part of the .NET Framework; the type of a control's accessible object names it. -->
+    <Reference Include="Accessibility" />
     <Reference Include="System.Core" />
   </ItemGroup>
   <ItemGroup>
