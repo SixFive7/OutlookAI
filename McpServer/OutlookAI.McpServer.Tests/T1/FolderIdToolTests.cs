@@ -349,6 +349,37 @@ public sealed class FolderIdToolTests
         Assert.Contains("would not read - find_folder shows it", existsWithoutId.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AFolderThatWasMadeAndDidNotReadBack_HasItsLineInTheAuditLog()
+    {
+        string made = TestFolders.FolderEntryId("Work", "Made " + Guid.NewGuid().ToString("N"));
+        using MailService service = new(new DirectGateway(ForwardingSession.Create(
+            (method, args) =>
+            {
+                if (method.Name == nameof(IOutlookSession.TryCreateFolder))
+                {
+                    ProxyArgs.SetOut(method, args, "error", "CreatedUnreadable:" + made);
+                }
+
+                return null;
+            },
+            defaultsForTheRest: true)));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => service.CreateFolder(TestFolders.FolderId("Work", "Inbox"), "Projects"));
+        Assert.Equal(MutationOutcome.Applied, failure.Outcome);
+        string line = Assert.Single(AuditLines.Of(made));
+        Assert.Contains(" op=create_folder ", line, StringComparison.Ordinal);
+        Assert.Contains(" folder=\"Projects\"", line, StringComparison.Ordinal);
+        Assert.Contains("parentFolderId=\"" + TestFolders.FolderId("Work", "Inbox") + "\"", line, StringComparison.Ordinal);
+
+        using (AuditLines.Lock())
+        {
+            failure = Assert.Throws<OperationOutcomeException>(() => service.CreateFolder(TestFolders.FolderId("Work", "Inbox"), "Projects"));
+            Assert.Equal(MutationOutcome.Applied, failure.Outcome);
+            Assert.Contains("audit line could not be written", failure.Message, StringComparison.Ordinal);
+        }
+    }
+
     // ------------------------------------------------------------------ create_folder's look at the parent's folders
 
     [Fact]

@@ -4570,6 +4570,20 @@ namespace OutlookAI.Core.Services
                         TimeLeft(),
                         allowConnectFloor: true);
                     archiveByStore[info.StoreDisplayName] = archive;
+                    if (archive.CreatedPath != null)
+                    {
+                        try
+                        {
+                            AuditCreatedFolder(
+                                info.StoreDisplayName, StoreIdForEntries(info.StoreId, archive.Info?.EntryId), null, null, archive.CreatedPath, archive.Info?.EntryId);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            auditFailed = true;
+                            return FailedItem(
+                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(new[] { archive.CreatedPath }));
+                        }
+                    }
                 }
 
                 if (archive.Info == null)
