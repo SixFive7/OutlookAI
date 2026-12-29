@@ -378,9 +378,12 @@ session out, and an `Unadvise` of the event sink, the one reference only we can 
 Two cases, one act (`ComHostSupervisor.LetGoOfOutlook`): the child is ended in the background, with the
 2000 ms of a shutdown to release Outlook, and the next request that needs Outlook starts another.
 
-- **Outlook is closing.** Told to quit by another program, it does not end before the last program that uses
-  it has let go, and nothing tells the child. The gate does it at the first request that finds Outlook
-  closing with no request at work in the child. So a server whose chat is idle lets go only at its next call.
+- **Another program told Outlook to quit** (`Application.Quit()`) while the child was connected. Outlook then
+  does not end before the last program that uses it has let go, and its Quit event does not come (measured
+  2026-07-23). The gate sees it closing and does it, at the first request that finds no other at work in the
+  child; a server whose chat is idle lets go only at its next call. A person's close is not this case: the
+  child hears the Quit event while no call runs, lets go by itself, and Outlook is gone in a second or two
+  (`T2/LiveDisconnectRecoveryTests`; 11 of 11 runs of 26 and 28 December 2026).
 - **A connection gave up on Outlook** (`OutlookNotRespondingException`). It holds objects that it cannot
   release, because a release is a call into the Outlook that does not answer. Ending the process does.
 
