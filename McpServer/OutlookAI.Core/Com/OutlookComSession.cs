@@ -4929,16 +4929,14 @@ namespace OutlookAI.Core.Com
                     // the subject write and before Save(). ConversationIndex itself is
                     // never touched: Reply()/Forward() already produced the correct child.
                     bool? topicPreserved = null;
-                    string? subjectToWrite = string.IsNullOrWhiteSpace(options?.SubjectOverride)
-                        ? SubjectChangedWhileComposing(before, draft)
-                        : options!.SubjectOverride;
-                    if (subjectToWrite != null)
+                    string? subjectOverride = string.IsNullOrWhiteSpace(options?.SubjectOverride) ? null : options!.SubjectOverride;
+                    if (subjectOverride != null)
                     {
                         string? sourceTopic = TryGetString(() => (string?)sourceItem.ConversationTopic)
                             ?? TryGetPropertyString(sourceItem, ConversationTopicDasl);
                         string? childIndex = TryGetString(() => (string?)draft.ConversationIndex);
 
-                        draft.Subject = subjectToWrite;
+                        draft.Subject = subjectOverride;
 
                         // Order matters: index first (it carries the GUID the desktop
                         // groups by), topic second (the fallback grouping key).
@@ -4947,9 +4945,7 @@ namespace OutlookAI.Core.Com
                             && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes);
                         bool topicRestored = !string.IsNullOrEmpty(sourceTopic)
                             && TrySetPropertyString(draft, ConversationTopicDasl, sourceTopic!);
-                        topicPreserved = string.IsNullOrWhiteSpace(options?.SubjectOverride)
-                            ? (bool?)null
-                            : indexRestored && topicRestored;
+                        topicPreserved = indexRestored && topicRestored;
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
@@ -5002,7 +4998,7 @@ namespace OutlookAI.Core.Com
                         Text = CharactersOf(body),
                         Signature = wordPlaced && (signatureInjected || overrideApplied),
                         Quote = before.Everything,
-                        Subject = subjectToWrite ?? before.Subject,
+                        Subject = subjectOverride ?? before.Subject,
                         Recipients = before.CountsWith(
                             kind == ComDerivedDraftKind.Forward ? toRecipients.Count : 0,
                             options?.CcRecipients?.Count ?? 0,
@@ -6959,8 +6955,7 @@ namespace OutlookAI.Core.Com
                     // its thread - capture the draft's OWN index/topic and write them back
                     // afterwards (live-proven on this build in batch A).
                     bool? topicPreserved = null;
-                    string? subjectToWrite = subject ?? SubjectChangedWhileComposing(before, draft);
-                    if (subjectToWrite != null)
+                    if (subject != null)
                     {
                         // On a REPEAT the live values are worthless: if the interrupted
                         // attempt got as far as assigning Subject, Outlook has already
@@ -6974,11 +6969,8 @@ namespace OutlookAI.Core.Com
                         string? currentIndex = ComDraftUpdateResume.ThreadIndexFor(
                             resume, TryGetString(() => (string?)draft.ConversationIndex));
 
-                        draft.Subject = subjectToWrite;
-                        if (subject != null)
-                        {
-                            changed.Add("subject");
-                        }
+                        draft.Subject = subject;
+                        changed.Add("subject");
 
                         byte[]? indexBytes = Hex.TryDecode(currentIndex, out byte[] currentIndexBytes) ? currentIndexBytes : null;
                         if (indexBytes != null || !string.IsNullOrEmpty(currentTopic))
@@ -6987,7 +6979,7 @@ namespace OutlookAI.Core.Com
                                 && TrySetPropertyBinary(draft, ConversationIndexDasl, indexBytes!);
                             bool topicRestored = !string.IsNullOrEmpty(currentTopic)
                                 && TrySetPropertyString(draft, ConversationTopicDasl, currentTopic!);
-                            topicPreserved = subject == null ? (bool?)null : indexRestored && topicRestored;
+                            topicPreserved = indexRestored && topicRestored;
                         }
                     }
 
@@ -7018,7 +7010,7 @@ namespace OutlookAI.Core.Com
 
                     draft.Save();
 
-                    expected.Subject = subjectToWrite ?? before.Subject;
+                    expected.Subject = subject ?? before.Subject;
                     expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
                     expected.Attachments = added.Count;
                     capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected);
@@ -8441,18 +8433,6 @@ namespace OutlookAI.Core.Com
         private static string CharactersOf(ComDraftBody body)
         {
             return body.IsHtml ? DraftCharacters.OfHtml(body.Html) : DraftCharacters.Of(body.Text);
-        }
-
-        /// <summary>
-        /// The subject to write back when it changed while the text was written - keys a person typed in Outlook went into
-        /// the hidden mail - or null when it is as it was.
-        /// </summary>
-        private static string? SubjectChangedWhileComposing(DraftBefore before, object draft)
-        {
-            string? now = TryGetString(() => (string?)((dynamic)draft).Subject);
-            return before.Subject == null || now == null || string.Equals(before.Subject, now, StringComparison.Ordinal)
-                ? null
-                : before.Subject;
         }
 
         /// <summary>The pauses before a draft that read back differently is read again, in milliseconds.</summary>
