@@ -63,7 +63,7 @@ public static partial class LiveOutlookTestMailer
 
     /// <summary>
     /// Default-folder ids swept for tagged artifacts: Drafts, Inbox, Sent Items, the
-    /// OUTBOX, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
+    /// OUTBOX, JUNK EMAIL, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
     /// (<see cref="FoldersToSweep"/>), then Deleted Items LAST so the final pass
     /// purges what Delete() moved there.
     /// <para>
@@ -81,20 +81,25 @@ public static partial class LiveOutlookTestMailer
     /// there is S3-legal (tag AND marker must both match) and cannot touch real mail.
     /// </para>
     /// <para>
+    /// Junk Email (23) is where Outlook or Exchange may file a test mail by itself; until 2026-12-29 it was swept on the
+    /// Exchange VM alone. Counting it is cheap: a test guest's mail file mostly has none, and on the Exchange VM the count
+    /// guard reads the 46 folders of both mailboxes, Junk Email among them, in 1.2 s.
+    /// </para>
+    /// <para>
     /// ⚠ Deliberately WITHOUT the Archive folder: business-store archives hold ~100k
     /// items and a LIKE count over them takes minutes - adding 39 here made the
     /// cross-account sweeps time out (live-bitten 2026-07-26). Hub-scoped D39
     /// cleanups pass <see cref="HubSweepFolderIdsWithArchive"/> explicitly instead.
     /// </para>
     /// </summary>
-    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3 };
+    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// Sweep set for the TINY test hub only (D39): includes the designated Archive
     /// folder (39) so archive_mail artifacts are counted and purged. Never use
     /// against business stores (their archives are huge - see SweepFolderIds).
     /// </summary>
-    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 10, 9, 3 };
+    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// The Sync Issues subtree ids, exposed so a targeted purge can name them

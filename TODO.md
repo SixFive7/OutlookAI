@@ -74,13 +74,6 @@
   those classes, new ones with two profiles and with each policy alone and together, and the search check on the
   Exchange VM.
 
-- [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** The
-  sweep looks in Junk too, once it is known that counting it costs
-  little: a test mail that Outlook files as junk is now found only by the whole-store census.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. Held by: T1
-  `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
-  guests, ending with no tagged item.
-
 - [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: the search for a seed mail
   (`T3/MoveArchiveLiveMcpToolTests`, `T3/Phase4LiveMcpToolShapeTests`); the clean-up loop (`T3/Phase4...` and
   `T3/Phase5LiveMcpToolShapeTests`); and `WindowOf` in `T2/LiveComposeProbe` with the window interface it uses, which

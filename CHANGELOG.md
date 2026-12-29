@@ -616,7 +616,8 @@ published under the MIT License and stay under it.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
   nor four classes of tests that save, send or copy an item with Outlook's own calls. All of them
   wrote in the test mailbox only. A test that needs no Outlook now reads every live test's source and
-  fails on a save, a send, a move or a delete that comes before that question.
+  fails on a save, a send, a move or a delete that comes before that question. The clean-up at the end
+  of a run looks in Junk Email on every test machine, where it did on the Exchange one alone.
 
 - ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
   The tests on that window read its source, so none of them saw a control that was used before it was
@@ -3192,9 +3193,8 @@ published under the MIT License and stay under it.
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
   `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
   mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
-  helpers each wrote that out. No test changed what it checks: the
-  build machine ran the same tests, by name, before and after each step, and the 164 live test
-  methods are the same 164.
+  helpers each wrote that out. No test changed what it checks: the build machine ran the same tests,
+  by name, before and after each step, and the 164 live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its

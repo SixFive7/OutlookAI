@@ -3758,7 +3758,7 @@ part in code. Nothing below is built; the maintainer decides first.
    from Deleted Items, so no test mail lingers in a folder the owner reads. Exchange then keeps it in
    the hidden Recoverable Items folder for its retention period (14 days by default) - out of the
    owner's sight, and nothing a test touches.
-7. **The sweep's folders**: Drafts, Inbox, Sent Items, Outbox, Deleted Items and the Sync Issues
+7. **The sweep's folders**: Drafts, Inbox, Sent Items, Outbox, Junk Email, Deleted Items and the Sync Issues
    subtree (Conflicts, Local Failures, Server Failures), plus the test folders it created,
    deepest first - the existing `HubSweepFolderIdsWithArchive` set.
 8. **Populations**: created per run, under the run marker, and removed at the end - never kept in
