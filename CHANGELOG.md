@@ -3722,6 +3722,33 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
+  A hit was found again in its folder by its title and the time its mail came in, and a time of
+  Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a
+  report that comes every hour, another one fitted too: in Amsterdam in winter the one of an hour
+  earlier, in New York the one of five hours later. When the hit's own mail had been moved or
+  deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
+  other mail, and said that it went well. A hit of an attachment took any mail with that title from
+  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
+  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
+  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
+  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
+  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
+  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+
+- 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
+  A search and `thread` read from Outlook what the search index does not have yet, and leave out what
+  the index has as well. That was decided by the same reading of a time in two ways, so the newest of
+  a report that comes every hour could be missing, and nothing said so. Now both times are UTC, and
+  two mails are one only when they came in at the same second. v3.1.0.325 has the same fault. Found
+  by reading the code.
+
+- 🐛 **The time a mail came in is right in the night that summer time ends.**
+  In that night one hour comes twice, and Outlook gives a time as the clock on the wall shows it. A
+  mail from the first of the two was taken for one from the second: `receivedUtc` was an hour late,
+  and its hit said "moved or deleted" and could never be opened. OutlookAI now reads the time from the
+  mail's own property, which is in UTC. v3.1.0.325 has the same fault. Found by reading the code.
+
 - 🐛 **A signature whose name ends in a full stop, such as `Example B.V.`, can be chosen by the AI.**
   The AI names the signature it chose, and the quotes and full stop it may put around a name were
   taken off its answer before that was compared with your signatures. So a name that ends in one
@@ -4805,8 +4832,8 @@ published under the MIT License and stay under it.
   mail. The rows the index keeps for the folders themselves are left out. What a search returns can
   be opened too: read, thread and the other tools that open a search hit matched it to its item by
   the time it was received, which an appointment or a task in the results does not have. The index
-  gives such an item its creation time, so that is what it is matched on now, and when several items
-  share the subject, the nearest in time wins: on the Exchange test machine, holiday appointments of
+  gives such an item its creation time, so that is what it is matched on now. Of several with one
+  subject it is the one of that very moment: on the Exchange test machine, holiday appointments of
   one name were created tenths of a second apart.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
