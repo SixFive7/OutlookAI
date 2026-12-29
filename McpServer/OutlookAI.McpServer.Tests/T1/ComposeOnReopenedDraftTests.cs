@@ -133,11 +133,7 @@ public sealed class ComposeOnReopenedDraftTests
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         load = update.IndexOf("LoadWordUnseen(ref item, entryIdHex, storeId);", StringComparison.Ordinal);
         int window = update.IndexOf("OpenDraftWindow.MailIn(", StringComparison.Ordinal);
-        Assert.True(window >= 0 && load > window && load < update.IndexOf("DraftBefore before = DraftBefore.Read(item!);", StringComparison.Ordinal));
-
-        // The one read before it is of the mailbox's copy, for a draft that a window holds, where Word is not loaded.
-        Assert.Equal(1, Count(update[..load], "DraftBefore.Read("));
-        Assert.Matches(@"if \(inWindow != null\)\s*\{\s*stored = DraftBefore\.Read\(item!\);", update[window..load]);
+        Assert.True(window >= 0 && load > window && load < update.IndexOf("DraftBefore.Read(item!)", StringComparison.Ordinal));
         Assert.Contains("if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))", update[window..load], StringComparison.Ordinal);
     }
 

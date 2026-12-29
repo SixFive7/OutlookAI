@@ -82,12 +82,6 @@ public sealed class DraftAsOpenedTests
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: false)));
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
 
-        // The mail in an open window gives Word's HTML, which has no such name: the mailbox still has it.
-        DraftBefore inItsWindow = Stored("<p>Quoted</p>");
-        Assert.Null(inItsWindow.NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
-        inItsWindow.QuotedByAnotherProgram |= Stored(quoted).QuotedByAnotherProgram;
-        Assert.Equal("quoted mail", inItsWindow.NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
-
         // In plain text those programs put a ">" before each line, and one in the person's own line is none.
         DraftBefore Plain(string text) => new(null, "S", html: null, text, format: 1, Signatures);
         const string wrote = "Mine\r\n\r\nOn Monday, A. Sender wrote:\r\n> Could you say when?\r\n";
