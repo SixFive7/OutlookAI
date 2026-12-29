@@ -7,7 +7,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// The text of a report that a mail was not delivered. One from an Exchange server is an item of its own kind (<c>REPORT.*</c>),
-/// whose <c>Body</c> is known to give other text than it holds. One that comes in over POP3 is an ordinary mail, measured on both
+/// whose <c>Body</c> is said to give other text than it holds. One that comes in over POP3 is an ordinary mail, measured on both
 /// kinds of guest on 2026-12-29, so each is read twice here: as it came, and with the class of a report.
 /// </summary>
 [Collection(LiveCollections.Phase4)]

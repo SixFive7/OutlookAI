@@ -676,6 +676,15 @@ published under the MIT License and stay under it.
   Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
   shows when you point at the version.
 
+- ✅ **A live test reads the text of a report that a mail was not delivered.**
+  A report from an Exchange server is an item of its own kind in Outlook, and Outlook is said to
+  garble the text of one. So the test sends two such reports to the test mailbox, one with plain
+  text and one with HTML, and reads each as it came and once more after it was given the class of a
+  report. `read` and the check of new mail gave the right text every time, letters with an accent
+  included, so the reading of them is as it was. Reports that come in over POP3 turned out to be
+  ordinary mails in Outlook. One that an Exchange server made has not been read: the tests may write
+  to nobody but the test account, so none can be asked for.
+
 - ✅ **An update is practised with an AI chat open, a full disk, a busy Outlook and two setups at once.**
   Four more cases of `Testbed/host/Invoke-ReleaseRehearsal.ps1`, run when they are named. The real
   Claude Code and Codex stand open on the test guest while OutlookAI updates itself, never logged in
