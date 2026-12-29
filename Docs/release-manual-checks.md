@@ -101,7 +101,7 @@ Ask for each step in plain words; the names of the tools and their answers are t
 ## What nobody could try before the release
 
 The update was practised on clean test machines, also with a chat open, a full disk, a busy Outlook and a setup
-that is cancelled or ended by force (`Docs/live-tier-on-the-vm.md` section 4.19 has every case). Three things
+that is cancelled or ended by force (`Docs/live-tier-on-the-vm.md` section 4.19 has every case). Four things
 could not be, and none of them holds the release:
 
 - **Microsoft's download of the .NET runtime over a real network.** The test machines have no network. A stand-in
@@ -111,5 +111,9 @@ could not be, and none of them holds the release:
 - **A real power cut during an update.** A setup that was ended by force while it wrote its files stands for it:
   Outlook then opened without OutlookAI, and the installer, run again, made it whole. A power cut can also lose
   files that Windows had not written to the disk yet; the way back is the same.
+- **A disk that has no room for one more file.** Filling the disk did not bring it about: with 1 MB free by Windows'
+  own count setup still wrote its 22 MB, and the download of an update went onto a disk with 20 MB free. What was
+  seen is that setup starts nothing with less than 64 MB free, says so, and goes on once there is room. A setup
+  that was cancelled while it wrote put back the version that was there.
 - **A PC with an ARM64 processor.** There is none here. OutlookAI's mail server and its .NET runtime are made for
   x64 processors, which Windows 11 on ARM imitates; nobody has seen OutlookAI run there.
