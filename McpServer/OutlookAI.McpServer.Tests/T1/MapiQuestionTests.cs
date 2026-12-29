@@ -136,6 +136,43 @@ public sealed class MapiQuestionTests
         Assert.Equal(mailboxes, told.Order());
     }
 
+    /// <summary>A mailbox that Outlook closed is not asked any more, and its data file has to come free though others still are.</summary>
+    [Fact]
+    public void AMailboxNobodyAsksAnyMore_IsLetGoOf_WhileAnotherIsAskedOn()
+    {
+        long now = 0;
+        List<string> opened = new();
+        List<string> letGo = new();
+        KeptOpen<string> kept = new(keptForMs: 10, letGo.Add, () => now);
+        void Ask(params string[] mailboxes)
+        {
+            foreach (string mailbox in mailboxes)
+            {
+                Assert.Equal(mailbox, kept.Get(mailbox, () =>
+                {
+                    opened.Add(mailbox);
+                    return mailbox;
+                }));
+            }
+
+            kept.LetGoOfUnasked();
+        }
+
+        Ask("a", "b");
+        now = 10;
+        Ask("a");
+        Assert.Empty(letGo);
+        now = 11;
+        Ask("a");
+        Assert.Equal(new[] { "b" }, letGo);
+        Assert.Equal(new[] { "a", "b" }, opened);
+
+        Ask("b");
+        Assert.Equal(new[] { "a", "b", "b" }, opened);
+        kept.LetGo();
+        Assert.Equal(new[] { "a", "b", "b" }, letGo.Order());
+    }
+
     /// <summary>No MAPI session is begun for it either: the test's own PC has no profile of that name.</summary>
     [Fact]
     public void AMailboxWithoutAnId_OrWithoutThatOfItsTopFolder_IsNotOpened()

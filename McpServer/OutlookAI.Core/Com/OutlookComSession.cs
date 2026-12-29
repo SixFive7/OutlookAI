@@ -11034,7 +11034,6 @@ namespace OutlookAI.Core.Com
             }
 
             _disposed = true;
-            MapiQuestions.LetGo();
             Process? watched = _watchedProcess;
             _watchedProcess = null;
             if (watched != null)
@@ -11083,6 +11082,8 @@ namespace OutlookAI.Core.Com
                 // Dispose must not throw; the RCWs are finalized by the GC below.
             }
 
+            // Only now: it may take most of the time this program has left, and Outlook's hidden window has to be closed within it.
+            MapiQuestions.LetGo();
             _runner.Dispose();
             GC.Collect();
             GC.WaitForPendingFinalizers();

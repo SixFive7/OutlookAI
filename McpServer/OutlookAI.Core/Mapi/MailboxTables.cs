@@ -136,8 +136,8 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// The rows of all folders below the top. An Exchange mailbox gives every depth in one table. A data file gives the folders right
-        /// below alone (measured 2026-12-28), so each folder that has some, and of which none came, is asked for them. Internal so that T1
-        /// can hand it tables.
+        /// below alone (measured 2026-12-28), so each folder that has some, or does not say whether it has, and of which none came, is asked
+        /// for them. Internal so that T1 can hand it tables.
         /// </summary>
         internal static List<object?[]> RowsBelow(byte[] top, Func<byte[], IReadOnlyList<object?[]>> tableOf)
         {
@@ -150,7 +150,7 @@ namespace OutlookAI.Core.Mapi
                 IReadOnlyList<object?[]> found = tableOf(toAsk.Dequeue());
                 rows.AddRange(found);
                 parents.UnionWith(found.Select(r => r[ParentColumn]).OfType<byte[]>().Select(Hex.Upper));
-                foreach (byte[] id in found.Where(r => r[HasFoldersColumn] is true).Select(r => r[IdColumn]).OfType<byte[]>())
+                foreach (byte[] id in found.Where(r => r[HasFoldersColumn] is not false).Select(r => r[IdColumn]).OfType<byte[]>())
                 {
                     if (parents.Add(Hex.Upper(id)))
                     {
