@@ -182,10 +182,6 @@ public sealed class LiveDisconnectRecoveryTests
             }
 
             _output.WriteLine($"closing {baselineWindows.Count} parked Explorer window(s) gracefully (idle {idleSeconds:F0} s, no inspectors, outbox empty)");
-
-            // Stream K2, question 9 (a): this close ends Outlook on purpose; once it has, the end of the collection must
-            // not take it for a crash and restart Outlook to sweep again (LiveOutlookCrashWatch).
-            IReadOnlyList<int> parkedOutlook = LiveOutlookRestart.OutlookProcessIds();
             foreach (IntPtr hwnd in baselineWindows)
             {
                 WindowProbe.PostClose(hwnd);
@@ -240,7 +236,6 @@ public sealed class LiveDisconnectRecoveryTests
                 + "(the S7 safety counts were clean)",
                 () => Process.GetProcessesByName("OUTLOOK").Length == 0,
                 TimeSpan.FromSeconds(120));
-            LiveOutlookCrashWatch.EndedOnPurpose(parkedOutlook);
             _output.WriteLine("windowed Outlook exited after graceful close; re-autostarting headless for the scenario");
 
             // Fresh headless Outlook for the actual scenario (D17 autostart).
@@ -321,8 +316,7 @@ public sealed class LiveDisconnectRecoveryTests
             return;
         }
 
-        // Graceful user-close-equivalent on exactly our window - an end of Outlook on purpose, noted once it has happened
-        // (stream K2, question 9 (a)).
+        // Graceful user-close-equivalent on exactly our window.
         IReadOnlyList<int> closingOutlook = LiveOutlookRestart.OutlookProcessIds();
         _output.WriteLine("posting WM_CLOSE to our window");
         WindowProbe.PostClose(ourWindow);
@@ -403,7 +397,6 @@ public sealed class LiveDisconnectRecoveryTests
             "OUTLOOK.EXE has exited after losing its last window and its pin",
             () => Process.GetProcessesByName("OUTLOOK").Length == 0,
             TimeSpan.FromSeconds(120));
-        LiveOutlookCrashWatch.EndedOnPurpose(closingOutlook);
         _output.WriteLine("OUTLOOK.EXE exited cleanly");
 
         // (3) SF-1 shape on the service surface: probed comConnected never reports a

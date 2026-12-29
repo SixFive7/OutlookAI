@@ -865,13 +865,15 @@ published under the MIT License and stay under it.
   delete there would move it under an id nothing could follow. On a machine whose profile refuses
   every write, the end of a collection sweeps and restarts nothing, which is what lets the static
   walk of the read-only tests pass the tripwire's call to it as a reviewed exemption. Each
-  OUTLOOK.EXE is watched through a process handle, and when one ends other than through the suite's
-  own stop with an exit code other than 0, or one that cannot be read, in any collection, the run's
-  items are swept at that collection's end, Outlook is restarted through the tested helper and they
-  are swept again. An exit code of 0 is a clean close: an Outlook started through COM that closed
-  when its last client let go, or a second OUTLOOK.EXE that handed its command to the running one,
-  both of which the first runs reported as unexpected; a crash ends with its exception code, or 0xFF
-  when the hunt's debugger ends it. On a commit that has the ledger the guest runner calls zero
+  OUTLOOK.EXE is watched through a process handle, and when one ends with an exit code other than 0,
+  or one that cannot be read, in any collection, the run's items are swept at that collection's end,
+  Outlook is restarted through the tested helper and they are swept again. An exit code of 0 is a
+  clean close: an Outlook the suite stopped, one started through COM that closed when its last client
+  let go, or a second OUTLOOK.EXE that handed its command to the running one, the last two of which
+  the first runs reported as unexpected; a crash was seen to end with 1, 0xE0000002, or 0xFF from the
+  hunt's debugger. Until 2026-12-29 an end through the suite's own stop was left out whatever its
+  code, so an Outlook that crashed as the stop closed its window went unreported, and the items were
+  not swept in a restarted Outlook. On a commit that has the ledger the guest runner calls zero
   artifacts PROVEN only when its sweep left nothing open and, after an unexpected end or a crash the
   runner counted, only when the sweep in the restarted Outlook ran; an item still open, an Outlook
   not restarted, or a whole run with no ledger sweep fails the run. Items nobody had an EntryID for,
@@ -1679,7 +1681,13 @@ published under the MIT License and stay under it.
   machine that is not running ends it at once, and so does a password refused three times, since every
   refusal counts towards locking the account. The runner of the build machines, the restart of a guest,
   the frozen-clock check and the trust probe do the same, and the script that makes a new test machine
-  stops when it cannot learn whether the name is taken. Nothing that ships to users is affected.
+  stops when it cannot learn whether the name is taken.
+  On 2026-12-29 a test hung, and its machine stood half an hour longer than the run's limit of two hours:
+  the test host went on, and its open log failed the fetch of every result, 41 times. At the limit the
+  runner now takes a picture of the screen, ends the test host and the OutlookAI helpers - never Outlook -
+  and fetches what the tests that ended wrote; the summary names the test that hung. A file that is still
+  in use is fetched as it stands, or left out, and the run's log says which. Nothing that ships to users is
+  affected.
 
 - ✅ **It is measured which date the search index gives appointments, contacts and tasks.**
   In a data file (Q98), appointments and tasks get a received date - their creation time - so they
@@ -3771,12 +3779,13 @@ published under the MIT License and stay under it.
   earlier, in New York the one of five hours later. When the hit's own mail had been moved or
   deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
   other mail, and said that it went well. A hit of an attachment took any mail with that title from
-  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
-  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
-  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
-  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
-  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
-  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+  the same two minutes. Now a hit in a data file (.pst) is opened by the id of the mail itself, and
+  when that mail is gone, no other can be it. An IMAP mailbox should do the same, which nobody has
+  tried: no test machine has one. An Exchange mailbox does not take that id. There a mail is the
+  hit's only when its title, its time to the second, its size and its sender are what the search
+  index has, and when it is the only one. Otherwise nothing is done, and the answer gives the ids of
+  the mails it could be, so that the AI can read them and choose. A hit of an attachment goes by the
+  mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
   A search and `thread` read from Outlook what the search index does not have yet, and leave out what

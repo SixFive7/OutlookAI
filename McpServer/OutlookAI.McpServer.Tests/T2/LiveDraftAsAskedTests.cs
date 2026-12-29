@@ -549,7 +549,7 @@ public sealed class LiveDraftAsAskedTests
 
             Assert.Equal(outlook, LiveOutlookRestart.OutlookProcessIds());
             Assert.True(LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker), "no window shows the draft");
-            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow(outlook) ? "ended with it" : "runs on"));
+            _output.WriteLine("the draft's window closed; Outlook " + (LiveOutlookRestart.EndedWithItsLastWindow() ? "ended with it" : "runs on"));
             Windowed();
             ReadOutcome stored = Service.Read(open);
             Assert.Equal(subject, stored.Subject);
@@ -562,7 +562,7 @@ public sealed class LiveDraftAsAskedTests
         {
             if (open != null && LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker))
             {
-                _ = LiveOutlookRestart.EndedWithItsLastWindow(outlook);
+                _ = LiveOutlookRestart.EndedWithItsLastWindow();
             }
 
             CleanUp();

@@ -1308,9 +1308,10 @@ says "Phase-2 fact 9" or the like counts by an old plan that is not in this repo
 are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The runbook" is
 `Docs/live-tier-on-the-vm.md`.
 
-1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst) and in an IMAP mailbox,
-   and not in a cached Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered
-   with 0x8004010F, and then no other mail is it. For an Exchange mailbox `HitLocator` reads the table of the
+1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst), and not in a cached
+   Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered with 0x8004010F, and
+   then no other mail is it. An IMAP mailbox, which Outlook keeps in a file of the same kind, is taken to do as
+   a data file does: no test machine has one. For an Exchange mailbox `HitLocator` reads the table of the
    folder that the address names, and looks for mails with the hit's subject and its time to the second
    (`FindMails`). It takes one only when no other has the index's size and sender too (`Com/SameMail.cs`):
    with an hourly report, the next one looks the same. Otherwise the hit is refused, and the message gives
