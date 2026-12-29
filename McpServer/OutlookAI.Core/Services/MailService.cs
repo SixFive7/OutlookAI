@@ -698,7 +698,7 @@ namespace OutlookAI.Core.Services
             advice.AddRange(proven.AsTheyWere);
             if (proven.NewMailWithAttachments > 0)
             {
-                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments));
+                advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments, proven.AttachmentsPassedOver));
             }
 
             SortForOrder(summaries, request.OrderBySizeDescending);
@@ -5299,8 +5299,8 @@ namespace OutlookAI.Core.Services
                 // answer "Index is current" over it, because a
                 // null age was read as "no lag" rather than as "no index".
                 problems.Add("The local index holds NO mail at all, so a search is refused wherever there is mail - check that "
-                    + "Windows Search indexes Outlook (WSearch running, the Outlook data files ticked in Indexing Options), and "
-                    + "leave Outlook running until the index has caught up.");
+                    + "Windows Search indexes Outlook (WSearch running, Microsoft Outlook ticked in Indexing Options), restart Outlook, "
+                    + "which tells Windows Search of its mail when it starts, and leave it running until the index has caught up.");
             }
 
             if (!outlookRunning)
@@ -6650,8 +6650,8 @@ namespace OutlookAI.Core.Services
             return "Outlook has " + missing.Count.ToString(CultureInfo.InvariantCulture)
                 + " store(s) the local index holds nothing for (" + string.Join(", ", missing)
                 + "). A search that covers one is refused while it holds mail. To have it indexed, tick Microsoft Outlook in "
-                + "Windows' Indexing Options and leave Outlook running until index.perStore shows it as inLocalIndex. Until "
-                + "then show_search_results, which searches with Outlook itself, still finds its mail.";
+                + "Windows' Indexing Options, restart Outlook and leave it running until index.perStore shows it as inLocalIndex. "
+                + "Until then show_search_results, which searches with Outlook itself, still finds its mail.";
         }
 
         /// <summary>outlook_health's problem for stores the index cannot tell apart from another store (Q113 (a)).</summary>

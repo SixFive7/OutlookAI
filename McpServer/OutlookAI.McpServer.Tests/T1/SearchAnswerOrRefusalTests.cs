@@ -1725,6 +1725,34 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Null(service.Search(new SearchRequest { Query = Word, SearchIn = SearchIn.SubjectOnly }).Advice);
     }
 
+    /// <summary>
+    /// The mail itself is read from Outlook for as long as no newer one is in the index, so nothing refuses and nobody would ask for it. The answer
+    /// said "in about 20 seconds" all that time.
+    /// </summary>
+    [Fact]
+    public void NewMailWithAnAttachmentThatWindowsSearchPassedOver_IsReadAgain_AndTheAnswerSaysSo()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail passedOver = world.Put(inbox, "a mail with a document", attachments: true);
+        using MailService service = world.Service();
+        _ = service.Search(Request());
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        static string NotSearched(string mails, string passedOver) =>
+            $"The text inside the attachments of {mails} that came in or changed just now was not searched. Windows Search passed over {passedOver} and was asked to read it again.";
+        Assert.Equal(NotSearched("1 mail", "it"), Assert.Single(service.Search(Request()).Advice!));
+        Assert.Equal(AddressOf(inbox, passedOver), Assert.Single(world.ReadAgain));
+
+        // One that comes in after it has its own time, and nobody asks for the first one twice.
+        Mail another = world.Put(inbox, "another with a document", attachments: true);
+        Assert.Equal(NotSearched("2 mails", "1 of them"), Assert.Single(service.Search(Request()).Advice!));
+        Assert.Single(world.ReadAgain);
+
+        world.Index(inbox, passedOver);
+        world.Index(inbox, another);
+        Assert.Null(service.Search(Request()).Advice);
+    }
+
     [Fact]
     public void AMailThatSomethingElseAskedForRulesOut_IsNotCountedAmongThoseWhoseAttachmentWasNotSearched()
     {

@@ -69,6 +69,9 @@ namespace OutlookAI.Core.Services
             /// </summary>
             internal List<ComMailBrief> WithAttachments { get; } = new List<ComMailBrief>();
 
+            /// <summary>How many of those Windows Search passed over and was asked to read again (<see cref="AskForTheirAttachments"/>).</summary>
+            internal int AttachmentsPassedOver { get; set; }
+
             /// <summary>
             /// Drops what it read in "Sync Issues": a check that starts at the top of a mailbox by its folder id reads that too,
             /// and knows a folder by its name only.
@@ -138,6 +141,9 @@ namespace OutlookAI.Core.Services
 
             /// <summary>How many of <see cref="NewMailCheck.WithAttachments"/> the index has not read.</summary>
             internal int NewMailWithAttachments { get; set; }
+
+            /// <summary>See <see cref="NewMailCheck.AttachmentsPassedOver"/>.</summary>
+            internal int AttachmentsPassedOver { get; set; }
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
@@ -282,6 +288,7 @@ namespace OutlookAI.Core.Services
                 List<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex = new();
                 HashSet<string> alsoInTheIndex = AlsoInTheIndex(newMail, asked, notInTheIndex);
                 RefuseWhatIsInDoubt(newMail, alsoInTheIndex, notInTheIndex, drafts, leftOut, standing.Judgement);
+                AskForTheirAttachments(newMail, notInTheIndex, leftOut, standing.Judgement);
                 if (query == null)
                 {
                     MailboxVerdict? held = standing.Mailboxes.Select(m => m.Compared).FirstOrDefault(m => m.Searched.Any(f => f.Held > 0 && f.InOutlook != 0));
@@ -391,6 +398,7 @@ namespace OutlookAI.Core.Services
                 WaitingInDoubt = newMail?.Doubtful.Where(m => WaitsToBeSent(m) && FromOutlook(m)).ToList() ?? new List<ComMailBrief>(),
                 WaitingNotRead = WaitingMailNotRead(asked, newMail),
                 SyncIssues = SyncIssuesOf(asked),
+                AttachmentsPassedOver = newMail?.AttachmentsPassedOver ?? 0,
                 NewMailWithAttachments =
                     newMail?.WithAttachments.Count(m => !WaitsToBeSent(m) && FromOutlook(m) && !alsoInTheIndex.Contains(m.EntryId)) ?? 0,
                 StandingApart = asked.Mailboxes
@@ -689,12 +697,7 @@ namespace OutlookAI.Core.Services
                 var inDoubt = new HashSet<string>(inFolder.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
                 List<MissingMailView> mails = mailbox == null ? new List<MissingMailView>() : read.Where(m => inDoubt.Contains(m.EntryId)).ToList();
 
-                // Each has its own time: mail goes on coming in beside it. One that was asked for before was missing long enough.
-                TimeSpan stood = mails.Count == 0
-                    ? TimeSpan.Zero
-                    : mails.Min(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) is DateTime asked
-                        ? now - asked + DifferenceWatch.AnnouncementTime
-                        : StandsFor(judged, "in doubt\0" + m.EntryId, 1, 0, mails.Count, now));
+                TimeSpan stood = mails.Count == 0 ? TimeSpan.Zero : mails.Min(m => LackedFor(m, mails.Count, judged, now));
                 if (stood >= DifferenceWatch.AnnouncementTime && ComesToThem(judged, mails.Count))
                 {
                     _lackedNewMail[inFolder.Key] = now - stood;
@@ -709,6 +712,42 @@ namespace OutlookAI.Core.Services
                     first.StoreDisplayName, StoreIdForEntries(first.StoreId, null), first.FolderPath ?? first.FolderName,
                     OutlookIds.FolderIdFromEntryId(first.FolderEntryId), folders[0].Count());
             }
+        }
+
+        /// <summary>
+        /// Has Windows Search read new mail again that it passed over and that has an attachment in which a word may stand: that text is searched nowhere
+        /// but in the index. The search answers and names it all the same, since what Outlook gave of the mail was searched, and once newer mail came
+        /// into the mailbox it is missing like any other.
+        /// </summary>
+        private void AskForTheirAttachments(
+            NewMailCheck? newMail, IReadOnlyList<(MailboxStanding Mailbox, FolderVerdict Folder, IReadOnlyList<MissingMailView> Mails)> notInTheIndex,
+            LeftOutHere leftOut, SearchJudgement judged)
+        {
+            var with = new HashSet<string>(
+                (newMail?.WithAttachments ?? new List<ComMailBrief>()).Where(m => !leftOut.IsOut(m.StoreId)).Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase);
+            List<MissingMailView> mails = notInTheIndex
+                .Where(n => !n.Mailbox.Compared.SetAside.Contains(n.Folder))
+                .SelectMany(n => n.Mails)
+                .Where(m => with.Contains(m.EntryId))
+                .ToList();
+            DateTime now = SearchCheckClock();
+            List<MissingMailView> passedOver = mails.Where(m => LackedFor(m, mails.Count, judged, now) >= DifferenceWatch.AnnouncementTime).ToList();
+            if (passedOver.Count > 0 && ComesToThem(judged, passedOver.Count))
+            {
+                AskToReadAgain(passedOver, _ => DateTime.MinValue, judged, now);
+                newMail!.AttachmentsPassedOver = passedOver.Count(m => _readAgain.AskedUtc(new[] { m }, judged.Reading.ProcessId) != null);
+            }
+        }
+
+        /// <summary>
+        /// How long the index has lacked this new mail, one of <paramref name="mails"/>. Each has its own time: mail goes on coming in beside it. One
+        /// that Windows Search was asked for before was missing long enough.
+        /// </summary>
+        private TimeSpan LackedFor(MissingMailView mail, int mails, SearchJudgement judged, DateTime now)
+        {
+            return _readAgain.AskedUtc(new[] { mail }, judged.Reading.ProcessId) is DateTime asked
+                ? now - asked + DifferenceWatch.AnnouncementTime
+                : StandsFor(judged, "new mail\0" + mail.EntryId, 1, 0, mails, now);
         }
 
         /// <summary>The copy of a mailbox that was counted has to be the copy that is searched.</summary>
