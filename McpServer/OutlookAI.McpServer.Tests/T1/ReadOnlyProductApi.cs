@@ -147,6 +147,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Mapi.DefaultFolders"] = "reads which folders a mailbox names as its default ones, with their names and numbers of items; makes none",
         ["OutlookAI.Core.Com.ComServerFolders"] = Data,
         ["OutlookAI.Core.Com.ComServerFolder"] = Data,
+        ["OutlookAI.Core.Mapi.MailboxTable"] = Data,
+        ["OutlookAI.Core.Mapi.MailboxTables"] = "reads the folders of a mailbox from its own table; opens no item and writes nothing",
+        ["OutlookAI.Core.Mapi.TableFolder"] = Data,
         ["OutlookAI.Core.Mapi.MapiRows"] = "reads the rows of a MAPI table and the properties of a MAPI object, and frees what MAPI gave",
         ["OutlookAI.Core.Mapi.MapiSpecialFolderStore"] = "the resolver's view of one store opened through MAPI: reads its folder ids",
 

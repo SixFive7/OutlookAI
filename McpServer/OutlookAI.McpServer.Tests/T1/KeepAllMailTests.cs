@@ -208,6 +208,7 @@ public sealed class KeepAllMailTests
             "Held back once, and the call is valid: Mail that is on the server and not on this PC yet is not searched: 1,254 mails of 'alice@example.com', most of them in 'Inbox'. "
             + "Outlook should fetch it by itself while it is open and connected",
             held.Message, StringComparison.Ordinal);
+        Assert.Contains("the user can select that folder in Outlook, or let goto_folder show it", held.Message, StringComparison.Ordinal);
 
         // Some of it came in between the two calls: it is the same search all the same.
         scene.World.Servers[Alice]["Inbox"] = here + 1_000;
@@ -225,7 +226,12 @@ public sealed class KeepAllMailTests
         // One folder that is whole by itself is searched without a word.
         scene.World.Servers[Alice] = new() { ["Inbox"] = here, ["Older/2019"] = 1 };
         Assert.Null(scene.Service.Search(Request(folderId: scene.Account["Inbox"].Id)).NotOnThisPc);
-        Assert.Contains(": 1 mail of 'alice@example.com', in 'Older/2019'.", Refused(scene.Service).Message, StringComparison.Ordinal);
+        string message = Refused(scene.Service).Message;
+        Assert.Contains(": 1 mail of 'alice@example.com', in 'Older/2019'.", message, StringComparison.Ordinal);
+
+        // Nobody can open a folder that Outlook does not have.
+        Assert.Contains("Outlook does not have the folder 'Older/2019' itself yet: it is not in Outlook's folder list", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("select that folder", message, StringComparison.Ordinal);
 
         scene.World.Servers[Alice].Remove("Older/2019");
         answer = scene.Service.Search(Request());

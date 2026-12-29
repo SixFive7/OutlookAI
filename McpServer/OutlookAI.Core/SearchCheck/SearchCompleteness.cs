@@ -230,6 +230,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>How many of its mails are on the server alone, and where most of them are: "1,254 mails of 'Name', most of them in 'Inbox'".</summary>
         internal string MailOnServerOnly => Count(OnServerOnly.Sum(f => f.Missing)) + " of '" + Name + "', " + MostlyIn;
 
+        /// <summary>The folder most of that mail is in, when Outlook does not have that folder itself; null when it does.</summary>
+        internal string? FolderNotInOutlook => OnServerOnly.Count > 0 && !MostOnServer.IsInOutlook ? MostOnServer.Path : null;
+
         private ServerShortFolder MostOnServer => OnServerOnly.OrderByDescending(f => f.Missing).First();
 
         private string MostlyIn => (OnServerOnly.Count == 1 ? string.Empty : "most of them ") + "in '" + MostOnServer.Path + "'";

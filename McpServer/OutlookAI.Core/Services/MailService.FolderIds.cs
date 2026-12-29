@@ -800,11 +800,14 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>();
             if (matched.Count == 0)
             {
-                // The way to make it only when every folder was read: one that was not can be the folder asked for.
-                bool allRead = !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
+                // The way to make it only when every folder was read: one that was not can be the folder asked for. So can one of a shared mailbox
+                // that its server alone has (measured 2026-12-29).
+                bool shared = tree.Stores.Any(root => StoreWithEntryId(stores, root.StoreEntryId)?.ExchangeStoreType == StoreTypes.DelegateMailbox);
+                bool allRead = !shared && !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
                 advice.Add("No folder's name matches '" + wanted + "'. Names are matched case-insensitively, as a whole name, "
                     + "as the end of a folder's path, or as part of a name. list_folders shows the tree with every folderId"
-                    + (allRead ? "; create_folder makes a folder that is not there yet." : "."));
+                    + (allRead ? "; create_folder makes a folder that is not there yet." : ".")
+                    + (shared ? " " + OnlyOnItsServer : string.Empty));
             }
             else if (matched.Count > 1 && matched.Count(m => m.Rank == 0) != 1)
             {
@@ -855,6 +858,10 @@ namespace OutlookAI.Core.Services
                 Advice = advice.Count > 0 ? advice : null,
             };
         }
+
+        /// <summary>Said where a folder of a shared mailbox can be missing from a list of Outlook's.</summary>
+        public const string OnlyOnItsServer =
+            "A shared mailbox can have a folder on its server that Outlook does not list: a search of that mailbox names it when it holds mail.";
 
         /// <summary>A store and a path compared the way Outlook compares names: case-insensitively.</summary>
         private sealed class SharedPathComparer : IEqualityComparer<(string Store, string Path)>

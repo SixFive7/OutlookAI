@@ -364,7 +364,8 @@ namespace OutlookAI.Core.SearchCheck
         internal static SearchRefusedException HeldBack(IReadOnlyList<MailboxToJudge> withGaps, string notOnThisPc)
         {
             MailboxToJudge first = withGaps[0];
-            string help = Join(withGaps.SelectMany(m => m.Gaps).Distinct().Select(g => ForObstacle(g, false)).ToArray());
+            string help = Join(withGaps.SelectMany(m => m.Gaps.Select(g =>
+                g == MailboxObstacle.NotAllHereYet && m.FolderNotInOutlook is string folder ? BringsItIn(folder) : ForObstacle(g, false))).Distinct().ToArray());
             return new SearchRefusedException(
                 new SearchRefusal
                 {
@@ -375,6 +376,16 @@ namespace OutlookAI.Core.SearchCheck
                     StoreId = first.StoreId,
                 },
                 Services.HeldBackException.Say(Join(notOnThisPc, help), "The answer will be without that mail."));
+        }
+
+        /// <summary>
+        /// For mail in a folder its server alone has. Measured 2026-12-29 with a folder inside another of somebody else's mailbox, in an Outlook that ran for hours: a
+        /// Send/Receive, the folder it stands in shown, the folder itself opened and shown by its id and a new start of Outlook each left it out of Outlook's list.
+        /// </summary>
+        private static string BringsItIn(string folder)
+        {
+            return "Outlook does not have the folder " + Quote(folder) + " itself yet: it is not in Outlook's folder list, so nobody can open it there and goto_folder cannot show it. "
+                + "Outlook should bring it in by itself while it is open and connected, which can take hours, but it does not always. The user finds that mail in Outlook on the web.";
         }
 
         /// <summary>

@@ -40,7 +40,7 @@ public sealed class ServerCountsTests
             Noon)!;
 
         ServerShortFolder inbox = Assert.Single(found);
-        Assert.Equal(("Inbox", 1L, 21L, 20L), (inbox.Path, inbox.Here, inbox.OnServer, inbox.Missing));
+        Assert.Equal(("Inbox", 1L, 21L, 20L, true), (inbox.Path, inbox.Here, inbox.OnServer, inbox.Missing, inbox.IsInOutlook));
         Assert.False(_counts.WasWhole(Store, new[] { Here("Inbox", 1, 1) }, wholeMailbox: false, Noon));
         Assert.True(_counts.WasWhole(Store, new[] { Here("Sent Items", 2, 32), Here("Drafts", 3, 5) }, wholeMailbox: false, Noon));
     }
@@ -73,9 +73,34 @@ public sealed class ServerCountsTests
 
         Assert.Empty(_counts.Take(Store, here, wholeMailbox: false, staysHere: true, answer, Noon)!);
         ServerShortFolder old = Assert.Single(_counts.Take(Store, here, wholeMailbox: true, staysHere: true, answer, Noon)!);
-        Assert.Equal(("Old", 0L, 9L), (old.Path, old.Here, old.OnServer));
+        Assert.Equal(("Old", 0L, 9L, false), (old.Path, old.Here, old.OnServer, old.IsInOutlook));
         Assert.False(_counts.WasWhole(Store, here, wholeMailbox: true, Noon));
         Assert.True(_counts.WasWhole(Store, here, wholeMailbox: false, Noon));
+    }
+
+    /// <summary>A folder of somebody else's mailbox can leave Outlook's list while its server still has it, and its mail is in no answer then (measured 2026-12-29).</summary>
+    [Fact]
+    public void AFolderThatWasWholeAndHasLeftOutlooksList_IsAskedAboutAtOnce_AndIsShortUntilItIsBackOrDeleted()
+    {
+        OutlookFolderCount[] both = { Here("Inbox", 1, 2), Here("Projects/2026", 2, 6) };
+        OutlookFolderCount[] one = both[..1];
+        ComServerFolders answer = Answer(There("Inbox", 1, 2), There("Projects/2026", 2, 6));
+        Assert.Empty(_counts.Take(Store, both, wholeMailbox: true, staysHere: true, answer, Noon)!);
+
+        Assert.False(_counts.WasWhole(Store, one, wholeMailbox: true, Noon.AddMinutes(1)));
+        Assert.True(_counts.WasWhole(Store, one, wholeMailbox: false, Noon.AddMinutes(1)));
+        for (int time = 1; time <= 2; time++)
+        {
+            ServerShortFolder left = Assert.Single(_counts.Take(Store, one, wholeMailbox: true, staysHere: true, answer, Noon.AddMinutes(time))!);
+            Assert.Equal(("Projects/2026", 6L, false), (left.Path, left.Missing, left.IsInOutlook));
+            Assert.False(_counts.WasWhole(Store, one, wholeMailbox: true, Noon.AddMinutes(time)));
+        }
+
+        // Back in the list, or deleted on the server too: nothing is missing, and nobody asks again that day.
+        Assert.Empty(_counts.Take(Store, both, wholeMailbox: true, staysHere: true, answer, Noon.AddMinutes(3))!);
+        Assert.True(_counts.WasWhole(Store, both, wholeMailbox: true, Noon.AddMinutes(4)));
+        Assert.Empty(_counts.Take(Store, one, wholeMailbox: true, staysHere: true, Answer(There("Inbox", 1, 2)), Noon.AddMinutes(5))!);
+        Assert.True(_counts.WasWhole(Store, one, wholeMailbox: true, Noon.AddMinutes(6)));
     }
 
     [Fact]

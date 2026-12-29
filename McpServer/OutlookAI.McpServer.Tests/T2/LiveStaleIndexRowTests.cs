@@ -115,7 +115,13 @@ public sealed class LiveStaleIndexRowTests
             return;
         }
 
-        LiveSharedMailboxArrival.WaitUntilHere(_output, probe.StoreDisplayName);
+        if (!LiveSharedMailboxArrival.IsHere(_output, probe.StoreDisplayName))
+        {
+            _ = LivePopulationCoverage.Require(
+                _fixture.Settings, Array.Empty<string>(), NestedPathPopulation, "the delegate leaf-name locator assertion", NestedPathRemedy, _output.WriteLine);
+            return;
+        }
+
         SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(_fixture.Service, probe.StoreDisplayName),
