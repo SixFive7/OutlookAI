@@ -206,7 +206,8 @@ published under the MIT License and stay under it.
   after 45 seconds answers `still_running` with a value in `call`, and the new tool
   `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
   seconds that it still runs. The same call made again after that answer joins the first one: while
-  it runs, and also when it has ended, its result was not fetched and no other call came in between.
+  it runs, and also when it has ended, its result was not fetched and no other call came in after the
+  first one did, not even before its `still_running`: that call may have changed what the first read.
   The answer then says that nothing ran twice, and that sending the call once more runs it anew. It
   also says at what time that result was made, and of a search or another tool that only reads that
   mail which came in after that is not in it. Two equal calls sent side by side both run, because

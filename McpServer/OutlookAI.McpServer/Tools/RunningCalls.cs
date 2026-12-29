@@ -28,8 +28,9 @@ namespace OutlookAI.McpServer.Tools;
 /// <para>
 /// THE SAME CALL AGAIN - same tool, same arguments, a page and a length among them, since they decide what the answer
 /// holds. After a still_running answer it joins the first: while that one runs, and also when it has ended, its result
-/// was not fetched and no other call came in since. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two
-/// equal calls that do not follow a still_running answer both run, because both can be meant (question 267).
+/// was not fetched and no other call came in after the first one did, since that may have changed what the first had
+/// read. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two equal calls that do not follow a
+/// still_running answer both run, because both can be meant (question 267).
 /// </para>
 /// <para>
 /// AN APP THAT SENDS A CALL AGAIN BY ITSELF, after it gave up on the first, must not make two drafts or two moves of
@@ -300,7 +301,6 @@ internal sealed class RunningCalls
                 }
 
                 call.SaidStillRunning = true;
-                call.CallerWentOn = false;
                 return OutlookTools.StillRunning(value, call.Tool, (long)_time.GetElapsedTime(call.StartedAt).TotalSeconds);
             }
 
@@ -484,7 +484,10 @@ internal sealed class RunningCalls
         /// <summary>Whether a caller was answered still_running.</summary>
         internal bool SaidStillRunning { get; set; }
 
-        /// <summary>Whether another call came in since that answer. A look at a result with <c>wait_for_result</c> is none.</summary>
+        /// <summary>
+        /// Whether another call came in after this one, also before its still_running answer: a repeat would otherwise get what
+        /// was read before that call changed it. A look at a result with <c>wait_for_result</c> is none.
+        /// </summary>
         internal bool CallerWentOn { get; set; }
 
         /// <summary>Whether everybody who waited for a change went away without an answer.</summary>
