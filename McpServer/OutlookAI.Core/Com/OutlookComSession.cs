@@ -7624,12 +7624,11 @@ namespace OutlookAI.Core.Com
                         attachment = collection.Add(path);
                         added.Add(Path.GetFileName(path));
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
+                    catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                        // IOException: .NET makes a FileNotFoundException of Outlook's "Cannot find this file", its answer for
-                        // a file it cannot read to the end, such as one that another program has locked a part of.
                         // A COM refusal here is rare (every path was existence- and
-                        // readability-checked pre-COM), but it must NOT abort a draft that
+                        // readability-checked pre-COM; what is left is a file over the 20 MB
+                        // an internet account takes), but it must NOT abort a draft that
                         // already exists - that would leave the caller with a saved draft
                         // and an error claiming nothing happened. Report the file instead,
                         // loudly, in the outcome and the audit line.

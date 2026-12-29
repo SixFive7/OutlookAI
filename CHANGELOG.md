@@ -3837,6 +3837,8 @@ published under the MIT License and stay under it.
   and what to do: "Edit selection only" still works, or start the reply again with Outlook's own Reply.
   It puts no signature in such a reply either, because that would go below the quoted mail. A reply
   that carries none of those marks is not known, and there a new text still replaces the quoted mail.
+  That goes too for one begun in Gmail, Thunderbird or Apple Mail once you changed it in Outlook and
+  Outlook saved it, because Outlook takes their marks out then. The mark of the Outlook apps stays.
   `update_draft` also refuses, and names the part, when the stored draft has a quoted mail or a
   signature that Word's editor shows no mark for. Outlook itself always marked them in the
   measurements of question 223. In a draft you have open a missing mark of Outlook's own refuses
@@ -3852,13 +3854,13 @@ published under the MIT License and stay under it.
   the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
   tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
 
-- 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
-  Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
-  another program has locked a part of it. The mail server did not know that answer for one of
-  Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
-  Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
-  saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
-  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
+- 🐛 **A file that cannot be read to its end no longer leaves a half-made draft that nobody hears of.**
+  The mail server tried a file by its first byte alone. When another program had locked a part
+  further on, Outlook said "Cannot find this file" and could not save the mail any more: the tool
+  failed with those words, and the draft it had already saved stayed in Drafts, with its text and
+  without a subject, a recipient or the file. Now a file is read to its end first, and one that
+  cannot be is refused by name before any draft is made or changed. Seen on Office LTSC 2021 and
+  2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
   another point, after the draft was saved for the first time, the error names that draft by its
   entryId too. An assistant that repeats a change whose files are on the draft already is told to
   leave them out, so that none is attached twice.
