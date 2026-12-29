@@ -257,7 +257,7 @@ namespace OutlookAI.Core.SearchCheck
             if (readInPart > 0)
             {
                 said.Add("Of the mail waiting in the Outbox to be sent, " + Count(readInPart, "mail") + (readInPart == 1 ? " was" : " were")
-                    + " searched by subject, names and the beginning of the text only.");
+                    + " searched by subject, names and at most the beginning of the text.");
             }
 
             if (notRead == null)

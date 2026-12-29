@@ -540,7 +540,7 @@ public sealed class SearchRefusalTextsTests
         Assert.Equal(
             new[]
             {
-                "Of the mail waiting in the Outbox to be sent, 3 mails were searched by subject, names and the beginning of the text only.",
+                "Of the mail waiting in the Outbox to be sent, 3 mails were searched by subject, names and at most the beginning of the text.",
                 "Of the mail waiting in the Outbox to be sent, 1 mail was not searched.",
                 SearchRefusalTexts.WaitingInTheOutbox,
             },

@@ -1030,7 +1030,7 @@ public sealed class SearchAnswerOrRefusalTests
         Mail waiting = world.Put(outbox, "a long mail with delayed delivery", whole: "a long text with the invoice at its end");
         world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         using MailService service = world.Service();
-        const string Said = "Of the mail waiting in the Outbox to be sent, 1 mail was searched by subject, names and the beginning of the text only.";
+        const string Said = "Of the mail waiting in the Outbox to be sent, 1 mail was searched by subject, names and at most the beginning of the text.";
         for (int look = 0; look < 2; look++)
         {
             SearchOutcome answer = service.Search(Request());
