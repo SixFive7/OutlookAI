@@ -32,6 +32,8 @@ namespace OutlookAI.Core.Com
             _plainSignature = plainText == null
                 ? null
                 : UnmarkedSignature.Find(plainText, _plainQuote < 0 ? plainText.Length : _plainQuote, signatures);
+            QuotedByAnotherProgram = Html?.QuotedByAnotherProgram
+                ?? (format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(plainText));
         }
 
         /// <summary>How many recipients To, Cc and Bcc have, or null when Outlook would not say: then none is checked.</summary>
@@ -45,6 +47,13 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The body of an HTML draft; null for one in another format.</summary>
         internal StoredBody? Html { get; }
+
+        /// <summary>
+        /// Whether another mail program marked the quoted mail: in HTML by a name of its own, in plain text by a "&gt;" before
+        /// each line. The mail in an open window answers with the HTML Word makes of its document, where no such name is left,
+        /// so there the mailbox is asked too.
+        /// </summary>
+        internal bool QuotedByAnotherProgram { get; set; }
 
         /// <summary>
         /// The text of a plain-text or rich-text draft; null for an HTML one. Outlook makes HTML of a rich-text draft too when
@@ -74,13 +83,11 @@ namespace OutlookAI.Core.Com
         /// What the stored draft has and its open document shows nowhere, the quoted mail or the signature: null when it shows
         /// both. A new text would take the place of a part that is not marked in the document, and nothing would tell. In his
         /// own window a person may have taken a part out, so there only a quoted mail is named that no document shows, one
-        /// another mail program marked: in HTML by a name of its own, in plain text by a "&gt;" before each line. Pure.
+        /// another mail program marked. Pure.
         /// </summary>
         internal string? NotShownIn(DraftAsOpened opened)
         {
-            bool byAnotherProgram = Html?.QuotedByAnotherProgram
-                ?? (_format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(PlainText));
-            if (byAnotherProgram && opened.Quote == null)
+            if (QuotedByAnotherProgram && opened.Quote == null)
             {
                 return DraftPart.Quote;
             }
