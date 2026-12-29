@@ -269,8 +269,8 @@ public sealed class SendWaysTests
     }
 
     /// <summary>
-    /// The assistant's draft stands open, the person corrects it there without saving and says "send it". Until 2026-12-29 the
-    /// text of before the correction was shown and went out, and nothing said so.
+    /// The assistant's draft stands open, the person corrects it there without saving and says "send it". Until 2026-12-29
+    /// nothing said that the text held a correction of his.
     /// </summary>
     [Fact]
     public void WhatTheUserTypedInTheOpenDraft_IsInThePreview_AndTheMail()
@@ -282,7 +282,7 @@ public sealed class SendWaysTests
 
         Assert.EndsWith("by Friday.", preview.Body, StringComparison.Ordinal);
         Assert.StartsWith("NOT SENT.", preview.Warning, StringComparison.Ordinal);
-        Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+        Assert.Contains(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
         Assert.Contains(AuditLines.Of(draft.EntryId), l => l.Contains(" op=draft_window_saved ", StringComparison.Ordinal));
 
         // A correction after the preview is the same as any other change: a new preview.
@@ -292,7 +292,7 @@ public sealed class SendWaysTests
 
         preview = service.Send(draft.EntryId);
         Assert.EndsWith("by Monday.", preview.Body, StringComparison.Ordinal);
-        Assert.DoesNotContain(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+        Assert.DoesNotContain(MailService.WindowHeldChanges, preview.Warning, StringComparison.Ordinal);
         SendOutcome sent = service.Send(draft.EntryId, preview.ConfirmToken);
         Assert.Equal(("sent", null), (sent.Status, sent.Warning));
         Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
@@ -310,18 +310,32 @@ public sealed class SendWaysTests
         Assert.Equal("sent", sent.Status);
         Assert.EndsWith("by Friday.", draft.Body, StringComparison.Ordinal);
         Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
-        Assert.StartsWith(MailService.UserChangedTheDraft, sent.Warning, StringComparison.Ordinal);
+        Assert.StartsWith(MailService.WindowHeldChanges, sent.Warning, StringComparison.Ordinal);
     }
 
-    /// <summary>A window saved for its layout alone holds the same mail: nobody is told that it was changed.</summary>
+    /// <summary>
+    /// The same words with another layout are a change that was not saved too, and it is said. No reading can tell the two
+    /// apart: until 2026-12-29 this test asked for silence here, and the comparison behind it kept silent about every change,
+    /// because Outlook gives the window's text of a draft opened by its id as well.
+    /// </summary>
     [Fact]
-    public void AWindowThatHeldTheSameWords_IsNotCalledAChange()
+    public void AWindowThatHeldTheSameWords_WasSavedToo_AndThatIsSaid()
     {
         Draft draft = new Draft();
         draft.TypedInItsWindow = draft.Body.Replace("\r\n", "\r\n\r\n", StringComparison.Ordinal);
         using MailService service = draft.Service();
 
-        Assert.DoesNotContain(MailService.UserChangedTheDraft, service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+        Assert.Contains(MailService.WindowHeldChanges, service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADraftWithNothingUnsaved_IsNotCalledChanged()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        Assert.DoesNotContain(MailService.WindowHeldChanges, service.Send(draft.EntryId).Warning, StringComparison.Ordinal);
+        Assert.Null(service.Send(draft.EntryId, userDirection: UserWords).Warning);
     }
 
     /// <summary>What Outlook would not save is not what would go out, in the preview and in the moment before the send.</summary>
@@ -966,7 +980,10 @@ public sealed class SendWaysTests
 
         internal bool Gone { get; set; }
 
-        /// <summary>What the person has typed in the draft's open window and not saved, or null; saved there, it is the draft's text.</summary>
+        /// <summary>
+        /// What the person has typed in the draft's open window and not saved, or null; saved there, it is the draft's text.
+        /// Outlook gives it before that already, to whoever opens the draft by its id (LTSC 2024, 2026-12-29).
+        /// </summary>
         internal string? TypedInItsWindow { get; set; }
 
         /// <summary>Why Outlook will not save that, or null.</summary>
@@ -1005,7 +1022,7 @@ public sealed class SendWaysTests
                     }
 
                     return new ComSendableDraftState(
-                        EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, Body, Account, Recipients,
+                        EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, TypedInItsWindow ?? Body, Account, Recipients,
                         Attachments, null, inDeletedItems: ThrownAwayIn != null);
 
                 case nameof(IOutlookSession.GetStoreDetails):

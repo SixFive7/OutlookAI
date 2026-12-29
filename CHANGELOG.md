@@ -3341,12 +3341,13 @@ published under the MIT License and stay under it.
   first paragraph has a top border or its text or signature is not above the quoted header block
   (Q209 (a)), with and without a signature. They also read every new draft's, reply's and forward's
   message class and the properties that make a form of its own, because a draft that has one is sent
-  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent; any other
-  failure is named and fails the test. Until 2026-12-28 a property Outlook would not give counted as
-  absent, so the check found no form in any of the measured drafts that had one, while copies of ten
-  of them, read outside Outlook, each held one of the four properties it asked for. Two more are
-  asked for now, one of them the flag Outlook does give: set on 72 of 72 such drafts and 0 on 25 of
-  25 others. `T1/FormPropertiesTests` holds the check to it. What rested on it is corrected with a
+  with a `winmail.dat`. Only MAPI's own "not found" means that such a property is absent, and any
+  other failure is named. Until 2026-12-28 a property Outlook would not give counted as absent, so
+  the check found no form in any of the measured drafts that had one, while copies of ten of them,
+  read outside Outlook, each held one of the four properties it asked for. Two more are asked for
+  now. One of them is a flag, the only one Outlook gives: set on 72 of 72 such drafts and 0 on 25 of
+  25 others. It decides, and a test fails when it cannot be read. `T1/FormPropertiesTests` holds the
+  check to it. What rested on it is corrected with a
   date in `QUESTIONS.md` (Q149, Q208 and Q223) and in `Docs/research/q149-draft-text`. The pin test
   checks that connecting makes no hidden window and that a session is listed while it is connected
   and gone once it ends; the disconnect test expects the close of Outlook's only window to end it,
@@ -3906,14 +3907,15 @@ published under the MIT License and stay under it.
   nothing: there you may have taken the part out yourself.
 
 - 🐛 **A mail is sent as it stands in its open window, and one you are working in is not thrown away.**
-  `send` and `discard_draft` took the draft as it was last saved. A correction you had typed in its
-  open window and not saved was not in the mail that went out, nor in what the assistant showed you
-  before it, and a discard threw the draft away under your hands. v3.1.0.325 works the same way, by
-  its code. Now `send` saves the window first, shows the text with your correction and says that you
-  had changed it. When you change it again after that, the yes you gave no longer counts, and the
-  assistant has to show you the mail once more. When the window cannot be saved, nothing is sent and
-  the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
-  tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
+  `send` and `discard_draft` never looked at the window you had the draft open in. A correction you
+  typed there and did not save was sent or left out, whichever Outlook made of it, without a word
+  that the text had changed, and a discard threw the draft away under your hands. v3.1.0.325 works
+  the same way, by its code. Now `send` saves the window first, shows the text with your correction
+  and says that the window held changes. When you change it again after that, the yes you gave no
+  longer counts, and the assistant has to show you the mail once more. When the window cannot be
+  saved, nothing is sent and the answer says why. `discard_draft` refuses as long as the window
+  holds what is not saved, and tells the assistant to ask you. A draft that is sent or thrown away
+  takes its window along.
 
 - 🐛 **A file that cannot be read to its end no longer leaves a half-made draft that nobody hears of.**
   The mail server tried a file by its first byte alone. When another program had locked a part

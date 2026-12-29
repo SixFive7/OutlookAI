@@ -15,12 +15,15 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// <para>
 /// Outlook itself gives the flag alone: 0x01000000 on 72 of 72 drafts with the page and 0 on 25 of 25 without it (the
-/// same day). So a flag of 0 is no form, and a stream Outlook will not give is named, not passed over.
+/// same day). So a flag of 0 is no form, and a stream Outlook will not give is named in the message; it decides nothing.
 /// </para>
 /// </summary>
 internal static class FormProperties
 {
     private const string Common = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
+
+    /// <summary>The one Outlook gives, and 0 or absent in a mail that is no custom form.</summary>
+    internal const string Flag = "PidLidCustomFlag";
 
     /// <summary>The properties that make a mail a custom form (PSETID_Common).</summary>
     internal static readonly IReadOnlyList<(string Name, string Tag)> All = new[]
@@ -30,7 +33,7 @@ internal static class FormProperties
         ("PidLidFormPropStream", Common + "851B0102"),
         ("PidLidPropertyDefinitionStream", Common + "85400102"),
         ("PidLidScriptStream", Common + "85410102"),
-        ("PidLidCustomFlag", Common + "85420003"),
+        (Flag, Common + "85420003"),
     };
 
     /// <summary>What <paramref name="item"/> carries of them. READ-ONLY.</summary>
@@ -87,8 +90,12 @@ internal static class FormProperties
 /// <param name="Unreadable">The ones Outlook would not give, each with its failure: whether the mail has them is not known.</param>
 public sealed record FormPropertyReading(IReadOnlyList<string> Present, IReadOnlyList<string> Unreadable)
 {
-    /// <summary>True when every one of them was looked for and none is there.</summary>
-    public bool NoneThere => Present.Count == 0 && Unreadable.Count == 0;
+    /// <summary>
+    /// True when none is there and the flag itself was read: it settles the question (<see cref="FormProperties"/>). The five
+    /// streams Outlook does not give at all: 0x80040102, not supported, for each of them in drafts with no form (LTSC 2024,
+    /// 2026-12-29).
+    /// </summary>
+    public bool NoneThere => Present.Count == 0 && !Unreadable.Any(u => u.StartsWith(FormProperties.Flag, StringComparison.Ordinal));
 
     /// <summary>For a test's message: which are there, and which could not be read.</summary>
     public override string ToString()
