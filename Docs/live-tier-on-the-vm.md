@@ -6525,7 +6525,7 @@ dump, and no .NET exception in Outlook. The pane finished 42 of 42. The first se
 with "NOT WHAT WAS ASKED", because the text of another was in the draft. The second finished 38 and answered 4 with
 "NOTHING OF THIS CALL WAS SAVED": Word refused it 40 to 150 ms after the first one's text (0x800A16C1, 0x800A1735). The two
 servers were two mail services in one test process, each with a COM thread of its own, and not two programs. At one crash
-in 79 calls, 42 rounds say little: the longer loop is commit 2d213d4f, for a night.
+in 79 calls, 42 rounds say little: the longer loop is commit 3e98bcfb, for a night.
 
 **Another crash, not this one: Outlook closing after 34 minutes of tests - 2026-12-29.** In
 `20261229-085148-indexed-44e9dd5757ab` (`OutlookAI-Indexed3`, Office LTSC 2024) OUTLOOK.EXE, pid 8592, crashed at
@@ -7403,7 +7403,9 @@ Once a person typed in such a draft, saved or not, its HTML is Word's: `divRplyF
 in it, and `gmail_quote` and `type="cite"` are gone, but the `<blockquote>` of Gmail, Thunderbird and Apple Mail is there
 (`20261229-121901-indexed-7c49bea94884` and `20261229-121901-unindexed-7c49bea94884`, LTSC 2024 and 2021, measuring code
 7c49bea9, never merged; the mailbox's copy and the window answered the same at every step). So under a title like "Re:" or
-"Fwd:" a `<blockquote>` counts as the quoted mail (`UnmarkedDraft.IsQuotedByAnotherProgram`). What is left:
+"Fwd:" a `<blockquote>` counts as the quoted mail (`UnmarkedDraft.IsQuotedByAnotherProgram`). With that rule the live test of
+such replies passed on LTSC 2021, where the one before it, which asked for In-Reply-To in place of the title, had failed for a
+Gmail reply whose window was closed (`20261229-143604-unindexed-5452391df3c9`). What is left:
 
 * A new text takes the place of the quoted mail where nothing shows it: no mark, no `<blockquote>`, and in plain text no line
   that begins with ">". That is a Gmail forward too, which has no `<blockquote>`, once somebody typed in it.
