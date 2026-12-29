@@ -7,8 +7,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// The test that makes the mails asks for it, in its own process, and only on that machine and only when the host recorded
 /// this run's marker. The end of the run then leaves the items where they are and says so
-/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>); no sweep ran, so the host's ledger keeps the run as not clean, and the
-/// next run in the test account is handed its marker and sweeps the items by it. After an unexpected end of Outlook nothing
+/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>); the host's ledger holds this run's marker,
+/// and the next run in the test account sweeps the items by it. After an unexpected end of Outlook nothing
 /// is kept: the run sweeps as always.
 /// </para>
 /// </summary>
@@ -40,7 +40,7 @@ public static class LiveKeptItems
     internal static string Line(string marker, string why)
     {
         return Kept + ": this run's items, marked " + marker + ", stay in the test account - " + why
-            + ". No sweep ran, so the host's ledger keeps this run as not clean and the next run there sweeps them by that marker.";
+            + ". The host's ledger holds that marker, and the next run there sweeps them by it.";
     }
 
     /// <summary>Why items may not be kept here, or null. Pure.</summary>

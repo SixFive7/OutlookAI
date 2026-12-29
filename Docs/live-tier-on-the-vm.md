@@ -7105,10 +7105,10 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
 1. **The mails.** One test, in the VM's own profile: eight tagged mails sent by the test account to itself, two left in
    its Inbox, one HTML and one plain text, and six moved to a test folder inside a test folder, the shape Outlook nests
    and the index lists flat. They stay: `T2/LiveKeptItems` tells the end-of-run sweep so, in a run the host recorded in
-   the test account and nowhere else, and the run's line in the ledger stays not clean, which hands its marker to the
-   sweep of the next run there.
+   the test account and nowhere else, and the ledger hands the run's marker to the sweep of the next run there. So no
+   other run may use the VM between this one and the next.
 2. **The second profile.** Its display name is the one thing the command line has to give, because no tracked file may
-   hold it: `list_accounts` in any run's `console.txt` shows it, the online entry beside the two accounts. The runner
+   hold it: the first run writes it in its `console.txt`, on the line `THE NEXT RUN`. The runner
    closes Outlook and restarts Windows, makes the empty profile `OutlookAI-Shared` and the default one
    (`guest/Set-DefaultOutlookProfile.ps1 -CreateEmpty`), sets both data files aside and has the search index rebuilt - a
    second data file of a mailbox gives its name two roots in the index, and the tests' scope finder never picks between
