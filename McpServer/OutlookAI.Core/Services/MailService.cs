@@ -4324,8 +4324,8 @@ namespace OutlookAI.Core.Services
         /// and undo semantics agents must know.
         /// </summary>
         public const string MoveEntryIdAdvice =
-            "Each mail has a new EntryID now: use newEntryId from now on, not its old id or its hit id. To undo a move, call move_mail "
-            + "with newEntryId and folder_id = its fromFolderId.";
+            "Each mail has a new EntryID now: use newEntryId from now on, not the old one. To undo a move, call move_mail with "
+            + "newEntryId and folder_id = its fromFolderId.";
 
         /// <summary>
         /// Archives 1-50 items (hit ids or EntryIDs): moves each to ITS OWN store's

@@ -85,7 +85,7 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Equal("account", pop.DefaultsFrom);
         Assert.False(pop.DefaultsEditable);
         Assert.Equal("Group Policy names the default signature 'Corporate' for new messages, and while such a setting names one "
-            + "OutlookAI changes no signature and no default, as Outlook's own Signatures dialog does not (Q156, Q228 (b))", pop.DefaultsLocked);
+            + "OutlookAI changes no signature and no default, as Outlook's own Signatures dialog does not", pop.DefaultsLocked);
         SignatureAccountView exchange = forced.Profiles[0].Accounts[1];
         Assert.Null(exchange.EffectiveNewMessage);
         Assert.Null(exchange.NewMessage);
