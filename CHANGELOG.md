@@ -2539,12 +2539,15 @@ published under the MIT License and stay under it.
 
 - 📝 **The documents for developers are shorter, and what they say is held against the code again.**
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
-  back as somebody new to the project would, with the code beside them. What was false or gone was corrected or taken
-  out, and what stood twice stands once. The README of the mail server lost a tenth of its words, the document on the COM
-  host a sixth of its 618 lines, and the table of numbers a third of its size. Among what was false: when Outlook counts as
-  stuck, which paths of a file are refused, and which failed changes go without a line in the audit log. New in the README
-  are the rules for whoever changes the code or writes a live test, how a draft is composed, and what every block of
-  `outlook_health` says. The passages on search, setup and the AI apps are read again after the work on them has landed.
+  back as somebody new to the project would, with the code beside them, and once more after the last large changes to
+  the mail server had landed. What was false or gone was corrected or taken out, what stood twice stands once, and how a
+  thing came to be is left to the history. The README of the mail server went from 34,400 words to 22,900 with every tool
+  in it, the document on the COM host from 6,200 to 4,400, and the table of numbers from 180 KB to 77. Among what was
+  false: when Outlook counts as stuck, which paths of a file are refused, which failed changes go without a line in the
+  audit log, what ends the pause after two timeouts, and that every refused change of a draft had changed nothing. New in
+  the README are the rules for whoever changes the code or writes a live test, how a draft is composed, how contacts and
+  slow calls work, and what every block of `outlook_health` says. Some 20 comments in the code that said something of
+  before are corrected too.
 
 - 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
   Every one of its 67 items was held against the code, the decision log and the open branches. 34 of

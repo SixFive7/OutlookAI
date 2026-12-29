@@ -1821,8 +1821,8 @@ namespace OutlookAI.Core.Com
         /// (<c>FreshMerge.MatchesWords</c>) - so this is NOT a display truncation like
         /// <c>read</c>'s windowing, which loses nothing because it pages. A term that appears
         /// only past this cap, in mail that arrived since the index frontier, will not be
-        /// matched. That is why the cut is reported per item and why the payload states the
-        /// one number that matters: how many CUT items failed to match.
+        /// matched. That is why the cut is reported per item: a cut item that did not match keeps
+        /// the search from answering until the index holds it.
         /// </para>
         /// <para>
         /// WHY 500 000. It is <c>MailService.BodyCharsCap</c>, the largest body window
@@ -2102,7 +2102,7 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// <para>
         /// Never throws for a missing folder/store: an unresolvable scope is reported as
-        /// a skipped folder so search degrades gracefully (D34) instead of failing.
+        /// a skipped folder, and the caller decides what that means for its answer.
         /// </para>
         /// <para>
         /// A default folder the store does NOT HAVE is counted apart from that, in

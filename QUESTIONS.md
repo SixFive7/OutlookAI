@@ -8,8 +8,7 @@ never silently decided either.
 **How to use it.** Answer inline under a question, or delete it and say what you chose. Anything
 answered moves to the decision log at the bottom so the reasoning survives.
 
-**Where decisions already made live.** `Docs/magic-numbers.md` carries every constant with a status
-of Fixed, Kept - defensible, or Open - needs a decision. `CHANGELOG.md` carries the user-visible
+**Where decisions already made live.** `Docs/magic-numbers.md` says of a constant why it has its value. `CHANGELOG.md` carries the user-visible
 half. This file is only for things that need *you*.
 
 ---
