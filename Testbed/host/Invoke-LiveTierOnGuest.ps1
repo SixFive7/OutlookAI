@@ -380,7 +380,7 @@
     The second of those two: the VM on a SECOND Outlook profile, OutlookAI-Shared, that holds the real mailbox's account
     alone, so that the test account's mailbox opens there as somebody else's. Its value is the name Outlook shows that
     mailbox under - its display name, given on the command line because no tracked file may hold it; the first run's
-    console.txt says it. PREPARE makes the
+    results\OutlookAI-Exchange\live.trx says it, on the line THE NEXT RUN. PREPARE makes the
     profile when the VM does not stand on it: a graceful restart, the empty profile, the data files set aside and the
     search index rebuilt, Outlook's own account setup answered for the real mailbox (Invoke-ExchangeSignIn.ps1 -Mode
     NewProfile), a second restart, and that account's two default signatures, both test signatures

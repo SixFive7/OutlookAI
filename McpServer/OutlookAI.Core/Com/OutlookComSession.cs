@@ -4255,7 +4255,7 @@ namespace OutlookAI.Core.Com
 
                     // Q157 (a): the signature is decided here, where the sending account and the profile
                     // Outlook runs on are known, and above the compose - a refusal leaves no draft.
-                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, replyOrForward: false);
+                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, mail!, replyOrForward: false);
                     if (signature.Refusal != null)
                     {
                         capturedError = ComErrorTokens.With(ComErrorTokens.SignatureRefused, signature.Refusal);
@@ -4498,9 +4498,10 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    // Q157 (a) and Q160: decided with the account delivering to the source's store - none
-                    // for a delegate or shared mailbox - and above the compose, so a refusal leaves no draft.
-                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, replyOrForward: true);
+                    // Q157 (a) and Q160: decided with the account delivering to the source's store - for a
+                    // delegate or shared mailbox the one Outlook answers with - and above the compose, so a
+                    // refusal leaves no draft.
+                    AddIn.SignatureDecision signature = DecideSignature(signatureOverride, account, mail!, replyOrForward: true);
                     if (signature.Refusal != null)
                     {
                         capturedError = ComErrorTokens.With(ComErrorTokens.SignatureRefused, signature.Refusal);
@@ -8196,29 +8197,61 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The signature decision for a draft (Q155 (c), Q156, Q157 (a), Q160), made on the STA with
-        /// everything only this process knows: the sending account Outlook resolved (null for a store no
-        /// account delivers to) and the profile Outlook runs on - read fresh, as are the policy, the
-        /// roaming state and the signature folder.
+        /// everything only this process knows: the account <paramref name="mail"/> goes out from
+        /// (<see cref="SignatureAccountOf"/>) and the profile Outlook runs on - read fresh, as are the policy,
+        /// the roaming state and the signature folder.
         /// </summary>
-        private AddIn.SignatureDecision DecideSignature(ComSignatureOverride? requested, object? account, bool? replyOrForward)
+        private AddIn.SignatureDecision DecideSignature(ComSignatureOverride? requested, object? delivering, object mail, bool? replyOrForward)
         {
             AddIn.SignatureRequest request = requested == null
                 ? AddIn.SignatureRequest.AccountDefault
                 : requested.None ? AddIn.SignatureRequest.NoSignature : AddIn.SignatureRequest.Named(requested.Name);
-            AddIn.SignatureSendingAccount? sending = account == null
-                ? null
-                : new AddIn.SignatureSendingAccount(
-                    TryGetString(() => (string?)((dynamic)account).SmtpAddress),
-                    TryGetString(() => (string?)((dynamic)account).DisplayName));
             string? runningProfile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
             return AddIn.SignatureSelector.Decide(
-                AddIn.SignatureEnvironment.ReadCurrent(), request, sending, replyOrForward, runningProfile);
+                AddIn.SignatureEnvironment.ReadCurrent(), request, SignatureAccountOf(delivering, mail), replyOrForward, runningProfile);
+        }
+
+        /// <summary>
+        /// The account whose signatures a mail gets: <paramref name="delivering"/>, the one that delivers to the mailbox the
+        /// mail answers or lies in. For a mailbox that is somebody else's, where no account does, it is the account Outlook
+        /// itself gave the mail, because Outlook puts in that account's own default there (Q160, Q203 (d); measured
+        /// 2026-12-29, <c>Docs/live-tier-on-the-vm.md</c> section 4.21). Null when Outlook names none. Internal for T1.
+        /// </summary>
+        internal static AddIn.SignatureSendingAccount? SignatureAccountOf(object? delivering, object mail)
+        {
+            object? outlooks = delivering == null ? TryGetSendUsingAccount(mail) : null;
+            try
+            {
+                object? account = delivering ?? outlooks;
+                return account == null
+                    ? null
+                    : new AddIn.SignatureSendingAccount(
+                        TryGetString(() => (string?)((dynamic)account).SmtpAddress),
+                        TryGetString(() => (string?)((dynamic)account).DisplayName));
+            }
+            finally
+            {
+                Release(outlooks);
+            }
+        }
+
+        /// <summary>The account Outlook sends an item from (caller releases), or null when it names none.</summary>
+        private static object? TryGetSendUsingAccount(object item)
+        {
+            try
+            {
+                return ((dynamic)item).SendUsingAccount;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
         }
 
         /// <summary>
         /// <see cref="DecideSignature"/> for an existing draft: its sending account is the one delivering
-        /// to the draft's store - the identity send verifies - and whether it is a reply is not known, so
-        /// a policy forcing either default is honoured.
+        /// to the draft's store - the identity send verifies - or, in somebody else's mailbox, the one the
+        /// draft names; and whether it is a reply is not known, so a policy forcing either default is honoured.
         /// </summary>
         private AddIn.SignatureDecision DecideSignatureForDraft(object draft, ComSignatureOverride requested)
         {
@@ -8240,7 +8273,7 @@ namespace OutlookAI.Core.Com
                 string? storeId = store == null ? null : TryGetString(() => (string?)((dynamic)store!).StoreID);
                 string? storeName = store == null ? null : TryGetString(() => (string?)((dynamic)store!).DisplayName);
                 account = storeId != null || storeName != null ? FindAccountByDeliveryStore(storeId, storeName) : null;
-                return DecideSignature(requested, account, replyOrForward: null);
+                return DecideSignature(requested, account, draft, replyOrForward: null);
             }
             finally
             {
@@ -8688,20 +8721,10 @@ namespace OutlookAI.Core.Com
             }
 
             string? sendUsingSmtp = null;
-            object? sendUsingAccount = null;
-            try
+            object? sendUsingAccount = TryGetSendUsingAccount(itemObject);
+            if (sendUsingAccount != null)
             {
-                sendUsingAccount = item.SendUsingAccount;
-                if (sendUsingAccount != null)
-                {
-                    sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount!).SmtpAddress);
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-            finally
-            {
+                sendUsingSmtp = TryGetString(() => (string?)((dynamic)sendUsingAccount).SmtpAddress);
                 Release(sendUsingAccount);
             }
 

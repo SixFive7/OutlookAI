@@ -96,8 +96,8 @@ public sealed class LiveSharedMailboxTests
 
     /// <summary>
     /// What Outlook puts in a new mail, a reply and a forward of somebody else's mailbox: which signature, from which account
-    /// and for whom, whether the Signature button is open, and what choosing a signature there by hand gives. A new mail of
-    /// the user's own account is the control: it must carry that account's own default, or the defaults were not in force and
+    /// and for whom, and whether the Signature button is open; and for each reply and forward that OutlookAI decides on the
+    /// same signature. A new mail of the user's own account is the control: it must carry that account's own default, or the defaults were not in force and
     /// the rest says nothing. Every window is closed unsaved, seconds after it opened - long before Outlook saves an open one
     /// by itself - and the Drafts of both mailboxes and the tagged items are counted before and after.
     /// </summary>
@@ -125,10 +125,11 @@ public sealed class LiveSharedMailboxTests
         _output.WriteLine("before: " + before);
 
         List<string> unread = new();
-        string Read(string what, string store, string? account, OutlookComposeKind kind, string? source, string? byHand = null)
+        List<string> otherwise = new();
+        string Read(string what, string store, string? account, OutlookComposeKind kind, string? source)
         {
             OutlookOwnSignatureReading reading = LiveOutlookTestMailer.ReadOutlookOwnSignature(
-                store, account, kind, source, source == null ? unsaved : marker, byHand);
+                store, account, kind, source, source == null ? unsaved : marker);
             string inserted = LiveSignatureSettingsStep.Classify(reading.SignatureRegionText, reading.DocumentText, candidates);
             _output.WriteLine($"MEASURED {what}: Outlook inserted {Role(inserted, ownNew, ownReply)}; signature region {(reading.SignatureRegionFound ? "there" : "not there")}; "
                 + $"sends from {Who(reading.SendingAccount, shared)}, on behalf of {Who(reading.OnBehalfOf, shared)}; "
@@ -137,15 +138,17 @@ public sealed class LiveSharedMailboxTests
             {
                 unread.Add(what + ": " + (reading.Error ?? "nothing to read"));
             }
-
-            if (byHand != null)
+            else if (kind != OutlookComposeKind.New)
             {
-                string after = reading.ByHand == null
-                    ? "not tried"
-                    : reading.ByHand.NotChosen ?? "chosen, and then the mail holds "
-                        + Role(LiveSignatureSettingsStep.Classify(reading.ByHand.SignatureRegionText, reading.ByHand.DocumentText, candidates), ownNew, ownReply)
-                        + (reading.ByHand.SignatureRegionFound ? " in the signature region" : ", no signature region");
-                _output.WriteLine($"MEASURED {what}, '{byHand}' by hand: {after}");
+                // What reply_draft and forward_draft decide for the same mail: nothing may be saved here to see it done.
+                SignatureDecision ours = SignatureSelector.Decide(
+                    SignatureEnvironment.ReadCurrent(), SignatureRequest.AccountDefault,
+                    reading.SendingAccount == null ? null : new SignatureSendingAccount(reading.SendingAccount, null), replyOrForward: true, running);
+                _output.WriteLine($"DECIDED {what}: OutlookAI puts in {(ours.Name == null ? "none" : Role(ours.Name, ownNew, ownReply))}");
+                if (ours.Name != inserted)
+                {
+                    otherwise.Add(what);
+                }
             }
 
             return inserted;
@@ -157,7 +160,6 @@ public sealed class LiveSharedMailboxTests
         Read("a forward of an HTML mail there", shared, null, OutlookComposeKind.Forward, htmlId);
         Read("a reply to a plain-text mail there", shared, null, OutlookComposeKind.Reply, plainId);
         Read("a forward of a plain-text mail there", shared, null, OutlookComposeKind.Forward, plainId);
-        Read("a reply to an HTML mail there", shared, null, OutlookComposeKind.Reply, htmlId, byHand: ownNew);
 
         Counts now = Count(shared, marker);
         _output.WriteLine("after:  " + now);
@@ -166,6 +168,7 @@ public sealed class LiveSharedMailboxTests
         Assert.True(unread.Count == 0, "could not be read: " + string.Join("; ", unread));
         Assert.True(control == ownNew, "the control does not hold: a new mail of the user's own account carries "
             + Role(control, ownNew, ownReply) + ", not that account's own default, so the other readings say nothing");
+        Assert.True(otherwise.Count == 0, "OutlookAI puts another signature in than Outlook: " + string.Join("; ", otherwise));
     }
 
     /// <summary>What must be the same before and after: what stands in both mailboxes' Drafts, and the tagged mails there.</summary>

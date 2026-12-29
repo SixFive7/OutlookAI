@@ -527,12 +527,18 @@ published under the MIT License and stay under it.
   account's default; a named signature must be one the sending account can use. The answer names the
   signature, where it came from (asked for, the account's default, or none), the reason in one
   sentence and the profile, and suggests the account's own default when the draft got something
-  else. A reply from a shared or delegate mailbox gets no default, as before, and now says so. The
-  tool descriptions and the server's instructions spell all of this out.
+  else. The tool descriptions and the server's instructions spell all of this out.
   A signature Outlook keeps in an account's mailbox goes into that account's drafts, by its name,
   and a draft of any other account refuses it and lists the ones it can use. That is checked once
   Outlook has said whose draft it is, and before anything is saved. A name that no signature has is
   refused before Outlook is asked, with a list of them all, those kept in a mailbox included.
+
+- ✨ **A reply from a shared mailbox gets the signature Outlook would put in it.**
+  A reply or a forward an assistant drafted from a shared mailbox, or from a colleague's you may open,
+  had no signature unless the assistant named one, because nobody had seen what Outlook does there. It
+  was measured on 2026-12-29: Outlook answers with your own account, on behalf of the other mailbox,
+  and puts in that account's own signature for replies, in HTML and in plain-text mail. OutlookAI now
+  does the same, for the account Outlook gives the reply, and signature "none" still leaves it out.
 
 - ✨ **OutlookAI Settings also sets how much mail the accounts you already have keep on your PC.**
   Outlook goes by its offline period only for an account you add; one that exists has its own, and
@@ -704,7 +710,7 @@ published under the MIT License and stay under it.
   first, `-SharedMailboxSeeds`, puts eight tagged mails in the test account and leaves them for the second. The
   second, `-SharedMailboxName`, makes the second profile, signs the real mailbox in on it, sets that account's two
   default signatures, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
-  in a new mail, a reply and a forward there, also when a signature is picked by hand. Nothing is written in either
+  in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
   mails by the first run's marker, and the runner refuses an ordinary run while the machine stands on the second
