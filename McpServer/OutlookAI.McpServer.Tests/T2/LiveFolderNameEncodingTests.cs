@@ -741,8 +741,8 @@ public sealed class LiveFolderNameEncodingTests
 
         if (!c.NeedsHelper)
         {
-            FolderScopeResolution deep = FolderScopeResolver.ForPrimaryStore(hubPrefix, c.ProductPath, true);
-            FolderScopeResolution own = FolderScopeResolver.ForPrimaryStore(hubPrefix, c.ProductPath, false);
+            FolderScopeResolution deep = FolderPathScopes.OfPrimary(hubPrefix, c.ProductPath, true);
+            FolderScopeResolution own = FolderPathScopes.OfPrimary(hubPrefix, c.ProductPath, false);
             c.ResolverRecursive = Count(index, deep.Scope!, deep.FolderPaths, c.Term) + " via " + deep.Scope;
             c.ResolverNonRecursive = Count(index, own.Scope!, own.FolderPaths, c.Term)
                 + " via " + own.Scope + " + " + string.Join(",", own.FolderPaths ?? Array.Empty<string>());

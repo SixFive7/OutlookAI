@@ -86,8 +86,8 @@ public sealed class LiveFolderScopeTests
             .OrderBy(f => f.Items ?? 0)
             .Take(12))
         {
-            FolderScopeResolution deep = FolderScopeResolver.ForPrimaryStore(scope.StorePrefix, candidate.Path, true);
-            FolderScopeResolution own = FolderScopeResolver.ForPrimaryStore(scope.StorePrefix, candidate.Path, false);
+            FolderScopeResolution deep = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, true);
+            FolderScopeResolution own = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, false);
 
             System.Diagnostics.Stopwatch probe = System.Diagnostics.Stopwatch.StartNew();
             int deepRows = DrainCount(index, new IndexQuery

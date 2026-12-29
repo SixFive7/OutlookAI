@@ -100,7 +100,7 @@ public sealed class SweepScopeAndWindowTests
     public void AStoreScopedSearch_MeasuresTheFrontierOverThatStore()
     {
         string prefix = "mapi16://{S-1-5-21-1-2-3-1001}/" + StoreA + "($abcd1234)";
-        FolderScopeResolution resolution = FolderScopeResolver.ForPrimaryStore(prefix, folder: null, includeSubfolders: true);
+        FolderScopeResolution resolution = FolderPathScopes.OfPrimary(prefix, folder: null, includeSubfolders: true);
 
         Assert.Equal(prefix, MailService.StalenessScopeFor(resolution));
     }
@@ -115,7 +115,7 @@ public sealed class SweepScopeAndWindowTests
         // window to years of already-indexed mail.
         string prefix = "mapi16://{S-1-5-21-1-2-3-1001}/" + StoreA + "($abcd1234)";
         FolderScopeResolution resolution =
-            FolderScopeResolver.ForPrimaryStore(prefix, "Archive/2019", includeSubfolders: true);
+            FolderPathScopes.OfPrimary(prefix, "Archive/2019", includeSubfolders: true);
 
         Assert.Equal(prefix, MailService.StalenessScopeFor(resolution));
         Assert.NotEqual(resolution.Scope, MailService.StalenessScopeFor(resolution));
@@ -125,7 +125,7 @@ public sealed class SweepScopeAndWindowTests
     public void ADelegateFolderScope_MeasuresItOverTheDelegateStoreRoot()
     {
         string root = "mapi16://{S-1-5-21-1-2-3-1001}/owner@example.com($abcd1234)/1/Delegate Name";
-        FolderScopeResolution resolution = FolderScopeResolver.ForDelegateStore(
+        FolderScopeResolution resolution = FolderPathScopes.OfDelegate(
             root, "Postvak IN", includeSubfolders: false, comFolderPaths: new[] { "Postvak IN" });
 
         Assert.Equal(root, MailService.StalenessScopeFor(resolution));
