@@ -417,10 +417,8 @@ namespace OutlookAI.Core.Services
                 return StoreIdOf(byId);
             }
 
-            List<ComStoreDetail> byName = stores
-                .Where(d => string.Equals(d.DisplayName, account.DeliveryStoreDisplayName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            return byName.Count == 1 ? StoreIdOf(byName[0]) : null;
+            int byName = StoreTwins.OnlyOneNamed(stores, account.DeliveryStoreDisplayName, out _);
+            return byName < 0 ? null : StoreIdOf(stores[byName]);
         }
 
         // ------------------------------------------------------------------ folder IDs
@@ -707,7 +705,7 @@ namespace OutlookAI.Core.Services
                 // delegate folder whose name holds '/', or begins or ends with a space, is filed
                 // flat under that whole name, which a joined path split again cannot say. A tree
                 // from a producer that gave only joined paths is read the old way.
-                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName);
+                ComFolderPathList? tree = folder == null ? null : TryGetFolderPaths(sharedName, match.Store.StoreEntryId);
                 IReadOnlyList<IReadOnlyList<string>>? treeNames = tree == null
                     ? null
                     : tree.Segments ?? tree.Paths.Select(p => (IReadOnlyList<string>)(p ?? string.Empty).Split('/')).ToList();

@@ -340,7 +340,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
-    public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap) => _inner.ListFolderPaths(storeDisplayName, absoluteWalkCap);
+    public ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap)
+        => _inner.ListFolderPaths(storeDisplayName, storeEntryId, absoluteWalkCap);
 
     /// <inheritdoc/>
     public ComSweepResult SweepFoldersNewerThan(
@@ -502,14 +503,15 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
-    public ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(string storeDisplayName, out string? createdFolderPath, out string? error)
+    public ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(
+        string storeDisplayName, string? storeEntryId, out string? createdFolderPath, out string? error)
     {
         if (!string.Equals(storeDisplayName, _check.HubStoreDisplayName, StringComparison.OrdinalIgnoreCase))
         {
             Refuse(LiveRunItemCheck.Refused + ": the archive folder may be resolved or created only in the hub, not in '" + storeDisplayName + "'.");
         }
 
-        return _inner.TryResolveOrCreateArchiveFolder(storeDisplayName, out createdFolderPath, out error);
+        return _inner.TryResolveOrCreateArchiveFolder(storeDisplayName, storeEntryId, out createdFolderPath, out error);
     }
 
     /// <inheritdoc/>

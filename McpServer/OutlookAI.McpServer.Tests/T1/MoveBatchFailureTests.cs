@@ -176,10 +176,10 @@ public sealed class MoveBatchFailureTests
         int moves = 0;
         DirectGateway gateway = Gateway(call => (moves = call) > 0, readsTakeMs: 200);
         using MailService service = new MailService(gateway);
-        Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> known = new();
+        Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? Created)> known = new();
         if (folderKnown)
         {
-            known["Work"] = (ArchiveFolder, null, null);
+            known["store-work"] = (ArchiveFolder, null, null);
         }
 
         // Private: through archive_mail a mail gets this little time only after minutes of others.

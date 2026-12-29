@@ -602,9 +602,9 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move((string)args![0]!, (string)args[2]!, (bool)args[4]!, out args[3]));
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
             s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
-            s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(_mailboxes.First(m => m.Name == (string)args![0]!), out args![1]));
+            s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(MailboxOf((string)args![0]!, (string?)args[1], out args[3]), out args[2]));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
-                _mailboxes.Where(m => m.Name == (string?)args![0]).SelectMany(m => m.Folders).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
+                (MailboxOf((string)args![0]!, (string?)args[1], out _)?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
             s.Answering(nameof(IOutlookSession.CountMailboxes), args => TablesOf((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));
@@ -617,7 +617,8 @@ internal sealed class SearchWorld
                 return ReadAs!(_mailboxes.SelectMany(m => m.Folders).SelectMany(f => f.InOutlook).Single(m => m.EntryId == (string)args[0]!), (string?)args[1]);
             });
             s.Answering(nameof(IOutlookSession.TryOpenItem), args => OpenById((string)args![0]!, out args[2]));
-            s.Answering(nameof(IOutlookSession.FindMails), args => MailsIn((string)args![0]!, (IReadOnlyList<string>)args[2]!, (ComMailMarks)args[3]!, out args[4]));
+            s.Answering(nameof(IOutlookSession.FindMails), args => MailsIn(
+                MailboxOf((string)args![0]!, (string?)args[1], out args[4]), (IReadOnlyList<string>)args[2]!, (ComMailMarks)args[3]!, ref args[4]));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(
                 (DateTime)args![0]!, (int)args[1]!, ((SweptStore?)args[3])?.EntryId, (bool)args[4]!, (IReadOnlyDictionary<string, DateTime>?)args[5],
                 (string?)args[7], (IReadOnlyCollection<string>?)args[8]));
@@ -645,10 +646,29 @@ internal sealed class SearchWorld
         }).ToList();
     }
 
+    /// <summary>The mailbox with this id. Outlook opens one mailbox whichever of its two entries is asked for.</summary>
+    private Mailbox? MailboxWith(string storeEntryId) =>
+        _mailboxes.Where(m => m.StoreEntryId == storeEntryId).MaxBy(m => m.Folders.Sum(f => f.InOutlook.Count));
+
+    /// <summary>A mailbox as the session finds it: by its id, and by its name where no id is known and one mailbox alone has that name.</summary>
+    private Mailbox? MailboxOf(string name, string? storeEntryId, out object? error)
+    {
+        string? id = storeEntryId, none = null;
+        if (id == null)
+        {
+            List<ComStoreDetail> stores = _mailboxes.Select(m => m.Detail).ToList();
+            int at = StoreTwins.OnlyOneNamed(stores, name, out none);
+            id = at < 0 ? string.Empty : stores[at].StoreId;
+        }
+
+        Mailbox? mailbox = MailboxWith(id);
+        error = mailbox == null ? none ?? "StoreNotFound" : null;
+        return mailbox;
+    }
+
     private ComFolderCounts Count(string storeEntryId, string? folderEntryId, bool below, bool untilMail)
     {
-        // Outlook opens one mailbox whichever of its two entries is asked for.
-        Mailbox mailbox = _mailboxes.Where(m => m.StoreEntryId == storeEntryId).MaxBy(m => m.Folders.Sum(f => f.InOutlook.Count))!;
+        Mailbox mailbox = MailboxWith(storeEntryId)!;
         string? top = folderEntryId == null ? null : mailbox.Folders.Single(f => f.EntryId == folderEntryId).Path;
         Counted.Add(mailbox.Name + (top == null ? string.Empty : ":" + top));
         Step("folders");
@@ -733,8 +753,14 @@ internal sealed class SearchWorld
     }
 
     /// <summary>A mailbox's Archive folder, made where there is none.</summary>
-    private ComArchiveFolderInfo ArchiveOf(Mailbox mailbox, out object? created)
+    private ComArchiveFolderInfo? ArchiveOf(Mailbox? mailbox, out object? created)
     {
+        created = null;
+        if (mailbox == null)
+        {
+            return null;
+        }
+
         Folder? archive = mailbox.Folders.FirstOrDefault(f => f.Path == "Archive");
         created = archive == null ? "Archive" : null;
         archive ??= mailbox.Holding(this, "Archive", 0);
@@ -843,9 +869,14 @@ internal sealed class SearchWorld
     }
 
     /// <summary>The mails of a folder that can be the one asked for, as the session gives them.</summary>
-    private IReadOnlyList<ComMailCandidate> MailsIn(string store, IReadOnlyList<string> path, ComMailMarks asked, out object? error)
+    private static IReadOnlyList<ComMailCandidate> MailsIn(Mailbox? mailbox, IReadOnlyList<string> path, ComMailMarks asked, ref object? error)
     {
-        Folder? folder = _mailboxes.Where(m => m.Name == store).SelectMany(m => m.Folders).SingleOrDefault(f => f.Path == string.Join("/", path));
+        if (mailbox == null)
+        {
+            return Array.Empty<ComMailCandidate>();
+        }
+
+        Folder? folder = mailbox.Folders.SingleOrDefault(f => f.Path == string.Join("/", path));
         List<ComMailCandidate> found = (folder?.InOutlook ?? new List<Mail>())
             .Select(m => new ComMailCandidate(m.EntryId, folder!.Mailbox.StoreEntryId, new ComMailMarks(m.Subject, m.CameInUtc, m.Size, new[] { "Bob" }, new[] { "bob@example.com" })))
             .Where(m => SameMail.CanBe(asked, m.Marks))

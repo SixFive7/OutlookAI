@@ -3800,6 +3800,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A mail is archived in its own mailbox, also when another one has the same name.**
+  Outlook can show two mailboxes under one name: two data files, or a data file called as a shared
+  mailbox is. `archive_mail` asked for the Archive folder of the mailbox with the mail's mailbox's
+  name, and got that of the first of the two. So a mail in the other could not be archived, and in a
+  data file that had no Archive folder one was made. It goes by the mailbox's own id now. So does
+  opening, moving or saving from a hit in a shared mailbox, which looked for the mail in the first
+  mailbox of that name. Where a name is all that is known and two mailboxes have it, none is taken,
+  and the answer says so. v3.1.0.325 has the same fault. Found by reading the code; the tests have a
+  made-up profile with such mailboxes, and no machine with two of them has run it yet.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a

@@ -67,7 +67,8 @@ namespace OutlookAI.Core.Com
         /// Store-relative folder paths for one store, bounded by
         /// <paramref name="absoluteWalkCap"/>, and whether that is all of them.
         /// </summary>
-        ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap);
+        /// <param name="storeEntryId">The store's own id; null where only its name is known, which finds nothing when two stores have it.</param>
+        ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap);
 
         /// <summary>
         /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index
@@ -177,6 +178,7 @@ namespace OutlookAI.Core.Com
         /// may CREATE it (on a store that has none, Outlook makes it), because the caller asked
         /// for mail to be moved into it.
         /// </summary>
+        /// <param name="storeEntryId">The store's own id; null where only its name is known, which is refused when two stores have it.</param>
         /// <param name="createdFolderPath">
         /// Store-relative path of the Archive folder this call CREATED, reported whether the
         /// resolution then succeeded or was refused by verification; null when it created
@@ -184,6 +186,7 @@ namespace OutlookAI.Core.Com
         /// </param>
         ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(
             string storeDisplayName,
+            string? storeEntryId,
             out string? createdFolderPath,
             out string? error);
 

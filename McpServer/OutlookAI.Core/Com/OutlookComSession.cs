@@ -915,11 +915,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private object? WalkToFolder(string storeDisplayName, IReadOnlyList<string> folderPath, out string? error, string? storeEntryId = null)
         {
-            error = null;
-            dynamic? store = FindStore(storeDisplayName, storeEntryId);
+            dynamic? store = FindStore(storeDisplayName, storeEntryId, out error);
             if (store == null)
             {
-                error = "StoreNotFound";
                 return null;
             }
 
@@ -1527,19 +1525,29 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private sealed class HeldStores : IDisposable
         {
-            internal HeldStores(IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> objects)
+            private readonly List<object?> _objects;
+
+            internal HeldStores(IReadOnlyList<ComStoreDetail> entries, List<object?> objects)
             {
                 Entries = entries;
-                Objects = objects;
+                _objects = objects;
                 KeptEntryOf = StoreTwins.KeptEntryOf(entries);
             }
 
             internal IReadOnlyList<ComStoreDetail> Entries { get; }
 
-            internal IReadOnlyList<object?> Objects { get; }
+            internal IReadOnlyList<object?> Objects => _objects;
 
             /// <summary><see cref="StoreTwins.KeptEntryOf"/> over <see cref="Entries"/>.</summary>
             internal int[] KeptEntryOf { get; }
+
+            /// <summary>One store for the caller to keep and release; null when it would not open.</summary>
+            internal object? Take(int position)
+            {
+                object? store = _objects[position];
+                _objects[position] = null;
+                return store;
+            }
 
             public void Dispose()
             {
@@ -4109,10 +4117,9 @@ namespace OutlookAI.Core.Com
             string? capturedError = null;
             ComDefaultFolderInfo? result = _runner.Run<ComDefaultFolderInfo?>(() =>
             {
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, null, out capturedError);
                 if (store == null)
                 {
-                    capturedError = "StoreNotFound";
                     return null;
                 }
 
@@ -4264,7 +4271,7 @@ namespace OutlookAI.Core.Com
         {
             // Nothing to report as created: the read-only resolution never calls the creating
             // lookup (ArchiveFolderResolution.ResolveReadOnly), so its Created is always false.
-            return ResolveArchiveFolderCore(storeDisplayName, allowCreate: false, out _, out error);
+            return ResolveArchiveFolderCore(storeDisplayName, null, allowCreate: false, out _, out error);
         }
 
         /// <summary>
@@ -4277,14 +4284,16 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public ComArchiveFolderInfo? TryResolveOrCreateArchiveFolder(
             string storeDisplayName,
+            string? storeEntryId,
             out string? createdFolderPath,
             out string? error)
         {
-            return ResolveArchiveFolderCore(storeDisplayName, allowCreate: true, out createdFolderPath, out error);
+            return ResolveArchiveFolderCore(storeDisplayName, storeEntryId, allowCreate: true, out createdFolderPath, out error);
         }
 
         private ComArchiveFolderInfo? ResolveArchiveFolderCore(
             string storeDisplayName,
+            string? storeEntryId,
             bool allowCreate,
             out string? createdFolderPath,
             out string? error)
@@ -4299,10 +4308,9 @@ namespace OutlookAI.Core.Com
             string? capturedCreated = null;
             ComArchiveFolderInfo? result = _runner.Run<ComArchiveFolderInfo?>(() =>
             {
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, storeEntryId, out capturedError);
                 if (store == null)
                 {
-                    capturedError = "StoreNotFound";
                     return null;
                 }
 
@@ -8944,7 +8952,7 @@ namespace OutlookAI.Core.Com
         /// The folders of one store by their names, for a search in a shared mailbox and for an item the index files under its
         /// folder's own name: the index leaves out the folders above it there, and only Outlook has them.
         /// </summary>
-        public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap)
+        public ComFolderPathList ListFolderPaths(string storeDisplayName, string? storeEntryId, int absoluteWalkCap)
         {
             EnsureNotDisposed();
             if (string.IsNullOrWhiteSpace(storeDisplayName))
@@ -8963,7 +8971,7 @@ namespace OutlookAI.Core.Com
                 object? root = null;
                 try
                 {
-                    store = FindStoreByDisplayName(storeDisplayName);
+                    store = FindStore(storeDisplayName, storeEntryId, out _);
                     root = store == null ? null : ((dynamic)store).GetRootFolder();
                     return root == null ? new ComFolderPathList(Array.Empty<string>()) : PathsFrom(root, absoluteWalkCap);
                 }
@@ -9317,10 +9325,10 @@ namespace OutlookAI.Core.Com
                 return walked;
             }
 
-            dynamic? store = FindStoreByDisplayName(storeDisplayName);
+            dynamic? store = FindStore(storeDisplayName, null, out string? storeError);
             if (store == null)
             {
-                throw new InvalidOperationException("Store '" + storeDisplayName + "' was not found in Outlook.");
+                throw new InvalidOperationException("Store '" + storeDisplayName + "' was not found in Outlook (" + storeError + ").");
             }
 
             try
@@ -9532,10 +9540,10 @@ namespace OutlookAI.Core.Com
             return _runner.Run(() =>
             {
                 List<ComWalkedItem> result = new List<ComWalkedItem>();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
+                dynamic? store = FindStore(storeDisplayName, null, out string? storeError);
                 if (store == null)
                 {
-                    throw new InvalidOperationException("Store not found by display name.");
+                    throw new InvalidOperationException("Store not found by display name (" + storeError + ").");
                 }
 
                 object? root = null;
@@ -9599,25 +9607,6 @@ namespace OutlookAI.Core.Com
             finally
             {
                 Release(items);
-            }
-        }
-
-        /// <summary>
-        /// The store whose display name is <paramref name="displayName"/>, or null - through
-        /// <see cref="OutlookAutomation.FindStore"/>, the one find-by-name, which walks the stores with
-        /// <see cref="StoreWalker"/> and so passes over a store that will not open (question 243). CALLER releases.
-        /// </summary>
-        private dynamic? FindStoreByDisplayName(string displayName)
-        {
-            dynamic ns = _namespace!;
-            object stores = ns.Stores;
-            try
-            {
-                return OutlookAutomation.FindStore(stores, displayName);
-            }
-            finally
-            {
-                Release(stores);
             }
         }
 
