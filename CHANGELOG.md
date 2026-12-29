@@ -4741,7 +4741,7 @@ published under the MIT License and stay under it.
 
 - 🐛 **Deleting a signature takes its pictures along on an Office in any language.**
   Word names the folder with a signature's pictures in the language of Office: `Work_files` in
-  English, `Work-Dateien` in German, `Work-bestanden` in Dutch. OutlookAI knew only the English name.
+  English, `Work-Dateien` in German, `Work_bestanden` in Dutch. OutlookAI knew only the English name.
   On any other Office a delete left the pictures behind, and the backup made before a change did not
   hold them. The folder is now found by what the signature itself says, in its HTML and in the list of
   files Word keeps in the folder, so no list of languages has to be kept up to date. A folder with a

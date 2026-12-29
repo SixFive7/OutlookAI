@@ -89,10 +89,11 @@ A signature is up to three files: `.htm` for HTML mail, `.rtf` for Rich Text mai
 plain-text mail. Each mail format reads only its own file, so a missing one silently drops the
 signature from that format. The pictures of the HTML stand beside it in a folder; the RTF holds its
 own copies. That folder is `<name>_files` where OutlookAI or an English Office made it, and Word
-names it in its own language otherwise, such as `<name>-bestanden` or `<name>-Dateien`. No list of
-languages is kept: `SignaturePictureFolder` reads the name from the HTML's own references and from
-the `filelist.xml` Word puts in the folder. A folder that is not named after the signature, as
-somebody can make by hand for several signatures, is read and written, and never deleted.
+names it in its own language otherwise, such as `<name>_bestanden` or `<name>-Dateien`. No list of
+languages is kept: among the folders named after the signature with one word behind it,
+`SignaturePictureFolder` takes the one the HTML refers to or the `filelist.xml` in it says is the
+signature's. One that only the HTML's pictures point to is read and written, and stays when the
+signature is deleted; a folder of any other name is left alone.
 The folder all of this stands in is the one Outlook records in the registry, and
 `%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
