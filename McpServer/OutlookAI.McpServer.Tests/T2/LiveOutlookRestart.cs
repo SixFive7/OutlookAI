@@ -300,7 +300,8 @@ public static class LiveOutlookRestart
         {
             throw new InvalidOperationException(
                 scenario + ": Outlook did not end after WM_CLOSE to its windows, closing its Explorers, closing one Explorer "
-                + "shown for it and Application.Quit() - it was NOT killed, and nothing that needs it ended can go on.");
+                + "shown for it and Application.Quit() - it was NOT killed, and nothing that needs it ended can go on. It shows: "
+                + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows()));
         }
 
         return Stopped();

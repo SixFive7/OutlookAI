@@ -102,6 +102,7 @@ public sealed class LiveDisconnectRecoveryTests
             _output,
             () => "OUTLOOK.EXE processes=" + Process.GetProcessesByName("OUTLOOK").Length
                 + ", visible Outlook windows=" + WindowProbe.VisibleOutlookWindows().Count
+                + ", on screen of any class: " + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows())
                 + ", independent gateway IsConnected=" + independentGateway.IsConnected
                 + ", last health reading: " + lastHealth);
 
@@ -211,9 +212,14 @@ public sealed class LiveDisconnectRecoveryTests
             {
                 try
                 {
-                    _ = clock.Step(
+                    int closed = clock.Step(
                         "release the lifetime pin on the pre-existing instance",
                         () => independentGateway.Run(s => ((OutlookComSession)s).TryCloseInvisibleExplorers()));
+
+                    // A call that takes about 30 s here is one Outlook refused until the call filter gave up
+                    // (PumpedStaRunner): something of its own stands on the screen, and what is named here.
+                    _output.WriteLine(closed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " hidden Explorer(s) closed; Outlook shows: "
+                        + string.Join(" / ", Q149Native.DescribeVisibleOutlookWindows()));
                 }
                 catch (Exception ex) when (LiveOutlookRestart.IsSessionGone(ex))
                 {
