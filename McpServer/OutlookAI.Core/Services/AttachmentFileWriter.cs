@@ -290,12 +290,7 @@ namespace OutlookAI.Core.Services
                 return Fit(stem + ending, string.Empty, budget);
             }
 
-            if (char.IsHighSurrogate(stem[keep - 1]))
-            {
-                keep--;
-            }
-
-            string cut = stem.Substring(0, keep).TrimEnd(' ', '.');
+            string cut = TextCut.Start(stem, keep).TrimEnd(' ', '.');
             return (cut.Length == 0 ? "_" : cut) + ending;
         }
 

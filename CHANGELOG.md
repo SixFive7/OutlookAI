@@ -3946,6 +3946,23 @@ published under the MIT License and stay under it.
   The one about signing in now begins with "You are not signed in to Claude Code" and no longer with
   "not authenticated".
 
+- 🐛 **Letters that a mail or a signature writes as names are read as letters.**
+  HTML can write an accent, a quote or a bullet as a name: `caf&eacute;`, `it&rsquo;s`, `&bull;`.
+  OutlookAI knew eleven of those names, so the others stayed as they were written: in what `read`
+  gives of a mail for which Outlook has no plain text, in the first lines of a signature that has only
+  an HTML file, and in the plain-text file made of a signature that an assistant writes in HTML. It now
+  reads every name that .NET knows, as the rest of OutlookAI did, and a no-break space is a plain one. A
+  name that does not exist stays as it is written. `manage_signature` finds the text it has to change
+  by each of those names too, where a list of 108 decided, and also an emoji that the file writes as a
+  number.
+
+- 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
+  An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box
+  or a question mark. The AI pane could do so with an error of Claude Code, and the tools with the first
+  lines of a signature and with a signature too long to give whole. One piece of code now makes every
+  such cut and leaves that emoji out, as the name of a saved attachment and the user's words in the
+  audit log already did.
+
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is
   and a data file on this PC never is. A file with only contacts in it got the word, and so did a

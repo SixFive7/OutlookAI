@@ -62,7 +62,7 @@ namespace OutlookAI.Core.AddIn
         {
             int room = most - kept.Length;
             if (room > 0)
-                kept.Append(line, 0, Math.Min(line.Length, room)).Append('\n');
+                kept.Append(TextCut.Start(line, room)).Append('\n');
         }
 
         private void ReadDocument(object? document)
@@ -312,7 +312,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The start of a text that is too long to show.</summary>
         public static string Cut(string text)
         {
-            return text.Length <= Excerpt ? text : text.Substring(0, Excerpt) + "...";
+            return TextCut.Start(text, Excerpt, "...");
         }
 
         /// <summary>Whether a failure is about the sign-in.</summary>

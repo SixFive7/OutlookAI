@@ -432,9 +432,7 @@ namespace OutlookAI.Core.AddIn
         private static string Clip(string text)
         {
             string said = text.Trim();
-            if (said.Length == 0)
-                return "<nothing>";
-            return said.Length <= 300 ? said : said.Substring(0, 300) + " (cut)";
+            return said.Length == 0 ? "<nothing>" : TextCut.Start(said, 300, " (cut)");
         }
     }
 }

@@ -116,9 +116,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             string text = clean.ToString().Trim();
-            if (text.Length == 0)
-                return "(without a name)";
-            return text.Length <= LongestName ? text : text.Substring(0, LongestName) + "...";
+            return text.Length == 0 ? "(without a name)" : TextCut.Start(text, LongestName, "...");
         }
 
         private static string Number(int value)
