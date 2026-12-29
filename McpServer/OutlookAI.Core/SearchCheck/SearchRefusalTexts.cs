@@ -584,7 +584,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     // Outlook gave its number, and the index has more folders than one count goes through.
                     bool tooManyFolders = obstacle == null && folder?.InOutlook != null;
-                    refusal.TimeHelps = !tooManyFolders && TimeHelpsWith(obstacle, working);
+                    refusal.TimeHelps = !tooManyFolders && TimeHelpsWith(obstacle, working, mailbox.FiledAs != null);
                     refusal.Repair = remedy.Fix == null ? null : new SearchFixOffer(remedy.Fix, mailbox.StoreId);
                     what = obstacle == null
                         ? (tooManyFolders
@@ -666,6 +666,10 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.LeftOutOfWindowsSearch:
                     return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. When the "
                         + "mail does not come in after that, a rebuild of the index brings it: " + RebuildSteps;
+                case MailboxObstacle.SharesItsIndexStore when noAccountOfItsOwn:
+                    return "Two shared mailboxes of one name do that, and so does one that two accounts in Outlook have open. "
+                        + (working ? "Two of one name can be told apart by their numbers of mails, once Windows Search is done with them. If it stays like this, it" : "It")
+                        + " should end when one of the two is removed from Outlook, or gets another name from its organization.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "Two data files of one name do that, and so does the old copy that stays in the index when Outlook makes a data file anew. Another name "
                         + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does: " + RebuildSteps;
@@ -683,7 +687,7 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
-        private static bool TimeHelpsWith(MailboxObstacle? obstacle, bool working)
+        private static bool TimeHelpsWith(MailboxObstacle? obstacle, bool working, bool isShared)
         {
             switch (obstacle)
             {
@@ -696,6 +700,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.NotInTheIndex:
                 case MailboxObstacle.IndexedAtAnotherPlace:
                     return working;
+                case MailboxObstacle.SharesItsIndexStore:
+                    return working && isShared;
                 default:
                     return false;
             }

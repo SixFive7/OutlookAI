@@ -46,9 +46,3 @@
   `LICENSE` (Q186 (a)). It touches all 727 .cs, .ps1, .iss and .vbs files, so a script makes it at the quiet point of
   the history's rewrite, right after it, when no branch is open. Done when a T1 test fails for a source file without
   the line.
-
-- [ ] **OutlookAI reads, makes, changes, moves and deletes contacts (questions 271 to 274, decided by the maintainer
-  2026-12-28).** Plain tools and nothing clever: a list with a filter, one contact in full, create, change, move, and delete to
-  Deleted Items, many at once, in every mailbox he may write in - a shared one only when the call names it - with a copy kept
-  for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
-  asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.

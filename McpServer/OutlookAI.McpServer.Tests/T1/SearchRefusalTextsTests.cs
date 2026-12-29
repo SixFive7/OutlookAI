@@ -57,7 +57,7 @@ public sealed class SearchRefusalTextsTests
     /// <summary>A mailbox of 100 mails in one folder, of which so many are missing.</summary>
     private static MailboxStanding Missing(SearchVerdict verdict, WindowsSearchCondition windows, int missing, string name = Mailbox, bool mailToSend = false)
     {
-        FolderVerdict folder = new("Inbox/Offers", new[] { FolderEntryId }, 100, 100 - missing, verdict, TimeSpan.Zero);
+        FolderVerdict folder = new("Inbox/Offers", new Dictionary<string, MailboxToJudge> { [FolderEntryId] = Box(name) }, 100, 100 - missing, verdict, TimeSpan.Zero);
         List<MissingMailView> mails = Enumerable.Range(1, missing)
             .Select(i => new MissingMailView { EntryId = "AA" + i, Subject = "Offer " + i, ReceivedUtc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc) }).ToList();
         return new MailboxStanding(
@@ -391,7 +391,7 @@ public sealed class SearchRefusalTextsTests
         {
             MailboxToJudge box = Box();
             box.Folders = paths.Take(folders).Select(p => new OutlookFolderCount(p, "Offers", TestFolders.FolderEntryId(Mailbox, p), 20)).ToList();
-            FolderVerdict folder = new(paths[0], box.Folders.Select(f => f.EntryId!).ToList(), 100, 98, verdict, TimeSpan.Zero);
+            FolderVerdict folder = new(paths[0], box.Folders.ToDictionary(f => f.EntryId!, _ => box), 100, 98, verdict, TimeSpan.Zero);
             return new MailboxStanding(
                 new MailboxVerdict(box, verdict, new[] { folder }), verdict, folder,
                 new MissingMailsView { Missing = holding.Select(i => new MissingMailView { EntryId = "AA" + i, Subject = "Offer", FolderId = TestFolders.FolderId(Mailbox, paths[i]) }).ToList() },

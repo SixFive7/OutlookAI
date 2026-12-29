@@ -388,7 +388,8 @@
     profile when the VM does not stand on it: a graceful restart, the empty profile, the data files set aside and the
     search index rebuilt, Outlook's own account setup answered for the real mailbox (Invoke-ExchangeSignIn.ps1 -Mode
     NewProfile), a second restart, and that account's two default signatures, both test signatures
-    (Set-SignatureSettings.ps1 -Scenario NoSetting). The run is read-only in every mailbox (machineProfile ExchangeGuest)
+    (Set-SignatureSettings.ps1 -Scenario NoSetting), and OutlookAI's setting "Keep shared mailboxes fully cached", without
+    which a search of that mailbox refuses. The run is read-only in every mailbox (machineProfile ExchangeGuest)
     and takes the delegate-store tests and the measurement of what Outlook itself does in such a mailbox. It rests as it
     stands, on the second profile; a run without this switch is refused there until one names -Checkpoint, which brings
     the first profile back.
@@ -603,6 +604,11 @@ $SharedMailboxMails = 8
 $FilterEarlierPolicy = 'Category=Live&FullyQualifiedName~T2.LiveEarlierPolicyRemovalTests'
 $PolicyProfileName = 'OutlookAI-Policy'
 $SettingsWindowProgram = "$GuestRoot\src\McpServer\OutlookAI.AuditLogStress\bin\Release\net48\OutlookAI.AuditLogStress.exe"
+# "Keep shared mailboxes fully cached" as OutlookAI Settings writes it (CachedModeSettings), on that second profile alone.
+# Without it Outlook keeps a shared mailbox as many months as the account that opened it, 12 in a new profile, and a search
+# of a mailbox that is not kept whole refuses. The checkpoint that brings the first profile back takes it away again.
+$SharedCacheKey = 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Cached Mode'
+$SharedCacheValue = 'DisableSyncSliderForSharedMailbox'
 # The host's record of the Exchange VM's run markers: beside the leases, machine state, not the repository.
 $ExchangeLedgerRelative = 'exchange-runs\ledger.jsonl'
 $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
@@ -1106,6 +1112,52 @@ function Get-MailTakerRefusal {
     return ''
 }
 
+# The guest's half of "Keep shared mailboxes fully cached". With $Write it is set, and only while no Outlook runs; either way
+# one line says what stands there, when that was read, and since when Outlook runs.
+function Get-SharedCacheScript {
+    param([bool] $Write)
+    $set = ''
+    if ($Write) {
+        $set = "if (`$null -eq `$outlook) {`r`n" `
+            + "    if (-not (Test-Path -LiteralPath '$SharedCacheKey')) { [void](New-Item -Path '$SharedCacheKey' -Force) }`r`n" `
+            + "    [void](New-ItemProperty -LiteralPath '$SharedCacheKey' -Name '$SharedCacheValue' -Value 1 -PropertyType DWord -Force)`r`n}`r`n"
+    }
+    return "`$outlook = Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1`r`n" `
+        + $set `
+        + "`$stands = (Get-ItemProperty -LiteralPath '$SharedCacheKey' -Name '$SharedCacheValue' -ErrorAction SilentlyContinue).$SharedCacheValue`r`n" `
+        + "`$since = 'none'`r`n" `
+        + "if (`$null -ne `$outlook) { `$since = `$outlook.StartTime.ToUniversalTime().ToString('o') }`r`n" `
+        + "'SHARED-CACHE value={0} at={1:o} outlook={2}' -f `$stands, [DateTime]::UtcNow, `$since"
+}
+
+# That line, read; $null when there was none.
+function Read-SharedCache {
+    param([string] $Output)
+    $m = [regex]::Match([string]$Output, 'SHARED-CACHE value=(\d*) at=(\S+) outlook=(\S+)')
+    if (-not $m.Success) { return $null }
+    $times = @($m.Groups[2].Value, $m.Groups[3].Value | ForEach-Object {
+        if ($_ -eq 'none') { $null } else { [DateTime]::Parse($_, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+    })
+    return [pscustomobject]@{ On = ($m.Groups[1].Value -eq '1'); AtUtc = $times[0]; OutlookUtc = $times[1] }
+}
+
+# Whether the setting stood before the Outlook the tests use started, so that a search that refuses all the same is a finding
+# about the setting and not about this run's preparation. $Set is what was read when it was set, $null on a second profile an
+# earlier run made; $Now what was read once Outlook ran. Refusal is '' when it did.
+function Get-SharedCacheFacts {
+    param([object] $Set, [object] $Now)
+    $name = "'Keep shared mailboxes fully cached' ($SharedCacheValue 1)"
+    $refusal = ''
+    $line = ''
+    if ($null -eq $Now -or -not $Now.On) { $refusal = "$name is not on in the second Outlook profile: a run that names -Checkpoint makes that profile anew (guest\shared-cache.log)" }
+    elseif ($null -eq $Now.OutlookUtc) { $refusal = "Outlook does not run, so nothing says that $name stood when it started" }
+    elseif ($null -eq $Set) { $line = "$name is on, set by the run that made this profile; Outlook runs since $($Now.OutlookUtc.ToString('HH:mm:ss')) UTC" }
+    elseif (-not $Set.On -or $null -ne $Set.OutlookUtc) { $refusal = "$name was not set while Outlook was closed (guest\shared-cache.log)" }
+    elseif ($Now.OutlookUtc -lt $Set.AtUtc) { $refusal = "Outlook runs since before $name was set, and it reads that when it starts" }
+    else { $line = "$name is on: set at $($Set.AtUtc.ToString('HH:mm:ss')) UTC with Outlook closed, still on after Outlook started at $($Now.OutlookUtc.ToString('HH:mm:ss')) UTC" }
+    return [pscustomobject]@{ Refusal = $refusal; Line = $line }
+}
+
 # The profile Outlook opens on the Exchange VM, from what Set-DefaultOutlookProfile.ps1 -ListOnly printed; '' when it named none.
 function Get-DefaultProfileRead {
     param([string] $Output)
@@ -1229,7 +1281,7 @@ function Get-ExchangeStartPlan {
     if ($MakeProfile) {
         $first = 'resume as the last run left it'
         if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
-        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
+        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'shared mailboxes kept whole', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
     }
     if ($CheckpointNamed) { return @('restore the named checkpoint', 'restart', 'set the .ost files aside', 'rebuild the search index', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight') }
     return @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight')
@@ -2006,6 +2058,34 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
     $sharedPlan = @(Get-ExchangeStartPlan $false $SharedProfileName)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
+    Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 7 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
+    $cachedMode = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs'))
+    Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
+    foreach ($write in $true, $false) {
+        $parseErrors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput((Get-SharedCacheScript $write), [ref] $null, [ref] $parseErrors)
+        Assert-SelfTestEqual "the guest's half parses, and writes only when told to: $write" @('0', "$write") @("$(@($parseErrors).Count)", "$((Get-SharedCacheScript $write).Contains('New-ItemProperty'))")
+    }
+    Assert-SelfTestEqual 'and it writes only while no Outlook runs' $true ((Get-SharedCacheScript $true) -replace '\s+', ' ').Contains('if ($null -eq $outlook) { if (-not (Test-Path')
+    $cacheLine = [regex]::Match((Get-SharedCacheScript $true), "'SHARED-CACHE [^']*'").Value.Trim("'")
+    $cacheAt = [DateTime]::new(2026, 12, 29, 17, 0, 0, [DateTimeKind]::Utc)
+    $cacheSet = Read-SharedCache ($cacheLine -f 1, $cacheAt, 'none')
+    $cacheNow = Read-SharedCache ($cacheLine -f 1, $cacheAt.AddMinutes(9), $cacheAt.AddMinutes(5).ToString('o'))
+    Assert-SelfTestEqual 'its line reads back as written, in any time zone' @('True', '17:00:00', '', '17:05:00') @("$($cacheSet.On)", $cacheSet.AtUtc.ToString('HH:mm:ss'), "$($cacheSet.OutlookUtc)", $cacheNow.OutlookUtc.ToString('HH:mm:ss'))
+    $cacheFacts = Get-SharedCacheFacts $cacheSet $cacheNow
+    Assert-SelfTestEqual 'set with Outlook closed and still on after its start: the run goes on and says both times' @('', 'True') @($cacheFacts.Refusal, "$($cacheFacts.Line.Contains('set at 17:00:00 UTC with Outlook closed') -and $cacheFacts.Line.Contains('Outlook started at 17:05:00 UTC'))")
+    Assert-SelfTestEqual 'a second profile an earlier run made keeps it' @('', 'True') @((Get-SharedCacheFacts $null $cacheNow).Refusal, "$((Get-SharedCacheFacts $null $cacheNow).Line.Contains('set by the run that made this profile'))")
+    $cacheRefusals = @(
+        (Get-SharedCacheFacts $cacheSet $null).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f '', $cacheAt, 'none'))).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f 1, $cacheAt, 'none'))).Refusal,
+        (Get-SharedCacheFacts (Read-SharedCache ($cacheLine -f 1, $cacheAt, $cacheAt.AddMinutes(-9).ToString('o'))) $cacheNow).Refusal,
+        (Get-SharedCacheFacts $cacheSet (Read-SharedCache ($cacheLine -f 1, $cacheAt, $cacheAt.AddMinutes(-9).ToString('o')))).Refusal)
+    Assert-SelfTestEqual 'not on, no Outlook, set under a running Outlook, or an Outlook older than the setting: each stops the run' 'is not on|is not on|does not run|was not set while|since before' (@($cacheRefusals | ForEach-Object { [regex]::Match($_, 'is not on|does not run|was not set while|since before').Value }) -join '|')
+    $cacheSetAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache' (Get-SharedCacheScript `$true)")
+    $cacheStartAt = $runner.LastIndexOf("-Profile '`$outlookProfile' -MinUptimeSeconds 240")
+    $cacheReadAt = $runner.LastIndexOf("Invoke-Guest 'shared-cache-read' (Get-SharedCacheScript `$false)")
+    Assert-SelfTestEqual 'the run sets it before it starts Outlook and reads it again after' $true ($cacheSetAt -gt 0 -and $cacheStartAt -gt $cacheSetAt -and $cacheReadAt -gt $cacheStartAt)
     $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
     Write-Host '== a person unlocks an earlier OutlookAI''s policy (section 4.23) =='
@@ -3027,6 +3107,7 @@ if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $Sign
 # Set when this run starts Outlook itself: what the start met, Office's activation wizard included.
 $outlookStart = $null
 $indexRoots = $null
+$sharedCache = $null
 # The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
@@ -3544,6 +3625,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             # stands on the one its last run used (Docs/live-tier-on-the-vm.md section 4.21).
             $outlookProfile = $ExchangeProfileName
             $makeProfile = ''
+            $sharedCacheSet = $null
             $preflightAccount = @{}
             $secondProfile = Get-SecondProfile $SharedMailboxName ([bool]$EarlierPolicy)
             if ($secondProfile) { $outlookProfile = $secondProfile.Name; $makeProfile = $secondProfile.Name; $preflightAccount = @{ Account = $secondProfile.Account } }
@@ -3598,6 +3680,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                     $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
                     if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
                     Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
+                    $sharedCacheSet = Read-SharedCache (Invoke-Guest 'shared-cache' (Get-SharedCacheScript $true) 120 -Session0)
                 }
                 if ($EarlierPolicy) {
                     # Elevated, because Windows lets only an administrator make that key; the user may change it afterwards,
@@ -3618,6 +3701,12 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw "Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the profile $outlookProfile - guest\start-outlook.log" }
                 $outlookStart = Get-OutlookStartFacts $o $outlookProfile
                 Say ((Format-OutlookStartLine $outlookStart) -replace '^outlook\s+', 'Outlook ')
+            }
+            if ($SharedMailboxName) {
+                $sharedCacheFacts = Get-SharedCacheFacts $sharedCacheSet (Read-SharedCache (Invoke-Guest 'shared-cache-read' (Get-SharedCacheScript $false) 120 -Session0))
+                if ($sharedCacheFacts.Refusal) { throw $sharedCacheFacts.Refusal }
+                $sharedCache = $sharedCacheFacts.Line
+                Say "shared     $sharedCache"
             }
             if (-not $exchangeCarry -or $SharedMailboxName) {
                 # Every indexed store needs exactly one root, with something below it, before an index test
@@ -3939,6 +4028,7 @@ $summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
 $summary['releasedServer'] = $(if ($ReleasedServer) { [ordered]@{ ref = $ReleasedServer; sha = $releasedSha } } else { $null })
 $summary['indexRoots'] = $indexRoots
+$summary['sharedCache'] = $sharedCache
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
@@ -3996,6 +4086,7 @@ if ($HuntFirstChance) {
 $lines.Add((Format-OutlookStartLine $outlookStart))
 if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI's own $huntAddIn") }
 if ($null -ne $signatureSettingsState) { $lines.Add("signature  $($signatureSettingsState['scenario']), values $($signatureSettingsState['valueKind']), made before Outlook started: $(if ($signatureSettingsState['set']) { 'SET' } else { 'NOT SET' }) ($($signatureSettingsState['log']))") }
+if ($sharedCache) { $lines.Add("shared     $sharedCache") }
 if ($indexRoots) { $lines.Add("index      $indexRoots") }
 $lines.Add((Format-GuestClockSummary $guestClockRecords.ToArray()))
 $endLine = "guest end  rested on $($checkpointActions['restedOn']); settings staged=$($checkpointActions['settingsStaged']); saved=$($checkpointActions['saved'])"

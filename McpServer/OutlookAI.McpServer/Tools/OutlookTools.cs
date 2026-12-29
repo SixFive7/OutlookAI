@@ -165,14 +165,15 @@ internal static class ServerRuntime
 public static partial class OutlookTools
 {
     /// <summary>
-    /// How every tool's answer is written: web defaults (camelCase), nulls left out, compact - and the two draft results
-    /// each in its own key order (<see cref="DraftResultKeyOrder"/>, question 233 (c)). Internal so T1 writes a result
-    /// with exactly these settings.
+    /// How every tool's answer is written: web defaults (camelCase), nulls left out, compact, the text as typed
+    /// (<see cref="AnswerEncoder"/>) - and the two draft results each in its own key order (<see cref="DraftResultKeyOrder"/>,
+    /// question 233 (c)). Internal so T1 writes a result with exactly these settings.
     /// </summary>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = false,
+        Encoder = AnswerEncoder.Instance,
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { DraftResultKeyOrder.Apply } },
     };
 

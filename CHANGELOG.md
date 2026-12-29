@@ -773,7 +773,8 @@ published under the MIT License and stay under it.
   account shows the test account's mailbox as somebody else's (Q109). Two runs of the live runner use that. The
   first, `-SharedMailboxSeeds`, puts eight tagged mails in the test account and leaves them for the second. The
   second, `-SharedMailboxName`, makes the second profile, signs the real mailbox in on it, sets that account's two
-  default signatures, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
+  default signatures and OutlookAI's "Keep shared mailboxes fully cached", without which a search of that mailbox
+  refuses, and runs the six tests that need a delegate mailbox with a measurement of what Outlook puts
   in a new mail, a reply and a forward there and what OutlookAI decides for the same mail. Nothing is written in either
   mailbox in that run: its settings refuse every write, each compose window is closed unsaved within seconds, and
   the drafts of both mailboxes are counted before and after. The next run in the first profile removes the eight
@@ -3861,6 +3862,20 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **An AI reads the text of a mail as it was typed, and not as codes.**
+  Every tool wrote an apostrophe, a quote, `<`, `>`, `&`, `+`, a letter with an accent and an emoji
+  as a code: `caf\u00E9` for café, `\u002B31` for the start of a phone number. That is meant for
+  text in a web page, and an answer never gets there: an AI read the codes, six characters for each
+  letter. They now stand there as typed. Two made-up mails show the difference. A Dutch one of 962
+  characters with accents took 1,149 characters in the answer and takes 996. The same mail in Word's
+  HTML, 5,636 characters, took 8,301 and takes 5,919. A mail in Greek or Chinese took about six
+  times its length and takes it once. What nobody can see stays a code: control characters, marks
+  for the direction of the text, characters without a width, such as the one that joins two emoji
+  into one, and private characters. So a file name that is turned round to hide that it ends in
+  `.exe` still shows it. An answer with contacts holds as much as before or more, and stays as far
+  below the size at which an app cuts it off: a letter outside plain English counts there for its
+  two to four bytes. v3.1.0.325 has the same fault.
+
 - 🐛 **With two mailboxes of one name, a reply and a sent draft use the account of their own mailbox.**
   The account that a reply is written from, whose signature a draft gets and that `send` sends from
   is the one that delivers into the mail's mailbox. It was the first account whose mailbox had the
@@ -3879,6 +3894,19 @@ published under the MIT License and stay under it.
   mailbox of that name. Where a name is all that is known and two mailboxes have it, none is taken,
   and the answer says so. v3.1.0.325 has the same fault. Found by reading the code; the tests have a
   made-up profile with such mailboxes, and no machine with two of them has run it yet.
+
+- 🐛 **Of two shared mailboxes with one name, a search answers for the one the index holds.**
+  Two organizations can each have a shared mailbox called Info, and one person can have both open. The
+  index files shared mailboxes by their name alone, below the account that opened them. v3.1.0.325 went
+  by that name too: a search of either gave the mail of the one the index holds, and `list_accounts`
+  called both of them indexed. The search check that came after it held both against that one's mail
+  and refused, with a repair that could not help. Now the numbers of mails per folder tell which of
+  the two it is. A search of that one answers. The other is refused as one the index does not hold,
+  with what brings it in and with the offer to leave it out, and a search over everything answers
+  once it is left out. When the two hold about the same numbers, both are refused, and the answer says
+  that the index cannot tell them apart and what ends that. When the index holds both, a search over
+  everything finds the mail of both, and a search of one finds that one's alone. Found by reading the
+  code. Tests over a made-up profile hold each of these; no machine with two such mailboxes has run it.
 
 - 🐛 **The mail server keeps no text of the mails it found in Outlook.**
   Every hit stays known for the life of a chat, so that the AI can come back to it. A hit of new mail,
@@ -3906,8 +3934,10 @@ published under the MIT License and stay under it.
   that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
   Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
   moment still share one list: the second waits up to a second for the first one's, and then asks for
-  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
-  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  itself. An Outlook that Windows reports as hung is not asked for its mailboxes at all, and what
+  `outlook_health` then says of each mailbox comes from the index alone, as with Outlook closed.
+  And a list that was asked for before Outlook closed is no longer taken for a new one when it comes in
+  afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
   Found by reading the code. Tests with an Outlook whose list never comes hold it.
 
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
@@ -4347,9 +4377,10 @@ published under the MIT License and stay under it.
 
 - 🐛 **What an uninstall finds in use goes the next time you sign in to Windows.**
   Windows does not delete a program that runs, and the uninstaller may not stop the mail server of an
-  AI app that runs as administrator. It said that some elements could not be removed, and left them
-  for good. They now go into a folder beside OutlookAI's, and Windows deletes that the next time you
-  sign in, without an administrator. v3.1.0.325 has the same fault. Found by reading the code.
+  AI app that runs as administrator. It said that some elements could not be removed and that you
+  could remove them by hand, and left them for good. They now go into a folder beside OutlookAI's,
+  and Windows deletes that the next time you sign in, without an administrator. The uninstaller says
+  so. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was

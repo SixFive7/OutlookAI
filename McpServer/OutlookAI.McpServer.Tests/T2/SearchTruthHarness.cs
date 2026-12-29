@@ -41,6 +41,9 @@ internal sealed record WireMail(string Label, string Subject)
 
     public IReadOnlyList<(string Name, string Content)> Attachments { get; init; } = Array.Empty<(string, string)>();
 
+    /// <summary>Whether it is a mail server's report that the mail it holds was not delivered (RFC 3464), of which the text is the first part.</summary>
+    public bool Undelivered { get; init; }
+
     /// <summary>The whole message, every body base64 in UTF-8, so no line-length rule can touch the HTML.</summary>
     public string ToMime(string hubAddress, DateTime utcNow)
     {
@@ -64,6 +67,17 @@ internal sealed record WireMail(string Label, string Subject)
         const string Boundary = "=_search_truth_boundary";
         string type = Html != null ? "text/html" : "text/plain";
         string body = Html ?? Text ?? string.Empty;
+        if (Undelivered)
+        {
+            sb.Append("Content-Type: multipart/report; report-type=delivery-status; boundary=\"").Append(Boundary).Append("\"\r\n\r\n--").Append(Boundary).Append("\r\n");
+            AppendPart(sb, type, null, body);
+            sb.Append("--").Append(Boundary).Append("\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; mail.example.com\r\n\r\n")
+                .Append("Final-Recipient: rfc822; nobody@example.com\r\nAction: failed\r\nStatus: 5.1.1\r\nDiagnostic-Code: smtp; 550 5.1.1 no such address\r\n\r\n--")
+                .Append(Boundary).Append("\r\nContent-Type: message/rfc822\r\n\r\nFrom: <").Append(hubAddress).Append(">\r\nTo: <nobody@example.com>\r\nSubject: ")
+                .Append(Word(Subject)).Append("\r\n\r\nThe mail that was not delivered.\r\n--").Append(Boundary).Append("--\r\n");
+            return sb.ToString();
+        }
+
         if (Attachments.Count == 0)
         {
             AppendPart(sb, type, null, body);

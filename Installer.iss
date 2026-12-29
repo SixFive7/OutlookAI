@@ -77,6 +77,8 @@ UninstallLogging=yes
 ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. You change both in OutlookAI Settings, under AI apps.%n%nWhen Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%nClick Install to continue with the installation.
 ; Its last words.
 UninstalledAll=%1 was successfully removed from your computer.%n%nAn Outlook that is open keeps it until you close that Outlook.
+; When something was in use, which ClearUpAfterUninstall leaves to Windows.
+UninstalledMost=%1 was removed from your computer.%n%nA program still uses some of its files. Windows deletes those the next time you sign in.%n%nAn Outlook that is open keeps %1 until you close that Outlook.
 
 [Dirs]
 ; NewAppFolder, in [Code], sets the version that is there aside and leaves an empty {app} for the new one. Setup reads this
@@ -1092,7 +1094,9 @@ end;
 
 // With the add-in on, an Outlook that is opened before the new files are there shows Office's error window, and switches the
 // add-in off for good when that is closed. So it is off until they are, and such an Outlook starts without it. One that was
-// about to load it has three seconds to copy its files.
+// about to load it has three seconds to copy its files. On a test guest an Outlook took 1.3 s from there until OutlookAI had
+// started, and 7.6 s at the first start of a new version, which only a second setup right behind the first could meet
+// (2026-12-29).
 function SetAside(const App: String): Boolean;
 var
   Before: Cardinal;
@@ -1194,7 +1198,7 @@ end;
 
 // Windows does not delete a file that a program has loaded or runs from, and it does let the file be moved. So what is still
 // in use leaves the folder, for the one of what nobody needs any more. Only programs: a document that is open there is
-// somebody's own.
+// somebody's own. A folder with nothing left in it goes.
 procedure MoveHeldFiles(const Folder: String);
 var
   Found: TFindRec;
@@ -1215,6 +1219,7 @@ begin
   finally
     FindClose(Found);
   end;
+  RemoveDir(Folder);
 end;
 
 // This setup ends without a complete version of its own. InstallDir is the first value setup writes in the registry, and Inno
@@ -1357,13 +1362,10 @@ end;
 // started it runs as administrator.
 procedure ClearUpAfterUninstall;
 var
-  App, Runtime: String;
+  Runtime: String;
 begin
-  App := ExpandConstant('{app}');
+  MoveHeldFiles(ExpandConstant('{app}'));
   Runtime := ExpandConstant('{localappdata}\OutlookAI\dotnet');
-  MoveHeldFiles(App);
-  // Only folders that are empty now.
-  DelTree(App, True, False, True);
   MoveHeldFiles(Runtime);
   DelTree(Runtime, True, True, True);
   DeleteUnwantedAtNextSignIn;
