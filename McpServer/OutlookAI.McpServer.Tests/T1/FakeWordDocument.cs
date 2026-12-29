@@ -329,6 +329,11 @@ public sealed class FakeWordDocument
 
     public WordList InlineShapes => Content.InlineShapes;
 
+    /// <summary>False in the document of a draft that is opened unseen: until Word has laid it out, no drawing says where it stands.</summary>
+    public bool IsLaidOut { get; set; } = true;
+
+    public void Repaginate() => IsLaidOut = true;
+
     /// <summary>A range has no list of its own here: in the document of a draft opened unseen Word's is empty.</summary>
     public WordList Shapes => new(_now.Marks.Select((mark, i) => (mark, i)).Where(m => m.mark.Floating).Select(m => (object)new WordFloatingShape(this, m.i)));
 
@@ -1000,7 +1005,7 @@ public sealed class FakeWordDocument
 
         public int EditID => _document.FromHtml.Contains(_document._now.Marks[_anchor].Number) ? 0 : 1;
 
-        public WordRange Anchor => _document.Range(_anchor, _anchor + 1);
+        public WordRange Anchor => _document.IsLaidOut ? _document.Range(_anchor, _anchor + 1) : throw Failure("Anchor");
     }
 
     public sealed class WordEquation
