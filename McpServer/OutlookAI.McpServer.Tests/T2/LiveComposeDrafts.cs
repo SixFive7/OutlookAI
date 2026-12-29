@@ -418,8 +418,10 @@ internal static class Q149Drafts
         return deleted;
     }
 
+    /// <summary>What every raw change of a draft asks first: the write guard, then the draft's subject and that it was not sent.</summary>
     internal static void RequireOwnUnsentDraft(Q149Run run, dynamic item)
     {
+        LiveStoreWriteGuard.Assert(run.Hub, StoreWriteKind.Draft, "q149 change a draft");
         Refuse(Q149ProbeGuards.RefuseSubject((string?)item.Subject, run.Marker));
         if ((bool)item.Sent)
         {

@@ -4120,6 +4120,7 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     internal static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
     {
+        LiveStoreWriteGuard.Assert((string)store.DisplayName, StoreWriteKind.Folder, nameof(RemoveEmptyTestFolder));
         bool underDeletedItems = false;
         dynamic? parent = null;
         dynamic? deletedItems = null;
