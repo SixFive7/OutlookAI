@@ -385,13 +385,16 @@ namespace OutlookAI.TaskPane
             _sectionLint[index] = NewLabel("", LabelRole.Warning, wrap: true);
             _sectionLint[index].Visible = false;
             _sectionState[index] = NewLabel("", LabelRole.Secondary, wrap: false);
-            _sectionState[index].TextAlign = ContentAlignment.MiddleLeft;
+            // Beside the middle of the button.
+            _sectionState[index].Anchor = AnchorStyles.Left;
 
             // Held in the array as well as in the layout, because ApplyMetrics has to size it -
             // a button created here and then forgotten keeps the WinForms default 75x23 and
             // shows "Resto..." at every display scale. Same shape of mistake as a control that
             // never gets themed, so it gets the same answer: register it where it is made.
             Button reset = NewButton("Restore default");
+            // Four of them on one page: a screen reader says which.
+            reset.AccessibleName = "Restore default, " + SectionTitle(section);
             _btnResetSection[index] = reset;
             int captured = index;
             reset.Click += (s, e) => RestoreSectionDefault(captured);
@@ -478,6 +481,13 @@ namespace OutlookAI.TaskPane
 
             _listSide.Margin = new Padding(0, 0, pad, 0);
             _lblStatus.MinimumSize = new Size(0, rowHeight);
+            // The buttons beside it stand this much lower in their row.
+            _lblStatus.Padding = new Padding(0, gap, 0, 0);
+
+            // As wide as the buttons under them.
+            _lstButtons.Margin = Padding.Empty;
+            _txtName.Margin = new Padding(0, Scaled(3), 0, gap);
+            _txtPrompt.Margin = new Padding(0, Scaled(3), 0, Scaled(3));
 
             // Both prompt pages sit directly on the tab surface, so they carry their own inset -
             // the settings pages get theirs from the stack inside their scroller.

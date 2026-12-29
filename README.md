@@ -106,13 +106,13 @@ With **Edit current draft**, **Edit selection only** and the quick buttons, Clau
 
 Not sent: the pictures of your own signature, invisible tracking pictures, and what you cannot see of a picture. Each picture is drawn anew on your PC first, at most 1,568 pixels wide or high, so the part you cropped away, the place where a photo was taken and the data of the camera stay behind.
 
-The sidebar says what goes along - "3 pictures and offerte.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the sidebar names them.
+The sidebar says what goes along - "3 pictures and quote.pdf go to Claude" - and names what went by its name only, with the reason. OutlookAI sets no limit of its own. Claude Code sends no more than about 18 MB of pictures and PDFs together; when a draft has more, the largest stay out and the sidebar names them.
 
 **What leaves your PC, and to whom.** Before you press a button nothing is sent. A request sends Claude your instruction, the title and the text of your draft, your signature, the quoted mail, and these pictures and files. Choosing a signature also sends the recipients and the texts of your signatures. It all goes to Anthropic, over the internet and through Claude Code, under your own Claude account and its privacy settings, and to nobody else. **Draft new email** sends no picture and no attachment. To keep them all on your PC, untick **Give Claude the pictures and attachments of your draft** on the **Claude Code** tab of **OutlookAI Settings**: Claude then sees only where a picture stands in your text.
 
 ### Iterative Refinement
 
-All requests about one open mail are one conversation with Claude. It knows every earlier step - what you asked for and what it answered - and a later request brings the draft as it stands by then, but only the pictures and attachments that are new or changed. The pane then says "offerte.pdf was already sent". This lets you chain operations naturally:
+All requests about one open mail are one conversation with Claude. It knows every earlier step - what you asked for and what it answered - and a later request brings the draft as it stands by then, but only the pictures and attachments that are new or changed. The sidebar then says "quote.pdf was already sent". This lets you chain operations naturally:
 
 1. "Draft a thank-you email to Sarah for organizing the offsite"
 2. "Make it shorter"
@@ -125,12 +125,12 @@ The conversation ends when you close the mail or Outlook, an hour after its last
 
 ### Typing While Claude Works
 
-While a request runs, the pane shows how long it has been running and what Claude is doing - "Working... 3 min 20 s (thinking)" - with a **Stop** button. A request may take as long as it needs; one that gives no sign of life for 15 minutes is ended. Closing the mail, or the inline response, ends its request too.
+While a request runs, the sidebar shows how long it has been running and what Claude is doing - "Working... 3 min 20 s (thinking)" - with a **Stop** button. A request may take as long as it needs; one that gives no sign of life for 15 minutes is ended. Closing the mail, or the inline response, ends its request too.
 
 You can go on typing in the draft meanwhile. When Claude's answer comes, OutlookAI first looks whether the text of the draft or of the quoted mail has changed since Claude was given it:
 
 - Nothing changed: the answer goes into the draft.
-- Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The pane says "Incorporating changes since the last AI call..." while that runs.
+- Something changed: the answer stays out of the draft. Claude is asked again, with the draft as it now stands, its previous answer and what you changed, and told that what you typed or took out stays that way unless your instruction clearly asks otherwise. The sidebar says "Incorporating changes since the last AI call..." while that runs.
 
 This repeats until an answer rests on a draft nobody touched while it was made; there is no limit on the number of calls. **Stop** ends it at any moment and leaves the draft as you have it, and so does a call that fails. A picture, a table or an attachment you put in or take out counts as a change, and so do bold, italics, a link and a list. A signature that OutlookAI or Outlook sets, a mail that saves itself and spelling marks do not, and neither do colors and fonts, which the answer leaves as they are. With **Edit selection only** the answer takes the place of the text you selected as it stands by then; when you have taken all of it out, the request ends and the draft stays as you have it.
 
@@ -173,9 +173,9 @@ The tuning service reconciles these on every Outlook start, writes only actual d
 
 The Cached Mode settings are written as your own Outlook settings (`HKCU\Software\Microsoft\Office\<version>\Outlook\Cached Mode`), so nothing needs administrator rights. **OutlookAI Settings** lists four of them - how much mail Outlook keeps offline in accounts you add later (one of Outlook's eleven periods, from 3 days to All), caching shared folders and other people's mail in new profiles, and keeping shared mailboxes fully cached - with what Outlook uses, the value OutlookAI sets (which you can change), and whether it is in effect. A value your organization sets by policy (`HKCU\Software\Policies\Microsoft\Cloud\Office\...` or `HKCU\Software\Policies\Microsoft\Office\...`) comes first in Outlook, so it is shown as **Set by your organization** and cannot be changed there. Versions 3.0.0.319 to 3.1.0.325 wrote these settings as policy wherever Windows let them; those values stay in place, shown as **Set by an earlier OutlookAI**. An account you already have keeps its own offline period and its own box **Download shared folders** in Outlook. When you pick a period, or whether shared folders are kept, OutlookAI sets those too, in every Exchange account of the profile Outlook runs with; the window lists what each account is set to, and **Use the settings above for these accounts too** does the same for accounts that are set otherwise. A shorter period takes older mail off your PC, so OutlookAI asks first and changes nothing without your yes. Restart Outlook afterwards: it takes the change over at its next start, and OutlookAI never restarts it for you.
 
-The **Settings** button in the **OutlookAI** group on the **Home** tab of Outlook's main window opens **OutlookAI Settings** (light/dark theme aware), with six tabs: Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. On a narrow screen, 1024 pixels wide for one, the group stands behind the **...** at the end of the ribbon. On the **Outlook** tab each group of settings can be switched on or off, and a line says whether it is in place. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
+The **Settings** button in the **OutlookAI** group on the **Home** tab of Outlook's main window opens **OutlookAI Settings** (light/dark theme aware), with six tabs: Outlook, Claude Code, AI apps, Prompts, Buttons and Updates. When the ribbon has no room for it - at a scale of 150% or more, for example, or on a narrow screen - it stands behind the **...** at the end of the ribbon. On the **Outlook** tab each group of settings can be switched on or off, and a line says whether it is in place. Turning a group off stops managing it and leaves your Outlook settings as they are; uninstalling never reverts your Outlook configuration.
 
-The **Search** group also lists the mailboxes that Claude's searches leave out, while there are any. A search that could miss mail that is on this PC gives no answer and says why; when neither time nor a repair helps, the assistant asks you whether to go on without that mailbox. After your yes every answer names it as not searched, and it takes part again by itself as soon as it can be searched. **Search again** beside a mailbox takes it back at once; when it still cannot be searched, the next search says so.
+The **Search** group also lists the mailboxes that the AI's searches leave out, while there are any. A search that could miss mail that is on this PC gives no answer and says why; when neither time nor a repair helps, the assistant asks you whether to go on without that mailbox. After your yes every answer names it as not searched, and it takes part again by itself as soon as it can be searched. **Search again** beside a mailbox takes it back at once; when it still cannot be searched, the next search says so.
 
 The dialog's **AI apps** tab says where the [MCP server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is available to agents, and whether that is actually working:
 
@@ -667,7 +667,7 @@ Then start a fresh agent session — Claude Code reads its MCP configuration at 
 <details>
 <summary><strong>"Claude Code gave no sign of life for 15 minutes" error</strong></summary>
 
-A request has no time limit while it works: the pane shows how long it has been running, and **Stop** ends it. Only a request that gives no sign of life at all for 15 minutes is ended, with this message. Your draft stays as you have it.
+A request has no time limit while it works: the sidebar shows how long it has been running, and **Stop** ends it. Only a request that gives no sign of life at all for 15 minutes is ended, with this message. Your draft stays as you have it.
 
 - Check your internet connection
 - Verify Claude Code works independently: `claude -p "Hello"`

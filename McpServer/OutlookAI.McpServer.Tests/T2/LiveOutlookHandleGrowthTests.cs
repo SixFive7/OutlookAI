@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 using OutlookAI.McpServer.Tests.T3;
@@ -855,7 +856,7 @@ public sealed class LiveOutlookHandleGrowthTests
                     if (step == DraftStep.Show)
                     {
                         Thread.Sleep(ShownFor);
-                        if (LivePaneTests.PaneControls.Find(LiveComposeProbe.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
+                        if (LivePaneTests.PaneControls.Find(NativeWindows.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
                         {
                             _windowsWithThePane++;
                         }

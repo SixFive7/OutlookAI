@@ -630,7 +630,8 @@ published under the MIT License and stay under it.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
   nor four classes of tests that save, send or copy an item with Outlook's own calls. All of them
   wrote in the test mailbox only. A test that needs no Outlook now reads every live test's source and
-  fails on a save, a send, a move or a delete that comes before that question.
+  fails on a save, a send, a move or a delete that comes before that question. The clean-up at the end
+  of a run looks in Junk Email on every test machine, where it did on the Exchange one alone.
 
 - ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
   The tests on that window read its source, so none of them saw a control that was used before it was
@@ -1932,9 +1933,10 @@ published under the MIT License and stay under it.
   first search over such a mailbox gives no hits and says so, for the last kind with the number of
   mails. The same search sent again answers from what is on this PC, with that sentence before the
   hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
-  machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
-  the account is new on this PC or was just set to keep all its mail, the answer says for three days
-  that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
+  machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
+  answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
+  is new here or was just set to keep all its mail, it says for three days that Outlook may still be
+  fetching older mail. Drafts are read from Outlook itself, so a draft
   made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
   nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
   mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared
@@ -3233,9 +3235,13 @@ published under the MIT License and stay under it.
   `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
   profile's account registry serves both files that had one, the two tests of the compromised
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
-  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
-  build machine ran the same tests, by name, before and after each step, and the 164 live test
-  methods are the same 164.
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
+  mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
+  helpers each wrote that out. Five tests that clear away the mail they sent, two of them with the
+  same loop of three tries, do it through `LiveDraftCleanup`, and the live tests find the window of
+  an Outlook object through `NativeWindows.WindowOf`, as the product does, where two files declared
+  the interface for it once more. No test changed what it checks: the build machine ran the same
+  tests, by name, before and after each step, and the 164 live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
@@ -3964,14 +3970,22 @@ published under the MIT License and stay under it.
   install v3.2.0.2100". The window behind "update error" says first that OutlookAI tries again by
   itself, and gives the bare message of the failure after that.
 
+- 🐛 **In the dark theme nothing of OutlookAI glares, and a button that is off can be read.**
+  The captions of buttons that are switched off, nearly all of them while Claude works, were almost
+  black on dark grey, 1.6 to 1. They are a readable grey now, 3.5 to 1, and in a contrast theme they
+  have that theme's own colour for it. The scroll bars, the frame around the instruction box and the
+  frames around the groups were white in the dark AI pane, because Windows draws those light unless a
+  window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
+
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
-  background of OutlookAI's. In such a theme every colour is now the theme's own. In the light look
-  the grey of all explanations stood out from its background by 3.76 to 1 and the links by 4.31 and
-  3.78, where WCAG 2.1, the standard for readable text, asks for 4.5. They are darker now, and
-  `T1/ThemePaletteTests` holds every text to that number, the tabs of OutlookAI Settings too. The
-  tabs that are not selected are written in the colour of any other text: in grey they looked
-  switched off.
+  background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons
+  are plain areas in those colours: on Windows' own, the one with the keyboard showed white text on
+  light blue. In the light look the grey of all explanations stood out from its background by 3.76
+  to 1 and the links by 4.31 and 3.78, where WCAG 2.1, the standard for readable text, asks for 4.5.
+  They are darker now, and `T1/ThemePaletteTests` holds every text to that number, the tabs of
+  OutlookAI Settings too. The tabs that are not selected are written in the colour of any other
+  text: in grey they looked switched off.
 
 - 🐛 **The AI pane no longer asks for Node.js when Claude Code fails.**
   Only a Claude Code installed with npm needs Node.js, and OutlookAI starts the native program and no
@@ -3985,9 +3999,11 @@ published under the MIT License and stay under it.
   gives of a mail for which Outlook has no plain text, in the first lines of a signature that has only
   an HTML file, and in the plain-text file made of a signature that an assistant writes in HTML. It now
   reads every name that .NET knows, as the rest of OutlookAI did, and a no-break space is a plain one. A
-  name that does not exist stays as it is written. `manage_signature` finds the text it has to change
-  by each of those names too, where a list of 108 decided, and also an emoji that the file writes as a
-  number.
+  name that does not exist stays as it is written. Older mails write a quote, a dash or a euro sign as a
+  number from 128 to 159, such as `it&#146;s`. OutlookAI gave a control character for it, which does not
+  show, and now gives the letter a browser shows. `manage_signature` finds the text it has to change by
+  each of those names and numbers too, where a list of 108 names decided, and also an emoji that the
+  file writes as a number.
 
 - 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
   An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box

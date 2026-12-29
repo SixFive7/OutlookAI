@@ -1909,7 +1909,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 explorers = app.Explorers;
                 explorer = (object)explorers.Add(drafts, 0);
                 ((dynamic)explorer).Display();
-                IntPtr hwnd = LiveComposeProbe.WindowOf(explorer);
+                IntPtr hwnd = NativeWindows.WindowOf(explorer);
                 if (hwnd != IntPtr.Zero)
                 {
                     Q149Native.Park(hwnd);
@@ -2034,7 +2034,7 @@ public sealed class LiveQ149WindowlessComposeTests
             try
             {
                 object pin = explorers.Add(folder, 0);
-                attempt.Set("pinWindowViaIOleWindow", LiveComposeProbe.WindowOf(pin) != IntPtr.Zero);
+                attempt.Set("pinWindowViaIOleWindow", NativeWindows.WindowOf(pin) != IntPtr.Zero);
                 return pin;
             }
             finally
@@ -2119,7 +2119,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 explorers = app.Explorers;
                 explorer = explorers.Add(drafts, 0);
                 explorer.Display();
-                IntPtr hwnd = LiveComposeProbe.WindowOf((object)explorer);
+                IntPtr hwnd = NativeWindows.WindowOf((object)explorer);
                 if (hwnd != IntPtr.Zero)
                 {
                     Q149Native.Park(hwnd);

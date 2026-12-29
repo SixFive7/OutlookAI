@@ -57,7 +57,7 @@ namespace OutlookAI.TaskPane
     ///     96-DPI design value put through <see cref="Scaled"/>, so a display at 125% or 150%
     ///     moves the whole layout instead of clipping the last line of a label.
     ///
-    ///  4. THEMING WALKS THE TREE. <see cref="ApplyThemeTo"/> recurses over the real control
+    ///  4. THEMING WALKS THE TREE. <see cref="ThemeService.Paint"/> recurses over the real control
     ///     tree and colours by type, so a control cannot fall off a hand-maintained list and
     ///     paint light-on-light in dark mode. The three colour ROLES a type cannot imply (body,
     ///     secondary, warning) are registered by <see cref="NewLabel"/>, the factory that makes
@@ -332,9 +332,6 @@ namespace OutlookAI.TaskPane
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Anchor = AnchorStyles.Left,
                     FormattingEnabled = false,
-                    // Owner-drawn for the reason the model picker is: the OS paints the closed
-                    // field white in dark mode whatever BackColor it is given.
-                    DrawMode = DrawMode.OwnerDrawFixed,
                     Tag = i,
                     AccessibleName = setting.Caption + ", the value OutlookAI sets",
                     AccessibleDescription = setting.Detail,
@@ -393,11 +390,6 @@ namespace OutlookAI.TaskPane
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
                 // Names, not model ids, so the list cannot go stale - see ModelCatalog.
                 FormattingEnabled = false,
-                // Owner-drawn because this is the ONE control in this window that ignores the
-                // BackColor the theme walk gives it: the area showing the selected entry is
-                // painted by the OS, which in dark mode drew a white field with white text on
-                // it. Measured, not guessed - see ReadModelPickerPixels in the render harness.
-                DrawMode = DrawMode.OwnerDrawFixed,
             };
             foreach (ModelChoice choice in ModelCatalog.BuildChoices())
                 cmbModel.Items.Add(choice);
@@ -410,10 +402,9 @@ namespace OutlookAI.TaskPane
                 Name = "txtModel",
                 AccessibleName = "Model id",
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
-                // Only live for the Custom entry, so an id cannot be typed into a box that is
-                // not the thing being sent.
-                Enabled = false,
             };
+            // There for the Custom entry only: an id typed anywhere else would not be what is sent.
+            ShowModelBox(false);
 
             // Hidden unless there is something true to say - see RefreshModelLines. It never
             // claims a model cannot do something; it says OutlookAI cannot vouch for it.
@@ -543,16 +534,12 @@ namespace OutlookAI.TaskPane
             chkCaching.CheckedChanged += OnToggleChanged;
             chkOst.CheckedChanged += OnToggleChanged;
             foreach (ComboBox combo in cmbCachedModeChoice)
-            {
                 combo.SelectedIndexChanged += OnCachedModeChoiceChanged;
-                combo.DrawItem += OnDrawModelChoice;
-            }
             // Deliberately NOT OnToggleChanged: this one owns a different service, and
             // toggling it must not drag the Outlook tuning reconcile along with it.
             chkAutoSignature.CheckedChanged += OnAutoSignatureChanged;
             chkDraftFiles.CheckedChanged += OnDraftFilesChanged;
             cmbModel.SelectedIndexChanged += OnModelChoiceChanged;
-            cmbModel.DrawItem += OnDrawModelChoice;
             // Three ways to finish typing an id, and none of them is a keystroke: leaving the
             // box, pressing Enter in it, and Apply now (plus closing the window, in
             // OnFormClosing). TextChanged only re-reads the note, which writes nothing.
@@ -627,6 +614,8 @@ namespace OutlookAI.TaskPane
                 Text = text,
                 AutoSize = true,
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                // All text starts at one line down the page: WinForms' own margin put some of it 3 pixels further in.
+                Margin = Padding.Empty,
                 // An & in a folder or a name is shown, and is no shortcut key: this window has none.
                 UseMnemonic = false,
             };
@@ -939,7 +928,9 @@ namespace OutlookAI.TaskPane
                     cell.Margin = new Padding(0, Scaled(2), Scaled(14), Scaled(2));
                 foreach (ComboBox combo in cmbCachedModeChoice)
                 {
-                    combo.Width = Scaled(110);
+                    // The height too, though a list sets its own: the grid goes by the height given here, and by the one from
+                    // before the window's font without it, which put the names beside the lists too high and cut the last list off.
+                    combo.Size = new Size(Scaled(110), combo.PreferredHeight);
                     combo.DropDownWidth = Scaled(140);
                 }
                 lblCachedModeStatus.Margin = new Padding(0, gap, 0, 0);
@@ -1363,7 +1354,7 @@ namespace OutlookAI.TaskPane
                 // Picking "Custom" stores NOTHING. It opens the box; what is typed there is the
                 // decision, and it is not made yet. Whatever was stored before stays stored
                 // until it is, so the pane keeps working on the model it already had.
-                txtModel.Enabled = true;
+                ShowModelBox(true);
                 RefreshModelLines();
                 RelayoutAfterTextChange();
                 try
@@ -1378,53 +1369,17 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            txtModel.Enabled = false;
+            ShowModelBox(false);
             // What the entry stores; the default's Alias is null and therefore clears the value.
             ClaudeService.SetConfiguredModel(choice.Alias);
             RefreshModelLines();
             RelayoutAfterTextChange();
         }
 
-        /// <summary>
-        /// Paints one picker entry, in the closed control and in the dropped-down list alike.
-        ///
-        /// This exists because <see cref="ApplyThemeTo"/> cannot reach a ComboBox: it takes the
-        /// BackColor it is given and then lets the OS draw the entry anyway, which in dark mode
-        /// produced a white field. The field colour for an entry, and Windows' own pair of selection
-        /// colours for the one the mouse or keyboard is on: white on the dark theme's accent is too faint
-        /// to read.
-        /// </summary>
-        private void OnDrawModelChoice(object sender, DrawItemEventArgs e)
+        private void ShowModelBox(bool custom)
         {
-            try
-            {
-                bool highlighted = (e.State & DrawItemState.Selected) == DrawItemState.Selected
-                                   && (e.State & DrawItemState.ComboBoxEdit) != DrawItemState.ComboBoxEdit;
-                Color back = highlighted ? SystemColors.Highlight : ThemeService.TextBoxBackground;
-                Color fore = highlighted ? SystemColors.HighlightText : ThemeService.Text;
-
-                using (var brush = new SolidBrush(back))
-                    e.Graphics.FillRectangle(brush, e.Bounds);
-
-                var combo = sender as ComboBox;
-                if (combo != null && e.Index >= 0 && e.Index < combo.Items.Count)
-                {
-                    TextRenderer.DrawText(
-                        e.Graphics,
-                        Convert.ToString(combo.Items[e.Index]),
-                        e.Font ?? Font,
-                        e.Bounds,
-                        fore,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter
-                        | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                }
-
-                e.DrawFocusRectangle();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Model item draw: " + ex.Message);
-            }
+            lblModelIdCaption.Visible = custom;
+            txtModel.Visible = custom;
         }
 
         private void OnModelIdEdited(object sender, EventArgs e)
@@ -1517,7 +1472,7 @@ namespace OutlookAI.TaskPane
 
                 cmbModel.SelectedIndex = index;
                 bool custom = index == cmbModel.Items.Count - 1;
-                txtModel.Enabled = custom;
+                ShowModelBox(custom);
                 if (custom && stored != null)
                     txtModel.Text = stored;
             }
@@ -1956,7 +1911,7 @@ namespace OutlookAI.TaskPane
 
                 // By TYPE, over the real control tree: nothing can fall off a list, because
                 // there is no list.
-                ApplyThemeTo(this);
+                ThemeService.Paint(this);
 
                 // By ROLE, which a type cannot imply. Registered by NewLabel at creation.
                 foreach (Label label in _bodyLabels)
@@ -1994,82 +1949,6 @@ namespace OutlookAI.TaskPane
             // A theme switch is also when a font substitution would land, so re-measure rather
             // than assume the wrapped labels still fit.
             ReflowWrappedLabels();
-        }
-
-        private void ApplyThemeTo(Control parent)
-        {
-            foreach (Control control in parent.Controls)
-            {
-                var textBox = control as TextBox;
-                if (textBox != null)
-                {
-                    textBox.BackColor = ThemeService.TextBoxBackground;
-                    textBox.ForeColor = ThemeService.Text;
-                    textBox.BorderStyle = ThemeService.IsDarkMode
-                        ? BorderStyle.FixedSingle
-                        : BorderStyle.Fixed3D;
-                }
-
-                // A ComboBox ignores BackColor entirely while it is painted by the visual style,
-                // so dark mode also has to take the painting off it. FlatStyle.Flat is what
-                // makes the colour it is given the colour it draws.
-                var combo = control as ComboBox;
-                if (combo != null)
-                {
-                    combo.BackColor = ThemeService.TextBoxBackground;
-                    combo.ForeColor = ThemeService.Text;
-                    combo.FlatStyle = ThemeService.IsDarkMode ? FlatStyle.Flat : FlatStyle.Standard;
-                }
-
-                var listBox = control as ListBox;
-                if (listBox != null)
-                {
-                    listBox.BackColor = ThemeService.TextBoxBackground;
-                    listBox.ForeColor = ThemeService.Text;
-                    listBox.BorderStyle = ThemeService.IsDarkMode
-                        ? BorderStyle.FixedSingle
-                        : BorderStyle.Fixed3D;
-                }
-
-                var group = control as GroupBox;
-                if (group != null)
-                    group.ForeColor = ThemeService.Text;
-
-                var check = control as CheckBox;
-                if (check != null)
-                    check.ForeColor = ThemeService.Text;
-
-                // A TabPage is the one control in this window that will not inherit a BackColor:
-                // it reads its own, and only while UseVisualStyleBackColor is false.
-                var tabPage = control as TabPage;
-                if (tabPage != null)
-                {
-                    tabPage.UseVisualStyleBackColor = false;
-                    tabPage.BackColor = ThemeService.Background;
-                    tabPage.ForeColor = ThemeService.Text;
-                }
-
-                var button = control as Button;
-                if (button != null)
-                {
-                    if (ThemeService.IsDarkMode)
-                    {
-                        button.FlatStyle = FlatStyle.Flat;
-                        button.FlatAppearance.BorderColor = ThemeService.Border;
-                        button.BackColor = ThemeService.ButtonFace;
-                        button.ForeColor = ThemeService.ButtonText;
-                        button.UseVisualStyleBackColor = false;
-                    }
-                    else
-                    {
-                        button.FlatStyle = FlatStyle.Standard;
-                        button.UseVisualStyleBackColor = true;
-                        button.ForeColor = ThemeService.ButtonText;
-                    }
-                }
-
-                ApplyThemeTo(control);
-            }
         }
 
         protected override void Dispose(bool disposing)

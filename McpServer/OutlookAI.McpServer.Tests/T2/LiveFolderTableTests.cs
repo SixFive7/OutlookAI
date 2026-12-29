@@ -104,7 +104,7 @@ public sealed class LiveFolderTableTests
         {
             MapiSpecialFolderStore folders = new(mapi, mailbox, top);
             MapiRows.Check("OpenEntry", mailbox.OpenEntry((uint)top.Length, top, IntPtr.Zero, 0, out _, out object? folder));
-            MapiRows.Check("GetHierarchyTable", ((IMapiFolder)folder!).GetHierarchyTable(0x1 | MapiQuestions.Unicode, out var table));
+            MapiRows.Check("GetHierarchyTable", ((OutlookAI.Core.Mapi.IMapiFolder)folder!).GetHierarchyTable(0x1 | MapiQuestions.Unicode, out var table));
             List<object?[]> rows = MapiRows.Read(table!, mapi, 0x0FFF0102, 0x66700102, 0x65E00102);
             Stopwatch clock = Stopwatch.StartNew();
             string opened = Lengths(rows.Select(r => folders.LastingIdOf((byte[])r[0]!)));
