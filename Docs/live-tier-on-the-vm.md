@@ -7260,7 +7260,10 @@ Windows did announce Outlook as the foreground three times at each first load, w
 look in between found the person's program in front.
 
 **A draft that is open is changed in its window.** On a saved draft Outlook gives the window a mail object of its own, so a
-second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back.
+second object, opened by the EntryID and saved, leaves the window with the old text, which its next save puts back. Read, that
+second object gives the window's text, also what is not saved there yet (LTSC 2024, `20261229-085148-indexed-44e9dd5757ab`),
+so comparing the two says nothing: `send` goes by what the window's own mail says (`Saved`), which is False there after typed
+keys and after a program's edit of the text.
 `update_draft` therefore looks for a window that shows the draft and works on the mail in it (`OpenDraftWindow`). The same
 run changed a draft in its open window, in an Outlook with a main window and in one without: a text written there and saved
 through the window's own mail was in the stored draft and the window stayed (4 of 4), and one `Undo` took back a text that
@@ -7295,7 +7298,7 @@ Outlook did in a measurement; and `update_draft`'s answer for a draft that reads
     itself: an update of its text is made in the pane, one `Undo` there takes it back, and an update that is to be shown
     leaves it in the pane too. Closed without saving, the stored draft has both changes.
   * Letters typed key by key in the text of the draft's own window: `discard_draft` refuses while they are not saved, `send`
-    without a code shows them and says that the person changed the draft, a second one gives the same code, and then the
+    without a code shows them and says that the window held changes, a second one gives the same code, and then the
     draft may go and its window goes with it.
   * Six updates of a draft while somebody types a letter every 40 ms in its text: each is made, or refused with the text of
     before in the window, and the signature stays below it, whole and once.

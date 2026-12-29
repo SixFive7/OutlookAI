@@ -1,4 +1,5 @@
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -37,6 +38,40 @@ public sealed class DraftAttachmentsTests : IDisposable
         string path = Path.Combine(_directory, name);
         File.WriteAllText(path, content);
         return path;
+    }
+
+    /// <summary>
+    /// The sizes a caller hears are those of its files, not those Outlook gives of the stored draft, which count what is
+    /// stored with each (3,874 for a file of 120 bytes, 2026-12-29).
+    /// </summary>
+    [Fact]
+    public void AFileOfThisCall_IsReportedWithItsOwnSize_AndWhatWasThereBeforeAsOutlookGivesIt()
+    {
+        ComAttachmentInfo[] stored =
+        {
+            new(1, "plan.txt", 3874),
+            new(2, "image001.png", 6000),
+            new(3, "PLAN.txt", 3900),
+            new(4, "empty.txt", 0),
+            new(5, null, 800, "A mail"),
+        };
+        DraftAttachmentFile[] files =
+        {
+            new(@"C:\a\plan.txt", "plan.txt", 120),
+            new(@"C:\a\empty.txt", "empty.txt", 42),
+            new(@"C:\a\not there.txt", "not there.txt", 7),
+        };
+
+        IReadOnlyList<ComAttachmentInfo> sized = DraftAttachments.WithFileSizes(stored, files);
+
+        Assert.Equal(new long?[] { 3874, 6000, 120, 42, 800 }, sized.Select(a => a.SizeBytes));
+        Assert.Equal(stored.Select(a => (a.Index, a.FileName, a.DisplayName)), sized.Select(a => (a.Index, a.FileName, a.DisplayName)));
+        Assert.Same(stored, DraftAttachments.WithFileSizes(stored, Array.Empty<DraftAttachmentFile>()));
+
+        // Two files of one name: the last of the call is the last in the draft.
+        Assert.Equal(new long?[] { 11, 22 }, DraftAttachments.WithFileSizes(
+            new ComAttachmentInfo[] { new(1, "a.txt", 3700), new(2, "a.txt", 3701) },
+            new DraftAttachmentFile[] { new(@"C:\a\a.txt", "a.txt", 11), new(@"C:\b\a.txt", "a.txt", 22) }).Select(a => a.SizeBytes));
     }
 
     [Fact]
