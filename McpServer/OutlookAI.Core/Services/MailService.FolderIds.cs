@@ -506,7 +506,7 @@ namespace OutlookAI.Core.Services
             ComStoreDetail detail = PickStore(stores, parts, "store_id");
             request.ScopeStoreName = detail.DisplayName;
             request.ScopeStoreEntryId = detail.StoreId;
-            return ResolveFolderScope(detail, null, request.IncludeSubfolders);
+            return ResolveFolderScope(detail, null, request.IncludeSubfolders, stores);
         }
 
         /// <summary>
@@ -548,7 +548,7 @@ namespace OutlookAI.Core.Services
             folderFoundVia = FolderFoundViaOutlook;
             return ResolveFolderScope(
                 StoreWithEntryId(stores, detail.StoreEntryId), detail.IsStoreRoot ? null : detail.PathSegments,
-                request.IncludeSubfolders);
+                request.IncludeSubfolders, stores);
         }
 
         /// <summary>
@@ -675,7 +675,8 @@ namespace OutlookAI.Core.Services
         /// delegate STORE ROOT scope + folder-NAME equality, verified exact against COM ground truth.
         /// </para>
         /// </summary>
-        private FolderScopeResolution ResolveFolderScope(ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders)
+        private FolderScopeResolution ResolveFolderScope(
+            ComStoreDetail? store, IReadOnlyList<string>? folderSegments, bool includeSubfolders, IReadOnlyList<ComStoreDetail> open)
         {
             string? folder = folderSegments == null || folderSegments.Count == 0 ? null : FolderScopeResolver.JoinNames(folderSegments);
             StoreIndexMap? map = store == null ? null : ReadStoreIndexMap(SearchIndexTimeoutSeconds, null);
@@ -693,8 +694,8 @@ namespace OutlookAI.Core.Services
             foreach (string sharedName in match.Store.SharedNames)
             {
                 // The place of one account, never the first of several.
-                IReadOnlyList<string> places = SharedPlacesOf(sharedName, map, SearchIndexTimeoutSeconds);
-                if (places.Count != 1)
+                IReadOnlyList<string>? places = SharedPlacesOf(match, sharedName, map, open, SearchIndexTimeoutSeconds);
+                if (places?.Count != 1)
                 {
                     continue;
                 }

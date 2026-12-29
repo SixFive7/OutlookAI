@@ -1374,9 +1374,10 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    `/1/<its name>`, and flat: every folder stands right below that name, without the folders above it. The
    id in such an address carries the store UID of the account and not of the mailbox, so go by the folder
    names and never by the UID. Those are the names Outlook shows, in its own language, and once decoded
-   (fact 17) they are the same to the letter. The mailbox itself is the one open mailbox with that name
-   (`MailService.SharedMailboxOf`), and from there on everything goes by its id: two mailboxes can have one
-   name, and by a name alone neither of them is taken (`StoreTwins.OnlyOneNamed`).
+   (fact 17) they are the same to the letter. Two open mailboxes can have that one name. The numbers of
+   mails per folder then tell which of them the index holds (`SearchCheck/MailboxesOfOneName.cs`), and a hit
+   is of the mailbox that was compared with Outlook at its place (`MailService.SharedMailboxOf`). From there
+   on everything goes by its id: by a name alone neither of the two is taken (`StoreTwins.OnlyOneNamed`).
 4. **Only `CONTAINS` over named columns uses the index for a sender or a recipient.** `=` and `LIKE` on
    `System.Message.FromAddress` or `ToAddress` read every row: 1 to 10 s against some 60 ms
    (`WsSqlBuilder`). A `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact

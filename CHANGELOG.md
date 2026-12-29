@@ -3857,6 +3857,19 @@ published under the MIT License and stay under it.
   and the answer says so. v3.1.0.325 has the same fault. Found by reading the code; the tests have a
   made-up profile with such mailboxes, and no machine with two of them has run it yet.
 
+- 🐛 **Of two shared mailboxes with one name, a search answers for the one the index holds.**
+  Two organizations can each have a shared mailbox called Info, and one person can have both open. The
+  index files shared mailboxes by their name alone, below the account that opened them. v3.1.0.325 went
+  by that name too: a search of either gave the mail of the one the index holds, and `list_accounts`
+  called both of them indexed. The search check that came after it held both against that one's mail
+  and refused, with a repair that could not help. Now the numbers of mails per folder tell which of
+  the two it is. A search of that one answers. The other is refused as one the index does not hold,
+  with what brings it in and with the offer to leave it out, and a search over everything answers
+  once it is left out. When the two hold about the same numbers, both are refused, and the answer says
+  that the index cannot tell them apart and what ends that. When the index holds both, a search over
+  everything finds the mail of both, and a search of one finds that one's alone. Found by reading the
+  code. Tests over a made-up profile hold each of these; no machine with two such mailboxes has run it.
+
 - 🐛 **The mail server keeps no text of the mails it found in Outlook.**
   Every hit stays known for the life of a chat, so that the AI can come back to it. A hit of new mail,
   which the search index does not have yet, stayed there with the mail's whole text, up to 500,000
@@ -3883,8 +3896,10 @@ published under the MIT License and stay under it.
   that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
   Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
   moment still share one list: the second waits up to a second for the first one's, and then asks for
-  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
-  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  itself. An Outlook that Windows reports as hung is not asked for its mailboxes at all, and what
+  `outlook_health` then says of each mailbox comes from the index alone, as with Outlook closed.
+  And a list that was asked for before Outlook closed is no longer taken for a new one when it comes in
+  afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
   Found by reading the code. Tests with an Outlook whose list never comes hold it.
 
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
