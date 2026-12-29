@@ -1304,23 +1304,33 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 
     Write-Host ''
     Write-Host '== a revision''s packages, ready before the VM is taken (PackageFeedStore.ps1, 2026-12-28) =='
-    $blobA = 'a' * 40
-    $blobB = 'b' * 40
-    $treeLines = @("100644 blob $blobA`tMcpServer/X/X.csproj", "100644 blob $blobA`tDirectory.Build.targets", "100644 blob $blobA`tREADME.md", "100644 blob $blobA`tOutlookAI.csproj")
-    $feedKey = Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`r`nb"
-    Assert-SelfTestEqual 'a key is 64 hex digits, whatever order git lists the files in and however the script''s lines end' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[3], $treeLines[2], $treeLines[1], $treeLines[0]) -SdkVersion " 11.0.100`n" -StagingScript "a`nb")
-    Assert-SelfTestEqual 'of that form' $true ($feedKey -cmatch '^[0-9a-f]{64}$')
+    $feedFile = { param($path, $text) [pscustomobject]@{ Path = $path; Text = $text } }
+    $feedProject = '<Project Sdk="Some.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OneVersion>1.0.0</OneVersion></PropertyGroup><ItemGroup><PackageReference Include="One" Version="$(OneVersion)" /></ItemGroup></Project>'
+    $feedTargets = '<Project><ItemGroup><Wrapper Include="A" /></ItemGroup></Project>'
+    $feedKeyOf = { param($project, $targets, $more, $sdk) Get-PackageFeedKey -Files @(@((& $feedFile 'McpServer/X/X.csproj' $project), (& $feedFile 'Tools/Build/Y.targets' $targets)) + @($more)) -SdkVersion $sdk }
+    $feedKey = & $feedKeyOf $feedProject $feedTargets @() '11.0.100'
+    Assert-SelfTestEqual 'a key is 64 hex digits' $true ($feedKey -cmatch '^[0-9a-f]{64}$')
+    $sameKeys = @(
+        (& $feedKeyOf $feedProject $feedTargets @() " 11.0.100`n"),
+        (& $feedKeyOf $feedProject $feedTargets.Replace('"A"', '"B"') @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('<ItemGroup>', "<!-- why -->`r`n  <ItemGroup>`r`n    <ProjectReference Include=`"..\Z\Z.csproj`" />") $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('Include="One" Version="$(OneVersion)"', 'Version="$(OneVersion)" Include="One"') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject $feedTargets @((& $feedFile 'McpServer/Second/Second.csproj' $feedProject), (& $feedFile 'README.md' 'x'), (& $feedFile 'OutlookAI.csproj' $feedProject.Replace('"One"', '"Two"'))) '11.0.100'))
+    Assert-SelfTestEqual 'one set of packages is one key: another wrapper, comment, project reference, attribute order, a second project alike, a document and the add-in change none' $feedKey (@($sameKeys | Sort-Object -Unique) -join '|')
     $otherKeys = @(
-        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace($blobA, $blobB), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
-        (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb"),
-        (Get-PackageFeedKey -TreeLines @($treeLines[0].Replace('X/X', 'Y/X'), $treeLines[1]) -SdkVersion '11.0.100' -StagingScript "a`nb"),
-        (Get-PackageFeedKey -TreeLines @($treeLines + "100644 blob $blobA`tdeep/down/NuGet.Config") -SdkVersion '11.0.100' -StagingScript "a`nb"),
-        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.101' -StagingScript "a`nb"),
-        (Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '11.0.100' -StagingScript "a`nc"))
-    Assert-SelfTestEqual 'a changed project, property file, path, NuGet file, SDK or staging script is each another key' 7 @(@($feedKey) + $otherKeys | Sort-Object -Unique).Count
-    Assert-SelfTestEqual 'a changed document or add-in project is the same one: neither decides a package' $feedKey (Get-PackageFeedKey -TreeLines @($treeLines[0], $treeLines[1], $treeLines[2].Replace($blobA, $blobB), $treeLines[3].Replace($blobA, $blobB)) -SdkVersion '11.0.100' -StagingScript "a`nb")
-    Assert-SelfTestThrows 'a commit with no project gets no key, and no entry that others would share' { Get-PackageFeedKey -TreeLines @($treeLines[2]) -SdkVersion '11.0.100' -StagingScript 'a' } 'names no project'
-    Assert-SelfTestThrows 'nor does an SDK that did not name its version' { Get-PackageFeedKey -TreeLines $treeLines -SdkVersion '' -StagingScript 'a' } 'did not name its version'
+        (& $feedKeyOf $feedProject.Replace('"One"', '"Two"') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('1.0.0', '1.0.1') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('net11.0', 'net48') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('Some.Sdk', 'Some.Sdk.Web') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject.Replace('<ItemGroup>', '<ItemGroup Condition="''$(TargetFramework)'' == ''net48''">') $feedTargets @() '11.0.100'),
+        (& $feedKeyOf $feedProject $feedTargets.Replace('Wrapper', 'PackageVersion') @() '11.0.100'),
+        (& $feedKeyOf $feedProject $feedTargets @((& $feedFile 'deep/NuGet.Config' '<configuration />')) '11.0.100'),
+        (& $feedKeyOf $feedProject 'no XML' @() '11.0.100'),
+        (& $feedKeyOf $feedProject $feedTargets @() '11.0.101'))
+    Assert-SelfTestEqual 'a changed package, version behind a property, framework, SDK, condition, target file, NuGet file, unreadable file or SDK version is each another' 10 @(@($feedKey) + $otherKeys | Sort-Object -Unique).Count
+    Assert-SelfTestEqual 'a file''s lines are told apart by their characters, the same in both shells' 'PackageReference(Include=a-b)[]|PackageReference(Include=ab)[]' (@(Get-PackageDecisions '<Project><ItemGroup><PackageReference Include="ab" /><PackageReference Include="a-b" /></ItemGroup></Project>') -join '|')
+    Assert-SelfTestThrows 'a commit with no project gets no key, and no entry that others would share' { Get-PackageFeedKey -Files @(& $feedFile 'Tools/Build/Y.targets' $feedTargets) -SdkVersion '11.0.100' } 'names no project'
+    Assert-SelfTestThrows 'nor does an SDK that did not name its version' { & $feedKeyOf $feedProject $feedTargets @() '' } 'did not name its version'
     $feedScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-feedstore-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         New-Item -ItemType Directory -Force -Path (Join-Path $feedScratch 'in') | Out-Null
@@ -1509,6 +1519,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'its start is written once the lease is its, and the claim let go on every path' $true ($at['Register-TestbedStart -Start $start'] -gt $at["'Set-TestbedLease.ps1') -VMName `$name"] -and $at['finally { Exit-TestbedStart $start }'] -gt $at['Register-TestbedStart -Start $start'])
     Assert-SelfTestEqual 'and a run that waited is no longer listed as waiting once it stops' $true ($at['finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }'] -gt $at['finally { Exit-TestbedStart $start }'])
     Assert-SelfTestEqual 'the gate comes before the turn''s place in the queue, so a turn it holds back keeps the ticket and touches nothing else' $true ($at['$look = Test-TestbedGate'] -ge 0 -and $at['$look = Test-TestbedGate'] -lt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$ahead = Get-TestbedQueueTurn'] -lt $at['[System.IO.File]::Open($script:lockPath'])
+    $raised = [regex]::Matches([System.IO.File]::ReadAllText($PSCommandPath), '(?m)^\s*(?:finally \{ )?(try \{ \$lock = Enter-PoolVm|Set-TestbedRunnerPriority \$(?:true|false)|try \{ \$packageFeed = Get-PackageFeed|\$lock\.Dispose\(\))')
+    Assert-SelfTestEqual 'the runner is at normal priority from the machine it takes to the one it lets go, but for a staging meanwhile' 'try { $lock = Enter-PoolVm|Set-TestbedRunnerPriority $true|Set-TestbedRunnerPriority $false|try { $packageFeed = Get-PackageFeed|Set-TestbedRunnerPriority $true|$lock.Dispose()|Set-TestbedRunnerPriority $false' (@($raised | ForEach-Object { $_.Groups[1].Value }) -join '|')
     Assert-SelfTestEqual 'the gate''s time is apart from the queue''s in summary.txt''s time line' $true ([System.IO.File]::ReadAllText($PSCommandPath).Contains("foreach (`$k in @('gate', 'queue', "))
 
     Write-Host ''
@@ -2043,6 +2055,7 @@ if ($null -eq $lock) {
     Say "$gaveUp (INFRA, exit $($ExitCodes['INFRA']))"
     exit $ExitCodes['INFRA']
 }
+Set-TestbedRunnerPriority $true
 # The owner file the run before this one left, when its process ended without removing it: runs.log
 # says so once (Get-GoneRunLine). Then this run's own, over it.
 $previousOwner = Read-LockOwner $ownerPath
@@ -2268,7 +2281,9 @@ try {
         $tp = Get-Date
         Say "packages: the VM's offline feed lacks package(s) this revision needs - staging them on this host"
         # Whatever the store holds for this revision did not do, so this run stages its own, which takes its place.
-        $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1 -Fresh
+        Set-TestbedRunnerPriority $false
+        try { $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1 -Fresh }
+        finally { Set-TestbedRunnerPriority $true }
         Add-GuestPackages $packageFeed
         # These are the revision's own, from this host's restore of it: what they still approximate, nuget.org does too.
         $request['packagesFresh'] = $true
@@ -2370,6 +2385,7 @@ finally {
     }
     try { Remove-Item -LiteralPath $ownerPath -Force -ErrorAction SilentlyContinue } catch { }
     $lock.Dispose()
+    Set-TestbedRunnerPriority $false
 }
 
 # ---- the verdict, from what came back ----------------------------------------------------------
