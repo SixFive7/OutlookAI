@@ -225,11 +225,17 @@ namespace OutlookAI.Core.SearchCheck
             return Quote(mailbox) + " can be searched again and is included from now on.";
         }
 
-        /// <summary>What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are.</summary>
-        internal static string AttachmentTextNotSearched(int mails)
+        /// <summary>
+        /// What an answer says of mails with attachments that were read from Outlook and that the index does not hold as they are, and of
+        /// <paramref name="passedOver"/> of them, which Windows Search was asked to read again.
+        /// </summary>
+        internal static string AttachmentTextNotSearched(int mails, int passedOver = 0)
         {
-            return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search has "
-                + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second") + ".";
+            string next = passedOver == 0
+                ? "has " + Them(mails) + " in about " + Count((long)DifferenceWatch.LongestAnnouncementSeen.TotalSeconds, "second")
+                : "passed over " + (passedOver == mails ? Them(mails) : passedOver.ToString(CultureInfo.InvariantCulture) + " of them") + " and was asked to read "
+                    + Them(passedOver) + " again";
+            return "The text inside the attachments of " + Count(mails, "mail") + " that came in or changed just now was not searched. Windows Search " + next + ".";
         }
 
         /// <summary>What an answer says of mails the index holds an older state of, in a folder that was to be read whole.</summary>
@@ -648,7 +654,8 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:
-                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there.";
+                    return "Indexing Options, in the Windows Control Panel, shows what Windows Search takes in: Microsoft Outlook has to be ticked there. After "
+                        + "that Outlook has to be restarted, because it tells Windows Search of its mail when it starts.";
                 case MailboxObstacle.SharesItsIndexStore:
                     return "Two data files of one name do that, and so does the old copy that stays in the index when Outlook makes a data file anew. Another name "
                         + "in Outlook for one of the two helps in the first case. In the second a rebuild of the index does (Indexing Options, Advanced), which takes hours.";
