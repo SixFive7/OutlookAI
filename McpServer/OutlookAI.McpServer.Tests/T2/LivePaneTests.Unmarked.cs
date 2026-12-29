@@ -67,6 +67,7 @@ public sealed partial class LivePaneTests
             Assert.Equal(before, Whole(id));
 
             // Measured: whether the mark is still there once Outlook has saved a letter typed in its window.
+            LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, nameof(DriveAReplyBegunElsewhere));
             Assert.True(
                 LiveOutlookTestMailer.WorkOnOpenDraftItem(Hub, id, Marker, (item, document) =>
                 {
