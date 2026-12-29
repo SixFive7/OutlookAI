@@ -2582,7 +2582,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private DraftOutcome ToDraftOutcome(
+        internal DraftOutcome ToDraftOutcome(
             string kind,
             ComDraftCreateResult created,
             string? hitId,
@@ -3419,7 +3419,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private UpdateDraftOutcome ToUpdateOutcome(
+        internal UpdateDraftOutcome ToUpdateOutcome(
             ComDraftUpdateResult updated,
             string? hitId,
             ComDraftBody? body,
