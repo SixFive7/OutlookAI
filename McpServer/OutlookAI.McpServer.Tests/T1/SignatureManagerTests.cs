@@ -560,6 +560,365 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("not found", delete.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    // ------------------------------------------------------------------ a picture folder in another language
+
+    /// <summary>
+    /// Office names the folder in its own language. Under any name but 'Name_files' every edit was refused, a new logo went
+    /// into a folder the signature does not use and was reported as added, and delete left the folder behind.
+    /// </summary>
+    [Theory]
+    [InlineData("_bestanden")]
+    [InlineData("-Dateien")]
+    [InlineData("_fichiers")]
+    [InlineData(".files")]
+    public void ALogoOfAnOfficeInAnotherLanguage_IsListed_Changed_BackedUp_AndDeleted(string word)
+    {
+        string folder = "Mijn naam" + word;
+        string reference = "Mijn%20naam" + word + "/";
+        byte[] oldLogo = TestPictures.Png(10, 10, 1);
+        byte[] newLogo = TestPictures.Png(10, 10, 2);
+        _folder.Write("Mijn naam.htm", "<html><head><link rel=File-List href=\"" + reference + "filelist.xml\"></head>"
+            + "<body><p>Tel 1</p><p><img src=\"" + reference + "image001.png\"></p></body></html>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine(folder, "image001.png"), oldLogo);
+        _folder.Write(Path.Combine(folder, "filelist.xml"),
+            "<xml xmlns:o=\"urn:schemas-microsoft-com:office:office\">\r\n <o:MainFile HRef=\"../Mijn%20naam.htm\"/>\r\n"
+            + " <o:File HRef=\"image001.png\"/>\r\n <o:File HRef=\"filelist.xml\"/>\r\n</xml>", Encoding.ASCII);
+
+        SignatureInfo listed = Assert.Single(SignatureCatalog.ListSignatures(Dir));
+        Assert.Equal(Path.Combine(Dir, folder), listed.ResourceDirectory);
+        Assert.Equal(1, listed.PictureCount);
+
+        ManageSignatureOutcome changed = Manage(new ManageSignatureRequest
+        {
+            Action = "update",
+            Name = "Mijn naam",
+            Replace = new[] { new SignatureTextEdit { Find = "Tel 1", Replace = "Tel 2" } },
+            Pictures = new[] { new SignaturePictureChange { File = "image001.png", Path = _folder.Outside("new.png", newLogo) } },
+        });
+
+        Assert.Equal(new[] { "image001.png" }, changed.PicturesReplaced);
+        Assert.Null(changed.PicturesAdded);
+        Assert.Equal(newLogo, File.ReadAllBytes(Path.Combine(Dir, folder, "image001.png")));
+        Assert.Equal(oldLogo, File.ReadAllBytes(Path.Combine(changed.BackupPath!, folder, "image001.png")));
+        Assert.False(Directory.Exists(Path.Combine(Dir, "Mijn naam_files")));
+
+        ManageSignatureOutcome deleted = Manage(new ManageSignatureRequest { Action = "delete", Name = "Mijn naam" });
+
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+        Assert.Equal(newLogo, File.ReadAllBytes(Path.Combine(deleted.BackupPath!, folder, "image001.png")));
+    }
+
+    [Fact]
+    public void AReferenceThatWasThere_DoesNotRefuseAnEdit_OneTheCallAddsStillDoes()
+    {
+        // A signature copied by hand from another one: Outlook shows no logo, and that is no reason to refuse a telephone number.
+        const string Html = "<html><body><p>Tel 1</p><img src=\"Oud_bestanden/image001.png\"><img src=\"Kopie_files/gone.png\"></body></html>";
+        _folder.Write("Kopie.htm", Html, Encoding.ASCII);
+
+        ManageSignatureOutcome edited = Manage(new ManageSignatureRequest
+        {
+            Action = "update", Name = "Kopie", Replace = new[] { new SignatureTextEdit { Find = "Tel 1", Replace = "Tel 2" } },
+        });
+        Assert.Equal(1, edited.Replacements![0].Html);
+
+        ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest
+        {
+            Action = "update", Name = "Kopie", BodyHtml = Html.Replace("</body>", "<img src=\"elders/new.png\"></body>"),
+        }));
+        Assert.Contains("elders/new.png", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("image001.png", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("gone.png", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Delete_LeavesAFolderThatMayBeAnothers_AndSaysSo()
+    {
+        // 'Jan-werk_files' is a folder of 'Jan-werk'. 'Jan-logos' was made by hand, and nothing says whose it is.
+        SeedSignature("Jan-werk", withResources: true);
+        _folder.Write("Jan.htm", "<html><body><img src=\"Jan-logos/logo.png\"></body></html>", Encoding.ASCII);
+        _folder.Write("Piet.htm", "<html><body><img src=\"Jan-logos/logo.png\"></body></html>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine("Jan-logos", "logo.png"), TestPictures.Png(1, 1));
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest { Action = "delete", Name = "Jan" });
+
+        Assert.Equal(new[] { Path.Combine(Dir, "Jan.htm") }, outcome.FilesDeleted);
+        Assert.True(File.Exists(Path.Combine(Dir, "Jan-logos", "logo.png")));
+        Assert.True(File.Exists(Path.Combine(Dir, "Jan-werk_files", "img.png")));
+        Assert.Contains("Jan-logos stays", outcome.Advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APictureInAFolderMadeByHand_IsBackedUpBeforeItIsReplaced()
+    {
+        byte[] old = TestPictures.Png(1, 1, 1);
+        _folder.Write("Jan.htm", "<html><body><img src=\"Jan-logos/logo.png\"></body></html>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine("Jan-logos", "logo.png"), old);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update",
+            Name = "Jan",
+            Pictures = new[] { new SignaturePictureChange { File = "logo.png", Path = _folder.Outside("new.png", TestPictures.Png(1, 1, 2)) } },
+        });
+
+        Assert.Equal(new[] { "logo.png" }, outcome.PicturesReplaced);
+        Assert.Equal(old, File.ReadAllBytes(Path.Combine(outcome.BackupPath!, "Jan-logos", "logo.png")));
+    }
+
+    [Fact]
+    public void Update_APictureTheHtmlDoesNotShow_IsNotReportedAsIfItWereSeen()
+    {
+        _folder.Write("Plain.htm", "<html><body><p>Jan</p></body></html>", Encoding.ASCII);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update",
+            Name = "Plain",
+            Pictures = new[] { new SignaturePictureChange { File = "logo.png", Path = _folder.Outside("logo.png", TestPictures.Png(1, 1)) } },
+        });
+
+        Assert.Equal(new[] { "logo.png" }, outcome.PicturesAdded);
+        Assert.Contains("The HTML does not show logo.png", outcome.Advice, StringComparison.Ordinal);
+        Assert.Contains("'Plain_files/<file>'", outcome.Advice, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("//host.invalid/logo.png")]
+    [InlineData("\\\\host.invalid\\share\\logo.png")]
+    public void AnAddressThatNamesOnlyAHost_IsRefused_AndNobodyIsAskedForIt(string address)
+    {
+        ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest
+        {
+            Action = "create", Name = "Host", BodyHtml = "<p>Jan</p><img src=\"" + address + "\">",
+        }));
+
+        Assert.Contains("without https: or http:", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("computer of that name", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+    }
+
+    [Fact]
+    public void Create_SaysWhichPicturesTheRtfMadeFromTheHtmlLeavesOut()
+    {
+        byte[] gif = Encoding.ASCII.GetBytes("GIF89a").Concat(new byte[] { 1, 0, 1, 0, 0, 0, 0 }).ToArray();
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "create",
+            Name = "Moving",
+            BodyHtml = "<p>Jan</p><img src=\"Moving_files/logo.gif\"><img src=\"https://example.com/banner.png\"><img src=\"Moving_files/ok.png\">",
+            Pictures = new[]
+            {
+                new SignaturePictureChange { File = "logo.gif", Path = _folder.Outside("logo.gif", gif) },
+                new SignaturePictureChange { File = "ok.png", Path = _folder.Outside("ok.png", TestPictures.Png(2, 2)) },
+            },
+        });
+
+        Assert.Contains("leaves out Moving_files/logo.gif, https://example.com/banner.png:", outcome.Advice, StringComparison.Ordinal);
+        Assert.Single(SignatureRtf.FindPictures(File.ReadAllText(Path.Combine(Dir, "Moving.rtf"))));
+    }
+
+    // ------------------------------------------------------------------ replace: what it changed and what it did not
+
+    [Fact]
+    public void Replace_TakesAnyWhiteSpaceForAnyOther_InAllThreeFormats()
+    {
+        _folder.Write("Spaces.htm", "<html><body><p>T:&nbsp; +31 1</p></body></html>", Encoding.ASCII);
+        _folder.Write("Spaces.rtf", @"{\rtf1\ansi T:\~ +31 1}", Encoding.ASCII);
+        _folder.Write("Spaces.txt", "T:\u00a0 +31 1", Encoding.Unicode);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update", Name = "Spaces", Replace = new[] { new SignatureTextEdit { Find = "T: +31 1", Replace = "T: +31 2" } },
+        });
+
+        SignatureReplacementView view = Assert.Single(outcome.Replacements!);
+        Assert.Equal((1, 1, 1), (view.Html, view.Rtf, view.Text));
+        Assert.Null(outcome.Advice);
+        Assert.Equal(@"{\rtf1\ansi T: +31 2}", File.ReadAllText(Path.Combine(Dir, "Spaces.rtf")));
+    }
+
+    [Fact]
+    public void Replace_SaysWhichFormatStillSaysWhatItSaid()
+    {
+        _folder.Write("Uneven.htm", "<html><body><p>Tel 1</p><p>Jan Modaal</p><p>Jan <b>Modaal</b></p></body></html>", Encoding.ASCII);
+        _folder.Write("Uneven.txt", "Telephone 1\r\nJan Modaal", Encoding.ASCII);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update",
+            Name = "Uneven",
+            Replace = new[]
+            {
+                new SignatureTextEdit { Find = "Tel 1", Replace = "Tel 2" },
+                new SignatureTextEdit { Find = "Jan Modaal", Replace = "Piet Modaal" },
+            },
+        });
+
+        Assert.Contains("'Tel 1' does not stand in the text version", outcome.Advice, StringComparison.Ordinal);
+        Assert.Contains("'Jan Modaal' stands in the html version once more or oftener, where formatting splits it", outcome.Advice, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("old@example.com", "new@example.com", "mailto:old@example.com", true)]
+    [InlineData("www.example.com", "www.example.org", "https://example.com/contact", true)]
+    [InlineData("T +31 (0)20 123 45 67", "T +31 (0)20 765 43 21", "tel:+31201234567", true)]
+    [InlineData("Jan, old@example.com", "Piet, old@example.com", "mailto:old@example.com", false)]
+    [InlineData("example.com", "example.org", "https://myexample.com/", false)]
+    [InlineData("Jan", "Piet", "mailto:jan@example.com", false)]
+    public void Replace_OfAnAddress_SaysThatTheLinkUnderItStays(string shown, string becomes, string link, bool warned)
+    {
+        _folder.Write("Link.htm", "<html><body><p><a href=\"" + link + "\">" + shown + "</a></p></body></html>", Encoding.ASCII);
+        _folder.Write("Link.rtf", @"{\rtf1\ansi {\field{\*\fldinst HYPERLINK """ + link + @"""}{\fldrslt " + shown + "}}}", Encoding.ASCII);
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest
+        {
+            Action = "update", Name = "Link", Replace = new[] { new SignatureTextEdit { Find = shown, Replace = becomes } },
+        });
+
+        SignatureReplacementView view = Assert.Single(outcome.Replacements!);
+        Assert.Equal((1, 1), (view.Html, view.Rtf));
+        Assert.Contains(link, File.ReadAllText(Path.Combine(Dir, "Link.htm")), StringComparison.Ordinal);
+        if (warned)
+        {
+            Assert.Contains("A click still goes to " + link + ":", outcome.Advice, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(outcome.Advice);
+        }
+    }
+
+    // ------------------------------------------------------------------ names of signatures that are there
+
+    [Fact]
+    public void ANameOnlyANewSignatureMayNotHave_IsNoReasonToRefuseOneThatIsThere()
+    {
+        foreach (string name in new[] { "Firma B.V.", new string('n', 140), "none" })
+        {
+            Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest { Action = "create", Name = name, BodyText = "x" }));
+            SeedSignature(name, withResources: true);
+
+            ManageSignatureOutcome edited = Manage(new ManageSignatureRequest
+            {
+                Action = "update", Name = name, Replace = new[] { new SignatureTextEdit { Find = "old", Replace = "new" } },
+            });
+            Assert.False(edited.BackupPath!.EndsWith('.'), "Windows drops a dot at the end of a folder's name");
+            Assert.True(File.Exists(Path.Combine(edited.BackupPath, name + ".htm")));
+
+            FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
+            Manage(SetDefault(name, Profile, "jan@example.com"), store);
+            Assert.Equal(new[] { ("k", SignatureManager.NewSignatureValueName, name) }, store.Writes);
+
+            Manage(new ManageSignatureRequest { Action = "delete", Name = name });
+            Assert.Empty(Directory.GetFileSystemEntries(Dir));
+        }
+
+        // What is no file name stays refused, whatever the action.
+        Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest { Action = "delete", Name = @"..\Firma" }));
+        Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest { Action = "delete", Name = "CON" }));
+    }
+
+    // ------------------------------------------------------------------ changes that stop half-way, and two at once
+
+    [Fact]
+    public void ADeleteThatStopsHalfWay_SaysWhatIsGone_WhatIsLeft_AndWhereTheBackupIs()
+    {
+        SeedSignature("Doomed", withResources: true, new byte[] { 9 });
+        string picture = Path.Combine(Dir, "Doomed_files", "img.png");
+        File.SetAttributes(picture, FileAttributes.ReadOnly);
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", newMessage: "Doomed");
+        try
+        {
+            OperationOutcomeException stopped = Assert.ThrowsAny<OperationOutcomeException>(() =>
+                Manage(new ManageSignatureRequest { Action = "delete", Name = "Doomed" }, store));
+
+            Assert.Equal(MutationOutcome.Applied, stopped.Outcome);
+            Assert.Contains("Deleted: Doomed.htm, Doomed.txt. Still there: Doomed_files", stopped.Message, StringComparison.Ordinal);
+            string backup = Assert.Single(Directory.GetDirectories(_folder.BackupRoot));
+            Assert.Contains("before are in " + backup + ".", stopped.Message, StringComparison.Ordinal);
+
+            // No file of the signature is left, so nothing may go on naming it - and the name is free again.
+            Assert.Equal(new[] { ("k", SignatureManager.NewSignatureValueName) }, store.Clears);
+            Assert.Contains("No default names the signature any more", stopped.Message, StringComparison.Ordinal);
+            ManageSignatureOutcome again = Manage(new ManageSignatureRequest { Action = "create", Name = "Doomed", BodyText = "x" });
+            Assert.True(File.Exists(Path.Combine(again.BackupPath!, "Doomed_files", "img.png")), "the folder that was left is backed up too");
+        }
+        finally
+        {
+            foreach (string file in Directory.GetFiles(_folder.Root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+        }
+    }
+
+    [Fact]
+    public void AnUpdateThatStopsHalfWay_SaysWhatIsWritten_AndLeavesNoScrapsBehind()
+    {
+        SeedSignature("Held", withResources: false);
+        ManageSignatureRequest request = new ManageSignatureRequest
+        {
+            Action = "update", Name = "Held", Replace = new[] { new SignatureTextEdit { Find = "old", Replace = "new" } },
+        };
+
+        using (File.Open(Path.Combine(Dir, "Held.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            OperationOutcomeException half = Assert.ThrowsAny<OperationOutcomeException>(() => Manage(request));
+            Assert.Equal(MutationOutcome.Applied, half.Outcome);
+            Assert.Contains("Written: Held.htm. Not written: Held.txt.", half.Message, StringComparison.Ordinal);
+            Assert.Contains("before are in " + _folder.BackupRoot, half.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("new html", File.ReadAllText(Path.Combine(Dir, "Held.htm")), StringComparison.Ordinal);
+        Assert.Equal("old text", File.ReadAllText(Path.Combine(Dir, "Held.txt")));
+        Assert.Equal(new[] { "Held.htm", "Held.txt" }, Directory.GetFiles(Dir).Select(f => Path.GetFileName(f)).OrderBy(f => f));
+
+        SeedSignature("Held", withResources: false);
+        using (File.Open(Path.Combine(Dir, "Held.htm"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            OperationOutcomeException nothing = Assert.ThrowsAny<OperationOutcomeException>(() => Manage(request));
+            Assert.Equal(MutationOutcome.Unchanged, nothing.Outcome);
+            Assert.Contains("Written: nothing.", nothing.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void OfTwoChangesAtOnce_BothStand()
+    {
+        // The second begins after the first has read the files and before it writes them - where the first asks for the time.
+        SeedSignature("Busy", withResources: false);
+        ManageSignatureRequest Edit(string find, string replace) => new ManageSignatureRequest
+        {
+            Action = "update", Name = "Busy", Replace = new[] { new SignatureTextEdit { Find = find, Replace = replace } },
+        };
+        Exception? failed = null;
+        Thread second = new Thread(() =>
+        {
+            try
+            {
+                Manage(Edit("text", "words"));
+            }
+            catch (Exception ex)
+            {
+                failed = ex;
+            }
+        });
+        File.WriteAllText(Path.Combine(Dir, "Busy.htm"), "<html><body><p>old text</p></body></html>");
+
+        Manage(Edit("old", "new"), utcNow: () =>
+        {
+            second.Start();
+            second.Join(TimeSpan.FromSeconds(2)); // without a claim it is through long before that
+            return DateTime.UtcNow;
+        });
+
+        Assert.True(second.Join(TimeSpan.FromSeconds(30)), "the second change never got its turn");
+        Assert.Null(failed);
+        Assert.Equal("new words", File.ReadAllText(Path.Combine(Dir, "Busy.txt")));
+        Assert.Contains("new words", File.ReadAllText(Path.Combine(Dir, "Busy.htm")), StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ defaults (Q147, Q155)
 
     [Fact]
@@ -693,6 +1052,21 @@ public sealed class SignatureManagerTests : IDisposable
             outcome.DefaultsCleared!.Select(c => (c.Profile, c.Account, c.Scope)));
         Assert.DoesNotContain(store.Clears, c => c.Item1 == "k3");
         Assert.Contains("next start", outcome.Advice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Delete_WhereOneDefaultCannotBeCleared_ClearsTheOthers_AndNamesBoth()
+    {
+        SeedSignature("Assigned", withResources: false);
+        FakeDefaultsStore store = new FakeDefaultsStore { RefusesToClear = "k2" }
+            .Account("Home", "k1", "one@example.com", newMessage: "Assigned")
+            .Account("Work", "k2", "two@example.com", newMessage: "Assigned")
+            .Account("Work", "k3", "three@example.com", replyForward: "Assigned");
+
+        ManageSignatureOutcome outcome = Manage(new ManageSignatureRequest { Action = "delete", Name = "Assigned" }, store);
+
+        Assert.Equal(new[] { ("one@example.com", "new"), ("three@example.com", "reply") }, outcome.DefaultsCleared!.Select(c => (c.Account, c.Scope)));
+        Assert.Contains("the new-message default of two@example.com in profile 'Work'", outcome.Advice, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ policy (Q156)
@@ -1004,6 +1378,9 @@ public sealed class SignatureManagerTests : IDisposable
 
         public List<(string, string)> Clears { get; } = new List<(string, string)>();
 
+        /// <summary>An account whose values cannot be taken away.</summary>
+        public string? RefusesToClear { get; init; }
+
         public FakeDefaultsStore Account(
             string profile, string key, string address, string? newMessage = null, string? replyForward = null, MailAccountKind kind = MailAccountKind.Pop3)
         {
@@ -1039,6 +1416,11 @@ public sealed class SignatureManagerTests : IDisposable
 
         public void ClearDefault(string accountKey, string valueName)
         {
+            if (accountKey == RefusesToClear)
+            {
+                throw new UnauthorizedAccessException("no");
+            }
+
             Clears.Add((accountKey, valueName));
             Replace(accountKey, valueName, null);
         }

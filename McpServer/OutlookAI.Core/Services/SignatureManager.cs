@@ -19,7 +19,7 @@ namespace OutlookAI.Core.Services
         public string Replace { get; set; } = string.Empty;
     }
 
-    /// <summary>One change to the signature's picture folder (<c>&lt;name&gt;_files</c>).</summary>
+    /// <summary>One change to the signature's picture folder (<see cref="SignaturePictureFolder"/>).</summary>
     public sealed class SignaturePictureChange
     {
         /// <summary>The file name in the picture folder, e.g. <c>image001.png</c> or <c>logo.png</c>.</summary>
@@ -292,8 +292,9 @@ namespace OutlookAI.Core.Services
     /// <para>
     /// <b>Files.</b> A signature is up to three renditions in the folder Outlook uses
     /// (<see cref="SignatureFolder"/>) - <c>.htm</c> for HTML mail, <c>.rtf</c> for Rich Text, <c>.txt</c>
-    /// for plain text, each read only by its own mail format - plus a <c>&lt;name&gt;_files</c> folder
-    /// holding the HTML rendition's pictures (the RTF embeds its own copies). A CREATE writes all
+    /// for plain text, each read only by its own mail format - plus a folder holding the HTML rendition's
+    /// pictures, <c>&lt;name&gt;_files</c> or what an Office in another language calls it
+    /// (<see cref="SignaturePictureFolder"/>; the RTF embeds its own copies). A CREATE writes all
     /// three, deriving the ones not given, because a missing rendition silently drops the signature
     /// from that mail format. An UPDATE edits each rendition IN PLACE and touches only what was asked:
     /// a supplied rendition replaces that one file, a text edit is applied where the text appears,
@@ -304,7 +305,9 @@ namespace OutlookAI.Core.Services
     /// <para>
     /// <b>Safety, always on.</b> Before any update or delete the signature's whole file set is copied
     /// to %LOCALAPPDATA%\OutlookAI\signature-backups\&lt;utc&gt;-&lt;name&gt;\ and the path returned - a
-    /// failing backup ABORTS the operation. Every refusal is decided before anything is written.
+    /// failing backup ABORTS the operation. Every refusal is decided before anything is written. A change
+    /// that fails half-way says what it did and where the backup is (<see cref="SignatureChangeException"/>).
+    /// One change at a time per signature folder, over all processes: each reads the files, and then writes them.
     /// </para>
     /// <para>
     /// <b>Defaults.</b> Set and cleared on their own (set_default, clear_default) or with a create or
@@ -338,9 +341,11 @@ namespace OutlookAI.Core.Services
         /// <summary>Most picture changes one call may carry.</summary>
         public const int MaxPictureChanges = 20;
 
+        /// <summary>How long a change waits for another one in the same folder. One takes well under a second.</summary>
+        internal static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(20);
+
         /// <summary>Timestamp format of backup directory names (UTC, filesystem-safe).</summary>
         public const string BackupTimestampFormat = "yyyyMMdd'T'HHmmssfff'Z'";
-
 
         /// <summary>Advice returned whenever registry defaults were written or cleared.</summary>
         public const string DefaultsRestartAdvice =
@@ -357,7 +362,8 @@ namespace OutlookAI.Core.Services
         /// <paramref name="backupRoot"/>, <paramref name="defaultsStore"/>, <paramref name="utcNow"/> and
         /// <paramref name="settings"/> are T1 seams; production passes null for all. Every refusal is an
         /// <see cref="ArgumentException"/> thrown BEFORE any file or registry work; a failing backup is
-        /// an <see cref="OperationOutcomeException"/> thrown before anything is modified.
+        /// an <see cref="OperationOutcomeException"/> thrown before anything is modified, and a failure after
+        /// that a <see cref="SignatureChangeException"/>.
         /// </summary>
         public static ManageSignatureOutcome Manage(
             ManageSignatureRequest request,
@@ -373,13 +379,51 @@ namespace OutlookAI.Core.Services
             }
 
             string action = ValidateAction(request.Action);
-            string name = ValidateName(request.Name);
+            string name = action == "create" ? ValidateName(request.Name) : ValidateFileName(request.Name);
             ISignatureSettingsRegistry registry = settings ?? new LiveSignatureSettingsRegistry();
-            string officeVersion = OutlookProfileRegistry.OfficeVersion;
             string root = directory ?? SignatureFolder.Read(
-                registry, officeVersion, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
+                registry, OutlookProfileRegistry.OfficeVersion, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
+            using (ClaimFolder(root, ClaimWait))
+            {
+                return Manage(request, action, name, root, backupRoot ?? DefaultBackupRoot,
+                    defaultsStore ?? new ProfileSignatureDefaultsStore(), utcNow ?? (() => DateTime.UtcNow), registry);
+            }
+        }
+
+        /// <summary>
+        /// The claim a change holds from its first read to its last write, so that of two at once - in one server, in two, in
+        /// two Windows sessions - the second starts from what the first made. Null when there is no such claim to be had:
+        /// then nothing can hold it either. Refuses when another change still holds it after <paramref name="wait"/>.
+        /// </summary>
+        internal static ProcessClaim? ClaimFolder(string root, TimeSpan wait)
+        {
+            ProcessClaim? claim;
+            try
+            {
+                claim = ProcessClaim.Take(ProcessClaim.NameFor("Signatures", root), wait);
+            }
+            catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
+            {
+                return null;
+            }
+
+            return claim ?? throw new OperationOutcomeException(
+                Com.MutationOutcome.Unchanged,
+                "Another change of a signature is still going on, in this chat or another one. Nothing was written. Call again in a moment.");
+        }
+
+        private static ManageSignatureOutcome Manage(
+            ManageSignatureRequest request,
+            string action,
+            string name,
+            string root,
+            string backupRoot,
+            ISignatureDefaultsStore store,
+            Func<DateTime> utcNow,
+            ISignatureSettingsRegistry registry)
+        {
+            string officeVersion = OutlookProfileRegistry.OfficeVersion;
             SignaturePolicy policy = SignaturePolicy.Read(registry, officeVersion);
-            ISignatureDefaultsStore store = defaultsStore ?? new ProfileSignatureDefaultsStore();
             SignatureRoaming roaming = SignatureRoaming.Read(registry, officeVersion);
             if (roaming.EvidenceDecides)
             {
@@ -419,7 +463,7 @@ namespace OutlookAI.Core.Services
             switch (action)
             {
                 case "create":
-                    if (existing.Count > 0)
+                    if (existing.Any(File.Exists))
                     {
                         throw new ArgumentException(
                             "Signature '" + name + "' already exists - use action 'update' to change it (an automatic backup is made).");
@@ -478,38 +522,149 @@ namespace OutlookAI.Core.Services
             };
             List<string> advice = new List<string>();
 
-            if (action == "update" || action == "delete")
+            // What the call may change: a delete the signature's own files, an update also a folder the HTML only shows
+            // pictures from. On create there is something only where a picture folder outlived the files of its signature.
+            List<string> touched = plan != null || action == "delete" ? existing.ToList() : new List<string>();
+            if (plan != null && Directory.Exists(plan.PictureDirectory) && !touched.Contains(plan.PictureDirectory, StringComparer.OrdinalIgnoreCase))
             {
-                outcome.BackupPath = BackupFileSet(root, name, existing, backupRoot ?? DefaultBackupRoot, utcNow ?? (() => DateTime.UtcNow));
+                touched.Add(plan.PictureDirectory);
+            }
+
+            if (touched.Count > 0)
+            {
+                outcome.BackupPath = BackupFileSet(name, touched, backupRoot, utcNow);
             }
 
             if (action == "delete")
             {
-                outcome.FilesDeleted = DeleteFileSet(existing);
-                outcome.DefaultsCleared = ClearDanglingDefaults(store, name, advice);
-                if (outcome.DefaultsCleared is { Count: > 0 })
+                string shown = SignaturePictureFolder.Of(root, name, HtmlFileOf(root, name)).Path;
+                if (Directory.Exists(shown) && !existing.Contains(shown, StringComparer.OrdinalIgnoreCase))
                 {
-                    advice.Add(DefaultsRestartAdvice);
+                    advice.Add("The folder " + shown + " stays: the signature showed pictures from it, but nothing says that it was this signature's alone.");
                 }
             }
 
-            if (plan != null)
+            try
             {
-                WritePlan(root, name, plan, outcome);
-                advice.AddRange(plan.Warnings);
+                if (action == "delete")
+                {
+                    DeleteFileSet(existing, outcome);
+                    outcome.DefaultsCleared = ClearDanglingDefaults(store, name, advice);
+                }
+
+                if (plan != null)
+                {
+                    WritePlan(root, plan, outcome);
+                    advice.AddRange(plan.Warnings);
+                }
+
+                if (target != null)
+                {
+                    outcome.DefaultsChanged = ApplyDefaults(store, target, action == "clear_default" ? null : name, plan != null);
+                    outcome.Profile = target.Row.Profile;
+                    outcome.DefaultSetForAccount = action == "clear_default" ? null : target.Row.Account;
+                    outcome.DefaultSetScope = action == "clear_default" ? null : target.Scope;
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (action == "delete" && !existing.Any(File.Exists))
+                {
+                    // Only the picture folder is left, and that is no signature: no default may go on naming it.
+                    outcome.DefaultsCleared = ClearDanglingDefaults(store, name, advice);
+                }
+
+                throw StoppedPartWay(ex, existing, plan, outcome, advice);
             }
 
-            if (target != null)
+            if (outcome.DefaultsCleared is { Count: > 0 } || target != null)
             {
-                outcome.DefaultsChanged = ApplyDefaults(store, target, action == "clear_default" ? null : name, plan != null);
-                outcome.Profile = target.Row.Profile;
-                outcome.DefaultSetForAccount = action == "clear_default" ? null : target.Row.Account;
-                outcome.DefaultSetScope = action == "clear_default" ? null : target.Scope;
                 advice.Add(DefaultsRestartAdvice);
             }
 
             outcome.Advice = advice.Count > 0 ? string.Join(" ", advice.Distinct()) : null;
             return outcome;
+        }
+
+        /// <summary>
+        /// The failure of a change that had begun: what stopped it, what is done, what is not, and where the files are as they
+        /// were before.
+        /// </summary>
+        private static SignatureChangeException StoppedPartWay(
+            Exception cause, IReadOnlyList<string> existing, ContentPlan? plan, ManageSignatureOutcome done, IReadOnlyList<string> advice)
+        {
+            string backup = done.BackupPath != null ? " The files as they were before are in " + done.BackupPath + "." : string.Empty;
+            string notes = advice.Count > 0 ? " " + string.Join(" ", advice) : string.Empty;
+            if (cause is OperationOutcomeException known)
+            {
+                // The defaults say for themselves how far they came; the files were written before them.
+                return new SignatureChangeException(known.Outcome, known.Message + backup + notes, done, cause);
+            }
+
+            if (done.Action != "delete" && plan == null)
+            {
+                return new SignatureChangeException(Com.MutationOutcome.Unknown, cause.Message + backup + notes, done, cause);
+            }
+
+            string outcome;
+            string state;
+            if (done.Action == "delete")
+            {
+                List<string> left = existing.Where(e => File.Exists(e) || Directory.Exists(e)).ToList();
+                outcome = done.FilesDeleted!.Count > 0 ? Com.MutationOutcome.Applied
+                    : left.All(e => IsAsBackedUp(e, done.BackupPath)) ? Com.MutationOutcome.Unchanged
+                    : Com.MutationOutcome.Unknown;
+                state = "Deleted: " + NamesOf(done.FilesDeleted) + ". Still there: " + NamesOf(left)
+                    + (left.Any(Directory.Exists) ? " (a folder may have lost some of its files)" : string.Empty)
+                    + (done.DefaultsCleared is { Count: > 0 } ? ". No default names the signature any more" : string.Empty)
+                    + ". Call delete again for the rest once nothing holds it.";
+            }
+            else
+            {
+                List<string> wanted = plan!.Writes.Select(w => w.Key).ToList();
+                List<string> left = wanted.Skip(done.FilesWritten!.Count).ToList();
+                outcome = done.FilesWritten.Count > 0 ? Com.MutationOutcome.Applied
+                    : left.Take(1).All(e => IsAsBackedUp(e, done.BackupPath)) ? Com.MutationOutcome.Unchanged
+                    : Com.MutationOutcome.Unknown;
+                state = "Written: " + NamesOf(done.FilesWritten) + ". Not written: " + NamesOf(left)
+                    + (plan.PicturesToRemove.Count > 0 ? ". Pictures that had to go may still be there" : string.Empty)
+                    + ". Once nothing holds the files, call update with every version the signature has, or copy the backup back.";
+            }
+
+            return new SignatureChangeException(
+                outcome,
+                "The " + done.Action + " of signature '" + done.Name + "' stopped part-way: " + cause.Message.TrimEnd('.', ' ') + ". " + state
+                + backup + notes,
+                done,
+                cause);
+        }
+
+        private static string NamesOf(IReadOnlyList<string> paths)
+        {
+            return paths.Count == 0 ? "nothing" : string.Join(", ", paths.Select(p => Path.GetFileName(p)));
+        }
+
+        /// <summary>Whether a file or a folder is what the backup holds of it - or is not there, as it was not then either.</summary>
+        private static bool IsAsBackedUp(string path, string? backupPath)
+        {
+            try
+            {
+                string? before = backupPath == null ? null : Path.Combine(backupPath, Path.GetFileName(path));
+                if (Directory.Exists(path))
+                {
+                    return before != null && Directory.Exists(before)
+                        && Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length
+                            == Directory.GetFiles(before, "*", SearchOption.AllDirectories).Length;
+                }
+
+                return File.Exists(path)
+                    ? before != null && File.Exists(before) && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(before))
+                    : before == null || !File.Exists(before);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         // ------------------------------------------------------------------ validation
@@ -525,18 +680,43 @@ namespace OutlookAI.Core.Services
             return normalized;
         }
 
-        /// <summary>The checks every signature name is held to - a file name Outlook can show and Windows can store.</summary>
+        /// <summary>
+        /// The checks the name of a NEW signature is held to: a file name Outlook can show and Windows can store. One that is
+        /// there already need only be a file name (<see cref="ValidateFileName"/>): Outlook takes 'Firma B.V.' and longer ones.
+        /// </summary>
         public static string ValidateName(string? name)
+        {
+            string trimmed = ValidateFileName(name);
+            if (trimmed.Length > NameMaxChars)
+            {
+                throw new ArgumentException("name must be at most " + NameMaxChars + " characters.");
+            }
+
+            if (trimmed.EndsWith(".", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("name must not end with a dot.");
+            }
+
+            if (string.Equals(trimmed, SignatureRequest.NoSignatureKeyword, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "name '" + trimmed + "' is reserved: the draft tools read signature=\"none\" as \"no signature\", so a signature "
+                    + "of that name could never be chosen. Pick another name.");
+            }
+
+            return trimmed;
+        }
+
+        /// <summary>
+        /// What holds for the name of any signature, because files are named after it: no folder in it, no character Windows
+        /// refuses, and no device.
+        /// </summary>
+        private static string ValidateFileName(string? name)
         {
             string trimmed = (name ?? string.Empty).Trim();
             if (trimmed.Length == 0)
             {
                 throw new ArgumentException("name is required: the signature name as shown by list_signatures.");
-            }
-
-            if (trimmed.Length > NameMaxChars)
-            {
-                throw new ArgumentException("name must be at most " + NameMaxChars + " characters.");
             }
 
             if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -546,23 +726,11 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("name contains characters that are not allowed in a signature (file) name.");
             }
 
-            if (trimmed.EndsWith(".", StringComparison.Ordinal))
-            {
-                throw new ArgumentException("name must not end with a dot.");
-            }
-
             // The signature's files are <name>.htm, .rtf and .txt, and Windows reads a device name
             // before ANY extension as the device - so "CON" and "nul.backup" are refused alike.
             if (WindowsFileNames.IsReservedDeviceName(trimmed))
             {
                 throw new ArgumentException("name '" + trimmed + "' is a reserved Windows device name (CON, NUL, COM1 and the like, alone or before a dot).");
-            }
-
-            if (string.Equals(trimmed, SignatureRequest.NoSignatureKeyword, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException(
-                    "name '" + trimmed + "' is reserved: the draft tools read signature=\"none\" as \"no signature\", so a signature "
-                    + "of that name could never be chosen. Pick another name.");
             }
 
             return trimmed;
@@ -981,34 +1149,49 @@ namespace OutlookAI.Core.Services
         private static IReadOnlyList<SignatureDefaultChange>? ClearDanglingDefaults(
             ISignatureDefaultsStore store, string name, List<string> advice)
         {
+            List<SignatureDefaultChange> cleared = new List<SignatureDefaultChange>();
+            List<string> failed = new List<string>();
             try
             {
-                List<SignatureDefaultChange> cleared = new List<SignatureDefaultChange>();
                 foreach (SignatureDefaultsRow row in store.ReadAccounts())
                 {
-                    if (string.Equals(row.NewMessage, name, StringComparison.OrdinalIgnoreCase))
+                    foreach (bool reply in ScopesOf("both"))
                     {
-                        store.ClearDefault(row.AccountKey, NewSignatureValueName);
-                        cleared.Add(new SignatureDefaultChange(row.Profile ?? string.Empty, row.Account, "new", row.NewMessage, null));
-                    }
+                        string? current = reply ? row.ReplyForward : row.NewMessage;
+                        if (!string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
 
-                    if (string.Equals(row.ReplyForward, name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        store.ClearDefault(row.AccountKey, ReplyForwardSignatureValueName);
-                        cleared.Add(new SignatureDefaultChange(row.Profile ?? string.Empty, row.Account, "reply", row.ReplyForward, null));
+                        // One that cannot be cleared keeps neither the others from it nor the answer from naming them.
+                        try
+                        {
+                            store.ClearDefault(row.AccountKey, reply ? ReplyForwardSignatureValueName : NewSignatureValueName);
+                            cleared.Add(new SignatureDefaultChange(
+                                row.Profile ?? string.Empty, row.Account, reply ? "reply" : "new", current, null));
+                        }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            failed.Add("the " + (reply ? "reply/forward" : "new-message") + " default of " + row.Account
+                                + " in profile '" + row.Profile + "' (" + ex.GetType().Name + ")");
+                        }
                     }
                 }
-
-                return cleared.Count > 0 ? cleared : null;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                failed.Add("any default, because the accounts could not be read (" + ex.GetType().Name + ")");
+            }
+
+            if (failed.Count > 0)
+            {
                 // The files are gone (the intended destructive step succeeded); a
                 // failing assignment sweep must not fail the whole delete - report it.
-                advice.Add("Clearing per-account default assignments that referenced the deleted signature failed ("
-                    + ex.GetType().Name + ") - check Outlook's Signatures dialog if a default seems stale.");
-                return null;
+                advice.Add("The deleted signature is still named where it could not be cleared: " + string.Join(", ", failed)
+                    + ". Choose another there in Outlook (File > Options > Mail > Signatures).");
             }
+
+            return cleared.Count > 0 ? cleared : null;
         }
 
         // ------------------------------------------------------------------ content: planning
@@ -1020,6 +1203,16 @@ namespace OutlookAI.Core.Services
             public List<string> FormatsWritten { get; } = new List<string>();
 
             public List<string> FormatsDerived { get; } = new List<string>();
+
+            /// <summary>Where the pictures are, or go.</summary>
+            public string PictureDirectory { get; set; } = string.Empty;
+
+            /// <summary>Every file to write, in the order it is written.</summary>
+            public IEnumerable<KeyValuePair<string, byte[]>> Writes =>
+                Files.Concat(PicturesToWrite.Select(p => new KeyValuePair<string, byte[]>(Path.Combine(PictureDirectory, p.Key), p.Value)))
+                    .Concat(FileList == null
+                        ? Array.Empty<KeyValuePair<string, byte[]>>()
+                        : new[] { new KeyValuePair<string, byte[]>(Path.Combine(PictureDirectory, "filelist.xml"), FileList) });
 
             public Dictionary<string, byte[]> PicturesToWrite { get; } = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
@@ -1038,8 +1231,11 @@ namespace OutlookAI.Core.Services
 
         private static ContentPlan PlanContent(string action, string root, string name, ManageSignatureRequest request)
         {
-            ContentPlan plan = new ContentPlan();
-            string resourceDirectory = Path.Combine(root, name + SignatureCatalog.ResourceDirectorySuffix);
+            // A new signature gets the folder the tool's text names; one that is there has its own.
+            SignaturePictureFolder folder = SignaturePictureFolder.Of(root, name, action == "create" ? null : HtmlFileOf(root, name));
+            string folderName = action == "create" ? name + SignaturePictureFolder.NewSuffix : folder.Name;
+            string resourceDirectory = Path.Combine(root, folderName);
+            ContentPlan plan = new ContentPlan { PictureDirectory = resourceDirectory };
             HashSet<string> picturesBefore = new HashSet<string>(
                 Directory.Exists(resourceDirectory)
                     ? Directory.GetFiles(resourceDirectory).Select(f => Path.GetFileName(f) ?? string.Empty).Where(f => f.Length > 0)
@@ -1052,7 +1248,7 @@ namespace OutlookAI.Core.Services
 
             byte[]? PictureBytes(string reference)
             {
-                string? file = SignatureHtml.ResourceFileOf(reference, name)
+                string? file = SignatureHtml.ResourceFileOf(reference, folderName)
                     ?? (Path.IsPathRooted(reference) ? null : reference.Trim());
                 if (file != null && plan.PicturesToWrite.TryGetValue(file, out byte[]? planned))
                 {
@@ -1064,7 +1260,8 @@ namespace OutlookAI.Core.Services
                     return File.ReadAllBytes(Path.Combine(resourceDirectory, file));
                 }
 
-                if (Path.IsPathRooted(reference) && File.Exists(reference))
+                // ReadNewPicture refuses an address that names a host, so it goes there before anything looks for the file.
+                if (Path.IsPathRooted(reference) && (SignaturePictures.IsHostAddress(reference) || File.Exists(reference)))
                 {
                     return SignaturePictures.ReadNewPicture(reference, Path.GetFileName(reference));
                 }
@@ -1074,11 +1271,12 @@ namespace OutlookAI.Core.Services
 
             if (action == "create")
             {
-                PlanCreate(root, name, request, plan, PictureBytes, picturesAfter);
+                PlanCreate(root, name, request, plan, PictureBytes, new HtmlReferences(folderName, picturesAfter, plan.PicturesToRemove));
             }
             else
             {
-                PlanUpdate(root, name, request, plan, PictureBytes, picturesAfter);
+                PlanUpdate(root, name, request, plan, PictureBytes, new HtmlReferences(
+                    folderName, picturesAfter, plan.PicturesToRemove, folder.Own.Where(own => !string.Equals(own, folder.Path, StringComparison.OrdinalIgnoreCase))));
             }
 
             if (plan.PicturesToWrite.Count > 0 || plan.PicturesToRemove.Count > 0)
@@ -1140,7 +1338,7 @@ namespace OutlookAI.Core.Services
         }
 
         private static void PlanCreate(
-            string root, string name, ManageSignatureRequest request, ContentPlan plan, Func<string, byte[]?> pictureBytes, HashSet<string> picturesAfter)
+            string root, string name, ManageSignatureRequest request, ContentPlan plan, Func<string, byte[]?> pictureBytes, HtmlReferences references)
         {
             string? html = string.IsNullOrWhiteSpace(request.BodyHtml) ? null : SignatureText.EnsureHtmlDocument(request.BodyHtml!);
             string? rtf = string.IsNullOrWhiteSpace(request.BodyRtf) ? null : SignatureRtf.Expand(request.BodyRtf!, string.Empty, pictureBytes);
@@ -1152,7 +1350,7 @@ namespace OutlookAI.Core.Services
 
             if (html != null)
             {
-                RequireReferencesResolve(html, name, picturesAfter);
+                references.RequireResolved(html, null);
             }
 
             if (text == null)
@@ -1169,8 +1367,16 @@ namespace OutlookAI.Core.Services
 
             if (rtf == null)
             {
-                rtf = !string.IsNullOrWhiteSpace(request.BodyHtml) ? SignatureRtf.FromHtml(html, pictureBytes) : SignatureRtf.FromText(text);
+                List<string> leftOut = new List<string>();
+                rtf = !string.IsNullOrWhiteSpace(request.BodyHtml) ? SignatureRtf.FromHtml(html, pictureBytes, leftOut) : SignatureRtf.FromText(text);
                 plan.FormatsDerived.Add(SignatureFormats.Rtf);
+                if (leftOut.Count > 0)
+                {
+                    plan.Warnings.Add(
+                        "The RTF version made from the HTML leaves out " + string.Join(", ", leftOut.Distinct(StringComparer.Ordinal).Select(Short))
+                        + ": it can only hold a PNG or a JPEG that is a file on this computer. Rich Text mail shows the signature without "
+                        + "it; to have it there too, give the picture as a PNG or a JPEG with 'pictures'.");
+                }
             }
 
             plan.Files[Path.Combine(root, name + ".htm")] = SignatureText.EncodeHtml(html, null);
@@ -1180,9 +1386,9 @@ namespace OutlookAI.Core.Services
         }
 
         private static void PlanUpdate(
-            string root, string name, ManageSignatureRequest request, ContentPlan plan, Func<string, byte[]?> pictureBytes, HashSet<string> picturesAfter)
+            string root, string name, ManageSignatureRequest request, ContentPlan plan, Func<string, byte[]?> pictureBytes, HtmlReferences references)
         {
-            string? htmlPath = FirstExisting(Path.Combine(root, name + ".htm"), Path.Combine(root, name + ".html"));
+            string? htmlPath = HtmlFileOf(root, name);
             string rtfPath = Path.Combine(root, name + ".rtf");
             string txtPath = Path.Combine(root, name + ".txt");
             DecodedSignatureText? htmlBefore = htmlPath != null ? SignatureText.ReadHtml(htmlPath) : null;
@@ -1221,13 +1427,14 @@ namespace OutlookAI.Core.Services
             {
                 SignatureReplacementView view = new SignatureReplacementView { Find = edit.Find };
                 List<string> split = new List<string>();
+                List<string> partlySplit = new List<string>();
                 if (html != null)
                 {
                     SignatureTextReplacement result = SignatureHtml.ReplaceText(html, edit.Find, edit.Replace ?? string.Empty);
                     view.Html = result.Replaced;
-                    if (result.FoundButSplit)
+                    if (result.LeftSplit > 0)
                     {
-                        split.Add(SignatureFormats.Html);
+                        (result.FoundButSplit ? split : partlySplit).Add(SignatureFormats.Html);
                     }
 
                     htmlChanged |= result.Replaced > 0;
@@ -1238,9 +1445,9 @@ namespace OutlookAI.Core.Services
                 {
                     SignatureTextReplacement result = SignatureRtf.ReplaceText(rtf, edit.Find, edit.Replace ?? string.Empty);
                     view.Rtf = result.Replaced;
-                    if (result.FoundButSplit)
+                    if (result.LeftSplit > 0)
                     {
-                        split.Add(SignatureFormats.Rtf);
+                        (result.FoundButSplit ? split : partlySplit).Add(SignatureFormats.Rtf);
                     }
 
                     rtfChanged |= result.Replaced > 0;
@@ -1249,13 +1456,14 @@ namespace OutlookAI.Core.Services
 
                 if (text != null)
                 {
-                    int count = CountOrdinal(text, edit.Find);
-                    view.Text = count;
-                    if (count > 0)
+                    int count = 0;
+                    text = SignatureText.Finder(edit.Find).Replace(text, _ =>
                     {
-                        text = text.Replace(edit.Find, edit.Replace ?? string.Empty);
-                        textChanged = true;
-                    }
+                        count++;
+                        return edit.Replace ?? string.Empty;
+                    });
+                    view.Text = count;
+                    textChanged |= count > 0;
                 }
 
                 if (split.Count > 0)
@@ -1275,25 +1483,22 @@ namespace OutlookAI.Core.Services
                 }
 
                 plan.Replacements.Add(view);
+                WarnOfWhatStayed(view, partlySplit, plan.Warnings);
             }
 
-            if (htmlChanged && html != null)
+            WarnOfLinksLeftBehind(request.Replace, SignatureLinks.In(html, rtf), plan.Warnings);
+
+            if (html != null)
             {
-                RequireReferencesResolve(html, name, picturesAfter);
-            }
-            else if (html != null && plan.PicturesToRemove.Count > 0)
-            {
-                // A picture the unchanged HTML still shows may not be removed from under it.
-                List<string> stillShown = SignatureHtml.References(html, name)
-                    .Where(r => r.FileName != null && plan.PicturesToRemove.Contains(r.FileName, StringComparer.OrdinalIgnoreCase))
-                    .Select(r => r.FileName!)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                references.RequireResolved(html, htmlBefore?.Text);
+                List<string> notShown = plan.PicturesAdded.Except(references.Shown(html), StringComparer.OrdinalIgnoreCase)
+                    .Where(added => request.BodyRtf == null || request.BodyRtf.IndexOf("[[picture-file:" + added, StringComparison.OrdinalIgnoreCase) < 0)
                     .ToList();
-                if (stillShown.Count > 0)
+                if (notShown.Count > 0)
                 {
-                    throw new ArgumentException(
-                        "pictures: " + string.Join(", ", stillShown) + " is still shown by the HTML rendition. Remove its reference in "
-                        + "the same call (replace, or body_html) or keep the picture. Nothing was written.");
+                    plan.Warnings.Add(
+                        "The HTML does not show " + string.Join(", ", notShown) + ": a picture in the folder is seen only where the HTML refers "
+                        + "to it, as '" + references.Prefix + "<file>'.");
                 }
             }
 
@@ -1412,56 +1617,133 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private static void RequireReferencesResolve(string html, string name, HashSet<string> picturesAfter)
+        /// <summary>Says where the text of an edit is still the old one: in a format that does not have it, or that splits it.</summary>
+        private static void WarnOfWhatStayed(SignatureReplacementView view, IReadOnlyList<string> partlySplit, List<string> warnings)
         {
-            List<string> missing = new List<string>();
-            List<string> stray = new List<string>();
-            foreach (SignatureHtmlReference reference in SignatureHtml.References(html, name))
+            List<string> without = new List<string>();
+            foreach ((string format, int? count) in new[]
             {
-                if (reference.FileName != null)
+                (SignatureFormats.Html, view.Html), (SignatureFormats.Rtf, view.Rtf), (SignatureFormats.Text, view.Text),
+            })
+            {
+                if (count == 0)
                 {
-                    if (!picturesAfter.Contains(reference.FileName))
-                    {
-                        missing.Add(reference.FileName);
-                    }
-                }
-                else if (SignatureHtml.IsStrayLocalReference(reference))
-                {
-                    stray.Add(reference.Value);
+                    without.Add(format);
                 }
             }
 
-            if (missing.Count > 0)
+            if (without.Count > 0)
             {
-                throw new ArgumentException(
-                    "body_html refers to " + string.Join(", ", missing.Distinct(StringComparer.OrdinalIgnoreCase)) + " in '" + name
-                    + SignatureCatalog.ResourceDirectorySuffix + "', which will not exist. Add it with 'pictures' in the same call. "
-                    + "Nothing was written.");
+                warnings.Add("replace: '" + Short(view.Find) + "' does not stand in the " + string.Join(" and the ", without)
+                    + " version, so nothing changed there, and mail in that format says what it said before.");
             }
 
-            if (stray.Count > 0)
+            if (partlySplit.Count > 0)
             {
-                throw new ArgumentException(
-                    "body_html refers to " + string.Join(", ", stray.Distinct(StringComparer.Ordinal)) + " outside the signature's own "
-                    + "picture folder, which Outlook cannot follow. Add the picture with 'pictures' and refer to it as '"
-                    + SignatureHtml.ReferenceFor(name, string.Empty) + "<file>'. Nothing was written.");
+                warnings.Add("replace: '" + Short(view.Find) + "' stands in the " + string.Join(" and the ", partlySplit)
+                    + " version once more or oftener, where formatting splits it (a word in bold, a spelling mark), and was left there.");
             }
         }
 
-        private static int CountOrdinal(string text, string find)
+        private static void WarnOfLinksLeftBehind(
+            IReadOnlyList<SignatureTextEdit>? edits, IReadOnlyList<string> links, List<string> warnings)
         {
-            int count = 0;
-            for (int at = text.IndexOf(find, StringComparison.Ordinal); at >= 0; at = text.IndexOf(find, at + find.Length, StringComparison.Ordinal))
+            List<string> old = (edits ?? Array.Empty<SignatureTextEdit>()).SelectMany(edit => SignatureLinks.LeftBehind(edit, links))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (old.Count > 0)
             {
-                count++;
+                warnings.Add(
+                    "A click still goes to " + string.Join(", ", old.Select(Short)) + ": replace changes the text a person sees and never the "
+                    + "link under it. To change the link, read the signature with list_signatures(name) and send every version whole, with the "
+                    + "new address in the HTML's href and the RTF's HYPERLINK.");
             }
-
-            return count;
         }
 
-        private static string? FirstExisting(params string[] paths)
+        /// <summary>A value as a message quotes it: a picture inside the HTML itself is an address of thousands of characters.</summary>
+        private static string Short(string value) => TextCut.Start(value, 100, "...");
+
+        /// <summary>
+        /// Whether an HTML rendition can show its pictures once a call is through. A reference that was there before the call is
+        /// the signature's own affair, and refused only when the call takes away the picture it shows.
+        /// </summary>
+        private sealed class HtmlReferences
         {
-            return paths.FirstOrDefault(File.Exists);
+            private readonly string _folderName;
+            private readonly HashSet<string> _pictures;
+            private readonly IReadOnlyList<string> _removed;
+            private readonly IReadOnlyList<string> _otherFolders;
+
+            public HtmlReferences(
+                string folderName, HashSet<string> picturesAfter, IReadOnlyList<string> removed, IEnumerable<string>? otherFolders = null)
+            {
+                _folderName = folderName;
+                _pictures = picturesAfter;
+                _removed = removed;
+                _otherFolders = (otherFolders ?? Array.Empty<string>()).ToList();
+            }
+
+            /// <summary>What stands before a file name in a reference.</summary>
+            public string Prefix => SignatureHtml.ReferenceFor(_folderName, string.Empty);
+
+            /// <summary>The files of the picture folder an HTML refers to.</summary>
+            public IEnumerable<string> Shown(string html) =>
+                SignatureHtml.References(html, _folderName).Where(r => r.FileName != null).Select(r => r.FileName!);
+
+            public void RequireResolved(string html, string? before)
+            {
+                HashSet<string> known = new HashSet<string>(
+                    SignaturePictureFolder.References(before).Select(r => r.Value), StringComparer.OrdinalIgnoreCase);
+                IReadOnlyList<SignatureHtmlReference> all = SignatureHtml.References(html, _folderName);
+                List<SignatureHtmlReference> added = all.Where(r => !known.Contains(r.Value)).ToList();
+
+                List<string> stillShown = Distinct(all.Select(r => r.FileName).Where(f => f != null && _removed.Contains(f, StringComparer.OrdinalIgnoreCase)));
+                if (stillShown.Count > 0)
+                {
+                    throw new ArgumentException(
+                        "pictures: " + string.Join(", ", stillShown) + " is still shown by the HTML rendition. Remove its reference in "
+                        + "the same call (replace, or body_html) or keep the picture. Nothing was written.");
+                }
+
+                List<string> hosts = Distinct(added.Where(SignatureHtml.IsHostAddress).Select(r => r.Value));
+                if (hosts.Count > 0)
+                {
+                    throw new ArgumentException(
+                        "body_html shows " + string.Join(", ", hosts) + ", an address without https: or http:. Outlook reads it as a file on "
+                        + "the computer of that name, not as a web picture. Write the whole address, or add the picture with 'pictures'. "
+                        + "Nothing was written.");
+                }
+
+                List<string> missing = Distinct(added.Select(r => r.FileName).Where(f => f != null && !_pictures.Contains(f)));
+                if (missing.Count > 0)
+                {
+                    throw new ArgumentException(
+                        "body_html refers to " + string.Join(", ", missing) + " in '" + _folderName
+                        + "', which will not exist. Add it with 'pictures' in the same call. Nothing was written.");
+                }
+
+                List<string> stray = Distinct(added.Where(r => SignatureHtml.IsStrayLocalReference(r) && !IsInAnotherOwnFolder(r.Value)).Select(r => r.Value));
+                if (stray.Count > 0)
+                {
+                    throw new ArgumentException(
+                        "body_html refers to " + string.Join(", ", stray) + " outside the signature's own "
+                        + "picture folder, which Outlook cannot follow. Add the picture with 'pictures' and refer to it as '"
+                        + Prefix + "<file>'. Nothing was written.");
+                }
+            }
+
+            private bool IsInAnotherOwnFolder(string reference)
+            {
+                return _otherFolders.Any(folder => SignatureHtml.ResourceFileOf(reference, Path.GetFileName(folder)) is string file
+                    && File.Exists(Path.Combine(folder, file)));
+            }
+
+            private static List<string> Distinct(IEnumerable<string?> values) =>
+                values.Where(v => v != null).Select(v => v!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static string? HtmlFileOf(string root, string name)
+        {
+            return new[] { ".htm", ".html" }.Select(extension => Path.Combine(root, name + extension)).FirstOrDefault(File.Exists);
         }
 
         /// <summary>
@@ -1495,53 +1777,38 @@ namespace OutlookAI.Core.Services
                 xml = xml.Substring(0, anchor) + entries + xml.Substring(anchor);
             }
 
-            Encoding encoding = decoded.HasBom ? new UTF8Encoding(true) : SignatureText.CodePage(decoded.CodePage == 20127 ? 65001 : decoded.CodePage);
-            byte[] body = encoding.GetBytes(xml);
-            return decoded.HasBom ? encoding.GetPreamble().Concat(body).ToArray() : body;
+            if (decoded.HasBom)
+            {
+                Encoding marked = new UTF8Encoding(true);
+                return marked.GetPreamble().Concat(marked.GetBytes(xml)).ToArray();
+            }
+
+            return SignatureText.EncodeWithReferences(xml, SignatureText.CodePage(decoded.CodePage));
         }
 
         // ------------------------------------------------------------------ content: writing
 
-        private static void WritePlan(string root, string name, ContentPlan plan, ManageSignatureOutcome outcome)
+        private static void WritePlan(string root, ContentPlan plan, ManageSignatureOutcome outcome)
         {
-            Directory.CreateDirectory(root);
+            // Filled as it goes: what stands in it when a write fails is what the answer says is written.
             List<string> written = new List<string>();
-            foreach (KeyValuePair<string, byte[]> file in plan.Files)
+            outcome.FilesWritten = written;
+            Directory.CreateDirectory(root);
+            foreach (KeyValuePair<string, byte[]> file in plan.Writes)
             {
                 WriteFileSafely(file.Key, file.Value);
                 written.Add(file.Key);
             }
 
-            string resourceDirectory = Path.Combine(root, name + SignatureCatalog.ResourceDirectorySuffix);
-            if (plan.PicturesToWrite.Count > 0)
-            {
-                Directory.CreateDirectory(resourceDirectory);
-            }
-
-            foreach (KeyValuePair<string, byte[]> picture in plan.PicturesToWrite)
-            {
-                string path = Path.Combine(resourceDirectory, picture.Key);
-                WriteFileSafely(path, picture.Value);
-                written.Add(path);
-            }
-
-            if (plan.FileList != null)
-            {
-                string path = Path.Combine(resourceDirectory, "filelist.xml");
-                WriteFileSafely(path, plan.FileList);
-                written.Add(path);
-            }
-
             foreach (string picture in plan.PicturesToRemove)
             {
-                string path = Path.Combine(resourceDirectory, picture);
+                string path = Path.Combine(plan.PictureDirectory, picture);
                 if (File.Exists(path))
                 {
                     File.Delete(path);
                 }
             }
 
-            outcome.FilesWritten = written;
             outcome.FormatsWritten = plan.FormatsWritten.Count > 0 ? plan.FormatsWritten.ToList() : null;
             outcome.FormatsDerived = plan.FormatsDerived.Count > 0 ? plan.FormatsDerived.ToList() : null;
             outcome.PicturesAdded = plan.PicturesAdded.Count > 0 ? plan.PicturesAdded.ToList() : null;
@@ -1564,22 +1831,40 @@ namespace OutlookAI.Core.Services
             }
 
             string temporary = path + ".outlookai-new";
-            File.WriteAllBytes(temporary, content);
             try
             {
-                if (File.Exists(path))
+                File.WriteAllBytes(temporary, content);
+                try
                 {
-                    File.Replace(temporary, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    if (File.Exists(path))
+                    {
+                        File.Replace(temporary, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(temporary, path);
+                    }
                 }
-                else
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
                 {
-                    File.Move(temporary, path);
+                    File.Copy(temporary, path, overwrite: true);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            finally
             {
-                File.Copy(temporary, path, overwrite: true);
+                TryDelete(temporary);
+            }
+        }
+
+        /// <summary>Takes away the copy a write is made in; one that will not go says nothing about the write.</summary>
+        private static void TryDelete(string temporary)
+        {
+            try
+            {
                 File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
             }
         }
 
@@ -1587,8 +1872,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The signature's current on-disk entries: rendition files (.htm/.html/.rtf/.txt)
-        /// plus the "&lt;name&gt;_files" resource directory - exact names only, no pattern
-        /// matching (7d incident discipline).
+        /// plus the picture folders its own files say are its (<see cref="SignaturePictureFolder.Own"/>) -
+        /// never one that only looks like it (7d incident discipline).
         /// </summary>
         public static IReadOnlyList<string> ExistingFileSet(string directory, string name)
         {
@@ -1607,12 +1892,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            string resourceDir = Path.Combine(directory, name + SignatureCatalog.ResourceDirectorySuffix);
-            if (Directory.Exists(resourceDir))
-            {
-                entries.Add(resourceDir);
-            }
-
+            entries.AddRange(SignaturePictureFolder.Of(directory, name, HtmlFileOf(directory, name)).Own);
             return entries;
         }
 
@@ -1629,17 +1909,18 @@ namespace OutlookAI.Core.Services
         /// found.
         /// </para>
         /// </summary>
-        private static string BackupFileSet(
-            string root, string name, IReadOnlyList<string> existing, string backupRoot, Func<DateTime> utcNow)
+        private static string BackupFileSet(string name, IReadOnlyList<string> existing, string backupRoot, Func<DateTime> utcNow)
         {
             string? created = null;
             try
             {
                 string stamp = utcNow().ToString(BackupTimestampFormat, CultureInfo.InvariantCulture);
-                string backupPath = Path.Combine(backupRoot, stamp + "-" + name);
+                // Windows drops a dot at the end of a folder's name and takes no more than 255 characters for one.
+                string folderName = stamp + "-" + TextCut.Start(name, NameMaxChars).TrimEnd('.', ' ');
+                string backupPath = Path.Combine(backupRoot, folderName);
                 for (int suffix = 2; Directory.Exists(backupPath); suffix++)
                 {
-                    backupPath = Path.Combine(backupRoot, stamp + "-" + name + "-" + suffix);
+                    backupPath = Path.Combine(backupRoot, folderName + "-" + suffix);
                 }
 
                 Directory.CreateDirectory(backupPath);
@@ -1688,9 +1969,11 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private static IReadOnlyList<string> DeleteFileSet(IReadOnlyList<string> existing)
+        private static void DeleteFileSet(IReadOnlyList<string> existing, ManageSignatureOutcome outcome)
         {
+            // Filled as it goes, as in WritePlan.
             List<string> deleted = new List<string>(existing.Count);
+            outcome.FilesDeleted = deleted;
             foreach (string entry in existing)
             {
                 if (Directory.Exists(entry))
@@ -1704,8 +1987,6 @@ namespace OutlookAI.Core.Services
 
                 deleted.Add(entry);
             }
-
-            return deleted;
         }
 
         // ------------------------------------------------------------------ derivations (create only)

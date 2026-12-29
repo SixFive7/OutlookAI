@@ -87,8 +87,13 @@ L1 search: `search` (finds every mail or refuses), `fix_search` (the repairs a r
 
 A signature is up to three files: `.htm` for HTML mail, `.rtf` for Rich Text mail and `.txt` for
 plain-text mail. Each mail format reads only its own file, so a missing one silently drops the
-signature from that format. The pictures of the HTML stand beside it in `<name>_files`; the RTF
-holds its own copies. The folder is the one Outlook records in the registry, and
+signature from that format. The pictures of the HTML stand beside it in a folder; the RTF holds its
+own copies. That folder is `<name>_files` where OutlookAI or an English Office made it, and Word
+names it in its own language otherwise, such as `<name>-bestanden` or `<name>-Dateien`. No list of
+languages is kept: `SignaturePictureFolder` reads the name from the HTML's own references and from
+the `filelist.xml` Word puts in the folder. A folder that is not named after the signature, as
+somebody can make by hand for several signatures, is read and written, and never deleted.
+The folder all of this stands in is the one Outlook records in the registry, and
 `%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
 `list_signatures` (`SignatureListing`) gives every Outlook profile with its accounts and their
@@ -110,18 +115,31 @@ An `update` changes the content in two ways:
   format the signature has, or it is refused (Q205 (d)): one left out would go on saying what the
   signature said before.
 - **Edits**: `replace` changes visible text in every format that has it, never inside markup, and
-  `pictures` changes the files of the picture folder. A text that formatting splits, such as a name
-  that is half bold, refuses the call. Where the same format also has it whole, only the whole one
-  is replaced, and nothing says that a split one is left.
+  `pictures` changes the files of the picture folder. White space counts as a person sees it: a line
+  break in the file, a tab and a no-break space are a space. A text that formatting splits in every
+  place, such as a name that is half bold, refuses the call. The answer's `advice` names what
+  stayed: a format that did not have the text, a place in it that formatting splits, and a link that
+  still goes to the old address, because `replace` never changes a link (`SignatureLinks`).
 
 A file keeps its encoding (`SignatureText`). In the RTF that `list_signatures` gives, a picture is a
 token, `[[picture:N]]`; sent back in `body_rtf` it becomes that picture again, byte for byte, and
 `[[picture-file:<file>]]` becomes a new one (`SignatureRtf`).
 
+A picture the HTML refers to has to be in the folder, for the references the call itself adds; what
+was broken before does not stand in the way of another change.
+
 Every refusal is decided before anything is written. Before an `update` or a `delete` the files are
 copied to a folder under `%LOCALAPPDATA%\OutlookAI\signature-backups\`, which the answer names; when
-that fails, the signature stays untouched. Only a call that ended well gets an audit line, so one
-that failed part-way has none.
+that fails, the signature stays untouched. A change that stops half-way, such as on a file another
+program holds, says which files are done, which are not and where the backup is
+(`SignatureChangeException`), and has its audit line too, with `stoppedPartWay`.
+
+**One change at a time per folder**, over every server and Windows session (`ProcessClaim`), because
+each reads the files and then writes them: of two at once the second would undo the first. It waits
+up to 20 s, and then refuses with nothing written.
+
+A new name is at most 128 characters, does not end in a dot and is not `none`, which the draft tools
+read as no signature. One that exists is taken as it is.
 
 ### Accounts and their default signatures
 
