@@ -284,7 +284,7 @@ namespace OutlookAI.Core.Services
                 LookBeside();
             }
 
-            bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) == folder.InOutlook;
+            bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(folder.MailboxOf(id), id)) == folder.InOutlook;
             LookUnderWay LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
             FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, apart, beforeStep);
             List<MissingMailView> missing = MissingIn(look!);
@@ -324,7 +324,7 @@ namespace OutlookAI.Core.Services
         {
             DateTime taken = SearchCheckClock();
             MissingMailsView found = FindMissingMails(
-                mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.Held, folder.FolderEntryIds, beforeStep);
+                mailbox, folder.Path, folder.IndexPath, folder.Held, folder.FolderEntryIds, id => folder.MailboxOf(id).StoreEntryId!, beforeStep);
             FolderLook look = new FolderLook(found, taken, indexer, _looks.Find(key, taken), stood);
             _looks.Remember(key, look, SearchCheckClock());
             return look;

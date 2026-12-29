@@ -385,10 +385,15 @@ internal sealed class SearchWorld
                 .ToList());
     }
 
-    /// <summary>A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account.</summary>
-    internal Mailbox Shared(string name, string storeEntryId, Mailbox account)
+    /// <summary>
+    /// A shared mailbox, which Outlook keeps in the account that opened it and the index files below that account. With a
+    /// <paramref name="key"/> it has ids of its own, so that two can have one name.
+    /// </summary>
+    internal Mailbox Shared(string name, string storeEntryId, Mailbox account, string? key = null)
     {
-        return Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 1, false, filePath: account.Detail.FilePath), account.IndexPrefix, account.IndexName, account));
+        return Add(new Mailbox(
+            new ComStoreDetail(name, storeEntryId, 1, false, filePath: account.Detail.FilePath, rootFolderEntryId: key == null ? null : TestFolders.RootEntryId(key)),
+            account.IndexPrefix, account.IndexName, account, key));
     }
 
     /// <summary>An organization's public folders, which Outlook lists among the mailboxes.</summary>
@@ -603,12 +608,11 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
             s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
             s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(MailboxOf((string)args![0]!, (string?)args[1], out args[3]), out args[2]));
-            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
-                (MailboxOf((string)args![0]!, (string?)args[1], out _)?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
+            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => PathsOf(MailboxOf((string)args![0]!, (string?)args[1], out _)));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
             s.Answering(nameof(IOutlookSession.CountMailboxes), args => TablesOf((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));
-            s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (int)args[2]!));
+            s.Answering(nameof(IOutlookSession.ReadFolderRows), args => Rows((string)args![0]!, (string)args[1]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.ReadDrafts), args => Open((string)args![0]!, (IReadOnlyList<string>)args[4]!));
             s.Answering(nameof(IOutlookSession.TryGetConversationItems), args => ConversationOf((string)args![0]!, (int)args[2]!));
             s.Answering(nameof(IOutlookSession.TryReadItem), args =>
@@ -624,6 +628,13 @@ internal sealed class SearchWorld
                 (string?)args[7], (IReadOnlyCollection<string>?)args[8]));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
+    }
+
+    /// <summary>A mailbox's folders by path and by their names one below the other, as the session's walk gives both.</summary>
+    private static ComFolderPathList PathsOf(Mailbox? mailbox)
+    {
+        List<string> paths = (mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList();
+        return new ComFolderPathList(paths, segments: paths.Select(p => p.Split('/')).ToList());
     }
 
     private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComMailboxToCount> mailboxes)
@@ -685,12 +696,13 @@ internal sealed class SearchWorld
             allRead: true, mailFound: first >= 0);
     }
 
-    private ComFolderRows Rows(string folderEntryId, int skip)
+    private ComFolderRows Rows(string folderEntryId, string storeEntryId, int skip)
     {
         Step("mails");
-        List<Mail> mails = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId).InOutlook;
+        Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
+        Xunit.Assert.Equal(folder.Mailbox.StoreEntryId, storeEntryId);
         return new ComFolderRows(
-            mails.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.ReceivedUtc)).ToList(),
+            folder.InOutlook.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.ReceivedUtc)).ToList(),
             more: false);
     }
 

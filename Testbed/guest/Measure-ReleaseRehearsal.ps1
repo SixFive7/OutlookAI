@@ -1130,9 +1130,10 @@ function Watch-Update {
 # The uninstaller's own processes: it copies itself to the temp folder and goes on from there, so its entry in Windows'
 # list is gone before it is done.
 function Get-UninstallProcesses { return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(_unins|_iu|unins0)' }) }
-function Start-Uninstall([string] $Label) {
-    $log = Join-Path $results "uninstall-$Label.log"
-    return Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', "/LOG=`"$log`"" -PassThru
+function Start-Uninstall([string] $Label, [switch] $ByHand) {
+    $said = @("/LOG=`"$(Join-Path $results "uninstall-$Label.log")`"")
+    if (-not $ByHand) { $said += '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' }
+    return Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -ArgumentList $said -PassThru
 }
 # What of the settings a run took or changed, without what setup and the AI apps' passes keep for themselves.
 function Get-SettingsLost([string[]] $Before, [string[]] $After) { return @((Compare-Lines $Before $After).Lost | Where-Object { $_ -notmatch '^\S+\\OutlookAI\\(InstallDir|Mcp\\Clients\\)' }) }
@@ -1529,7 +1530,7 @@ try {
         $uninstaller = '^(_unins|_iu|unins0)'
         $o = Start-OutlookAsAPerson -AnswerTrust
         Add-Check 'Outlook opens with OutlookAI in it' ($null -ne $o.Window -and $null -ne (Get-AddInStart)) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        [void](Start-Process -FilePath (Join-Path $SetupDir 'unins000.exe') -PassThru)
+        [void](Start-Uninstall 'open-outlook' -ByHand)
         [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall')
         $done = Invoke-Answer $uninstaller 'OK' 'OK' 'uninstalled' 120
         $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
@@ -1542,17 +1543,20 @@ try {
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
 
-        # Silent, beside a mail server that Windows does not let the uninstaller stop: what that one runs leaves the folder.
+        # Beside a mail server that Windows does not let the uninstaller stop: what that one runs leaves the folder.
         $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
         Add-Check 'the candidate''s setup, run after that, ends by itself' $ran.Ok $ran.Text
         $server = Start-AdminServer
-        $p = Start-Uninstall 'server-runs'
-        [void]$p.WaitForExit(300000)
-        $ended = Wait-Until 120 { @(Get-UninstallProcesses).Count -eq 0 }
+        [void](Start-Uninstall 'server-runs' -ByHand)
+        [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall-beside-a-server')
+        $done = Invoke-Answer $uninstaller 'OK' 'OK' 'uninstalled-beside-a-server' 300
+        $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
         $command = Get-AtNextSignIn $AtNextSignInName
         $held = @(Get-ChildItem -LiteralPath "$SetupDir.unwanted" -Recurse -File -ErrorAction SilentlyContinue)
-        $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count
-        Add-Check 'a silent uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and $still -gt 0 -and [bool]$ended -and -not (Get-InstalledState).version -and -not (Test-Path -LiteralPath $SetupDir) -and $held.Count -gt 0) "the server: $($server.Id), $still running afterwards; the Setup folder: $(@(Get-SetupFiles 'server-runs').Count) file(s) $(@(Get-SetupFiles '') -join ', '); set aside: $($held.Count) file(s)"
+        $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) since $($_.StartTime), $($_.Threads.Count) thread(s)" })
+        $folders = @($SetupDir, (Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet') | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { $_; Get-ChildItem -LiteralPath $_ -Recurse -Force | ForEach-Object { $_.FullName } })
+        Add-Check 'an uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and $still.Count -gt 0 -and [bool]$ended -and -not (Get-InstalledState).version -and $folders.Count -eq 0 -and $held.Count -gt 0) "the server: $($server.Id), running afterwards: $($still -join '; '); left in its place: $($folders -join ', '); set aside: $($held.Count) file(s)"
+        Add-Check 'and it says that Windows deletes that' ($done -match 'was removed from your computer\. A program still uses some of its files\. Windows deletes those the next time you sign in\.') "it said: $done"
         Add-Check 'Windows is asked to delete that at the next sign-in, and only that' ($command -match '\\rundll32\.exe advpack\.dll,DelNodeRunDLL32 "[^"]+\\OutlookAI\\Setup\.unwanted"$') $command
         [void](Stop-AdminServer)
         if ($command) {

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
 using OutlookAI.Core.Mapi;
@@ -387,10 +388,13 @@ namespace OutlookAI.Core.Services
             return value is string[] items ? items.Sum(item => CharsInAnswer(item) + 3) : CharsInAnswer(value?.ToString());
         }
 
-        /// <summary>About how long a text is as JSON, which writes most characters outside plain English as a code of six.</summary>
+        /// <summary>
+        /// About how much of an answer a text takes: a character for a character, and the two to four bytes of one outside plain
+        /// English, which is more of a token than a plain letter is.
+        /// </summary>
         private static int CharsInAnswer(string? text)
         {
-            return text?.Sum(c => c < ' ' || c > '~' || "\"\\&'+<>`".IndexOf(c) >= 0 ? 6 : 1) ?? 0;
+            return text == null ? 0 : Encoding.UTF8.GetByteCount(text) + text.Count(c => c < ' ' || c == '"' || c == '\\');
         }
     }
 }

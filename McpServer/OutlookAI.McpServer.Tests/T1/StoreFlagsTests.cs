@@ -27,7 +27,10 @@ public sealed class StoreFlagsTests
     [Fact]
     public void ASharedMailboxOfTheNameOfAnAccountsOwn_IsStillADelegate()
     {
-        ComStoreDetail[] stores = { new("Sales", "AA40", 0, true), new("Sales", "AA50", 1, false) };
+        ComStoreDetail[] stores =
+        {
+            new("Sales", "AA40", 0, true), new("Sales", "AA50", 1, false, rootFolderEntryId: TestFolders.RootEntryId("the shared one")),
+        };
         IOutlookSession session = StandInSession.Create(
             stores, s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)new[] { new ComAccountInfo("sales@example.com", "Sales", "Sales", "AA40") }));
         using MailService service = new(new DirectGateway(session), null, new StubIndexClient(Array.Empty<string>(), DateTime.UnixEpoch));

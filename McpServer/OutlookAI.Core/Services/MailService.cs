@@ -649,7 +649,7 @@ namespace OutlookAI.Core.Services
                 request, ground.IndexAddressable ? query : null, folderScope,
                 leavingOut => CheckNewMail(request, words, sender, recipient, ground.Staleness, leavingOut));
             IndexSearchResult indexResult = proven.Index;
-            UseOutlookStoreNames(indexResult.Hits);
+            UseOutlookStoreNames(indexResult.Hits, proven.ByTheIndex?.Mailboxes);
             string? notOnThisPc = GoThrough(request, proven);
 
             bool truncated = indexResult.Hits.Count > top;
@@ -5147,8 +5147,10 @@ namespace OutlookAI.Core.Services
             // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
             // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
             // gateway would wait out the settle inside this report.
-            bool comProbeFailed = false;
             string? outlookBusy = null;
+
+            // Has a value once Outlook has answered. Without one nothing below asks it for its mailboxes again: not an Outlook
+            // that Windows reports as hung, nor one that is starting, nor one that did not answer here in its 5 seconds.
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
@@ -5186,7 +5188,6 @@ namespace OutlookAI.Core.Services
                 catch (OutlookNotRespondingException ex)
                 {
                     // The connection found Outlook not responding while it waited: its report is the problem.
-                    comProbeFailed = true;
                     problems.Add(ex.Message);
                 }
                 catch (Com.OutlookBusyException ex)
@@ -5194,13 +5195,10 @@ namespace OutlookAI.Core.Services
                     // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
                     // answer, nothing further down may read it as "not connected", and no problem either: an Outlook at
                     // work for this chat is a healthy one, and "degraded" would be relayed to the user.
-                    comProbeFailed = true;
                     outlookBusy = DescribeStoreProbeFailure(ex, HealthProbeBudgetMs);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    comProbeFailed = true;
-
                     // Only claim a wait when there actually was one. When the liveness
                     // check above already found Outlook hung or starting, this call was
                     // refused in microseconds - saying it "did not answer within 5s" would
@@ -5286,7 +5284,7 @@ namespace OutlookAI.Core.Services
                 // whether anything lies below its root (a root alone is what a catalog reset or a
                 // rename leaves behind). The index's other stores - other profiles', renamed or
                 // moved ones - are listed apart, as information.
-                StoreIndexMap? storeMap = outlookRunning && !comProbeFailed
+                StoreIndexMap? storeMap = storesReachable.HasValue
                     ? TryGetStoreIndexMap(HealthIndexTimeoutSeconds, HealthProbeBudgetMs)
                     : null;
                 if (storeMap != null)
@@ -5299,13 +5297,12 @@ namespace OutlookAI.Core.Services
                 // The unordered discovery sample misses tiny idle stores (Phase-1 fact
                 // 5); when Outlook is already running, its store list closes the gap via
                 // targeted per-address discovery. Never STARTS Outlook here.
-                // Skipped when the probe above already timed out: Outlook is demonstrably
-                // not answering right now, and this step is an ENRICHMENT whose result is
-                // optional. Asking again only costs the caller another full budget to
-                // learn what we just learned.
+                // Skipped when Outlook gave the probe above no answer: this step is an ENRICHMENT
+                // whose result is optional. Asking again only costs the caller another full budget
+                // to learn what we just learned.
                 if (storeMap == null)
                 {
-                    if (outlookRunning && !comProbeFailed)
+                    if (storesReachable.HasValue)
                     {
                         try
                         {
@@ -6012,7 +6009,7 @@ namespace OutlookAI.Core.Services
                     {
                         // A second view's mail is its mailbox's own entry's.
                         StoreIndexMatch? match = MatchOf(keptEntryOf[position] >= 0 ? stores[keptEntryOf[position]] : store, map);
-                        inLocalIndex = map == null ? false : match == null ? null : IsInIndex(match, map, SearchIndexTimeoutSeconds);
+                        inLocalIndex = map == null ? false : match == null ? null : IsInIndex(match, map, stores, SearchIndexTimeoutSeconds);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -6850,7 +6847,9 @@ namespace OutlookAI.Core.Services
                         .NewestIndexedReceivedUtc;
                 }
 
-                row.InLocalIndex = row.NewestIndexedUtc.HasValue ? true : IsInIndex(match, map, HealthIndexTimeoutSeconds);
+                row.InLocalIndex = row.NewestIndexedUtc.HasValue
+                    ? true
+                    : IsInIndex(match, map, LastKnownStoreListing() ?? Array.Empty<ComStoreDetail>(), HealthIndexTimeoutSeconds);
                 if (match.Kind == StoreIndexMatchKind.Ambiguous)
                 {
                     unmatchable.Add(match.Store.DisplayName);
@@ -6899,25 +6898,37 @@ namespace OutlookAI.Core.Services
         /// Whether the index holds anything of a mailbox: at the place it is tied to, or below an account that opened it where
         /// it is a shared one. Null when the index cannot tell its mail from another store's.
         /// </summary>
-        private bool? IsInIndex(StoreIndexMatch mailbox, StoreIndexMap map, int timeoutSeconds)
+        private bool? IsInIndex(StoreIndexMatch mailbox, StoreIndexMap map, IReadOnlyList<ComStoreDetail> open, int timeoutSeconds)
         {
             if (map.CannotTell(mailbox))
             {
                 return null;
             }
 
-            return mailbox.Root != null
-                ? _index.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds)
-                : mailbox.Store.SharedNames.Any(name => SharedPlacesOf(name, map, timeoutSeconds).Count > 0);
+            if (mailbox.Root != null)
+            {
+                return _index.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds);
+            }
+
+            List<IReadOnlyList<string>?> places = mailbox.Store.SharedNames.Select(name => SharedPlacesOf(mailbox, name, map, open, timeoutSeconds)).ToList();
+            return places.Any(p => p?.Count > 0) ? true : places.Contains(null) ? (bool?)null : false;
         }
 
         /// <summary>
         /// The places in the index of a shared mailbox (Phase-1 fact 3): below its name in the store of each account of this
         /// profile that opened it. An index store no mailbox here is tied to is another profile's, or an old copy, and what
-        /// stands below that is not this mailbox as it is now.
+        /// stands below that is not this mailbox as it is now. Where another open mailbox has the name too, both sides are counted, as the
+        /// check of a search does; null when the numbers do not say whose it is.
         /// </summary>
-        private IReadOnlyList<string> SharedPlacesOf(string sharedName, StoreIndexMap map, int timeoutSeconds)
+        private IReadOnlyList<string>? SharedPlacesOf(
+            StoreIndexMatch mailbox, string sharedName, StoreIndexMap map, IReadOnlyList<ComStoreDetail> open, int timeoutSeconds)
         {
+            if (MailboxesCalled(sharedName, map).Count > 1)
+            {
+                return AccountsHolding(mailbox, sharedName, open, map, CountIndex(IndexStoresOf(map), timeoutSeconds), timeoutSeconds * 1000, out _)
+                    ?.Select(account => DelegateScope(account, sharedName)).ToList();
+            }
+
             return map.Tied
                 .Select(account => DelegateScope(account, sharedName))
                 .Where(scope => _index.ScopeHasAnyItem(scope, timeoutSeconds))
@@ -7369,7 +7380,7 @@ namespace OutlookAI.Core.Services
         /// Rewrites each hit's store name from the INDEX's name for the store to the name Outlook
         /// gives it, and gives the hit that store's ids, when the map ties the hit's
         /// store prefix to a store. A shared mailbox's hit (store type 1) keeps its name, which is its first
-        /// folder segment: its prefix is its owner's.
+        /// folder segment: its prefix is its owner's, and <paramref name="searched"/> says whose mail that is.
         /// <para>
         /// Without this, a store whose own name differs from its profile name - named in a
         /// profile only, an ANSI PST, a name with <c>% * ?</c> in it, which the index spells
@@ -7379,7 +7390,7 @@ namespace OutlookAI.Core.Services
         /// hits keep the index's names.
         /// </para>
         /// </summary>
-        private void UseOutlookStoreNames(IReadOnlyList<IndexHit> hits)
+        private void UseOutlookStoreNames(IReadOnlyList<IndexHit> hits, IReadOnlyList<MailboxStanding>? searched)
         {
             if (hits.Count == 0)
             {
@@ -7394,25 +7405,36 @@ namespace OutlookAI.Core.Services
 
             foreach (IndexHit hit in hits)
             {
-                bool shared = hit.StoreType == 1;
-                StoreIndexIdentity? store = shared ? SharedMailboxOf(hit, map) : map.StoreForPrefix(hit.StorePrefix);
-                if (store != null)
+                if (hit.StoreType == 1)
                 {
-                    hit.StoreDisplayName = shared ? hit.StoreDisplayName : store.DisplayName;
+                    MailboxToJudge? shared = SharedMailboxOf(hit, searched);
+                    hit.StoreEntryId = shared?.StoreEntryId;
+                    hit.StoreId = shared?.StoreId;
+                }
+                else if (map.StoreForPrefix(hit.StorePrefix) is StoreIndexIdentity store)
+                {
+                    hit.StoreDisplayName = store.DisplayName;
                     hit.StoreEntryId = store.StoreEntryId;
                     hit.StoreId = store.StoreId;
                 }
             }
         }
 
-        /// <summary>The one open mailbox that a shared mailbox's hit can be of, by the name it stands under; null when two have it.</summary>
-        private static StoreIndexIdentity? SharedMailboxOf(IndexHit hit, StoreIndexMap map)
+        /// <summary>
+        /// The one mailbox a shared mailbox's hit is of: the one that was compared with Outlook at that very place. Null when two of one
+        /// name were.
+        /// </summary>
+        private static MailboxToJudge? SharedMailboxOf(IndexHit hit, IReadOnlyList<MailboxStanding>? searched)
         {
-            List<StoreIndexIdentity> named = map.Stores
-                .Select(m => m.Store)
-                .Where(s => s.SecondViewOf == null && s.SharedNames.Contains(hit.FolderSegments.FirstOrDefault(), StringComparer.OrdinalIgnoreCase))
+            List<MailboxToJudge> there = (searched ?? Array.Empty<MailboxStanding>())
+                .Where(m => m.Compared.Mailbox.FiledAs != null
+                    && string.Equals(m.Compared.Mailbox.FiledAs, hit.FolderSegments.FirstOrDefault(), StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(m.Compared.Mailbox.IndexStore?.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase))
+                .Select(m => m.Compared.Mailbox)
+                .GroupBy(m => m.StoreEntryId, StringComparer.OrdinalIgnoreCase)
+                .Select(entries => entries.First())
                 .ToList();
-            return named.Count == 1 ? named[0] : null;
+            return there.Count == 1 ? there[0] : null;
         }
 
         /// <summary>

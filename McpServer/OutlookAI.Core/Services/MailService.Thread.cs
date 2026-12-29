@@ -168,7 +168,7 @@ namespace OutlookAI.Core.Services
                     request, null, null, null, ground.Staleness, leavingOut,
                     mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
                 given);
-            UseOutlookStoreNames(proven.Index.Hits);
+            UseOutlookStoreNames(proven.Index.Hits, proven.ByTheIndex?.Mailboxes);
             return AnotherConversation(conversationId, query, proven, walk, top) is SearchRefusedException wrong ? throw wrong : proven;
         }
 
@@ -338,7 +338,7 @@ namespace OutlookAI.Core.Services
             IndexSearchResult held = OrRefuse(
                 "the index's answer to the search",
                 () => _index.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
-            UseOutlookStoreNames(held.Hits);
+            UseOutlookStoreNames(held.Hits, new[] { standing });
             DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits

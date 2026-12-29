@@ -6525,7 +6525,7 @@ dump, and no .NET exception in Outlook. The pane finished 42 of 42. The first se
 with "NOT WHAT WAS ASKED", because the text of another was in the draft. The second finished 38 and answered 4 with
 "NOTHING OF THIS CALL WAS SAVED": Word refused it 40 to 150 ms after the first one's text (0x800A16C1, 0x800A1735). The two
 servers were two mail services in one test process, each with a COM thread of its own, and not two programs. At one crash
-in 79 calls, 42 rounds say little: the longer loop is commit 2d213d4f, for a night.
+in 79 calls, 42 rounds say little: the longer loop is commit 3e98bcfb, for a night.
 
 **Another crash, not this one: Outlook closing after 34 minutes of tests - 2026-12-29.** In
 `20261229-085148-indexed-44e9dd5757ab` (`OutlookAI-Indexed3`, Office LTSC 2024) OUTLOOK.EXE, pid 8592, crashed at
@@ -6935,7 +6935,7 @@ it is the same code under another signature.
 | `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
 | `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
 | `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
-| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open and such a file in use; one cancelled and one ended by force while it writes, then Outlook, which starts without OutlookAI, and the setup run again by hand; an update that is refused twice with nobody at the PC; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, and one beside a mail server that runs as administrator | a setup that does not finish leaves the version that was there, file for file, but one ended by force, after which the next setup makes OutlookAI whole; the second refusal names what is in the way, and its message ends by itself after five minutes, after which mail works again; an Outlook opened while there is no whole OutlookAI asks nothing, and the next one has it; an uninstall leaves nothing of the program, or has Windows delete at the next sign-in what still runs |
+| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open and such a file in use; one cancelled and one ended by force while it writes, then Outlook, which starts without OutlookAI, and the setup run again by hand; an update that is refused twice with nobody at the PC; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, and one beside a mail server that runs as administrator | a setup that does not finish leaves the version that was there, file for file, but one ended by force, after which the next setup makes OutlookAI whole; the second refusal names what is in the way, and its message ends by itself after five minutes, after which mail works again; an Outlook opened while there is no whole OutlookAI asks nothing, and the next one has it; an uninstall leaves nothing of the program, or has Windows delete at the next sign-in what still runs, and says so |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
 
@@ -6953,9 +6953,9 @@ finds:
 | Case | What happens | What it showed |
 |---|---|---|
 | `OpenChat` | the released version updates itself to the candidate while a chat of Claude Code stands open in a terminal and one as its VS Code extension runs it; each is asked about mail before, and again after | setup ends the mail server of every open chat and leaves none. Claude Code as VS Code runs it reads mail at the next question. In a terminal it answers "No such tool available ... has disconnected", in its own words, until `/mcp reconnect outlookai`, which takes 2 s |
-| `NextUpdate` | the candidate updates itself to `-Next`, with Codex' two ways of a chat open as well: on an older .NET runtime, which is replaced; once refused for a file in use, and taken up again from the installer that left; then a chat that is asked and one that is opened while setup has the folder empty, a mail server started every two seconds during an update, and the installer double-clicked twice | the update to the later version: 26 s, 57 settings values and none lost, one runtime afterwards, the new one; the refused update taken up again without a second download. A chat in Codex, in a terminal and in its app server, gets "Transport closed" at every question until a new chat is started in the same window or app |
-| `BusyPc` | the same two versions: the updater's download on a full disk; setup double-clicked over an Outlook with two mails being written, with OutlookAI Settings open, with a window of its own that waits for an answer, and one that runs as administrator; setup on a disk that is full, that fills up while it copies, and that has no room for the runtime | setup goes over an open Outlook without a question, whatever is open in it, and that Outlook goes on with the version before. With less than 64 MB free setup says so, goes on once there is room, and changes nothing on Cancel; the mail server goes on answering meanwhile. Without room for the runtime it says that, and leaves no half of one |
-| `OtherPc` | the candidate on a PC that has .NET 11 for every user, and then for a Windows user whose folder is called `o'practice` | setup brings its own runtime all the same, and an uninstall leaves the PC's alone. In the folder with the apostrophe setup, both AI apps' entries, the mail server and an update work |
+| `NextUpdate` | the candidate updates itself to `-Next`, with Codex' two ways of a chat open as well: on an older .NET runtime, which is replaced; once refused for a file in use, and taken up again from the installer that left; then a chat that is asked and one that is opened while setup has the folder empty, a mail server started every two seconds during an update, and the installer double-clicked twice | the update to the later version: 26 s, 57 settings values and none lost, one runtime afterwards, the new one; the refused update taken up again without a second download. A chat in Codex, in a terminal and in its app server, gets "Transport closed" at every question until a new chat is started in the same window or app. A chat of Claude Code that is asked, or opened, while the folder is empty has no mail, and had none yet 1 to 4 s after setup had ended; Claude Code did not try again after the start that had failed, so it takes a new chat. A mail server started every two seconds does an update no harm (11 starts, one found no program). The second of two setups says that the first is running, and goes on after it. The first start of the new mail server took up to 19 s on the guest, against 2 to 3 s for later ones, and Claude Code waits 30 |
+| `BusyPc` | the same two versions: the updater's download on a full disk; setup double-clicked over an Outlook with two mails being written, with OutlookAI Settings open, with a window of its own that waits for an answer, and one that runs as administrator; setup on a disk that is full, that fills up while it copies, and that has no room for the runtime | setup goes over an open Outlook without a question, whatever is open in it, and that Outlook goes on with the version before; setup's page says so, what was typed in the mails is still there, and no second setup follows when Outlook is closed. With less than 64 MB free setup says so, goes on once there is room, and changes nothing on Cancel; the mail server goes on answering meanwhile. Without room for the runtime it says that, and leaves no half of one. A disk that stops a write half-way was not to be had by filling it: with 20 MB free by Windows' own count the updater's 49 MB came down and installed, and with 1 MB free setup wrote its 22 MB |
+| `OtherPc` | the candidate on a PC that has .NET 11 for every user, and then for a Windows user whose folder is called `o'practice` | setup brings its own runtime all the same, and an uninstall leaves the PC's alone. In the folder with the apostrophe setup, both AI apps' entries, the mail server, an update, Outlook with OutlookAI Settings and an uninstall work, and Claude Code starts the mail server from there |
 
 The chats are the real programs, never logged in and with no network. They ask `guest/OpenChat.cs` on the guest for what
 the model says, and it says only "call the mail tool" and what the tool answered: so everything in them is real but the
@@ -6995,7 +6995,7 @@ installed Codex has, and the guest has a copy of its program.
   folder the run goes without them and says so. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
 
-**What was seen**, 3.1.0.325 to seven candidates, each built and signed as a release is:
+**What was seen**, 3.1.0.325 to one candidate after another, each built and signed as a release is:
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
@@ -7011,6 +7011,9 @@ installed Codex has, and the guest has a copy of its program.
 | `20261229-033930` | `1293a57b`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
 | `20261229-064616` | `5c8fbff2`, v3.2.0.2213; `NoCertificate` alone | every check: with the certificate in no store of trusted publishers Outlook asks the same question as with it, "Publisher cannot be verified", loads the add-in once Install is chosen, and does not ask again. So setup's message about a certificate it could not add says that |
 | `20261229-112115` | `71287042`, v3.2.0.2767, and the same commit as v3.3.0.2767; the four practice cases | what the table above says. An Outlook of 7 s that had not answered Windows for five of them was reported as hung to a chat's first question after the update; repaired the same day (`OutlookStartPolicy`). Not shown, by the practice's own faults: a chat, a mail server and a second setup that start while setup copies (setup stood at Inno Setup's page of programs to close, which nobody clicked; that page is gone since), the updater's download on a full disk and a disk that fills up half-way (Windows gave room back in between), the Outlook after a busy one, and Outlook itself for the user with the apostrophe |
+| `20261229-111557` | `71287042`, v3.2.0.2767; `AbortedUpdate`, after which the run was ended | the refused update's message, which nobody answers, ended by itself after 301 s. The rest says nothing: the practice's click on a message did nothing, so it stood there, and the phases after it had an Outlook or a setup in their way. A click that does nothing is noted since |
+| `20261229-142422` | `4cecbffb`, v3.2.0.2874, with an open Outlook no longer taken for what keeps an update out; all five cases | four cases, and `AbortedUpdate` but for one thing: beside a mail server that runs as administrator the uninstaller set aside the 45 files that one ran, and left OutlookAI's folder, empty. Inno Setup's `DelTree` looks into no folder when it may not delete files. Repaired the same day |
+| `20261229-142652` | `d65d6abb`, `4cecbffb` with the practice's repairs, v3.2.0.2885, and the same commit as v3.3.0.2885; `NextUpdate`, `BusyPc` and `OtherPc` | what the first practice run had not shown, but for a disk that stops a write. Ten checks failed, none by OutlookAI's fault: three wanted mail in a chat 1 to 15 s after setup had ended, where Claude Code does not try again or was still starting the server, and seven wanted a full disk where Windows went on writing. The checks say now what may happen there. No Outlook of the version before stood open in this run, because the update had already come through the "full" disk; the run before had shown that |
 
 **What was found.**
 
@@ -7240,15 +7243,22 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    which types no password when Windows still holds the sign-in). Then Outlook closes again, for that account's two
    default signatures, both test signatures (`guest/Set-SignatureSettings.ps1 -Scenario NoSetting`), which it reads when
    it starts. That script runs on this VM only in that profile, and only while the policies that keep Office from copying
-   signatures to the mailbox are set (section 4.4a, R3). The settings are `machineProfile` `ExchangeGuest`: every write is
+   signatures to the mailbox are set (section 4.4a, R3). With Outlook still closed the runner also turns on OutlookAI's
+   setting "Keep shared mailboxes fully cached" (`DisableSyncSliderForSharedMailbox` 1 under
+   `HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode`). Without it a search of the shared mailbox refuses: Outlook
+   keeps such a mailbox as many months as the account that opened it, 12 in a new profile, and a search answers only for a
+   mailbox that is kept whole. That refusal advises this very setting and a restart of Outlook, so the run tries the advice
+   too. The summary's line `shared` says when it was set and when Outlook started after it, and a run in which it did not
+   stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
+   mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
    The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.
-3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, and that run
-   sweeps the eight mails by the first run's marker. The runner refuses an ordinary run on the second profile that does
-   not name a checkpoint.
+3. **The way back.** The checkpoint restores the first profile, the signature folder and Outlook's settings, the one
+   for shared mailboxes too, and that run sweeps the eight mails by the first run's marker. The runner refuses an
+   ordinary run on the second profile that does not name a checkpoint.
 
 **What Outlook does there (2026-12-29, Outlook 16.0.17932).** `20261229-084340-exchange-a8882278d7eb` put the mails in
 and `20261229-090740-exchange-a8882278d7eb` measured, 7 of 7 tests passed, nothing more or less in either mailbox after
@@ -7394,7 +7404,9 @@ Once a person typed in such a draft, saved or not, its HTML is Word's: `divRplyF
 in it, and `gmail_quote` and `type="cite"` are gone, but the `<blockquote>` of Gmail, Thunderbird and Apple Mail is there
 (`20261229-121901-indexed-7c49bea94884` and `20261229-121901-unindexed-7c49bea94884`, LTSC 2024 and 2021, measuring code
 7c49bea9, never merged; the mailbox's copy and the window answered the same at every step). So under a title like "Re:" or
-"Fwd:" a `<blockquote>` counts as the quoted mail (`UnmarkedDraft.IsQuotedByAnotherProgram`). What is left:
+"Fwd:" a `<blockquote>` counts as the quoted mail (`UnmarkedDraft.IsQuotedByAnotherProgram`). With that rule the live test of
+such replies passed on LTSC 2021, where the one before it, which asked for In-Reply-To in place of the title, had failed for a
+Gmail reply whose window was closed (`20261229-143604-unindexed-5452391df3c9`). What is left:
 
 * A new text takes the place of the quoted mail where nothing shows it: no mark, no `<blockquote>`, and in plain text no line
   that begins with ">". That is a Gmail forward too, which has no `<blockquote>`, once somebody typed in it.

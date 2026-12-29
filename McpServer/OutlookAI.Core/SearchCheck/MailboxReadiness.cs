@@ -363,7 +363,8 @@ namespace OutlookAI.Core.SearchCheck
                     return "The index holds a mail file with the name of " + name + " at another place and none of the file where it is now, "
                         + "as after the file was moved or made anew.";
                 case MailboxObstacle.SharedNotInTheIndex:
-                    return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive. Either Outlook reads it from the server, "
+                    return "The index holds nothing of " + name + ", a shared mailbox or an Online Archive" + reason
+                        + " Either Outlook reads " + (because == null ? "it" : "this one") + " from the server, "
                         + "as it always does an Online Archive, or Windows Search has not taken it into the index yet; Outlook does not say which.";
                 case MailboxObstacle.SyncedWithItsServer:
                     return name + " is an IMAP or Outlook.com mailbox. How much of it Outlook keeps on this PC could not be read.";
