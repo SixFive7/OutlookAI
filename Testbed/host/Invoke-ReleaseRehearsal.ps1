@@ -278,7 +278,7 @@ if ($AiApps) {
 $claudeCode = 'on'
 if ($ClaudeCodeOff -or -not $AiApps) { $claudeCode = 'off' }
 if (-not $Cases) { $Cases = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra }) }
-$Cases = @($Cases | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$Cases = @(Split-CommaList $Cases)
 foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
 $candidateSha = (Get-FileHash -LiteralPath $Candidate -Algorithm SHA256).Hash
 $notesPath = Join-Path (Split-Path -Parent $Candidate) 'release-notes.md'

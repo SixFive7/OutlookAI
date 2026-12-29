@@ -467,7 +467,7 @@ namespace OutlookAI.Core.Audit
                     return Scan(stream, stream.Length, filter, top, before, identity);
                 }
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 throw new InvalidOperationException("The audit log at '" + path + "' could not be read: " + ex.Message, ex);
             }

@@ -100,17 +100,18 @@ short, because health must answer while Outlook is wedged and that is exactly wh
 asked. Exceeding the probe budget degrades the report rather than failing it.
 
 **A request's deadline starts when it is sent, and one request is with the child at a time**
-(2026-12-28). The others wait in the server for their turn, for as long as their own deadline.
+(2026-12-28). The others wait in the server for their turn. A tool's call waits as long as the longest
+request there is may take (`ComHostPolicy.LongestWaitFor`), and that wait is not taken off the time it has
+itself; a call whose caller set a limit waits no longer than that limit.
 Until then every request was sent at once and its clock ran while it waited in the pipe, and at
 a deadline the child is ended whatever it is doing: `outlook_health`'s 5 s probe, asked during a
 longer call, could end a move or a draft in the middle. A request whose time is up before its
 turn now gives up on its own wait (`OutlookBusyException`, `OutlookBusy` to the agent) and was
-never sent; the request in front goes on. A request that only reads counts its wait as part of
-its budget, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
+never sent; the request in front goes on. A request that only reads, for a caller with a limit, counts its
+wait as part of it, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
 or at its deadline. A request that changes something is waited for to the end once it is sent, and
 always gets the whole deadline of its class then (`ComHostPolicy.DeadlineAfterQueue`): what its caller
-had left after earlier steps or a long wait bounds its wait for the turn, and is no reason to end a
-draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
+had left after earlier steps is no reason to end a draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
 in it, and the next request gets a new child.
 
 **None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
@@ -212,8 +213,8 @@ immediately for 30 s, then allows one **cheap** liveness probe — `GetProfileNa
 would make every cooldown expiry cost two minutes again. Any success closes it, so a user
 who restarts Outlook is picked up automatically.
 
-The freshness sweep also got its own, shorter budget (180 s against the ordinary 300 s; it
-was 30 s against 120 s when this was written). It was sized as an *enhancement* to an answer
+The freshness sweep also got its own budget: 600 s today, with a deadline of 675 s (it was 30 s
+against the ordinary 120 s when this was written). It was sized as an *enhancement* to an answer
 search already held from the index; since question 260 a search without it is refused where mail
 could be missing. Healthy sweeps measure 0.5–6 s.
 
@@ -252,9 +253,10 @@ classifies Outlook as **not running / starting / responsive / not responding**, 
 COM is attempted. Three things fall out of that one free check:
 
 - **Hung** - refuse instantly. No child spawned, no budget spent, no kill needed.
-- **Starting** - return retry guidance (`OutlookStarting`, `retryAfterSeconds`) instead of
-  blocking a caller for a cold start that can take a minute and a half. Outlook is warmed
-  up in the background so the retry lands on a ready session.
+- **Starting** - warm Outlook up in the background, and wait for it at this gate, before a
+  child has the call: a look every half second, so a start that hangs or fails ends the wait
+  with its reason. `outlook_health` does not wait; it says that Outlook is starting. Until
+  2026-12-28 every tool said so, with a number of seconds to come back after.
 - **Not running** - start Outlook at most once per 20 s cooldown. This is the **anti-churn
   guard**, and it exists because of the root cause below.
 
@@ -334,10 +336,10 @@ server that did not start Outlook can still say who did.
 
 **The gate in front of each request.** `ComHostSupervisor` asks `OutlookStartPolicy` instead of the
 bare liveness verdict: an Outlook that is settling - young, its stamp missing, another connection
-in progress - is `OutlookStarting` with retry guidance and a warm-up, with no call; one stuck past
-the limit is refused with the report below; a start's guidance is 25 s, up from 15, because the
-settle wait is part of every start now. The test override `OUTLOOKAI_COMHOST_LIVENESS` keeps the
-bare verdict, as the supervision tests need.
+in progress - gets a warm-up, and the call waits (`InvokeWhenReadyAsync`); one stuck past the limit
+is refused with the report below; one that could not be started is refused with what went wrong, and
+the next start waits out the cooldown. The test override `OUTLOOKAI_COMHOST_LIVENESS` keeps the bare
+verdict, as the supervision tests need.
 
 **The report (Q177 (a), Q178 (e)).** OutlookAI never ends Outlook. It says what is stuck and why,
 the process ID, how to end it in Task Manager, and what that risks - unsaved text in a compose
@@ -379,7 +381,7 @@ while Outlook cannot be asked - it hangs, its helper was replaced, an add-in upd
 `search` and `thread` **refuse**: an error of type `SearchRefused` with the reason
 `outlookDoesNotAnswer` and what to do, which changes nothing and can be tried again. What to do
 comes from the failure itself (`IOutlookAway`): its one next step for the user, or none where it
-passes by itself, and after how many seconds to ask again. A start that failed is said with its
+passes by itself. A start that failed is said with its
 reason and with "Start Outlook, then ask again", until a new one is tried 20 seconds later; before
 question 260 every call was told that Outlook was being started. When only the check of new mail
 fails, what it missed shows in the numbers, and the search refuses there.

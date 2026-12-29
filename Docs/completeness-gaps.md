@@ -231,7 +231,7 @@ field an agent can branch on.
 | J9 | `discard_draft`'s `com_failure` said "Nothing was changed" over a sequence whose one mutating call is `MailItem.Delete()`. **CLOSED 2026-08-20**, and the RECORDED REASON was wrong as well as the message: `TODO.md` said the post-delete re-locate reaches the catch-all, but `TryFindDiscardedCopy` has its own `catch when (IsComCallFailure(ex))` covering all six COM-failure types, so that route is closed. The open route is `Delete()` itself, bare in the outer `try`, whose disconnect family includes `RPC_S_CALL_FAILED` - documented as MAY OR MAY NOT have executed. One mutating call with that semantic is enough. | `OutlookComSession.TryDiscardDraft`; `MailService.BuildDraftRefusal` | "Nothing was changed" | ~~PROSE, wrong~~ -> **REPORTED** (`outcome: unknown`) |
 
 **Fourteen of the thirty-one were true and are unchanged**, and the reason is worth keeping as
-the test for a new one: each sits before every write. `WritingRulesGate.RetryMessage` (no COM
+the test for a new one: each sits before every write. `WritingRulesGate.Message` (no COM
 host is even started), `BuildOverlongSubjectMessage` (pure validation), the five "Nothing was
 sent" refusals (all decided before `Send()`), the named draft refusals (all decided by
 `CheckEditableDraft` or the registry gate), and the add-in's eight registration messages (the

@@ -56,6 +56,12 @@
     'INDEX-ROOTS-READY <seconds>' or 'INDEX-ROOTS-TIMEOUT <seconds>: <how many stores are not ready>',
     and exits 0 either way: a store not ready is the tests' to report, not a reason to run none.
 
+.PARAMETER TaggedRows
+    With -WaitForIndexRoots: wait too until at least this many mails of the live tier - their subject carries its tag,
+    [OutlookAI-McpTest] - are in the index, whichever mailbox they stand in. For the run that searches the mails an
+    earlier run left in somebody else's mailbox (Docs/live-tier-on-the-vm.md section 4.21). Their number is printed,
+    never a subject.
+
 .PARAMETER SettingsPath
     The staged live-test settings (gitignored), whose indexedStoreDisplayNames -WaitForIndexRoots waits for.
 
@@ -72,6 +78,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string] $Folder,
     [Parameter(ParameterSetName = 'Run')] [switch] $ResetSearchIndex,
     [Parameter(Mandatory = $true, ParameterSetName = 'WaitIndex')] [switch] $WaitForIndexRoots,
+    [Parameter(ParameterSetName = 'WaitIndex')] [ValidateRange(0, 10000)] [int] $TaggedRows = 0,
     [Parameter(ParameterSetName = 'WaitIndex')] [string] $SettingsPath,
     [Parameter(ParameterSetName = 'WaitIndex')] [ValidateRange(0, 7200)] [int] $TimeoutSeconds = 1200,
     [Parameter(ParameterSetName = 'Run')]
@@ -114,25 +121,34 @@ function Get-StoresNotReady {
     return $notReady.ToArray()
 }
 
-# Each index root of this user's mapi16 scope, with the rows below it, read from Windows Search. Reads only.
+# Whether a subject is a mail's of the live tier: its tag, matched ordinally, anywhere in it (T2/LiveOutlookTestMailer). Pure.
+function Test-LiveTierSubject {
+    param([string] $Subject)
+    return ([string]$Subject).IndexOf('[OutlookAI-McpTest]', [StringComparison]::Ordinal) -ge 0
+}
+
+# Each index root of this user's mapi16 scope, with the rows below it (Roots), and how many of those rows carry the
+# live tier's tag in their subject (Tagged), read from Windows Search. Reads only.
 function Read-IndexRoots {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $scope = 'mapi16://{' + $sid + '}/'
     $rows = @{}
+    $tagged = 0
     $conn = New-Object -ComObject ADODB.Connection
     $conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
     try {
         $rs = New-Object -ComObject ADODB.Recordset
-        $rs.Open("SELECT System.ItemUrl FROM SystemIndex WHERE SCOPE='" + $scope + "'", $conn)
+        $rs.Open("SELECT System.ItemUrl, System.Subject FROM SystemIndex WHERE SCOPE='" + $scope + "'", $conn)
         while (-not $rs.EOF) {
             $root = Get-IndexRootName ([string]$rs.Fields.Item('System.ItemUrl').Value) $scope
             if ($root) { $rows[$root] = 1 + [int]$rows[$root] }
+            if (Test-LiveTierSubject ([string]$rs.Fields.Item('System.Subject').Value)) { $tagged++ }
             $rs.MoveNext()
         }
         $rs.Close()
     }
     finally { $conn.Close() }
-    return $rows
+    return [pscustomobject]@{ Roots = $rows; Tagged = $tagged }
 }
 
 # The staged live-test settings and how a field of them is read (Q189 (b)): one copy for every guest
@@ -160,6 +176,8 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'nor one whose one root holds nothing' 'hub@example.invalid' ((Get-StoresNotReady $stores @{ 'hub@example.invalid($1)' = 0; 'real@example.invalid($2)' = 40 }) -join '|')
     Assert-SelfTestEqual 'one root each, with rows, is ready' 0 @(Get-StoresNotReady $stores @{ 'Hub@Example.invalid($1)' = 19; 'real@example.invalid($2)' = 40 }).Count
     Assert-SelfTestEqual 'a root of a longer name is not the store''s' 'hub@example.invalid' ((Get-StoresNotReady @('hub@example.invalid') @{ 'hub@example.invalid.test($1)' = 5 }) -join '|')
+    Assert-SelfTestEqual 'a live-tier mail is told by its tag' @($true, $true) @((Test-LiveTierSubject '[OutlookAI-McpTest] sm1 shared-html'), (Test-LiveTierSubject 'RE: [OutlookAI-McpTest] sm1 shared-html'))
+    Assert-SelfTestEqual 'and nothing else is one: not the bare word, another casing, a corpus mail or no subject' @($false, $false, $false, $false) @((Test-LiveTierSubject 'OutlookAI-McpTest'), (Test-LiveTierSubject '[outlookai-mcptest] x'), (Test-LiveTierSubject '[OutlookAI-Corpus] x'), (Test-LiveTierSubject $null))
     Assert-SelfTestEqual 'the indexed stores are read from the staged settings' 'hub@example.invalid|real@example.invalid' ((Get-SettingsStrings '{ "indexedStoreDisplayNames": [ "hub@example.invalid", "", "real@example.invalid" ] }' 'indexedStoreDisplayNames') -join '|')
     Assert-SelfTestEqual 'an absent list is empty' 0 @(Get-SettingsStrings '{ "probeTerm": "" }' 'indexedStoreDisplayNames').Count
     # StagedLiveTestSettings.ps1, which the Exchange VM's probes share: a field's first string, from text or a file.
@@ -180,18 +198,19 @@ Assert-TestbedGuest -ExpectedUser $ExpectedUser
 if ($WaitForIndexRoots) {
     $stores = @()
     if (Test-Path -LiteralPath $SettingsPath) { $stores = @(Get-SettingsStrings (Get-Content -LiteralPath $SettingsPath -Raw) 'indexedStoreDisplayNames') }
-    if ($stores.Count -eq 0) { Write-Host "INDEX-ROOTS-READY 0: no staged settings at $SettingsPath name an indexed store"; exit 0 }
+    if ($stores.Count -eq 0 -and $TaggedRows -eq 0) { Write-Host "INDEX-ROOTS-READY 0: no staged settings at $SettingsPath name an indexed store"; exit 0 }
     $t0 = Get-Date
     $lastError = ''
     while ($true) {
         # Right after a restart Windows Search refuses the query for a while (0x80041820, measured
         # 2026-11-17 20 s after a boot): a refused query reads as nothing indexed yet.
-        $rows = @{}
-        try { $rows = Read-IndexRoots; $lastError = '' } catch { $lastError = " (the last query failed: $($_.Exception.Message))" }
-        $notReady = @(Get-StoresNotReady $stores $rows)
+        $read = [pscustomobject]@{ Roots = @{}; Tagged = 0 }
+        try { $read = Read-IndexRoots; $lastError = '' } catch { $lastError = " (the last query failed: $($_.Exception.Message))" }
+        $notReady = @(Get-StoresNotReady $stores $read.Roots)
         $waited = [int]((Get-Date) - $t0).TotalSeconds
-        if ($notReady.Count -eq 0) { Write-Host "INDEX-ROOTS-READY $waited"; exit 0 }
-        if ($waited -ge $TimeoutSeconds) { Write-Host "INDEX-ROOTS-TIMEOUT ${waited}: $($notReady.Count) of $($stores.Count) indexed store(s) have not exactly one root with something below it$lastError"; exit 0 }
+        $mails = if ($TaggedRows -gt 0) { "; $($read.Tagged) of $TaggedRows live-tier mails in the index" } else { '' }
+        if ($notReady.Count -eq 0 -and $read.Tagged -ge $TaggedRows) { Write-Host "INDEX-ROOTS-READY $waited$mails"; exit 0 }
+        if ($waited -ge $TimeoutSeconds) { Write-Host "INDEX-ROOTS-TIMEOUT ${waited}: $($notReady.Count) of $($stores.Count) indexed store(s) have not exactly one root with something below it$mails$lastError"; exit 0 }
         Start-Sleep -Seconds 20
     }
 }

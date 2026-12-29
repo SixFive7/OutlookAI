@@ -60,9 +60,9 @@ public sealed class OutlookAvailabilityLiveTests
 
     /// <summary>What a reader of a PROVED NOTHING line about that check is to do about it.</summary>
     internal const string TransientStateRemedy =
-        "The check reads the error list_accounts returns while Outlook is starting, hung or unavailable, and a "
-        + "healthy Outlook returns none - so it runs only on a machine whose Outlook is in that state when the test "
-        + "calls: straight after Outlook was closed, while it is still starting, or while it is not responding.";
+        "The check reads the error list_accounts returns while Outlook is hung or cannot be started, and a healthy or "
+        + "a starting Outlook returns none - so it runs only on a machine whose Outlook is in that state when the test "
+        + "calls: while it is not responding, or while setup keeps it closed.";
 
     /// <summary>Error types that mean "not now, try again" rather than "this went wrong".</summary>
     private static readonly string[] TransientTypes =
@@ -122,15 +122,8 @@ public sealed class OutlookAvailabilityLiveTests
         string type = error.GetProperty("type").GetString()!;
         Assert.Contains(type, TransientTypes);
 
-        // The states we can do something about must say WHEN to come back. Guidance
-        // without a number is not guidance - an agent cannot act on "later".
-        if (type is "OutlookStarting" or "OutlookUnresponsive")
-        {
-            Assert.True(
-                error.TryGetProperty("retryAfterSeconds", out JsonElement retry),
-                $"a retryable state must carry retryAfterSeconds; got {error.GetRawText()}");
-            Assert.InRange(retry.GetInt32(), 1, 300);
-        }
+        // It says what has to change first, for the agent to act on.
+        Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("advice").GetString()), error.GetRawText());
     }
 
     /// <summary>

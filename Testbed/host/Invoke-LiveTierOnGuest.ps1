@@ -90,10 +90,9 @@
     run gets a RUN MARKER - 'oair' and
     the UTC start to the second - recorded in the host's ledger, C:\OutlookAI-Testbed\exchange-runs\
     ledger.jsonl, BEFORE the suite starts, and handed to the run in OUTLOOKAI_LIVE_RUN_MARKER with the
-    markers of earlier runs that never reported a clean sweep in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every
-    item the run makes carries its marker, and its sweep takes back its own items and those earlier
-    runs' by marker - never by a subject pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md
-    section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
+    markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every item the run makes carries its
+    marker, and its sweep takes back its own items and those earlier runs' by marker - never by a subject
+    pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
     the Exchange server as it was.
 
     WHAT IT ENFORCES, so a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay
@@ -193,8 +192,9 @@
     holds - for the tests that drive the add-in itself (T2 LivePaneTests, Q168 (b)); every other test
     reads only the add-in's registry state, which any build writes the same. The add-in is built here by
     Publish-AddInPayload.ps1, with its Q81 guards, installed as the guest's default task, elevated, and
-    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. A frozen-clock
-    guest only. Adds about three minutes.
+    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. The Outlook the
+    suite then works in is asked whether that add-in is connected and answers. A frozen-clock guest only.
+    Adds about three minutes.
 
 .PARAMETER WithoutAddIn
     Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
@@ -368,6 +368,24 @@
     With -SignatureSettings: how its two registry values are written - ExpandString (REG_EXPAND_SZ, the
     default; what Outlook was reported to honour) or String (REG_SZ).
 
+.PARAMETER SharedMailboxSeeds
+    The Exchange VM only, and the first of the two runs that measure a mailbox that is not one of the user's own accounts
+    (Q109, Q160, Q203 (d); Docs/live-tier-on-the-vm.md section 4.21): the run is the one test that puts tagged mails in the
+    test account and leaves them there for the second. Its ledger line stays not clean, so the next run in the test account
+    sweeps them by its marker.
+
+.PARAMETER SharedMailboxName
+    The second of those two: the VM on a SECOND Outlook profile, OutlookAI-Shared, that holds the real mailbox's account
+    alone, so that the test account's mailbox opens there as somebody else's. Its value is the name Outlook shows that
+    mailbox under - its display name, given on the command line because no tracked file may hold it. PREPARE makes the
+    profile when the VM does not stand on it: a graceful restart, the empty profile, the data files set aside and the
+    search index rebuilt, Outlook's own account setup answered for the real mailbox (Invoke-ExchangeSignIn.ps1 -Mode
+    NewProfile), a second restart, and that account's two default signatures, both test signatures
+    (Set-SignatureSettings.ps1 -Scenario NoSetting). The run is read-only in every mailbox (machineProfile ExchangeGuest)
+    and takes the delegate-store tests and the measurement of what Outlook itself does in such a mailbox. It rests as it
+    stands, on the second profile; a run without this switch is refused there until one names -Checkpoint, which brings
+    the first profile back.
+
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
     for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 240.
@@ -424,6 +442,8 @@ param(
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('ExpandString', 'String')] [string] $SignatureValueKind = 'ExpandString',
     [Parameter(ParameterSetName = 'Run')] [switch] $SignatureDialog,
+    [Parameter(ParameterSetName = 'Run')] [switch] $SharedMailboxSeeds,
+    [Parameter(ParameterSetName = 'Run')] [string] $SharedMailboxName = '',
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
@@ -539,8 +559,7 @@ $SignatureDialogReading = 'signature-dialog.json'
 # copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
 # 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
 # CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
-# A branch still on .NET 10 keeps the runner that names 10.0.401 and the frozen checkpoints before
-# these (Testbed/MEDIA.md). Hashed on the host before every run.
+# Hashed on the host before every run.
 $SdkInstallerName = 'dotnet-sdk-11.0.100-win-x64.exe'
 $SdkSha512 = '9777f9c9b8ea136a3aa5284f6bd33b0f1b3133fbc96d05d5c725683ccc101bc2fb2830c4182e199ec236c61a5e703a77b05770dcf3c881552ef77c7ada0584ff'
 $SdkVersionPrefix = '11.'
@@ -550,7 +569,15 @@ $FilterUnindexedExtra = '&Requires!=SearchIndex'
 # 2026-11-17 to decision 206 (a) on 2026-11-18 it was narrowed to the tests that write nothing, because Office
 # there was past its grace and created no item (Docs/live-tier-on-the-vm.md section 4.4a); since decision
 # 220 (a) a run narrows itself so whenever it reads Office there past its grace (Read-OfficeLicence).
-$FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover'
+$FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox'
+# The two runs in a mailbox that is not one of the user's own accounts (Docs/live-tier-on-the-vm.md section 4.21):
+# LiveRunFilters.SharedMailboxSeeds, in the VM's own Outlook profile, and LiveRunFilters.SharedMailboxProfile, in the
+# second one - and how many mails the first leaves, which the second waits for in the index (T1/LiveSharedMailboxSessionTests).
+$FilterSharedMailboxSeeds = 'Category=Live&Requires=SharedMailbox&Requires=Transport'
+$FilterSharedMailbox = 'Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport'
+$ExchangeProfileName = 'Outlook'
+$SharedProfileName = 'OutlookAI-Shared'
+$SharedMailboxMails = 8
 # The host's record of the Exchange VM's run markers: beside the leases, machine state, not the repository.
 $ExchangeLedgerRelative = 'exchange-runs\ledger.jsonl'
 $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
@@ -637,6 +664,15 @@ function Select-SpareDump {
         foreach ($d in @($dumps | Select-Object -Skip 1)) { $spare[$d.Name] = $dumps[0].Name }
     }
     return $spare
+}
+
+# The dumps of a listing that were not on the guest when this run armed them, by name and size. The Exchange VM's
+# state is carried from run to run, so what an earlier run's crash left there is still in the folder: on 2026-12-28
+# two dumps of one run were counted as two crashes of the next, and 1.8 GB was copied and read a second time.
+function Select-NewDump {
+    param([object[]] $Found, [object[]] $Before)
+    $there = @($Before | Where-Object { $_ } | ForEach-Object { "$($_.Name)|$($_.Bytes)" })
+    return @($Found | Where-Object { $_ -and $there -notcontains "$($_.Name)|$($_.Bytes)" })
 }
 
 # The run's OUTLOOK.EXE crash count: the Application log's events, or the dumps WER wrote, whichever
@@ -922,6 +958,31 @@ function Get-SignatureSettingsRefusal {
     return ''
 }
 
+# Why a run may not be one of the two shared-mailbox runs, or '' when it may (or when neither was asked for).
+function Get-SharedMailboxRefusal {
+    param([bool] $Seeds, [string] $Name, [bool] $Exchange, [string] $GreenCheckpoint, [string] $Override)
+    if (-not $Seeds -and -not $Name) { return '' }
+    if ($Seeds -and $Name) { return '-SharedMailboxSeeds and -SharedMailboxName are two runs: the first puts the mails there, the second reads them.' }
+    if (-not $Exchange) { return '-SharedMailboxSeeds and -SharedMailboxName are the Exchange VM''s: it holds the one test account another mailbox has access to.' }
+    if ($Override) { return '-SharedMailboxSeeds and -SharedMailboxName choose the run''s filter themselves; -FilterSuffix narrows it.' }
+    if ($Name -and $GreenCheckpoint) { return '-SharedMailboxName with -GreenCheckpoint: that checkpoint would hold the second Outlook profile, and a run starting from it would find neither the test account nor its settings.' }
+    return ''
+}
+
+# The profile Outlook opens on the Exchange VM, from what Set-DefaultOutlookProfile.ps1 -ListOnly printed; '' when it named none.
+function Get-DefaultProfileRead {
+    param([string] $Output)
+    return ([regex]::Match([string]$Output, 'DefaultProfile   : ([^\r\n]+)')).Groups[1].Value.Trim()
+}
+
+# Why the Exchange VM, carried forward on the profile $Standing, cannot take this run; '' when it can.
+function Get-StandingProfileRefusal {
+    param([string] $Standing, [string] $Name)
+    if ($Standing -ceq $ExchangeProfileName -or ($Name -and $Standing -ceq $SharedProfileName)) { return '' }
+    if ($Standing -ceq $SharedProfileName) { return "the Exchange VM stands on its second Outlook profile, '$SharedProfileName', which holds no test account: give this run -Checkpoint, which brings the first one back (Docs/live-tier-on-the-vm.md section 4.21)" }
+    return "the Exchange VM's default Outlook profile is '$Standing', neither '$ExchangeProfileName' nor '$SharedProfileName' (guest\outlook-profile.log)"
+}
+
 # The guest's facts, or $null for anything that is not a test guest - one of the two Outlook guests
 # or a clone of one in their pools (TestbedPool.ps1) - compared whole and ignoring case, as Hyper-V
 # compares names. A clone's facts are its source's under its own name, and Source names the guest
@@ -957,7 +1018,7 @@ function Get-KindMembers {
 # filter is written into the guest task's script inside double quotes, so a character that would
 # end or expand that string is refused rather than escaped.
 function Get-LiveFilter {
-    param([bool] $Indexed, [string] $Override, [string] $Suffix, [bool] $Exchange = $false, [string] $SignatureSettings = '', [bool] $SignatureDialog = $false)
+    param([bool] $Indexed, [string] $Override, [string] $Suffix, [bool] $Exchange = $false, [string] $SignatureSettings = '', [bool] $SignatureDialog = $false, [string] $ExchangeFilter = $FilterExchange)
     foreach ($given in @($Override, $Suffix)) {
         if ($given -match '["`$\r\n]') {
             return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "a filter may not hold a double quote, a backtick, a dollar sign or a line break: '$given'" }
@@ -975,7 +1036,7 @@ function Get-LiveFilter {
     }
     $filter = $FilterBase
     if (-not $Indexed) { $filter += $FilterUnindexedExtra }
-    if ($Exchange) { $filter = $FilterExchange }
+    if ($Exchange) { $filter = $ExchangeFilter }
     # A run that made a signature setting before Outlook started runs the one test that measures it - what Outlook
     # inserts, or with -SignatureDialog its dialog: every other signature test would meet a setting it was not written for.
     $step = ''
@@ -1023,7 +1084,12 @@ function Test-WaitLineDue {
 # How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is
 # named - restored, restarted and its data files set aside.
 function Get-ExchangeStartPlan {
-    param([bool] $CheckpointNamed)
+    param([bool] $CheckpointNamed, [bool] $MakeSharedProfile = $false)
+    if ($MakeSharedProfile) {
+        $first = 'resume as the last run left it'
+        if ($CheckpointNamed) { $first = 'restore the named checkpoint' }
+        return @($first, 'restart', "make the empty profile $SharedProfileName", 'set the .ost files aside', 'rebuild the search index', 'sign the real mailbox in', 'restart', 'its two default signatures', 'Outlook NOT elevated', 'wait for one index root per indexed store and the seeded mails', 'preflight')
+    }
     if ($CheckpointNamed) { return @('restore the named checkpoint', 'restart', 'set the .ost files aside', 'rebuild the search index', 'Outlook NOT elevated', 'wait for one index root per indexed store', 'preflight') }
     return @('resume as the last run left it', 'Outlook NOT elevated if it is not running', 'preflight')
 }
@@ -1195,17 +1261,17 @@ function New-RunMarker {
 
 # One ledger line: a run started, or finished and whether its sweep reported the hub clean.
 function ConvertTo-LedgerLine {
-    param([string] $Marker, [string] $RunId, [string] $Event, [object] $Clean, [string[]] $Priors = @(), [DateTime] $WhenUtc)
-    $entry = [ordered]@{ marker = $Marker; runId = $RunId; event = $Event; utc = $WhenUtc.ToUniversalTime().ToString('o'); clean = $Clean; priors = @($Priors) }
+    param([string] $Marker, [string] $RunId, [string] $Event, [object] $Clean, [DateTime] $WhenUtc)
+    $entry = [ordered]@{ marker = $Marker; runId = $RunId; event = $Event; utc = $WhenUtc.ToUniversalTime().ToString('o'); clean = $Clean }
     return ($entry | ConvertTo-Json -Compress -Depth 4)
 }
 
-# The markers the next run must sweep: every recorded run that never finished clean, newest first, at
-# most -Max of them - and none a clean finish has since covered (a clean run swept its priors too).
+# The markers the next run may sweep by: every earlier run the ledger holds, newest first - one that ended
+# clean too, because a sweep of before 2026-12-28 saw only the VM's own copy of the mailbox, and the server
+# can hold a leftover that copy does not show.
 function Get-PriorRunMarkers {
-    param([string[]] $LedgerLines, [string] $Current, [int] $Max = 25)
+    param([string[]] $LedgerLines, [string] $Current)
     $started = New-Object System.Collections.Generic.List[string]
-    $cleared = New-Object System.Collections.Generic.HashSet[string]
     foreach ($line in @($LedgerLines)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $e = $null
@@ -1213,15 +1279,9 @@ function Get-PriorRunMarkers {
         try { $e = $line.TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { continue }
         $m = [string]$e.marker
         if ($m -cnotmatch '^[a-z0-9]{12,40}$') { continue }
-        if ([string]$e.event -eq 'started' -and -not $started.Contains($m)) { $started.Add($m) }
-        if ([string]$e.event -eq 'finished' -and $e.clean -eq $true) {
-            [void]$cleared.Add($m)
-            foreach ($p in @($e.priors)) { if ($p) { [void]$cleared.Add([string]$p) } }
-        }
+        if ([string]$e.event -eq 'started' -and $m -cne $Current -and -not $started.Contains($m)) { $started.Insert(0, $m) }
     }
-    $open = @($started | Where-Object { $_ -cne $Current -and -not $cleared.Contains($_) })
-    [array]::Reverse($open)
-    return @($open | Select-Object -First $Max)
+    return $started.ToArray()
 }
 
 # console.txt as text (stream K2, question 9 (a)). A whole run's file is one '*>' of dotnet test's output:
@@ -1778,6 +1838,27 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and a named checkpoint is restored and its data files set aside' $true ((Get-ExchangeStartPlan $true) -contains 'set the .ost files aside')
     Assert-SelfTestEqual 'with the search index rebuilt after them, and its roots waited for after Outlook starts' 'set the .ost files aside|rebuild the search index|Outlook NOT elevated|wait for one index root per indexed store' ((@(Get-ExchangeStartPlan $true) | Select-Object -Skip 2 -First 4) -join '|')
     Assert-SelfTestEqual 'and the runner asks the reset script for both' $true ($runner.Contains("Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex") -and $runner.Contains("Reset-OutlookOfflineStore.ps1' -WaitForIndexRoots"))
+    Write-Host '== a mailbox that is not one of the user''s own accounts (section 4.21) =='
+    Assert-SelfTestEqual 'neither run asked for is no refusal' '' (Get-SharedMailboxRefusal $false '' $false 'G' 'F')
+    Assert-SelfTestEqual 'either may run on the Exchange VM' @('', '') @((Get-SharedMailboxRefusal $true '' $true '' ''), (Get-SharedMailboxRefusal $false 'Test Mailbox' $true '' ''))
+    Assert-SelfTestEqual 'and nowhere else' $true ((Get-SharedMailboxRefusal $true '' $false '' '').Contains('the Exchange VM') -and (Get-SharedMailboxRefusal $false 'Test Mailbox' $false '' '').Contains('the Exchange VM'))
+    Assert-SelfTestEqual 'not both in one' $true (Get-SharedMailboxRefusal $true 'Test Mailbox' $true '' '').Contains('are two runs')
+    Assert-SelfTestEqual 'not with -Filter' $true (Get-SharedMailboxRefusal $true '' $true '' 'Category=Live').Contains('-FilterSuffix')
+    Assert-SelfTestEqual 'and no green checkpoint keeps the second profile' $true (Get-SharedMailboxRefusal $false 'Test Mailbox' $true 'CP-GREEN' '').Contains('-GreenCheckpoint')
+    $f = Get-LiveFilter $true '' '' $true '' $false $FilterSharedMailbox
+    Assert-SelfTestEqual 'the second run takes its own filter' $FilterSharedMailbox $f.Filter
+    Assert-SelfTestEqual 'and a suffix narrows it' ($FilterSharedMailbox + '&FullyQualifiedName~X') (Get-LiveFilter $true '' '&FullyQualifiedName~X' $true '' $false $FilterSharedMailbox).Filter
+    Assert-SelfTestEqual 'past Office''s grace both keep to the tests that write nothing, the OR in brackets' "($FilterSharedMailbox)&Writes=Nothing" (Get-OfficeLicenceFilter $FilterSharedMailbox ([pscustomobject]@{ State = 'expired' })).Filter
+    Assert-SelfTestEqual 'the default profile is read off the guest''s listing' 'OutlookAI-Shared' (Get-DefaultProfileRead "outlook hive : HKCU:\x`r`nDefaultProfile   : OutlookAI-Shared`r`nPickLogonProfile : 0`r`n")
+    Assert-SelfTestEqual 'and a listing without one reads as none' '' (Get-DefaultProfileRead "GUEST-CALL-THREW: no`r`n")
+    Assert-SelfTestEqual 'an ordinary run stands on the first profile, and the second run may start from it' @('', '') @((Get-StandingProfileRefusal 'Outlook' ''), (Get-StandingProfileRefusal 'Outlook' 'Test Mailbox'))
+    Assert-SelfTestEqual 'the second run again may stand on the second' '' (Get-StandingProfileRefusal 'OutlookAI-Shared' 'Test Mailbox')
+    Assert-SelfTestEqual 'and an ordinary run is refused there, naming the way back' $true (Get-StandingProfileRefusal 'OutlookAI-Shared' '').Contains('-Checkpoint')
+    Assert-SelfTestEqual 'any other profile, or none read, stops every run' @($true, $true) @(((Get-StandingProfileRefusal 'Other' 'Test Mailbox') -ne ''), ((Get-StandingProfileRefusal '' '') -ne ''))
+    $sharedPlan = @(Get-ExchangeStartPlan $false $true)
+    Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
+    $signatureStep = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
+    Assert-SelfTestEqual 'the signature script opens for the profile this makes' $true $signatureStep.Contains("`$SharedProfileName = '$SharedProfileName'")
     $os = Get-OutlookStartFacts "  ACTIVATION-WIZARD-DISMISSED 8 s: class NUIDialog, by its Close button`r`nOK: OUTLOOK.EXE pid 9548`r`nACTIVATION-WIZARD-DISMISSALS 1`r`nSTART-OUTLOOK-EXIT 0" 'Outlook'
     Assert-SelfTestEqual 'a start that closed the activation wizard records one dismissal' 1 $os['activationWizardDismissed']
     Assert-SelfTestEqual 'and the summary line says so' "outlook    started by this run, NOT elevated, on profile 'Outlook'; Office's activation wizard dismissed 1 time(s)" (Format-OutlookStartLine $os)
@@ -1963,18 +2044,16 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the marker is oair and the UTC start to the second' 'oair20261008153005' (New-RunMarker $when)
     Assert-SelfTestEqual 'and has the shape LiveRunMarker accepts' $true ((New-RunMarker $when) -cmatch '^[a-z0-9]{12,40}$')
     $ledger = @(
-        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'started' $null @() $when),
-        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'finished' $false @() $when),
-        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'started' $null @('oair20261008100000') $when),
-        (ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'started' $null @() $when),
+        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'started' $null $when),
+        (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'finished' $false $when),
+        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'started' $null $when),
+        (ConvertTo-LedgerLine 'oair20261008110000' 'r2' 'finished' $true $when),
+        (ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'started' $null $when),
         'not json',
-        (ConvertTo-LedgerLine 'BAD' 'r4' 'started' $null @() $when)
+        (ConvertTo-LedgerLine 'BAD' 'r4' 'started' $null $when)
     )
-    Assert-SelfTestEqual 'every run that never finished clean is a prior, newest first' @('oair20261008120000', 'oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008130000')
+    Assert-SelfTestEqual 'every earlier run is a prior, one that finished clean too, newest first' @('oair20261008120000', 'oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008130000')
     Assert-SelfTestEqual 'the current run is never its own prior' @('oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008120000')
-    $cleanLine = ConvertTo-LedgerLine 'oair20261008120000' 'r3' 'finished' $true @('oair20261008100000', 'oair20261008110000') $when
-    Assert-SelfTestEqual 'a clean finish clears itself and the priors it swept' 0 @(Get-PriorRunMarkers ($ledger + $cleanLine) 'oair20261008130000').Count
-    Assert-SelfTestEqual 'at most -Max priors' 1 @(Get-PriorRunMarkers $ledger 'x' -Max 1).Count
     Assert-SelfTestEqual 'an empty ledger has none' 0 @(Get-PriorRunMarkers @() 'x').Count
     $lastRead = $runner.LastIndexOf('$priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker)')
     Assert-SelfTestEqual 'and the run reads the ledger again before it hands the markers to the suite, for a run it waited behind' $true ($lastRead -gt 0 -and $lastRead -lt $runner.LastIndexOf('OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '))
@@ -2195,6 +2274,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'unreadable events with an Outlook dump are that dump' 1 (Merge-CrashCount -1 $d)
     Assert-SelfTestEqual 'unreadable events and no dump stay unreadable' -1 (Merge-CrashCount -1 @())
     Assert-SelfTestEqual 'a Word dump alone is no Outlook crash' 0 (Merge-CrashCount 0 @($d[1]))
+    Assert-SelfTestEqual 'a dump that was there before the suite is no crash of this run, and is not fetched' @('0', '0') @(@(Select-NewDump $d $d).Count, (Merge-CrashCount 0 @(Select-NewDump $d $d)))
+    Assert-SelfTestEqual 'one that came since is, beside an old one' @('WINWORD.EXE.17.dmp', '1') @((Select-NewDump $d @($d[0])).Name, @(Select-NewDump $d @($d[0])).Count)
+    Assert-SelfTestEqual 'so is one of an old name and another size' 1 @(Select-NewDump @($d[0]) @(ConvertFrom-DumpListing 'DUMP 5 OUTLOOK.EXE.4242.dmp')).Count
+    Assert-SelfTestEqual 'a guest without any before counts them all, and none is none' @('2', '0') @(@(Select-NewDump $d @()).Count, @(Select-NewDump @() $d).Count)
     function New-DumpEntry([string] $Name, [string] $At, [bool] $Fetched = $true, $Report = 'r.txt') { return [ordered]@{ name = $Name; fetched = $Fetched; report = $Report; headline = @('EXCEPTION  0xC000041D', "at 0x00007FFF571BD8C7  $At (fn x +0x1)", '00  x') } }
     function Get-SpareText([object[]] $Entries) { $s = Select-SpareDump $Entries; return (@($s.Keys | ForEach-Object { "$_ < $($s[$_])" }) -join '; ') }
     $plain = New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7'
@@ -2211,6 +2294,9 @@ function Invoke-SelfTest {
     $saverAt = $runCode.IndexOf('function Save-CrashDumps {')
     $werReadAt = $runCode.IndexOf('$script:werFound = @(ConvertFrom-WerListing $o)', [Math]::Max(0, $saverAt))
     $noDumpAt = $runCode.IndexOf('if ($script:dumpsFound.Count -eq 0) { return }', [Math]::Max(0, $saverAt))
+    $beforeAt = $runCode.IndexOf('$script:dumpsBefore = @(ConvertFrom-DumpListing $o)')
+    Assert-SelfTestEqual 'the dumps of earlier runs are listed at the arming, before the suite' $true ($beforeAt -gt 0 -and $beforeAt -lt $runCode.IndexOf('$suiteStarted = $true'))
+    Assert-SelfTestEqual 'and only what came since, and what WER reported since, is copied, by name' $true ($runCode.Contains('-Include @($script:dumpsFound | ForEach-Object { $_.Name })') -and $runCode.Contains('-Include @($script:werFound | ForEach-Object { $_.Name })'))
     Assert-SelfTestEqual 'WER''s reports of an Outlook crash are kept even when no dump was written' $true ($saverAt -gt 0 -and $saverAt -lt $werReadAt -and $werReadAt -lt $noDumpAt)
     $stores = @('ProgramData\Microsoft\Windows\WER\ReportQueue', 'ProgramData\Microsoft\Windows\WER\ReportArchive', 'AppData\Local\Microsoft\Windows\WER\ReportQueue', 'AppData\Local\Microsoft\Windows\WER\ReportArchive')
     Assert-SelfTestEqual 'and every WER store is searched, the machine''s and each user''s' 4 @($stores | Where-Object { $at = $runCode.IndexOf($_, [Math]::Max(0, $saverAt)); $at -gt $saverAt -and $at -lt $werReadAt }).Count
@@ -2421,8 +2507,8 @@ STACK      the faulting thread
     }
     Assert-SelfTestEqual 'the Exchange VM is the one testbed.json exchangeVm names' @('OutlookAI-Exchange', 'OAI-EXCHANGE') @([string]$testbed.exchangeVm.vmName, [string]$testbed.exchangeVm.computerName)
     Assert-SelfTestEqual 'and rests on the newest checkpoint testbed.json records for it' ([string]@($testbed.exchangeVm.checkpoints)[-1]) $Guests['OutlookAI-Exchange'].Checkpoint
-    Assert-SelfTestEqual 'LiveRunFilters.ExchangeTestAccount leaves out exactly what the Exchange VM lacks, and the one-off removal' $true $filters.Contains('new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover }')
-    Assert-SelfTestEqual 'and the filter here is that list, in that order' ('Category=Live' + ((@('LocalSignatures', 'DelegateStore', 'GeneratedPopulation', 'IdentityAccount', 'ProbePopulation', 'PstStore', 'ConfirmedLeftover') | ForEach-Object { '&Requires!=' + $_ }) -join '')) $FilterExchange
+    Assert-SelfTestEqual 'LiveRunFilters.ExchangeTestAccount leaves out exactly what the Exchange VM lacks, and the one-off removal' $true $filters.Contains('new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox }')
+    Assert-SelfTestEqual 'and the filter here is that list, in that order' ('Category=Live' + ((@('LocalSignatures', 'DelegateStore', 'GeneratedPopulation', 'IdentityAccount', 'ProbePopulation', 'PstStore', 'ConfirmedLeftover', 'SharedMailbox') | ForEach-Object { '&Requires!=' + $_ }) -join '')) $FilterExchange
     $marker = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunMarker.cs'))
     Assert-SelfTestEqual 'the run reads the marker from the variable this sets' $true ($marker.Contains('"OUTLOOKAI_LIVE_RUN_MARKER"') -and $marker.Contains('"OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS"') -and $own.Contains("`$env:OUTLOOKAI_LIVE_RUN_MARKER = '"))
     foreach ($name in $Guests.Keys) {
@@ -2493,9 +2579,9 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and writes its row in the form this reads' "'OFFICE-LICENCE-ROW status={0} reason=0x{1:X8} graceMinutes={2} appReArms={3} skuReArms={4} family={5}'" $rowLine
     $formatted = 'OFFICE-LICENCE-ROW status={0} reason=0x{1:X8} graceMinutes={2} appReArms={3} skuReArms={4} family={5}' -f 2, [uint32]1074065420, 43200, 1, 1, $family
     Assert-SelfTestEqual 'which reads back as written' @('grace', '0x4004F00C', '43200') @((Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).State, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).Reason, (Read-OfficeLicence "$formatted`r`nOFFICE-LICENCE-ROWS 1" $readAt).GraceMinutes)
-    $preflightAt = $mainCode.IndexOf("-Mode Preflight -RepoRoot `$CredentialRepoRoot *> (Join-Path `$runDir 'preflight.log')")
+    $preflightAt = $mainCode.IndexOf("-Mode Preflight -RepoRoot `$CredentialRepoRoot @preflightAccount *> (Join-Path `$runDir 'preflight.log')")
     $licenceAt = $mainCode.IndexOf("`$o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript `$OfficeApplicationId) 300 -Session0")
-    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry))")
+    $planAt = $mainCode.IndexOf("`$prepared = @(Get-ExchangeStartPlan (-not `$exchangeCarry) `$makeShared)")
     Assert-SelfTestEqual 'the Exchange VM''s run reads it after the preflight and before the suite''s script is made' $true ($preflightAt -gt 0 -and $licenceAt -gt $preflightAt -and $planAt -gt $licenceAt -and $mainCode.IndexOf("`$liveScript = @`"") -gt $planAt)
     Assert-SelfTestEqual 'a narrowing reaches the suite''s filter, the verdict and summary.json' $true $mainCode.Contains("if (`$licenceFilter.Narrowed) { `$runFilter = `$licenceFilter.Filter; `$narrowed = `$true; `$licenceNarrowed = `$true }")
     Assert-SelfTestEqual 'and the summary''s first line, and its licence line on every Exchange VM run' $true ($mainCode.Contains("if (`$licenceNarrowed) { `$head += `" - NARROWED BY OFFICE'S LICENCE") -and $mainCode.Contains("if (`$facts.Exchange) { `$lines.Add((Format-OfficeLicenceLine `$officeLicence `$licenceNarrowed)) }") -and $mainCode.Contains("if (`$facts.Exchange) { `$summary['officeLicence'] = New-OfficeLicenceJson `$officeLicence `$licenceNarrowed }"))
@@ -2524,10 +2610,15 @@ else {
     $facts = Get-GuestFacts $VMName
     if ($null -eq $facts) { Stop-Refused "'$VMName' is not a test guest - only the Outlook guests and their clones: $((@(Get-KindMembers 'Indexed') + @(Get-KindMembers 'Unindexed')) -join ', '), and OutlookAI-Exchange. The build VM has Invoke-TestsOnBuildVm.ps1, and nothing here runs on this workstation." }
 }
-$filterDecision = Get-LiveFilter $facts.Indexed $Filter $FilterSuffix $facts.Exchange $SignatureSettings ([bool]$SignatureDialog)
+$sharedRefusal = Get-SharedMailboxRefusal ([bool]$SharedMailboxSeeds) $SharedMailboxName ([bool]$facts.Exchange) $GreenCheckpoint $Filter
+if ($sharedRefusal) { Stop-Refused $sharedRefusal }
+$exchangeFilter = $FilterExchange
+if ($SharedMailboxSeeds) { $exchangeFilter = $FilterSharedMailboxSeeds }
+if ($SharedMailboxName) { $exchangeFilter = $FilterSharedMailbox }
+$filterDecision = Get-LiveFilter $facts.Indexed $Filter $FilterSuffix $facts.Exchange $SignatureSettings ([bool]$SignatureDialog) $exchangeFilter
 if ($filterDecision.Refusal) { Stop-Refused $filterDecision.Refusal }
 $runFilter = $filterDecision.Filter
-$narrowed = $filterDecision.Narrowed
+$narrowed = $filterDecision.Narrowed -or [bool]$SharedMailboxSeeds -or [bool]$SharedMailboxName
 if ($RestOnGreen -and -not $GreenCheckpoint) { Stop-Refused '-RestOnGreen needs -GreenCheckpoint.' }
 # The Exchange VM carries its state forward unless a checkpoint is named (see the header) - read before
 # Use-Guest gives either checkpoint its default.
@@ -2643,6 +2734,7 @@ $revision = [ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo
 $kindText = 'unindexed'
 if ($facts.Indexed) { $kindText = 'indexed' }
 if ($facts.Exchange) { $kindText = 'Exchange, test account the hub' }
+if ($SharedMailboxName) { $kindText = 'Exchange, the test account somebody else''s mailbox in a second Outlook profile, read-only' }
 # The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger.
 $runMarker = $null
 $priorMarkers = @()
@@ -2666,7 +2758,7 @@ Say "  revision  $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $repo are NOT in this run - it tests the commit. Commit first to test them." }
 Say "  filter    $runFilter"
 if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
-if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs to sweep by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' }) - ledger $ledgerPath" }
+if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs whose marker it sweeps by too: $($priorMarkers.Count) - ledger $ledgerPath" }
 Say "  results   $runDir"
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
 $earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
@@ -2674,7 +2766,7 @@ if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopi
 
 $timings = [ordered]@{}
 $checkpointActions = [ordered]@{ start = $Checkpoint; resting = $RestingCheckpoint; green = $null; restedOn = $null; settingsStaged = $false; saved = $false }
-$crashDumpState = [ordered]@{ armed = $false; proven = $null; guestFolder = $GuestDumpDir; fetched = $false; files = @(); werReports = -1; werFiles = @() }
+$crashDumpState = [ordered]@{ armed = $false; proven = $null; guestFolder = $GuestDumpDir; fetched = $false; ofEarlierRuns = 0; files = @(); werReports = -1; werFiles = @() }
 # The -SignatureSettings step, when asked for: the scenario, and whether the guest script said SET.
 $signatureSettingsState = $null
 if ($SignatureSettings) { $signatureSettingsState = [ordered]@{ scenario = $SignatureSettings; valueKind = $SignatureValueKind; set = $false; log = 'guest\signature-settings.log' } }
@@ -2684,6 +2776,7 @@ $indexRoots = $null
 # The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
+$script:dumpsBefore = @()
 $script:dumpsFound = @()
 $script:werFound = @()
 $huntRoundsRun = -1
@@ -2803,8 +2896,11 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
 }
+# The guest's own listing of its crash dumps, for ConvertFrom-DumpListing: at the arming, and again after the suite.
+function Get-DumpListCommand { return "Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }" }
+
 # The dumps WER wrote during the run, fetched into dumps\<guest>\ BEFORE the guest is restored - the
-# restore wipes them. Waits, bounded, for WerFault.exe to finish writing first. Once per run; never throws.
+# restore wipes them, where there is one. Waits, bounded, for WerFault.exe to finish writing first. Once per run; never throws.
 function Save-CrashDumps {
     if ($crashDumpState['fetched']) { return }
     $crashDumpState['fetched'] = $true
@@ -2833,14 +2929,14 @@ foreach (`$r in `$roots) {
     }
 }
 "@
-        $list = "`$deadline = (Get-Date).AddSeconds(300); while ((Get-Date) -lt `$deadline -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }"
+        $list = "`$deadline = (Get-Date).AddSeconds(300); while ((Get-Date) -lt `$deadline -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; $(Get-DumpListCommand)"
         $o = Invoke-Guest 'crash-dumps-list' ($list + "`r`n" + $werStage) 600 -Session0
-        $script:dumpsFound = @(ConvertFrom-DumpListing $o)
+        $script:dumpsFound = @(Select-NewDump (ConvertFrom-DumpListing $o) $script:dumpsBefore)
         $script:werFound = @(ConvertFrom-WerListing $o)
         if ($script:werFound.Count -gt 0) {
             $werDest = Join-Path $runDir 'wer'
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-            & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$GuestDumpDir\wer" -Include '*.wer', '*.mdmp', '*.hdmp', '*.dmp' -Destination $werDest -Force *>> (Join-Path $runDir 'fetch.log')
+            & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$GuestDumpDir\wer" -Include @($script:werFound | ForEach-Object { $_.Name }) -Destination $werDest -Force *>> (Join-Path $runDir 'fetch.log')
             $werFiles = @()
             foreach ($w in $script:werFound) {
                 $local = Join-Path (Join-Path $werDest $facts.Name) $w.Name
@@ -2852,7 +2948,7 @@ foreach (`$r in `$roots) {
         if ($script:dumpsFound.Count -eq 0) { return }
         $dest = Join-Path $runDir 'dumps'
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $GuestDumpDir -Include '*.dmp' -Destination $dest -Force *>> (Join-Path $runDir 'fetch.log')
+        & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $GuestDumpDir -Include @($script:dumpsFound | ForEach-Object { $_.Name }) -Destination $dest -Force *>> (Join-Path $runDir 'fetch.log')
         $files = @()
         foreach ($d in $script:dumpsFound) {
             $local = Join-Path (Join-Path $dest $facts.Name) $d.Name
@@ -2930,7 +3026,7 @@ try {
         }
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') *> (Join-Path $runDir 'settings.log')
+        & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') -SharedMailboxName $SharedMailboxName *> (Join-Path $runDir 'settings.log')
         if ($LASTEXITCODE -ne 0) { throw "New-LiveTestSettings.ps1 refused this guest's settings ($LASTEXITCODE) - settings.log" }
     }
     catch { $stage = 'BUILD'; $stageWhy = $_.Exception.Message; throw }
@@ -3096,8 +3192,11 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         if ($o -notmatch 'SWAP-DONE') { throw 'the payload swap did not finish - guest\swap.log' }
         # Crash dumps: armed after the restore, on every run. A guest that cannot be armed is still
         # tested - the dump is evidence, not a verdict - and the summary says it was not armed.
-        $o = Invoke-Guest 'crash-dumps-arm' "& '$GuestRoot\$CrashDumpScript' -Execute -DumpFolder '$GuestDumpDir'; `"DUMPS-EXIT `$LASTEXITCODE`"" 300 -Session0
+        $o = Invoke-Guest 'crash-dumps-arm' "& '$GuestRoot\$CrashDumpScript' -Execute -DumpFolder '$GuestDumpDir'; `"DUMPS-EXIT `$LASTEXITCODE`"; $(Get-DumpListCommand)" 300 -Session0
         $crashDumpState['armed'] = ($o -match 'VERDICT: ARMED' -and $o -match 'DUMPS-EXIT 0')
+        $script:dumpsBefore = @(ConvertFrom-DumpListing $o)
+        $crashDumpState['ofEarlierRuns'] = $script:dumpsBefore.Count
+        if ($script:dumpsBefore.Count -gt 0) { Say "crash dumps of earlier runs on the guest: $($script:dumpsBefore.Count) - left there, neither counted nor fetched" }
         if ($crashDumpState['armed']) { Say "crash dumps armed: a crashing OUTLOOK.EXE leaves a full dump in $GuestDumpDir" }
         else { Say 'NOTE      crash dumps NOT armed - guest\crash-dumps-arm.log; the run goes on without them' }
         if ($ProveCrashDumps -and $crashDumpState['armed']) {
@@ -3128,18 +3227,54 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         if ($SearchServiceRequests -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only' }
         if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only' }
         if ($facts.Exchange) {
-            if (-not $exchangeCarry) {
+            # Which of its two Outlook profiles the VM stands on: a checkpoint holds the first, and a VM carried forward
+            # stands on the one its last run used (Docs/live-tier-on-the-vm.md section 4.21).
+            $outlookProfile = $ExchangeProfileName
+            $makeShared = $false
+            $preflightAccount = @{}
+            if ($SharedMailboxName) { $outlookProfile = $SharedProfileName; $makeShared = $true; $preflightAccount = @{ Account = 'bystander' } }
+            if ($exchangeCarry) {
+                $standing = Get-DefaultProfileRead (Invoke-Guest 'outlook-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -ListOnly" 120 -Session0)
+                $standingRefusal = Get-StandingProfileRefusal $standing $SharedMailboxName
+                if ($standingRefusal) { throw $standingRefusal }
+                if ($standing -ceq $SharedProfileName) { $makeShared = $false }
+            }
+            if (-not $exchangeCarry -or $makeShared) {
                 # A restored checkpoint: its .ost files are older than the server. Outlook quits, Windows
                 # restarts, the files go aside, and the Outlook started below downloads the mailboxes afresh.
+                # A second profile too: its data file would be a second one of a mailbox the first has.
                 Close-GuestSession
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart.log') *> (Join-Path $runDir 'restart.out.log')
                 if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete ($LASTEXITCODE) - restart.log" }
+                if ($makeShared) {
+                    $o = Invoke-Guest 'make-profile' "& '$GuestRoot\Set-DefaultOutlookProfile.ps1' -Name '$SharedProfileName' -CreateEmpty -Execute; 'MAKE-PROFILE-DONE'" 300 -Session0
+                    if ($o -notmatch 'MAKE-PROFILE-DONE') { throw "the empty profile $SharedProfileName was not made - guest\make-profile.log" }
+                }
                 # New data files are new stores to Windows Search, and the old files' roots would stay beside
                 # theirs - a name with two roots is one the live tier's scope finder never guesses between
                 # (T2/LiveIndexScopes.cs). So the catalog is rebuilt from nothing after the set-aside.
                 $o = Invoke-Guest 'reset-ost' "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -Execute -ResetSearchIndex; `"RESET-OST-EXIT `$LASTEXITCODE`"" 300 -Session0
                 if ($o -notmatch 'RESET-OST-EXIT 0' -or $o -notmatch 'SEARCH-INDEX-RESET') { throw 'Reset-OutlookOfflineStore.ps1 did not set the data files aside and rebuild the search index - guest\reset-ost.log' }
+            }
+            if ($makeShared) {
+                # Outlook's own account setup, answered for the real mailbox; Defender first, as before every start. Then
+                # Outlook closes again for the two defaults, which it reads when it starts.
+                # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+                & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -DefenderOnly -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight-defender.log')
+                if ($LASTEXITCODE -ne 0) { throw "Defender's signatures could not be brought up to date before Outlook started (exit $LASTEXITCODE) - preflight-defender.log" }
+                Use-Lease 60
+                # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+                & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode NewProfile -Account bystander -StartOutlook -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'sign-in.log')
+                if ($LASTEXITCODE -ne 0) { throw "the real mailbox was not signed in on the profile $SharedProfileName (exit $LASTEXITCODE; 5 is a second factor only the maintainer can give) - sign-in.log" }
+                Say "profile    ${SharedProfileName}: made, and the real mailbox signed in on it"
+                Close-GuestSession
+                # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
+                & (Join-Path $PSScriptRoot 'Restart-Guest.ps1') -VMName $facts.Name -Execute -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'restart-signed-in.log') *> (Join-Path $runDir 'restart-signed-in.out.log')
+                if ($LASTEXITCODE -ne 0) { throw "Restart-Guest.ps1 did not complete after the sign-in ($LASTEXITCODE) - restart-signed-in.log" }
+                $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
+                if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
+                Say 'signature  the account''s own defaults for new mail and for replies, two test signatures (guest\signature-settings.log)'
             }
             $o = Invoke-Guest 'outlook-running' "if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) { 'OUTLOOK-RUNNING yes' } else { 'OUTLOOK-RUNNING no' }" 120 -Session0
             if ($o -match 'OUTLOOK-RUNNING no') {
@@ -3147,24 +3282,28 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
                 & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -DefenderOnly -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight-defender.log')
                 if ($LASTEXITCODE -ne 0) { throw "Defender's signatures could not be brought up to date before Outlook started (exit $LASTEXITCODE) - preflight-defender.log" }
-                $o = Invoke-Guest 'start-outlook' "& '$GuestRoot\Start-OutlookUnelevated.ps1' -Profile 'Outlook' -MinUptimeSeconds 240; `"START-OUTLOOK-EXIT `$LASTEXITCODE`"" 900 -Session0
-                if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw 'Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the profile Outlook - guest\start-outlook.log' }
-                $outlookStart = Get-OutlookStartFacts $o 'Outlook'
+                $o = Invoke-Guest 'start-outlook' "& '$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '$outlookProfile' -MinUptimeSeconds 240; `"START-OUTLOOK-EXIT `$LASTEXITCODE`"" 900 -Session0
+                if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw "Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the profile $outlookProfile - guest\start-outlook.log" }
+                $outlookStart = Get-OutlookStartFacts $o $outlookProfile
                 Say ((Format-OutlookStartLine $outlookStart) -replace '^outlook\s+', 'Outlook ')
             }
-            if (-not $exchangeCarry) {
+            if (-not $exchangeCarry -or $SharedMailboxName) {
                 # Every indexed store needs exactly one root, with something below it, before an index test
-                # runs. Bounded; a store not ready at the end is the tests' to report.
-                $o = Invoke-Guest 'index-roots' "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -WaitForIndexRoots -TimeoutSeconds 1200" 1500
+                # runs - and a run in somebody else's mailbox, the mails the run before it left there. Bounded;
+                # a store not ready at the end is the tests' to report.
+                $tagged = ''
+                if ($SharedMailboxName) { $tagged = " -TaggedRows $SharedMailboxMails" }
+                $o = Invoke-Guest 'index-roots' "& '$GuestRoot\Reset-OutlookOfflineStore.ps1' -WaitForIndexRoots$tagged -TimeoutSeconds 1200" 1500
                 $m = [regex]::Match($o, 'INDEX-ROOTS-(READY|TIMEOUT) (\d+)')
                 $indexRoots = 'not reported (guest\index-roots.log)'
-                if ($m.Success -and $m.Groups[1].Value -eq 'READY') { $indexRoots = "every indexed store has one root, with rows, $($m.Groups[2].Value) s after Outlook started on the rebuilt index" }
+                if ($m.Success -and $SharedMailboxName) { $indexRoots = [regex]::Match($o, 'INDEX-ROOTS-[^\r\n]*').Value }
+                elseif ($m.Success -and $m.Groups[1].Value -eq 'READY') { $indexRoots = "every indexed store has one root, with rows, $($m.Groups[2].Value) s after Outlook started on the rebuilt index" }
                 elseif ($m.Success) { $indexRoots = "NOT every indexed store has one root with rows after $($m.Groups[2].Value) s - index tests may fail for it" }
                 Say "index      $indexRoots"
             }
             # Defender current and every account SIGNED-IN, or no run (Testbed/README.md section 4e).
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-            & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -RepoRoot $CredentialRepoRoot *> (Join-Path $runDir 'preflight.log')
+            & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -RepoRoot $CredentialRepoRoot @preflightAccount *> (Join-Path $runDir 'preflight.log')
             if ($LASTEXITCODE -ne 0) { throw "Invoke-ExchangeSignIn.ps1 -Mode Preflight did not pass (exit $LASTEXITCODE) - preflight.log: no network, Defender's signatures, or an account no longer signed in (-Mode Reauth -Account <address>)" }
             # Office's licence (decision 220 (a)): the grace left goes into the summary, and past the grace the run
             # keeps to the tests that write nothing - Outlook there then creates no item, and every write test fails.
@@ -3174,7 +3313,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             if ($licenceFilter.Narrowed) { $runFilter = $licenceFilter.Filter; $narrowed = $true; $licenceNarrowed = $true }
             Say (Format-OfficeLicenceLine $officeLicence $licenceNarrowed)
             if ($licenceNarrowed) { Say "  filter    $runFilter" }
-            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry))
+            $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeShared)
         }
         elseif ($startIsFrozen) {
             # ps51-native-stderr-ok: a PowerShell script, not a program - it starts no program at all
@@ -3231,6 +3370,12 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             if ($o -notmatch 'START-OUTLOOK-EXIT 0') { throw 'Start-OutlookUnelevated.ps1 did not start Outlook NOT elevated on the tier profile - guest\start-outlook.log' }
             $outlookStart = Get-OutlookStartFacts $o $TierProfileName
             Say ((Format-OutlookStartLine $outlookStart) -replace '^outlook\s+', 'Outlook ')
+            if ($WithAddIn) {
+                # The Outlook the suite works in, asked itself: the tested add-in is connected in it and answers.
+                $o = Invoke-Guest 'addin-verify' "& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Verify -WithOutlook; exit `$LASTEXITCODE" 300
+                if ((Get-TaskExit $o) -ne 0 -or $o -notmatch 'running Outlook, attached to through \w+: Connect=True') { throw 'the tested commit''s add-in is not connected and answering in the Outlook the suite works in - guest\addin-verify.log' }
+                Say '  add-in    connected and answering in that Outlook'
+            }
         }
         else {
             Close-GuestSession
@@ -3258,7 +3403,7 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
         if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
         # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
-        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
+        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null ([DateTime]::UtcNow)) -Encoding UTF8
     }
     if ($HuntFirstChance) {
         $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)
@@ -3344,7 +3489,7 @@ exit `$LASTEXITCODE
         # priors it was handed are then gone, and the ledger stops handing them on.
         # Since stream K2's question 9 (a), on a commit with the artifact ledger, its sweep by EntryID must have left nothing too.
         $ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven
-        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome $priorMarkers ([DateTime]::UtcNow)) -Encoding UTF8
+        Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
     }
     if ($suiteSeconds -ge ($RunTimeoutMinutes * 60 - 60)) { $stage = 'INFRA'; $stageWhy = "the suite did not finish within $RunTimeoutMinutes minutes" }
@@ -3423,7 +3568,7 @@ $passed = ($verdict.Verdict -eq 'PASS')
 if ($passed) { $ownCopies = Remove-RunCopies -RunDir $runDir -Repo $repo }
 $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
-if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; priors = @($priorMarkers); ledger = $ledgerPath; clean = $ledgerOutcome } }
+if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; earlierRuns = $priorMarkers.Count; ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
 $summary['addIn'] = $huntAddIn
 $summary['signatureSettings'] = $signatureSettingsState
@@ -3448,7 +3593,7 @@ if ($licenceNarrowed) { $head += " - NARROWED BY OFFICE'S LICENCE: past its grac
 $lines.Add("$head ==")
 $lines.Add("guest      $($facts.Name) from $Checkpoint; filter $runFilter")
 if ($facts.Exchange) { $lines.Add((Format-OfficeLicenceLine $officeLicence $licenceNarrowed)) }
-if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs swept by marker: $(if ($priorMarkers.Count -gt 0) { $priorMarkers -join ', ' } else { 'none' })") }
+if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs whose marker it swept by too: $($priorMarkers.Count)") }
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)

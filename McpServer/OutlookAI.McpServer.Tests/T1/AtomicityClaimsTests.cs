@@ -190,12 +190,12 @@ public sealed class AtomicityClaimsTests
     {
         // Row 24 is the site the audit called the model and its wording is untouched. What it
         // gained is the machine-readable half, because only the raising site knows the
-        // operation - and "the host could not be started" is NOT the same claim as "your mail
-        // is untouched", which is why the other constructor leaves it null.
+        // operation. A host that could not be started took no request, so the other constructor
+        // says that nothing was changed.
         Assert.Equal(
             MutationOutcome.Unknown,
             new ComHostUnavailableException("interrupted", MutationOutcome.Unknown).Outcome);
-        Assert.Null(new ComHostUnavailableException("could not start").Outcome);
+        Assert.Equal(MutationOutcome.Unchanged, new ComHostUnavailableException("could not start").Outcome);
     }
 
     // ---------------------------------------------------------------- row 2: the discard claim

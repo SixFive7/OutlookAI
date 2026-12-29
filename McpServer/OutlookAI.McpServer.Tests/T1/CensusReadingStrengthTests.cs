@@ -26,11 +26,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// wrong cause sends them to the wrong remedy.
 /// </para>
 /// <para>
-/// <b>What is fixed and what is not.</b> This is option (2) of the three the TODO records - carry
-/// the reason, and say which reading was the weak one. Option (1), re-walking a degraded folder
-/// before concluding anything, is the one that removes the false failure at its source and needs a
-/// COM call, so it cannot land without a live run. Nothing here changes which runs FAIL: the same
-/// deltas fail as before, with a verdict that now says what it is made of.
+/// <b>What is done about it.</b> A folder whose list did not read is read once more
+/// (<see cref="CensusFolderReadTwiceTests"/>). What is left - a folder that fails twice, grew too large or met the
+/// clock - carries the reason, and the verdict says which reading was the weak one. The same deltas fail as before.
 /// </para>
 /// <para>
 /// Synthetic store, folder and item names. No COM, no Outlook, no mailbox, no settings file.
@@ -334,9 +332,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void TheLiveCensusStillRecordsTheReasonItWasGiven()
     {
-        // The one thing these pure tests cannot pin: that the COM census still asks. CaptureFolder
-        // is driven by a live Outlook folder, so no test on a runner can enter it - and dropping
-        // the reason there would restore the guess while leaving every assertion above green.
+        // That the COM census still asks. Dropping the reason there would restore the guess while
+        // leaving every assertion above green.
         string source = SourceText.LiveSource("LiveOutlookTestMailer.cs");
 
         Assert.Contains(

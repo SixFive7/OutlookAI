@@ -221,6 +221,19 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// send: whether the draft lies in its store's Deleted Items or in a folder under it. False when that cannot be
+        /// established: it is a reason to think about the send and not to stop it (277, 2026-12-28).
+        /// </summary>
+        /// <param name="store">The store the item lives in.</param>
+        /// <param name="itemFolderIsOrIsUnder">As for <see cref="DraftsFolderRefusal"/>.</param>
+        public static bool IsInDeletedItems(ISpecialFolderStore store, Func<string, bool?> itemFolderIsOrIsUnder)
+        {
+            return ResolveEntryId(store, SpecialFolders.OlFolderDeletedItems, out string? deletedItemsEntryId)
+                    == OutlookComSession.DefaultFolderResolution.Resolved
+                && itemFolderIsOrIsUnder(deletedItemsEntryId!) == true;
+        }
+
+        /// <summary>
         /// One special folder's EntryID, looked up without creating the folder; the folder itself
         /// is released here. A folder that resolves but will not say its EntryID is
         /// <see cref="OutlookComSession.DefaultFolderResolution.Unreadable"/>: an identity the

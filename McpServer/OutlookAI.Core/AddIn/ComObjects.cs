@@ -39,11 +39,14 @@ namespace OutlookAI.Core.AddIn
             // (soak, 2026-07-24). InvalidComObjectException: a detached RCW - what a
             // released-by-the-exit-watcher reference throws when used mid-flight
             // (ComGateway already treats it as a disconnect shape).
+            // UnauthorizedAccessException: what .NET makes of E_ACCESSDENIED, a mail or folder the
+            // profile may not write (measured on a test guest, 2026-09-27).
             return ex is COMException
                 || ex is ArgumentException
                 || ex is InvalidCastException
                 || ex is MissingMemberException
                 || ex is InvalidComObjectException
+                || ex is UnauthorizedAccessException
                 || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException;
         }
 

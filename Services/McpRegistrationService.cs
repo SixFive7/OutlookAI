@@ -33,16 +33,6 @@ namespace OutlookAI.Services
     /// </summary>
     internal static class McpRegistrationService
     {
-        internal const string InstallDirValueName = AddInServerContract.InstallDirValueName;
-        internal const string AppKeyPath = AddInServerContract.AppKeyPath;
-
-        /// <summary>Server name under <c>mcpServers</c>; matches what Phase 2 registered.</summary>
-        internal const string ServerName = McpConfigEditor.ServerName;
-
-        internal const string RelativeServerPath = McpClientRegistrar.InstalledServerRelativePath;
-
-        internal const string DotnetRuntimeDownloadUrl = "https://dotnet.microsoft.com/download/dotnet/11.0";
-
         /// <summary>
         /// Brings every app to what OutlookAI Settings say (<see cref="McpClientReconciler"/>), and records
         /// each app's pass. The install folder is the one setup recorded and nothing else: with nobody asked
@@ -89,28 +79,6 @@ namespace OutlookAI.Services
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("MCP startup marker: " + ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// The command a manual <c>claude mcp add</c> would need, for the settings dialog's
-        /// copy button. The portable <c>${LOCALAPPDATA}</c> spelling when this machine's
-        /// install is in the default place, the resolved path otherwise; "" when no server
-        /// was found.
-        /// </summary>
-        internal static string ResolvePreferredCommand()
-        {
-            try
-            {
-                string serverPath = ResolveInstalledServerPath();
-                if (serverPath == null)
-                    return "";
-                return McpConfigEditor.PreferredCommand(serverPath, McpConfigEditor.ProcessEnvironmentLookup());
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP preferred command: " + ex.Message);
-                return "";
             }
         }
 
@@ -177,7 +145,7 @@ namespace OutlookAI.Services
                     return true;
 
                 string writeError;
-                if (!TryWriteAtomically(configPath, updated, false, out writeError))
+                if (!TryWriteAtomically(configPath, updated, out writeError))
                 {
                     error = "Could not write " + configPath + ": " + writeError;
                     return false;
@@ -212,10 +180,10 @@ namespace OutlookAI.Services
         {
             try
             {
-                string installDir = ReadAppString(InstallDirValueName);
-                if (!string.IsNullOrEmpty(installDir))
+                string installDir = McpClientRegistrar.InstalledDirectory();
+                if (installDir != null)
                 {
-                    string candidate = Path.Combine(installDir, RelativeServerPath);
+                    string candidate = McpClientRegistrar.ServerPathUnder(installDir);
                     if (File.Exists(candidate))
                         return Path.GetFullPath(candidate);
                 }
@@ -223,7 +191,7 @@ namespace OutlookAI.Services
                 string dir = Path.GetDirectoryName(typeof(McpRegistrationService).Assembly.Location);
                 for (int i = 0; i < ServerSearchParentLevels && !string.IsNullOrEmpty(dir); i++)
                 {
-                    string candidate = Path.Combine(dir, RelativeServerPath);
+                    string candidate = McpClientRegistrar.ServerPathUnder(dir);
                     if (File.Exists(candidate))
                         return Path.GetFullPath(candidate);
                     dir = Path.GetDirectoryName(dir);
@@ -297,13 +265,11 @@ namespace OutlookAI.Services
         /// which swaps the file in one operation and leaves the previous content as a backup.
         /// A half-written config is therefore not reachable even if the machine dies mid-write.
         ///
-        /// <paramref name="keepBackup"/> keeps the previous content beside the file. A project's
-        /// <c>.mcp.json</c>, the one file written here since 2026-12-15, passes false: that file
-        /// lives in source control, which is a better undo than a stray sibling file would be —
-        /// so the backup is deleted once the swap has succeeded, having already done its job of
-        /// covering the swap itself.
+        /// The backup covers the swap and is deleted once that has succeeded: a project's
+        /// <c>.mcp.json</c>, the one file written here, lives in source control, which is a better
+        /// undo than a stray sibling file.
         /// </summary>
-        private static bool TryWriteAtomically(string targetPath, string content, bool keepBackup, out string error)
+        private static bool TryWriteAtomically(string targetPath, string content, out string error)
         {
             error = null;
             string dir = Path.GetDirectoryName(targetPath);
@@ -321,11 +287,8 @@ namespace OutlookAI.Services
                 else
                     File.Move(temp, targetPath);
 
-                if (!keepBackup)
-                {
-                    try { if (File.Exists(backup)) File.Delete(backup); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("backup cleanup: " + ex.Message); }
-                }
+                try { if (File.Exists(backup)) File.Delete(backup); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("backup cleanup: " + ex.Message); }
 
                 return true;
             }
@@ -337,18 +300,5 @@ namespace OutlookAI.Services
                 return false;
             }
         }
-
-        // ===== Registry =====
-
-        private static string ReadAppString(string valueName)
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(AppKeyPath))
-            {
-                if (key == null)
-                    return null;
-                return key.GetValue(valueName) as string;
-            }
-        }
-
     }
 }
