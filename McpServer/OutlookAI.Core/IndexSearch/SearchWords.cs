@@ -24,8 +24,6 @@ namespace OutlookAI.Core.IndexSearch
     /// <item><b>Words in double quotes</b>, straight or curly, are one phrase of whole words, in that order, their
     /// marks read as spaces. A <c>*</c> before the closing quote leaves every word of it open: <c>"annual rep*"</c>
     /// finds <c>annually reported</c>, in the box too.</item>
-    /// <item><b>Another form</b> of a word outside quotes, <c>invoice</c> for <c>invoices</c>, is found by the index alone
-    /// (<see cref="WsSqlBuilder.OtherForms"/>).</item>
     /// <item>Every word and every phrase is required.</item>
     /// <item><b>In <c>from</c> and <c>to</c></b> a word that marks cut stands in one name or address as typed, or its pieces
     /// stand in the names: <c>alice@example.com</c> is not found in <c>Alice &lt;bob@example.com&gt;</c>.</item>
@@ -185,7 +183,7 @@ namespace OutlookAI.Core.IndexSearch
 
         private static IReadOnlyList<string> WithWordsJoined(IReadOnlyList<string> fields)
         {
-            return fields.Concat(fields.Select(JoinWords).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
+            return fields.Concat(fields.Select(field => JoinWords(field, LeftOut)).Where((joined, i) => joined.Length != fields[i].Length)).ToList();
         }
 
         /// <summary>
@@ -304,19 +302,28 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The marks that hold one word together: the hyphen as typed, the one that shows only at the end of a line, the
-        /// printer's, the one that does not break, and both apostrophes.
+        /// The marks Windows leaves out of a word: the hyphen as typed, the one that shows only at the end of a line, the
+        /// printer's, the one that does not break, and the apostrophe as typed. It files <c>zebra-finch</c> under <c>zebra</c>,
+        /// <c>finch</c> and <c>zebrafinch</c>, and <c>O'Brien</c> under itself and <c>OBrien</c>, but not under <c>Brien</c>.
         /// </summary>
-        private static readonly char[] InsideWords = { '-', '\u00AD', '\u2010', '\u2011', '\'', '\u2019' };
+        internal static readonly char[] LeftOut = { '-', '\u00AD', '\u2010', '\u2011', '\'' };
 
         /// <summary>
-        /// <paramref name="text"/> with the hyphens and apostrophes inside its words left out: Windows files
-        /// <c>zebra-finch</c> under <c>zebra</c>, <c>finch</c> and <c>zebrafinch</c>, and the box finds it by all three,
-        /// as it finds <c>O'Brien</c> by <c>OBrien</c>. Pure.
+        /// The apostrophe as typed, and the curly one Word writes. A name with the curly one stands in the index under itself
+        /// alone, so a word with either is looked for with both.
         /// </summary>
-        internal static string JoinWords(string text)
+        internal static readonly char[] Apostrophes = { '\'', '\u2019' };
+
+        /// <summary>Whether the character at <paramref name="at"/> is one of <paramref name="marks"/>, with a letter on both sides.</summary>
+        internal static bool IsBetweenLetters(string text, int at, char[] marks)
         {
-            if (text.IndexOfAny(InsideWords) < 0)
+            return at > 0 && at < text.Length - 1 && Array.IndexOf(marks, text[at]) >= 0 && char.IsLetter(text[at - 1]) && char.IsLetter(text[at + 1]);
+        }
+
+        /// <summary><paramref name="text"/> without those of the <paramref name="marks"/> that stand between two letters. Pure.</summary>
+        internal static string JoinWords(string text, char[] marks)
+        {
+            if (text.IndexOfAny(marks) < 0)
             {
                 return text;
             }
@@ -324,7 +331,7 @@ namespace OutlookAI.Core.IndexSearch
             StringBuilder joined = new StringBuilder(text.Length);
             for (int i = 0; i < text.Length; i++)
             {
-                if (Array.IndexOf(InsideWords, text[i]) < 0 || i == 0 || i == text.Length - 1 || !char.IsLetter(text[i - 1]) || !char.IsLetter(text[i + 1]))
+                if (!IsBetweenLetters(text, i, marks))
                 {
                     joined.Append(text[i]);
                 }
@@ -377,16 +384,22 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The whole word or phrase, its pieces one after another.</summary>
         private readonly Run _whole;
 
-        /// <summary>The same with the hyphens and apostrophes inside the word left out, or null when there are none.</summary>
+        /// <summary>
+        /// The same without the apostrophes inside the word, or without its hyphens when it has no apostrophe; null when it has neither.
+        /// </summary>
         private readonly SearchWord? _joined;
 
-        private SearchWord(IReadOnlyList<string> pieces, bool isPhrase, bool isOpen, string? inOnePiece, SearchWord? joined)
+        /// <summary>Whether <see cref="_joined"/> is the word without its apostrophes, and so asks a mail without them.</summary>
+        private readonly bool _withoutApostrophes;
+
+        private SearchWord(IReadOnlyList<string> pieces, bool isPhrase, bool isOpen, string? inOnePiece, SearchWord? joined, bool withoutApostrophes)
         {
             Pieces = pieces;
             IsPhrase = isPhrase;
             IsOpen = isOpen;
             HoldsDigitOrMark = inOnePiece != null || pieces.Any(piece => piece.Any(IsDigitOrUnderscore));
             _joined = joined;
+            _withoutApostrophes = withoutApostrophes;
             _whole = new Run(pieces, isOpen);
             _runs = isPhrase
                 ? new[] { _whole }
@@ -398,7 +411,7 @@ namespace OutlookAI.Core.IndexSearch
             InOnePlace = inOnePiece ?? string.Join(" ", pieces) + (isOpen ? "*" : string.Empty);
         }
 
-        internal static bool IsDigitOrUnderscore(char c) => c == '_' || char.IsDigit(c);
+        private static bool IsDigitOrUnderscore(char c) => c == '_' || char.IsDigit(c);
 
         /// <summary>The words that marks cut it into, as typed.</summary>
         public IReadOnlyList<string> Pieces { get; }
@@ -432,12 +445,12 @@ namespace OutlookAI.Core.IndexSearch
         internal static SearchWord? Typed(string token)
         {
             IReadOnlyList<string> pieces = Cut(token, out string? inOnePiece);
-            string joined = SearchWords.JoinWords(token);
+            string joined = Join(token, out bool withoutApostrophes);
             return pieces.Count == 0
                 ? null
                 : new SearchWord(
                     pieces, false, true, inOnePiece == null ? null : inOnePiece + "*",
-                    joined.Length == token.Length ? null : Typed(joined));
+                    joined.Length == token.Length ? null : Typed(joined), withoutApostrophes);
         }
 
         /// <summary>A phrase typed in quotes, or null when it holds only marks. Pure.</summary>
@@ -446,12 +459,25 @@ namespace OutlookAI.Core.IndexSearch
             string trimmed = quoted.TrimEnd();
             bool open = trimmed.Length > 0 && trimmed[trimmed.Length - 1] == '*';
             IReadOnlyList<string> pieces = Cut(quoted, out string? inOnePiece);
-            string joined = SearchWords.JoinWords(quoted);
+            string joined = Join(quoted, out bool withoutApostrophes);
             return pieces.Count == 0
                 ? null
                 : new SearchWord(
                     pieces, true, open, inOnePiece == null ? null : inOnePiece + (open ? "*" : string.Empty),
-                    joined.Length == quoted.Length ? null : Phrase(joined));
+                    joined.Length == quoted.Length ? null : Phrase(joined), withoutApostrophes);
+        }
+
+        private static string Join(string typed, out bool withoutApostrophes)
+        {
+            string joined = SearchWords.JoinWords(typed, SearchWords.Apostrophes);
+            withoutApostrophes = joined.Length != typed.Length;
+            return withoutApostrophes ? joined : SearchWords.JoinWords(typed, SearchWords.LeftOut);
+        }
+
+        /// <summary>The texts of a mail as <see cref="_joined"/> asks them: a word typed with an apostrophe finds it with either, or without.</summary>
+        private IReadOnlyList<string> Joined(IReadOnlyList<string> fields)
+        {
+            return _withoutApostrophes ? fields.Select(field => SearchWords.JoinWords(field, SearchWords.Apostrophes)).ToList() : fields;
         }
 
         /// <summary>
@@ -460,7 +486,7 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         internal bool MatchedBy(IReadOnlyList<string> fields)
         {
-            return _runs.All(run => fields.Any(run.StandsIn)) || (_joined != null && _joined.MatchedBy(fields));
+            return _runs.All(run => fields.Any(run.StandsIn)) || (_joined != null && _joined.MatchedBy(Joined(fields)));
         }
 
         /// <summary>
@@ -470,7 +496,7 @@ namespace OutlookAI.Core.IndexSearch
         internal bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> all)
         {
             return all.Any(_whole.StandsIn) || _runs.All(run => names.Any(run.StandsIn))
-                || (_joined != null && _joined.MatchedByPeople(names, all));
+                || (_joined != null && _joined.MatchedByPeople(Joined(names), Joined(all)));
         }
 
         /// <summary>
@@ -597,7 +623,7 @@ namespace OutlookAI.Core.IndexSearch
                     at = at + 1 < field.Length ? field.IndexOf(first, at + 1, StringComparison.Ordinal) : -1)
                 {
                     bool aWordStarts = at == 0 || !SearchWords.IsInAWord(field, at - 1) || StandsAlone(field[at]);
-                    if (aWordStarts && GoesOnFrom(field, at))
+                    if (aWordStarts && !FollowsAnApostrophe(field, at) && GoesOnFrom(field, at))
                     {
                         return true;
                     }
@@ -632,10 +658,23 @@ namespace OutlookAI.Core.IndexSearch
                     {
                         at++;
                     }
+
+                    if (!last && FollowsAnApostrophe(field, at))
+                    {
+                        return false;
+                    }
                 }
 
                 return true;
             }
+
+            /// <summary>
+            /// Whether what stands at <paramref name="at"/> is the rest of a word with an apostrophe between two letters. No word begins
+            /// there in the index: <c>O</c> and <c>Brien</c> asked by themselves found no mail with <c>O'Brien</c>, straight or curly, in
+            /// any of seven languages (question 260, Q8). Measured in mails that name no language; whether Windows cuts there in French
+            /// or German text is not.
+            /// </summary>
+            private static bool FollowsAnApostrophe(string field, int at) => SearchWords.IsBetweenLetters(field, at - 1, SearchWords.Apostrophes);
 
             /// <summary>
             /// A character of a script written without spaces (Chinese, Japanese, Thai, Burmese, Khmer): a word may start at

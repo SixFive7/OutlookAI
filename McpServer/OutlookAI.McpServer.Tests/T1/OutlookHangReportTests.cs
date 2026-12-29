@@ -281,7 +281,7 @@ public sealed class OutlookHangReportTests
     }
 
     [Fact]
-    public async Task TheToolGuard_ReturnsTheReport_AsOutlookUnresponsive_WithRetryGuidance()
+    public async Task TheToolGuard_ReturnsTheReport_AsOutlookUnresponsive_AndPromisesNoTime()
     {
         CallToolResult result = await OutlookTools.GuardAsync<int>(
             CancellationToken.None, () => throw new OutlookNotRespondingException("the report", 30, 76888));
@@ -294,7 +294,7 @@ public sealed class OutlookHangReportTests
         Assert.Equal("the report", error.GetProperty("message").GetString());
         Assert.Equal(OutlookNotRespondingException.AgentAdvice, error.GetProperty("advice").GetString());
         Assert.Equal(MutationOutcome.Unchanged, error.GetProperty("outcome").GetString());
-        Assert.Equal(30, error.GetProperty("retryAfterSeconds").GetInt32());
+        Assert.False(error.TryGetProperty("retryAfterSeconds", out _));
     }
 
     [Fact]

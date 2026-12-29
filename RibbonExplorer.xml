@@ -8,7 +8,7 @@
 							label="Settings"
 							size="large"
 							onAction="OnOpenSettings"
-							supertip="Open OutlookAI Settings: Outlook search, caching, and mailbox-size tuning managed by OutlookAI."
+							supertip="Open OutlookAI Settings: the model, your prompts and quick buttons, the AI apps, Outlook's search, and updates."
 							imageMso="SmartArtInsert" />
 				</group>
 			</tab>
@@ -19,7 +19,7 @@
 							size="large"
 							onAction="OnAIAssistantToggle"
 							getPressed="GetAIAssistantPressed"
-							supertip="Toggle the AI Writing Assistant sidebar."
+							supertip="Show or hide the AI Assistant sidebar beside this mail."
 							imageMso="SmartArtInsert" />
 				</group>
 			</tab>
@@ -33,7 +33,7 @@
 								size="large"
 								onAction="OnAIAssistantToggle"
 								getPressed="GetAIAssistantPressed"
-								supertip="Toggle the AI Writing Assistant sidebar."
+								supertip="Show or hide the AI Assistant sidebar beside this mail."
 								imageMso="SmartArtInsert" />
 					</group>
 				</tab>

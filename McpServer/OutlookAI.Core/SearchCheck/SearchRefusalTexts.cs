@@ -43,7 +43,8 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Most unreadable mails a refusal names; it says how many there are. With more than these, words the user gave up front
-        /// cannot have been about each of them, and the index itself can be at fault: nothing is moved before they saw the number.
+        /// cannot have been about each of them, and the index itself can be at fault: such a move is held back once, with the number,
+        /// whatever the user said before.
         /// </summary>
         internal const int MailsNamed = 10;
 
@@ -136,7 +137,7 @@ namespace OutlookAI.Core.SearchCheck
             return Refuse(
                 new SearchRefusal
                 {
-                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds, ByHand = byHand,
+                    Reason = NewMailNotReadReason, AskAgainInSeconds = failure is IOutlookAway ? (int?)null : SoonSeconds, ByHand = byHand,
                 },
                 "Outlook did not give the mail that came in or was changed just now. " + Why(failure),
                 byHand,
@@ -407,7 +408,7 @@ namespace OutlookAI.Core.SearchCheck
                         Reason = OutlookDoesNotAnswerReason,
 
                         // An Outlook that does not run and does not start is not helped by asking again.
-                        AskAgainInSeconds = failure is IOutlookAway away ? away.RetryAfterSeconds : SoonSeconds,
+                        AskAgainInSeconds = failure is IOutlookAway ? (int?)null : SoonSeconds,
                         ByHand = byHand,
                     },
                     "Outlook could not be asked, so nothing shows that the index holds every mail. " + why,

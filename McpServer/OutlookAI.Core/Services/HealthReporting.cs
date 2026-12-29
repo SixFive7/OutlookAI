@@ -10,7 +10,7 @@ using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
 // The one definition of everything the add-in and this server have to agree about: the HKCU keys
-// the add-in writes and this file reads, and the Claude Code configuration both of them look at.
+// the add-in writes and this file reads.
 // Core's AddIn\AddInServerContract.cs, which the add-in takes them from too (Q163 (a), Q167 (a)),
 // so these are not copies of the add-in's constants - they are the add-in's constants.
 using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
@@ -19,7 +19,6 @@ using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
 // built by the same expression the add-in writes it with - see OutlookSearchUserKeyPath below.
 using OfficeVersions = global::OutlookAI.Core.AddIn.OfficeVersions;
 using AddInServerContract = global::OutlookAI.Core.AddIn.AddInServerContract;
-using McpConfigEditor = global::OutlookAI.Core.AddIn.McpConfigEditor;
 
 namespace OutlookAI.Core.Services
 {
@@ -523,86 +522,7 @@ namespace OutlookAI.Core.Services
             + "listed above, this product needs that version added; otherwise Outlook has not written its profile "
             + "key yet, which a normal Outlook start fixes.";
 
-        // ===== MCP registration (Phase 8) =====
-
-        /// <summary>
-        /// Registry path of the add-in's registration state - the same constant the add-in's
-        /// <c>McpRegistrationService</c> writes with, <see cref="AddInServerContract.McpKeyPath"/>,
-        /// not a mirror of it.
-        /// </summary>
-        public const string McpRegistrationKeyPath = Contract.McpKeyPath;
-
-        // The registration.status vocabulary. These five strings are also PUBLISHED - README.md
-        // lists them for agents and McpServer/README.md explains each one - and Markdown cannot
-        // read a C# constant, so Tools/Checks/check-pinned-constants.ps1 (#6) compares the two
-        // rather than leaving it to memory. This set is the SERVER's own verdict about Claude Code's
-        // user configuration; what RegisterAI reads every app to hold is registration.registerAi.
-
-        /// <summary>registration.status: the registered command IS the running executable.</summary>
-        public const string RegistrationOk = "ok";
-
-        /// <summary>registration.status: an entry exists but names a different executable.</summary>
-        public const string RegistrationDrifted = "drifted";
-
-        /// <summary>registration.status: no outlookai entry at all.</summary>
-        public const string RegistrationAbsent = "absent";
-
-        /// <summary>registration.status: the config exists but could not be parsed (so it is never rewritten).</summary>
-        public const string RegistrationUnreadable = "unreadable";
-
-        /// <summary>registration.status: the config could not be examined at all.</summary>
-        public const string RegistrationUnknown = "unknown";
-
-        /// <summary>
-        /// Compares the registered command against the running executable (pure, T1-pinned).
-        /// Path comparison, not string comparison: the registration and the process path can
-        /// differ only in casing or separators and still be the same file.
-        ///
-        /// The registered command is EXPANDED first. Claude Code resolves <c>${VAR}</c> in
-        /// <c>command</c> when it reads its configuration, and the add-in registers the
-        /// portable <c>${LOCALAPPDATA}/…</c> spelling on purpose, so comparing the raw text
-        /// would report a perfectly correct registration as drift.
-        /// </summary>
-        public static string DescribeMcpRegistration(string? registeredCommand, string? runningFrom)
-        {
-            if (string.IsNullOrWhiteSpace(registeredCommand))
-            {
-                return RegistrationAbsent;
-            }
-
-            if (string.IsNullOrWhiteSpace(runningFrom))
-            {
-                return RegistrationUnknown;
-            }
-
-            string resolved = McpConfigEditor.ExpandEnvironmentReferences(registeredCommand);
-            if (string.IsNullOrWhiteSpace(resolved))
-            {
-                // Every reference in it expanded to nothing: it names no file at all, which
-                // is a broken registration, not this one.
-                return RegistrationDrifted;
-            }
-
-            return McpConfigEditor.SamePath(resolved, runningFrom!) ? RegistrationOk : RegistrationDrifted;
-        }
-
-        /// <summary>
-        /// The observed registration in Claude Code's user configuration. Never throws, and never
-        /// writes: health only ever reports on the file. What keeps it registered is the reconcile setup
-        /// and the add-in run through RegisterAI (registration.registerAi); until 2026-12-15 the add-in
-        /// wrote the file itself and recorded its own status beside it, which this reported too.
-        /// </summary>
-        public static McpRegistrationHealthView ReadMcpRegistration(string? runningFrom)
-        {
-            var view = new McpRegistrationHealthView { RunningFrom = runningFrom };
-
-            bool readable;
-            view.RegisteredCommand = TryReadRegisteredCommand(out readable);
-            view.Status = readable
-                ? DescribeMcpRegistration(view.RegisteredCommand, runningFrom)
-                : RegistrationUnreadable;
-            return view;
-        }
+        // ===== The registration in the AI apps =====
 
         /// <summary>
         /// The registration.registerAi block (Q246, Q250, Q252): the apps a person switched off in OutlookAI
@@ -755,86 +675,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// mcpServers.outlookai.command from ~/.claude.json. <paramref name="readable"/> is
-        /// false only when the file exists but could not be read or understood - an absent
-        /// file is perfectly readable and simply has no entry.
-        /// </summary>
-        private static string? TryReadRegisteredCommand(out bool readable)
-        {
-            readable = true;
-            try
-            {
-                // The one place the path is built, for the add-in and for this report alike.
-                string path = McpConfigEditor.UserConfigPath();
-                bool exists = File.Exists(path);
-                string text = "";
-                if (exists)
-                {
-                    // FileShare.ReadWrite: the Claude Code CLI owns this file and may hold it open.
-                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (var reader = new StreamReader(stream))
-                    {
-                        text = reader.ReadToEnd();
-                    }
-                }
-
-                return ReadRegisteredCommand(exists, text, out readable);
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                readable = false;
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// The registration a configuration file holds, judged by the rule the add-in repairs it by,
-        /// <see cref="McpConfigEditor.IsReadableConfig"/> (pure, T1-pinned). An ABSENT file is readable
-        /// and holds nothing. A file that is there but reads back empty is UNREADABLE, not
-        /// unregistered: the Claude Code CLI truncates the file before it flushes, and a read taken in
-        /// between is a failed read. Until stage S3 of the code-sharing refactor this report called
-        /// such a file "absent" while the add-in called it unreadable.
-        /// </summary>
-        public static string? ReadRegisteredCommand(bool fileExists, string? text, out bool readable)
-        {
-            readable = McpConfigEditor.IsReadableConfig(fileExists, text);
-            if (!readable || !fileExists || text == null)
-            {
-                return null;
-            }
-
-            return McpConfigEditor.TryReadServerCommand(text, out string command) ? command : null;
-        }
-
-        /// <summary>
-        /// Pulls mcpServers -> outlookai -> command out of raw JSON text (pure, T1-pinned), through the
-        /// add-in's own reader, <see cref="McpConfigEditor"/>: one scanner for the file the add-in
-        /// writes and this report reads, where until stage S3 of the code-sharing refactor there were
-        /// two (Q154). Read-only by construction: nothing here can modify the file.
-        /// <paramref name="readable"/> is false when the text is not one well-formed JSON object - the
-        /// add-in will not touch such a file either - and empty text is readable with no entry.
-        /// </summary>
-        public static string? ExtractRegisteredCommand(string? json, out bool readable)
-        {
-            readable = true;
-            if (json == null || json.Trim().Length == 0)
-            {
-                return null;
-            }
-
-            if (!McpConfigEditor.TryValidateJsonObject(json, out _))
-            {
-                readable = false;
-                return null;
-            }
-
-            return McpConfigEditor.TryReadServerCommand(json, out string command) ? command : null;
-        }
-
-        /// <summary>
-        /// Path of the executable hosting this process - what a registration must name to
-        /// spawn this server. Not Environment.ProcessPath: that does not exist on net48, and
-        /// Core compiles for both targets (R10).
+        /// Path of the executable hosting this process, a registered one or a build's. Not
+        /// Environment.ProcessPath: that does not exist on net48, and Core compiles for both targets (R10).
         /// </summary>
         public static string? CurrentProcessPath()
         {

@@ -19,9 +19,6 @@ namespace OutlookAI.Core.Services
     // ended, with a larger top or an earlier before.
     public sealed partial class MailService
     {
-        /// <summary>What was told: of which gap of which mailbox, for which search (<see cref="ToldOf"/>).</summary>
-        private readonly HeldBackOnce _heldBack = new HeldBackOnce();
-
         /// <summary>By gap, mailbox and search: how far the last answer went that said it.</summary>
         private readonly ConcurrentDictionary<string, (int Top, DateTime Before)> _answered = new ConcurrentDictionary<string, (int Top, DateTime Before)>();
 

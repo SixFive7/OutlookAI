@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// marks, accents and numbers. Every query of the table is asked twice: of the mail as the freshness sweep reads it
 /// through Outlook, seconds after it arrived, and of the Windows index once that holds it. Both have to answer what the
 /// box answered for the same shape of query (<c>Docs/research/q260-search-truth/</c>), so no mail comes and goes with
-/// the index. The one difference is another form of a word, which the index alone knows.
+/// the index.
 /// <para>
 /// Writes: one self-mail on the hub, with the run's tag and marker, taken back by the tested helpers. Logging is this
 /// test's own words and counts only (S4).
@@ -28,7 +28,7 @@ public sealed class LiveSearchWordsTests
     private const int IndexPollSeconds = 5;
 
     private const string Body =
-        "The robinwood club wrote to jane.walnut@example.com about a zebra-finch, code part_number, the caf\u00E9taria of Mr O'Brien, "
+        "The robinwood club wrote to jane.walnut@example.com about a zebra-finch, code part_number, the caf\u00E9taria of Mr O'Brien and Mrs O\u2019Hara, "
         + "factuur-2026, version v1.2.3, 1.234,56 on 28-12-2026 at 12:30 from 10.20.30.40. "
         + "\u26A0\uFE0F Gannet down in the Seestra\u00DFe, as annually reported, for 7.25 a piece. One invoice, or een factuur.";
 
@@ -55,14 +55,21 @@ public sealed class LiveSearchWordsTests
 
         // Marks inside a word.
         ("zebra-finch", true), ("zebrafinch", true), ("finch", true), ("\"zebra finch\"", true), ("\"zebra-finch\"", true),
-        ("part_number", true), ("part_num", true), ("number", true), ("O'Brien", true), ("Brien", true), ("factuur-2026", true),
+        ("part_number", true), ("part_num", true), ("number", true), ("factuur-2026", true),
+
+        // An apostrophe is inside a word: no word begins after it. The curly one, as Word writes it, is found with the straight one as well.
+        ("O'Brien", true), ("OBrien", true), ("O\u2019Brien", true), ("Brien", false),
+        ("O'Hara", true), ("O\u2019Hara", true), ("OHara", false), ("Hara", false),
+
+        // The beginning of a word, and no other form of it: a mail with "invoice" is not found by "invoices", in Outlook's box neither.
+        ("invoice", true), ("invoices", false), ("facturen", false),
 
         // Numbers and dates.
         ("1.234,56", true), ("28-12-2026", true), ("\"28-12-2026\"", true), ("12:30", true), ("v1.2.3", true), ("10.20.30.40", true),
         ("1.234,57", false), ("29-12-2026", false), ("7.25", true),
 
         // An emoji is no word, a sharp s is two, a star opens every word of a phrase, and curly quotes are quotes.
-        ("\u26A0\uFE0F gannet", true), ("seestrasse", true), ("Seestra\u00DFe", true), ("OBrien", true),
+        ("\u26A0\uFE0F gannet", true), ("seestrasse", true), ("Seestra\u00DFe", true),
         ("\"annual rep*\"", true), ("\u201Crobinwood club\u201D", true), ("\u201Cclub robinwood\u201D", false),
 
         // What it is filed under, and the title of its flag.
@@ -125,11 +132,6 @@ public sealed class LiveSearchWordsTests
                 {
                     problems.Add(line);
                 }
-            }
-
-            foreach ((string held, string asked, int language) in new[] { ("invoice", "invoices", 1033), ("factuur", "facturen", 1043) })
-            {
-                AskForAnotherForm(item, subject, held, asked, language, problems);
             }
 
             // Only the index opens the attachment.
@@ -216,7 +218,7 @@ public sealed class LiveSearchWordsTests
         {
             string words = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture)));
 
-            // Other forms of each word, and the widest there is: two filters whose every word has a mark.
+            // Words of letters, which are asked in one language, and the widest there is: two filters whose every word has a mark.
             string letters = string.Join(" ", Enumerable.Range(0, count).Select(i => "word" + (char)('a' + (i % 26)) + (char)('a' + (i / 26))));
             string marked = string.Join(" ", Enumerable.Range(0, count).Select(i => "w" + i.ToString(CultureInfo.InvariantCulture) + ".example"));
             foreach ((string label, IndexQuery query) in new[]
@@ -283,29 +285,6 @@ public sealed class LiveSearchWordsTests
         // A mail that is not read whole holds up every search that does not find it, until the index has it.
         Assert.True(notRead == 0, $"{notRead} of {read} mail(s) were not read whole");
         Assert.True(perMail < 50, $"the body and the fields of one mail take {perMail:F1} ms");
-    }
-
-    /// <summary>
-    /// The index finds a mail by another form of a word it holds, in the language that has those forms, and through a search on a
-    /// PC of that language. A mail read through Outlook is not found by it.
-    /// </summary>
-    private void AskForAnotherForm(ComMailBrief item, string subject, string held, string asked, int language, List<string> problems)
-    {
-        SearchWords words = SearchWords.Parse(Marker + " " + asked, "query")!;
-        IndexSearchService index = IndexSearchService.CreateDefault(out _);
-        bool inIndex = index.Search(new IndexQuery { Scope = LiveIndexScopes.Require(index, Hub).StorePrefix, Words = words, WordLanguage = language, Top = 25 })
-            .Hits.Any(hit => hit.Subject == subject);
-        bool inOutlook = FreshMerge.MatchesWords(item, words, SearchIn.Everywhere);
-        bool onThisPc = InTheIndex(asked, subject).Mails > 0;
-        bool quoted = InTheIndex("\"" + asked + "\"", subject).Mails > 0;
-        bool ofThisPc = new[] { SearchLanguage.OfThisPc(), CultureInfo.CurrentCulture.LCID }.Any(number => (number & 0x3FF) == (language & 0x3FF));
-        string line = $"{asked} for {held}: index in language {language}={inIndex}, a search on this PC={onThisPc} (its language: {ofThisPc}), "
-            + $"in quotes={quoted}, outlook={inOutlook}";
-        _output.WriteLine(line);
-        if (!inIndex || inOutlook || quoted || (ofThisPc && !onThisPc))
-        {
-            problems.Add(line);
-        }
     }
 
     private void Filter(ComMailBrief item, string subject, string text, bool expected, List<string> problems, bool from)

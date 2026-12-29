@@ -1,7 +1,8 @@
+using OutlookAI.McpServer.Tests.T2;
 using OutlookAI.RemediationTools;
 using Xunit;
 
-namespace OutlookAI.McpServer.Tests.T2;
+namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// Pins the three pure decisions that keep a synthetic measurement corpus honest over time:
@@ -9,11 +10,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// how it is moved forward without being regenerated (<see cref="CorpusReanchor"/>), and
 /// whether what is in the store is what the plan describes (<see cref="CorpusCensus"/>).
 /// <para>
-/// <b>These are NOT live tests</b> - no Outlook, no COM, no mailbox, no settings file - and
-/// they carry no <c>Category=Live</c> trait, so they run in the ordinary CI tier. They sit in
-/// T2 rather than beside <c>CorpusGeneratorTests</c> in T1 only because T1 was owned by
-/// another worktree while they were written; the natural home is T1 and moving them there is
-/// a rename with no other consequence.
+/// The live tier refuses a corpus on these decisions and probes the mail sink before its first send, so its
+/// settings classes and its probe are pinned here too. None of it needs Outlook, a mailbox or a settings file.
 /// </para>
 /// </summary>
 public class CorpusFreshnessTests

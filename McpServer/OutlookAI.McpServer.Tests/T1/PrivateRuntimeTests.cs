@@ -28,7 +28,7 @@ public sealed class PrivateRuntimeTests : IDisposable
 
     private string Root => Path.Combine(_scratch, "OutlookAI", ServerDotnetRuntime.FolderName);
 
-    /// <summary>The two files <see cref="ServerDotnetRuntime.IsComplete"/> looks for, and one more, as Microsoft's zip has them.</summary>
+    /// <summary>The two files <see cref="ServerDotnetRuntime.IsInstalled(string)"/> looks for, and one more, as Microsoft's zip has them.</summary>
     private static readonly string[] RuntimeLayout =
     {
         "host/fxr/" + ServerDotnetRuntime.Version + "/hostfxr.dll",
@@ -69,18 +69,33 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         public int Calls { get; private set; }
 
+        /// <summary>How many of the first calls end half-way in a connection that breaks.</summary>
+        public int BreaksOff { get; init; }
+
         public Stream Open(Uri uri, CancellationToken cancel)
         {
             Calls++;
             if (_path == null)
                 throw new HttpRequestException("no network in this test");
-            return File.OpenRead(_path);
+            return Calls > BreaksOff ? File.OpenRead(_path) : new BrokenStream(File.ReadAllBytes(_path));
         }
     }
 
-    private PrivateRuntime.Outcome Ensure(PrivateRuntime.Package package, FileDownload download, string? staged = null)
+    /// <summary>Half of the bytes, and then the exception of a connection that was cut.</summary>
+    private sealed class BrokenStream : MemoryStream
     {
-        using var runtime = new PrivateRuntime(Root, package, download.Open);
+        public BrokenStream(byte[] bytes)
+            : base(bytes, 0, bytes.Length / 2)
+        {
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Position < Length ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw new IOException("the connection was closed");
+    }
+
+    private PrivateRuntime.Outcome Ensure(PrivateRuntime.Package package, FileDownload download, string? staged = null, List<string>? said = null)
+    {
+        using var runtime = new PrivateRuntime(Root, package, download.Open, said == null ? null : said.Add);
         return runtime.Ensure(staged, CancellationToken.None);
     }
 
@@ -110,7 +125,7 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download));
 
-        Assert.True(ServerDotnetRuntime.IsComplete(Root));
+        Assert.True(ServerDotnetRuntime.IsInstalled(Root));
         Assert.Equal(1, download.Calls);
         Assert.Empty(WorkFolders());
         Assert.Contains("SHA-512 as pinned", Log(), StringComparison.Ordinal);
@@ -139,7 +154,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download, staged: zip));
 
         Assert.Equal(0, download.Calls);
-        Assert.True(ServerDotnetRuntime.IsComplete(Root));
+        Assert.True(ServerDotnetRuntime.IsInstalled(Root));
         Assert.Contains("package from " + zip, Log(), StringComparison.Ordinal);
     }
 
@@ -227,7 +242,7 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
 
-        Assert.True(ServerDotnetRuntime.IsComplete(Root));
+        Assert.True(ServerDotnetRuntime.IsInstalled(Root));
         Assert.False(Directory.Exists(Path.Combine(Root, "shared", "Microsoft.NETCore.App", "10.9.9")));
         Assert.Empty(WorkFolders());
     }
@@ -244,6 +259,104 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal("old", File.ReadAllText(old));
         Assert.Empty(WorkFolders());
         Assert.Contains("download failed: HttpRequestException", Log(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Until 2026-12-28 one connection that broke left the PC without its mail server until the next Outlook start.</summary>
+    [Fact]
+    public void ADownloadThatBreaksOffHalfWayIsAskedForAgain_AndSaysSo()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        var download = new FileDownload(zip) { BreaksOff = 3 };
+        var said = new List<string>();
+
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download, said: said));
+
+        Assert.Equal(4, download.Calls);
+        Assert.Equal(3, said.Count(s => s.Contains("broke off", StringComparison.Ordinal)));
+        Assert.True(ServerDotnetRuntime.IsInstalled(Root));
+    }
+
+    [Fact]
+    public void OneThatBreaksOffEveryTimeIsGivenUp()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        var download = new FileDownload(zip) { BreaksOff = int.MaxValue };
+
+        Assert.Equal(PrivateRuntime.Outcome.DownloadFailed, Ensure(PackageOf(zip), download));
+
+        Assert.Equal(4, download.Calls);
+        Assert.Empty(WorkFolders());
+    }
+
+    /// <summary>Setup shows these lines above its bar, which until 2026-12-28 stood full without a word for as long as the download took.</summary>
+    [Fact]
+    public void TheDownloadSaysAtEveryMegabyteHowFarItIs()
+    {
+        string zip = Path.Combine(_scratch, "large.zip");
+        using (ZipArchive archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            foreach (string entry in RuntimeLayout)
+            {
+                using Stream s = archive.CreateEntry(entry, CompressionLevel.NoCompression).Open();
+                s.Write(new byte[1_100_000]);
+            }
+        }
+
+        var said = new List<string>();
+
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip), said: said));
+
+        Assert.Equal(new[] { 1, 2, 3 }.Select(m => "Downloading the mail server's .NET runtime: " + m + " of 4 MB..."), said);
+    }
+
+    /// <summary>A log on a full disk ended the whole run, and once more in the clean-up of that run.</summary>
+    [Fact]
+    public void ALogThatCannotBeWrittenKeepsTheRuntimeFromNobody()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        using (var runtime = new PrivateRuntime(Root, PackageOf(zip), new FileDownload(zip).Open))
+        using (var other = new FileStream(PrivateRuntime.LogPath(Root), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            // Windows gives a writer the same IOException for a locked part as for a full disk.
+            other.Lock(0, 1_000_000);
+            Assert.Equal(PrivateRuntime.Outcome.Installed, runtime.Ensure(null, CancellationToken.None));
+            runtime.Dispose();
+        }
+
+        Assert.True(ServerDotnetRuntime.IsInstalled(Root));
+    }
+
+    /// <summary>Puts an older runtime in the folder, as a release before a move of the pinned version left it.</summary>
+    private string Older()
+    {
+        string resolver = ServerDotnetRuntime.HostResolver(Root, "11.0.0");
+        string framework = Path.Combine(Root, "shared", "Microsoft.NETCore.App", "11.0.0", "System.Private.CoreLib.dll");
+        foreach (string file in new[] { resolver, framework })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "old");
+        }
+
+        return resolver;
+    }
+
+    /// <summary>An AI app's server runs all day, and its folder cannot be replaced: every Outlook start would fetch 40 MB for nothing.</summary>
+    [Fact]
+    public void AnOlderRuntimeAServerRunsOnIsLeft_AndNothingIsFetched()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        var download = new FileDownload(zip);
+        string resolver = Older();
+
+        // Opened as Windows holds the file of loaded code: to be read by all and written by none.
+        using (new FileStream(resolver, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Equal(PrivateRuntime.Outcome.OlderInUse, Ensure(PackageOf(zip), download));
+
+        Assert.Equal(0, download.Calls);
+        Assert.Equal("old", File.ReadAllText(resolver));
+
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download));
+        Assert.Equal(new[] { ServerDotnetRuntime.Version }, ServerDotnetRuntime.VersionsIn(Root));
     }
 
     [Fact]
@@ -285,12 +398,20 @@ public sealed class PrivateRuntimeTests : IDisposable
     [Fact]
     public void SetupReadsReadyForBothSuccessesAndACodeForEachFailure()
     {
-        Assert.Equal(PrivateRuntime.ExitCode.Ready, PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.Installed));
-        Assert.Equal(PrivateRuntime.ExitCode.Ready, PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.AlreadyInstalled));
         Assert.Equal(0, (int)PrivateRuntime.ExitCode.Ready);
-        Assert.Equal(10, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.DownloadFailed));
-        Assert.Equal(11, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.PackageRejected));
-        Assert.Equal(12, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.UnpackFailed));
-        Assert.Equal(13, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.SwapFailed));
+        Assert.Equal(PrivateRuntime.ExitCode.Ready, PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.Installed, serverCanStart: false));
+        Assert.Equal(PrivateRuntime.ExitCode.Ready, PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.AlreadyInstalled, serverCanStart: false));
+        Assert.Equal(10, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.DownloadFailed, serverCanStart: false));
+        Assert.Equal(11, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.PackageRejected, serverCanStart: false));
+        Assert.Equal(12, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.UnpackFailed, serverCanStart: false));
+        Assert.Equal(13, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.SwapFailed, serverCanStart: false));
+    }
+
+    /// <summary>Setup would tell a person that the mail server "will not start without it", while it starts on what is there.</summary>
+    [Fact]
+    public void NoFailureIsToldWhileTheServerHasAnotherRuntimeToStartOn()
+    {
+        foreach (PrivateRuntime.Outcome outcome in Enum.GetValues<PrivateRuntime.Outcome>())
+            Assert.Equal(PrivateRuntime.ExitCode.Ready, PrivateRuntime.ToExitCode(outcome, serverCanStart: true));
     }
 }

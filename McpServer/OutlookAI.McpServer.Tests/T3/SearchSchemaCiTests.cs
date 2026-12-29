@@ -155,10 +155,10 @@ public sealed class SearchSchemaCiTests
         JsonElement parameters = searchTool.Value.GetProperty("inputSchema").GetProperty("properties");
 
         // Matching contract (question 260): the words of Outlook's own search box - every word required, each
-        // the beginning of one, in DIFFERENT parts if need be, cut at its marks; quotes for whole words; no
+        // the beginning of one, in any part of the mail, cut at its marks; quotes for whole words; no
         // operators. This is what a caller needs BEFORE the call, so it stays on the tool description.
         Assert.Contains("Outlook's own search box", description, StringComparison.Ordinal);
-        Assert.Contains("different parts", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("any of its parts", description, StringComparison.Ordinal);
         Assert.Contains("beginning of a word", description, StringComparison.Ordinal);
         Assert.Contains("report.pdf", description, StringComparison.Ordinal);
         Assert.Contains("phrase of whole words", description, StringComparison.Ordinal);
@@ -322,7 +322,7 @@ public sealed class SearchSchemaCiTests
             .Single(t => t.GetProperty("name").GetString() == "search")
             .GetProperty("description").GetString()!;
 
-        foreach (string rule in new[] { "does not check their words", "'Sync Issues' unless folder_id names it" })
+        foreach (string rule in new[] { "one Windows Search did not read", "'Sync Issues' unless folder_id names it" })
         {
             int at = description.IndexOf(rule, StringComparison.Ordinal);
             Assert.True(at >= 0, "the description no longer says: " + rule);

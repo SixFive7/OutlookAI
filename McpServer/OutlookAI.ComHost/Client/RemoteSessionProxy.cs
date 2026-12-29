@@ -77,13 +77,15 @@ namespace OutlookAI.ComHost.Client
             // safe advice.
             ComHostRequestContext.NoteOperation(targetMethod.Name);
 
-            ComHostInvocationResult invocation = _supervisor.InvokeAsync(
-                    targetMethod.Name,
-                    arguments.Count == 0 ? null : arguments,
-                    operationClass,
-                    effectiveDeadline,
-                    ComHostRequestContext.AllowConnectFloor,
-                    ComHostRequestContext.Token)
+            // A caller that gave the whole call a limit gets its answer within it: outlook_health. Every other waits for
+            // an Outlook that is starting and for its turn. A budget with the connect floor is one for the work alone.
+            object? sent = arguments.Count == 0 ? null : arguments;
+            bool answersWithinItsLimit = ComHostRequestContext.DeadlineOverrideMilliseconds is > 0 && !ComHostRequestContext.AllowConnectFloor;
+            ComHostInvocationResult invocation = (answersWithinItsLimit
+                    ? _supervisor.InvokeAsync(
+                        targetMethod.Name, sent, operationClass, effectiveDeadline, allowConnectFloor: false, ComHostRequestContext.Token)
+                    : _supervisor.InvokeWhenReadyAsync(
+                        targetMethod.Name, sent, operationClass, effectiveDeadline, ComHostRequestContext.AllowConnectFloor, ComHostRequestContext.Token))
                 .GetAwaiter()
                 .GetResult();
 

@@ -21,8 +21,8 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// carries the tag and the marker and whose store is the hub, or an EntryID the product's own reader, in this
 /// process, finds in the hub with the tag and the marker; and for a reply, a reply-all and a send, its
 /// sender and every recipient must be the hub (<see cref="LiveRunItemCheck"/>);</item>
-/// <item><b>Signatures</b>: <c>manage_signature</c> is refused, every action of it, until it is measured
-/// whether this VM's Office LTSC 2024 roams signatures (Q147 R1, decided by the maintainer 2026-11-17): a
+/// <item><b>Signatures</b>: <c>manage_signature</c> is refused, every action of it, because
+/// this VM's Office LTSC 2024 can roam signatures (Q147 R1, Q194 (b), measured 2026-11-18): a
 /// signature or a default set on the test account could be carried into the mailbox, where no sweep
 /// removes it. <c>list_signatures</c> only reads, and goes through;</item>
 /// <item>a tool nobody classified is refused, and the navigation tools and <c>save_attachment</c>, which
@@ -144,17 +144,13 @@ public sealed class StdioHubOnlyGate : IDisposable
 
             case "manage_signature":
                 return Refused + ": manage_signature on the Exchange VM's test account - a signature written here may "
-                    + "roam into the mailbox, where no sweep removes it, until it is measured that this Office does not "
-                    + "roam signatures (Q147 R1). Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
+                    + "roam into the mailbox, where no sweep removes it (Q147 R1). Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
                     + ", which this VM's filter leaves out.";
 
             case "fix_search":
-                // Without a yes it only looks. With one it moves mail that is not this run's, or changes this machine.
-                return StringArgument(arguments, "confirm_token") == null && StringArgument(arguments, "user_direction") == null
-                    && !(arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("undo", out JsonElement undo) && undo.ValueKind == JsonValueKind.True)
-                    ? null
-                    : Refused + ": fix_search with a yes - it moves whatever mail Windows cannot read, which is not this run's own, or changes "
-                        + "a setting or a service of this machine. A test of a repair on this account needs a judgement of its own here.";
+                // Whole, the first call too: it only looks, but nothing in a second one tells that it acts.
+                return Refused + ": fix_search moves whatever mail Windows cannot read, which is not this run's own, or changes a setting or a "
+                    + "service of this machine. A test of a repair on this account needs a judgement of its own here.";
 
             case "new_draft":
                 return First(

@@ -303,6 +303,24 @@ public sealed class SearchWordsTests
         Assert.Equal(Labels(mails), FoundAmong(MarkedMails, query));
     }
 
+    /// <summary>
+    /// The index's own lists (<c>guest-q8-language-numbers.txt</c>, and Brien in the first live run of 28 December). It files a name
+    /// with an apostrophe as one word, and one with the curly apostrophe under no other, so no word begins after either.
+    /// </summary>
+    [Theory]
+    [InlineData("Brien", None)]
+    [InlineData("\"Brien\"", None)]
+    [InlineData("\"O Brien\"", None)]
+    [InlineData("OBrien", "name namejoined")]
+    [InlineData("O'Br", "name namejoined namecurly")]
+    [InlineData("O'Brien", "name namejoined namecurly")]
+    [InlineData("O\u2019Brien", "name namejoined namecurly")]
+    [InlineData("\"O'Brien\"", "name namejoined namecurly")]
+    public void AnApostropheIsInsideAWord_AsInTheIndex(string query, string mails)
+    {
+        Assert.Equal(Labels(mails), FoundAmong(MarkedMails, query));
+    }
+
     // ------------------------------------------------------------ what the index is asked for
 
     [Theory]
@@ -563,6 +581,10 @@ public sealed class SearchWordsTests
     [InlineData("re\u0301sume\u0301", "my r\u00E9sum\u00E9", true)]
     [InlineData("\u0928", "\u0939\u093F\u0928\u094D\u0926\u0940", false)] // Inside a word of Hindi, behind a vowel sign.
     [InlineData("\u91CE", "\uD842\uDFB7\u91CE\u5BB6", true)]
+    [InlineData("brien", "'Brien' he said", true)] // A quote, with no letter before it.
+    [InlineData("26", "of '26", true)]
+    [InlineData("\"mr o'brien year end\"", "Mr O'Brien, year-end", true)] // Its apostrophe goes, the hyphen stays.
+    [InlineData("\"mr o'brien year-end\"", "Mr O\u2019Brien yearend", true)]
     public void AFieldHoldsAWordOrAPhrase(string typed, string field, bool expected)
     {
         Assert.Equal(expected, SearchWords.Parse(typed, "query")!.MatchedBy(new[] { SearchWords.Fold(field) }));

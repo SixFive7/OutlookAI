@@ -49,7 +49,8 @@
         and every other run waits on the queue's files only. A run of a checkout from before the
         queue takes no ticket and takes a free VM as it always did;
       - lets a run that queued before it, whatever machine that one wants, have its share of the test
-        VMs' processor budget first (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
+        VMs' processor budget first, and passes one that cannot start yet only where that costs
+        that one nothing (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
       - asks whether a VM is free of FILES only - a build VM's lock, a lease, the queue - and the
         host's memory of GlobalMemoryStatusEx; what Hyper-V must tell it - whether its VMs exist,
         their ids, their startup memory - it asks once, before it starts waiting;
@@ -67,8 +68,8 @@
 # The pools, the source first: the member every run tried first before there were clones. The
 # Outlook guests' clones are OutlookAI-Indexed3 and OutlookAI-Unindexed3 since the move to .NET 11
 # (Q172, 2026-11-18): copies of the frozen checkpoints that hold the .NET 11 SDK, which a clone
-# cannot make for itself. OutlookAI-Indexed2 and OutlookAI-Unindexed2, copies of the ones before,
-# stay on the host for the branches whose runners still name them, and go with them (TODO.md).
+# cannot make for itself. The two before them, OutlookAI-Indexed2 and OutlookAI-Unindexed2, were
+# deleted on 2026-12-28 (question 279 (a)).
 $TestbedPools = [ordered]@{
     build     = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
     indexed   = @('OutlookAI-Indexed', 'OutlookAI-Indexed3')

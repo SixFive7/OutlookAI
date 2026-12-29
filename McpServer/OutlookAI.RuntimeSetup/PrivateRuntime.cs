@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,7 +26,7 @@ namespace OutlookAI.RuntimeSetup
     /// metadata publishes for that file (<see cref="PinnedLength"/>, <see cref="PinnedSha512"/>).</item>
     /// <item>The unpack, into the work folder: every entry's place is worked out first, against the
     /// work folder's full path, and a package with one entry that would land outside it is refused
-    /// whole, with nothing written (zip-slip). Then <see cref="ServerDotnetRuntime.IsComplete"/> must hold
+    /// whole, with nothing written (zip-slip). Then <see cref="ServerDotnetRuntime.IsInstalled(string)"/> must hold
     /// for what was unpacked.</item>
     /// <item>The swap: the old runtime folder, when there is one, is renamed into the work folder, and
     /// the new one renamed into its place, so the runtime folder is the old copy or the whole new one,
@@ -59,11 +60,20 @@ namespace OutlookAI.RuntimeSetup
         public const string PinnedSha512 = "4c7d4abf3ed22e536e88bdabe2e928eb1fce7ab42166eff8dae0e35634a13d6247a41493bb62cf85173c8ee0f380c28ee73545e976ab2e8373c70c82d362859d";
 
         /// <summary>
-        /// The download's two limits: how long it may go without one byte arriving, the answer's first one
-        /// included, and how long the whole run may take. Setup waits on this helper and holds its mutex
-        /// meanwhile, and the add-in starts nothing while that is held.
+        /// How long the download waits: for the answer to begin, where a proxy that reads the whole file first takes its
+        /// time, and then for each next byte. Setup waits on this helper and holds its mutex meanwhile, and the add-in
+        /// starts nothing while that is held.
         /// </summary>
         private static readonly TimeSpan SilenceLimit = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan NextByteLimit = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// How often the package is asked for while each download breaks off half-way: 4 waits for a next byte come to
+        /// <see cref="SilenceLimit"/>. A try that brought nothing at all is the last.
+        /// </summary>
+        private const int Tries = 4;
+
+        /// <summary>The longest the whole run may take.</summary>
         private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(20);
 
         /// <summary>
@@ -92,6 +102,9 @@ namespace OutlookAI.RuntimeSetup
         {
             AlreadyInstalled,
             Installed,
+
+            /// <summary>An older copy is there and a server runs on it, so it cannot be replaced now, and nothing was fetched.</summary>
+            OlderInUse,
             DownloadFailed,
             PackageRejected,
             UnpackFailed,
@@ -121,20 +134,27 @@ namespace OutlookAI.RuntimeSetup
         private readonly string _root;
         private readonly Package _package;
         private readonly Func<Uri, CancellationToken, Stream> _download;
+        private readonly Action<string>? _say;
         private readonly TimeSpan _silenceLimit;
+        private readonly TimeSpan _nextByteLimit;
         private readonly StreamWriter _log;
+        private long _arrived;
 
         /// <param name="root">The runtime folder: <see cref="ServerDotnetRuntime.DefaultRoot"/> in setup, a scratch folder in a test.</param>
         /// <param name="package">What to fetch, and what it must hash to.</param>
         /// <param name="download">Opens the package's bytes: an HTTP GET in setup (<see cref="HttpDownload"/>), a file in a test.
         /// A read under way on them has to end when the token it was given is cancelled.</param>
-        /// <param name="silenceLimit">How long the download may go without a byte: <see cref="SilenceLimit"/> unless a test says less.</param>
-        public PrivateRuntime(string root, Package package, Func<Uri, CancellationToken, Stream> download, TimeSpan? silenceLimit = null)
+        /// <param name="say">Gets a sentence for the person who waits, whenever another one is true: setup shows it above its bar.</param>
+        /// <param name="silenceLimit"><see cref="SilenceLimit"/> unless a test says less.</param>
+        /// <param name="nextByteLimit"><see cref="NextByteLimit"/> unless a test says less.</param>
+        public PrivateRuntime(string root, Package package, Func<Uri, CancellationToken, Stream> download, Action<string>? say = null, TimeSpan? silenceLimit = null, TimeSpan? nextByteLimit = null)
         {
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             _package = package;
             _download = download;
+            _say = say;
             _silenceLimit = silenceLimit ?? SilenceLimit;
+            _nextByteLimit = nextByteLimit ?? NextByteLimit;
             Directory.CreateDirectory(Path.GetDirectoryName(_root)!);
             _log = new StreamWriter(LogPath(_root), append: false, new UTF8Encoding(false)) { AutoFlush = true };
         }
@@ -151,14 +171,15 @@ namespace OutlookAI.RuntimeSetup
         /// network otherwise. Never throws: setup is waiting, and an unhandled exception could leave a
         /// crash dialog it waits on.
         /// </summary>
-        public static ExitCode Run(string? from) => Run(from, ServerDotnetRuntime.DefaultRoot());
+        /// <param name="say">As the constructor's.</param>
+        public static ExitCode Run(string? from, Action<string> say) => Run(from, ServerDotnetRuntime.DefaultRoot(), say);
 
         /// <summary>
-        /// <see cref="Run(string)"/> into another runtime folder: the whole of what setup gets - the real
+        /// <see cref="Run(string, Action{string})"/> into another runtime folder: the whole of what setup gets - the real
         /// download, the checks, the unpack and the swap - for a proof against a scratch folder (Q172
         /// phase 4). Setup's helper never names one: its only argument is <c>--from</c>.
         /// </summary>
-        public static ExitCode Run(string? from, string root)
+        public static ExitCode Run(string? from, string root, Action<string>? say = null)
         {
             PrivateRuntime? runtime = null;
             IDisposable? claim = null;
@@ -170,12 +191,13 @@ namespace OutlookAI.RuntimeSetup
                     return ExitCode.Failed;
 
                 using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // Fetch holds the limits
-                runtime = new PrivateRuntime(root, Package.Pinned, HttpDownload(http));
+                runtime = new PrivateRuntime(root, Package.Pinned, HttpDownload(http), say);
                 using var cancel = new CancellationTokenSource(RunTimeout);
                 string? staged = string.IsNullOrEmpty(from) ? null : Path.Combine(from, PackageFileName);
                 Outcome outcome = runtime.Ensure(staged, cancel.Token);
-                runtime.Log("outcome: " + outcome);
-                return ToExitCode(outcome);
+                bool serverCanStart = ServerDotnetRuntime.IsAvailable(root);
+                runtime.Log("outcome: " + outcome + (serverCanStart ? "; the mail server has a runtime to run on" : ""));
+                return ToExitCode(outcome, serverCanStart);
             }
             catch (Exception ex)
             {
@@ -189,9 +211,14 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
-        /// <summary>The exit code setup reads for an outcome.</summary>
-        public static ExitCode ToExitCode(Outcome outcome)
+        /// <summary>
+        /// The exit code setup reads for an outcome. A server that can start all the same, on an older copy or on the
+        /// machine's own .NET, is no failure to tell a person about: the add-in runs this again at every Outlook start.
+        /// </summary>
+        public static ExitCode ToExitCode(Outcome outcome, bool serverCanStart)
         {
+            if (serverCanStart)
+                return ExitCode.Ready;
             switch (outcome)
             {
                 case Outcome.AlreadyInstalled:
@@ -219,10 +246,16 @@ namespace OutlookAI.RuntimeSetup
         {
             Log("OutlookAI.RuntimeSetup: .NET " + ServerDotnetRuntime.Version + " into " + _root);
             RemoveWorkFolders();
-            if (ServerDotnetRuntime.IsComplete(_root))
+            if (ServerDotnetRuntime.IsInstalled(_root))
             {
                 Log("already installed");
                 return Outcome.AlreadyInstalled;
+            }
+
+            if (ServerDotnetRuntime.VersionsIn(_root).Any(v => IsHeld(ServerDotnetRuntime.HostResolver(_root, v))))
+            {
+                Log("a program runs on the older runtime there, so it cannot be replaced now; the next run tries again");
+                return Outcome.OlderInUse;
             }
 
             string work = _root + ".setup-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
@@ -241,7 +274,31 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
-        public void Dispose() => _log.Dispose();
+        public void Dispose()
+        {
+            try
+            {
+                _log.Dispose();
+            }
+            catch (IOException)
+            {
+                // Its last line did not fit on the disk (Log).
+            }
+        }
+
+        /// <summary>Whether something holds <paramref name="file"/>: Windows opens the file of loaded code to nobody for writing.</summary>
+        private static bool IsHeld(string file)
+        {
+            try
+            {
+                using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                    return false;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
 
         /// <summary>
         /// Where an archive entry named <paramref name="entryName"/> lands under <paramref name="target"/>,
@@ -271,6 +328,19 @@ namespace OutlookAI.RuntimeSetup
 
         private Outcome? Fetch(string? stagedPackage, string package, CancellationToken cancel)
         {
+            for (int attempt = 1; !TryFetch(stagedPackage, package, cancel); attempt++)
+            {
+                if (_arrived == 0 || attempt == Tries || cancel.IsCancellationRequested)
+                    return Outcome.DownloadFailed;
+                _say?.Invoke("The download of the mail server's .NET runtime broke off. Asking for it again...");
+            }
+
+            return null;
+        }
+
+        private bool TryFetch(string? stagedPackage, string package, CancellationToken cancel)
+        {
+            _arrived = 0;
             using var quiet = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             try
             {
@@ -278,7 +348,7 @@ namespace OutlookAI.RuntimeSetup
                 {
                     Log("package from " + stagedPackage);
                     File.Copy(stagedPackage, package);
-                    return null;
+                    return true;
                 }
 
                 if (!string.IsNullOrEmpty(stagedPackage))
@@ -286,27 +356,24 @@ namespace OutlookAI.RuntimeSetup
                 Log("downloading " + _package.Url);
                 quiet.CancelAfter(_silenceLimit);
                 using (Stream source = _download(_package.Url, quiet.Token))
-                using (var target = new FileStream(package, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    CopyAtMost(source, target, _package.Length + 1, quiet, _silenceLimit);
-                }
-
-                return null;
+                using (var target = new FileStream(package, FileMode.Create, FileAccess.Write, FileShare.None))
+                    Receive(source, target, quiet);
+                return true;
             }
             catch (Exception ex) when (quiet.IsCancellationRequested)
             {
                 // Whatever the read ended with: a connection that is closed under it gives another exception on each framework.
                 Log("download failed: " + (cancel.IsCancellationRequested
                     ? "it was not done within the time for the whole run"
-                    : "nothing arrived for " + _silenceLimit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " seconds")
+                    : "nothing arrived for " + (_arrived == 0 ? _silenceLimit : _nextByteLimit).TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " seconds")
                     + " (" + ex.GetType().Name + ")");
-                return Outcome.DownloadFailed;
+                return false;
             }
             catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is OperationCanceledException
                                        || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
                 Log("download failed: " + ex.GetType().Name + ": " + ex.Message);
-                return Outcome.DownloadFailed;
+                return false;
             }
         }
 
@@ -372,7 +439,7 @@ namespace OutlookAI.RuntimeSetup
                 return Outcome.UnpackFailed;
             }
 
-            if (!ServerDotnetRuntime.IsComplete(target))
+            if (!ServerDotnetRuntime.IsInstalled(target))
             {
                 Log("unpack failed: the package holds no runtime " + ServerDotnetRuntime.Version);
                 return Outcome.UnpackFailed;
@@ -447,9 +514,16 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
+        /// <summary>A line in the log, or none where the disk is full: what the run did counts, and its exit code says that.</summary>
         private void Log(string line)
         {
-            _log.WriteLine(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + " " + line);
+            try
+            {
+                _log.WriteLine(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + " " + line);
+            }
+            catch (IOException)
+            {
+            }
         }
 
         /// <summary>
@@ -469,23 +543,29 @@ namespace OutlookAI.RuntimeSetup
         }
 
         /// <summary>
-        /// Copies at most <paramref name="limit"/> bytes - a package longer than pinned is refused by its length anyway -
-        /// and gives each read <paramref name="silenceLimit"/> before <paramref name="quiet"/> cancels it.
+        /// Writes what arrives, up to one byte more than the pinned length - a longer package is refused by its length
+        /// anyway - says at every megabyte how far it is, and gives each read its time before <paramref name="quiet"/> cancels it.
         /// </summary>
-        private static void CopyAtMost(Stream source, Stream target, long limit, CancellationTokenSource quiet, TimeSpan silenceLimit)
+        private void Receive(Stream source, Stream target, CancellationTokenSource quiet)
         {
+            const long Megabyte = 1000 * 1000;
             byte[] buffer = new byte[81920];
-            long total = 0;
-            while (total < limit)
+            int read;
+            do
             {
-                quiet.CancelAfter(silenceLimit);
-                int read = source.ReadAsync(buffer, 0, buffer.Length, quiet.Token).GetAwaiter().GetResult();
-                if (read <= 0)
-                    break;
-                int keep = (int)Math.Min(read, limit - total);
-                target.Write(buffer, 0, keep);
-                total += keep;
+                quiet.CancelAfter(_arrived == 0 ? _silenceLimit : _nextByteLimit);
+                read = source.ReadAsync(buffer, 0, buffer.Length, quiet.Token).GetAwaiter().GetResult();
+                read = (int)Math.Min(read, _package.Length + 1 - _arrived);
+                target.Write(buffer, 0, read);
+                if ((_arrived + read) / Megabyte > _arrived / Megabyte)
+                {
+                    _say?.Invoke("Downloading the mail server's .NET runtime: " + ((_arrived + read) / Megabyte).ToString(CultureInfo.InvariantCulture)
+                        + " of " + ((_package.Length + Megabyte - 1) / Megabyte).ToString(CultureInfo.InvariantCulture) + " MB...");
+                }
+
+                _arrived += read;
             }
+            while (read > 0 && _arrived <= _package.Length);
         }
 
         private static string Sha512Of(string path)

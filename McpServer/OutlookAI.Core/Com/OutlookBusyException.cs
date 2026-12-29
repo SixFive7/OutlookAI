@@ -10,23 +10,18 @@ namespace OutlookAI.Core.Com
     /// under the request that was running.
     /// <para>
     /// A request that changes something raises this only before it was sent, and one that only reads changes
-    /// nothing, so nothing was changed by the request that raises it. Derives from <see cref="TimeoutException"/>
-    /// so every layer that handles a deadline - a search that is refused because Outlook did not answer -
-    /// handles this too, with the message as its reason.
+    /// nothing, so nothing was changed by the request that raises it.
     /// </para>
     /// </summary>
-    public sealed class OutlookBusyException : TimeoutException
+    public sealed class OutlookBusyException : OutlookNotReadyException
     {
         /// <summary>
-        /// What the agent is told to do with it. It does not send the agent to search, which answers an unresponsive
-        /// Outlook from the index at once, but asks a busy one for the newest mail and waits for its turn to.
+        /// What the agent is told to do with it. A tool's call waits for its turn, as long as the longest call may take, so
+        /// this reaches an agent only when even that was not enough.
         /// </summary>
         public const string AgentAdvice =
-            "Nothing was changed. Outlook is working on an earlier call of this server, which goes on: repeat this call "
-            + "when that one has answered. " + SearchWaitsToo;
-
-        /// <summary>What search does meanwhile, for every text that says that Outlook is busy with an earlier call.</summary>
-        public const string SearchWaitsToo = "search answers too, but waits for its turn as well.";
+            "Nothing was changed. This call waited for its turn behind earlier calls of this server, and those have to "
+            + "finish first. outlook_health says which one Outlook is working on.";
 
         /// <summary>
         /// Why <paramref name="failure"/> left a question to Outlook without an answer, where a text has room for a few

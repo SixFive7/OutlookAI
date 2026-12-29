@@ -165,7 +165,8 @@ public static class ArtifactSweepPolicy
             steps.Add(new ArtifactSweepStep(
                 store,
                 mayDelete ? ArtifactSweepAction.Sweep : ArtifactSweepAction.CountOnly,
-                Withheld(store, mayDelete, allowlist)));
+                Withheld(store, mayDelete, allowlist),
+                allowlist.IsAllowed(store, StoreWriteKind.Folder)));
         }
 
         return new ArtifactSweepPlan(steps);
@@ -289,13 +290,75 @@ public static class ArtifactSweepPolicy
 
         return plan;
     }
+
+    /// <summary>
+    /// The test folders of every store the plan may remove a folder from, looked for at EVERY sweep: until 2026-12-28 they were
+    /// looked for only once a tagged item had been found, so a run that left nothing but an empty folder left it for good. A
+    /// store a test may make no folder in is not walked - the count tripwire fails on a folder added there. Returns the
+    /// refusals: a test folder that still stands, and a place that would not open, where one may stand unseen.
+    /// </summary>
+    /// <param name="plan">The per-store decision.</param>
+    /// <param name="read">Reads one store's test folders. Read-only.</param>
+    /// <param name="remove">Removes one store's test folders, deepest first, with the tagged items in them.</param>
+    /// <param name="report">Where the per-store lines go.</param>
+    public static IReadOnlyList<string> SweepTestFolders(
+        ArtifactSweepPlan plan, Func<string, TestFolderReading> read, Action<string> remove, Action<string> report)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(remove);
+        ArgumentNullException.ThrowIfNull(report);
+        List<string> refusals = new();
+        foreach (string store in plan.Steps.Where(s => s.MayRemoveFolders).Select(s => s.Store))
+        {
+            TestFolderReading found = read(store);
+            TestFolderReading left = found;
+            if (found.Any)
+            {
+                remove(store);
+            }
+
+            if (found.Any || found.NotOpened > 0)
+            {
+                left = read(store);
+            }
+
+            report("test folders[" + store + "]: " + found.Describe() + (found.Any ? "; after their removal " + left.Describe() : string.Empty));
+            if (left.Standing > 0 || left.NotOpened > 0)
+            {
+                refusals.Add("test folders[" + store + "]: " + left.Describe() + " after the sweep - no test folder left is not proven.");
+            }
+        }
+
+        return refusals;
+    }
+}
+
+/// <summary>A store's test folders, by what they ask for (<see cref="LiveOutlookTestMailer.ReadTestFolders"/>).</summary>
+/// <param name="Standing">Test folders outside Deleted Items, or with something in them: a clean-up that did not work.</param>
+/// <param name="EmptyInDeletedItems">
+/// Empty ones in Deleted Items, which a run may end with: one made and deleted in the same Outlook session can stay there until
+/// Outlook restarts (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>). The next run's sweep removes them.
+/// </param>
+/// <param name="NotOpened">Places in the folder tree that would not open, where a test folder may stand unseen.</param>
+public sealed record TestFolderReading(int Standing, int EmptyInDeletedItems, int NotOpened)
+{
+    /// <summary>Whether there is a test folder at all.</summary>
+    public bool Any => Standing + EmptyInDeletedItems > 0;
+
+    /// <summary>The counts in words, for the run's log.</summary>
+    public string Describe() => Any || NotOpened > 0
+        ? Standing + " standing, " + EmptyInDeletedItems + " empty in Deleted Items until Outlook restarts, "
+            + NotOpened + " place(s) in the folder tree would not open"
+        : "none";
 }
 
 /// <summary>One store's place in the sweep: whether it is swept or only counted, and why.</summary>
 public sealed class ArtifactSweepStep
 {
-    internal ArtifactSweepStep(string store, ArtifactSweepAction action, ArtifactSweepWithheld withheld)
+    internal ArtifactSweepStep(string store, ArtifactSweepAction action, ArtifactSweepWithheld withheld, bool mayRemoveFolders)
     {
+        MayRemoveFolders = mayRemoveFolders;
         Store = store;
         Action = action;
         Withheld = withheld;
@@ -329,6 +392,9 @@ public sealed class ArtifactSweepStep
 
     /// <summary>True when the sweep may delete from this store.</summary>
     public bool MayDelete => Action == ArtifactSweepAction.Sweep;
+
+    /// <summary>True when the sweep may remove a test folder from this store.</summary>
+    public bool MayRemoveFolders { get; }
 
     /// <summary>The line printed before a purge pass, naming what is about to be deleted.</summary>
     /// <param name="found">The count that triggered the purge.</param>
