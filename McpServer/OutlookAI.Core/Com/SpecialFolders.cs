@@ -253,9 +253,6 @@ namespace OutlookAI.Core.Com
         /// <summary><c>olFolderJunk</c>.</summary>
         public const int OlFolderJunk = 23;
 
-        /// <summary><c>OlExchangeStoreType.olNotExchange</c>: "the store is not an Exchange store".</summary>
-        public const int OlNotExchange = 3;
-
         /// <summary>PR_VALID_FOLDER_MASK (0x35DF, PT_LONG) on the store object.</summary>
         public const string ValidFolderMaskSchema = "http://schemas.microsoft.com/mapi/proptag/0x35DF0003";
 
@@ -313,7 +310,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool IsExchangeStore(int? exchangeStoreType)
         {
-            return exchangeStoreType.HasValue && exchangeStoreType.Value != OlNotExchange;
+            return exchangeStoreType.HasValue && exchangeStoreType.Value != StoreTypes.NotExchange;
         }
 
         /// <summary>The PR_VALID_FOLDER_MASK bit that proves a folder exists, or null for a folder the mask does not cover.</summary>
@@ -737,7 +734,7 @@ namespace OutlookAI.Core.Com
             {
                 resolved = store.GetDefaultFolder(olDefaultFolderId);
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 failure = ex;
             }
@@ -1066,7 +1063,7 @@ namespace OutlookAI.Core.Com
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _storeId = storeId;
             _exchangeStoreTypeRead = provenOnly;
-            _exchangeStoreType = provenOnly ? SpecialFolders.OlNotExchange : (int?)null;
+            _exchangeStoreType = provenOnly ? StoreTypes.NotExchange : (int?)null;
         }
 
         /// <inheritdoc />
@@ -1077,14 +1074,7 @@ namespace OutlookAI.Core.Com
                 if (!_exchangeStoreTypeRead)
                 {
                     _exchangeStoreTypeRead = true;
-                    try
-                    {
-                        _exchangeStoreType = (int)((dynamic)_store).ExchangeStoreType;
-                    }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                    {
-                        _exchangeStoreType = null;
-                    }
+                    _exchangeStoreType = ComObjects.TryGetValue(() => (int)((dynamic)_store).ExchangeStoreType);
                 }
 
                 return _exchangeStoreType;
@@ -1112,7 +1102,7 @@ namespace OutlookAI.Core.Com
                 root = ((dynamic)_store).GetRootFolder();
                 return root == null ? PropertyRead.Failure() : ReadProperty(root, schemaName);
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return PropertyRead.Failure();
             }
@@ -1140,7 +1130,7 @@ namespace OutlookAI.Core.Com
                     : (object?)ns.GetFolderFromID(entryIdHex, _storeId);
                 return folder == null ? PropertyReadStatus.NotFound : PropertyReadStatus.Found;
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return SpecialFolders.IsMapiNotFound(ex) ? PropertyReadStatus.NotFound : PropertyReadStatus.Failed;
             }
@@ -1181,7 +1171,7 @@ namespace OutlookAI.Core.Com
 
                 return ids;
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return null;
             }
@@ -1193,29 +1183,12 @@ namespace OutlookAI.Core.Com
         }
 
         /// <inheritdoc />
-        public string? EntryIdOf(object folder)
-        {
-            try
-            {
-                return (string?)((dynamic)folder).EntryID;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return null;
-            }
-        }
+        public string? EntryIdOf(object folder) => ComObjects.TryGetString(() => (string?)((dynamic)folder).EntryID);
 
         /// <inheritdoc />
         public object? ParentOf(object folder)
         {
-            try
-            {
-                return ((dynamic)folder).Parent;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return null;
-            }
+            return ComObjects.TryRead(() => (object?)((dynamic)folder).Parent, out object? parent) ? parent : null;
         }
 
         /// <inheritdoc />
@@ -1232,14 +1205,7 @@ namespace OutlookAI.Core.Com
         public bool IsSession(object parent)
         {
             const int OlNamespace = 1; // OlObjectClass; a folder is 2
-            try
-            {
-                return (int)((dynamic)parent).Class == OlNamespace;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return false;
-            }
+            return ComObjects.TryGetValue(() => (int)((dynamic)parent).Class) == OlNamespace;
         }
 
         /// <inheritdoc />
@@ -1247,8 +1213,8 @@ namespace OutlookAI.Core.Com
         {
             dynamic f = folder;
             string? entryId = EntryIdOf(folder);
-            string? name = TryRead(() => (string?)f.Name);
-            string? folderPath = TryRead(() => (string?)f.FolderPath);
+            string? name = ComObjects.TryGetString(() => (string?)f.Name);
+            string? folderPath = ComObjects.TryGetString(() => (string?)f.FolderPath);
             string? storeId = null;
             object? owner = null;
             try
@@ -1256,7 +1222,7 @@ namespace OutlookAI.Core.Com
                 owner = f.Store;
                 storeId = owner == null ? null : (string?)((dynamic)owner).StoreID;
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 storeId = null;
             }
@@ -1265,16 +1231,7 @@ namespace OutlookAI.Core.Com
                 OutlookComSession.Release(owner);
             }
 
-            int? itemType = null;
-            try
-            {
-                itemType = (int)f.DefaultItemType;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                itemType = null;
-            }
-
+            int? itemType = ComObjects.TryGetValue(() => (int)f.DefaultItemType);
             return new SpecialFolderFacts(entryId, name, folderPath, storeId, itemType);
         }
 
@@ -1287,32 +1244,13 @@ namespace OutlookAI.Core.Com
         /// <summary>One property of a store, a folder or an item, by its MAPI name.</summary>
         internal static PropertyRead ReadProperty(object owner, string schemaName)
         {
-            object? accessor = null;
             try
             {
-                accessor = ((dynamic)owner).PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(schemaName);
-                return PropertyRead.Found(value);
+                return PropertyRead.Found(ComObjects.GetProperty(owner, schemaName));
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return SpecialFolders.IsMapiNotFound(ex) ? PropertyRead.Missing() : PropertyRead.Failure();
-            }
-            finally
-            {
-                OutlookComSession.Release(accessor);
-            }
-        }
-
-        private static string? TryRead(Func<string?> getter)
-        {
-            try
-            {
-                return getter();
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return null;
             }
         }
     }

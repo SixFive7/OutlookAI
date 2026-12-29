@@ -80,6 +80,15 @@ public sealed class SweepBodyCapTests
     }
 
     [Fact]
+    public void ABudgetThatEndsInsideAnEmoji_LeavesItOut()
+    {
+        string? kept = OutlookComSession.CapSweepBody("a\U0001F600", OutlookComSession.EncodedBodyByteCeiling("a\U0001F600") - 1, out _, out bool truncated);
+
+        Assert.Equal("a", kept);
+        Assert.True(truncated);
+    }
+
+    [Fact]
     public void AnExhaustedBudget_LeavesTheBodyEmptyRatherThanWhole()
     {
         // The failure this replaces: an item swept after the budget ran out must not arrive

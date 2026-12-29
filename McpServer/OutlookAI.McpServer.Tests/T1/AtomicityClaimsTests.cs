@@ -586,7 +586,7 @@ public sealed class AtomicityClaimsTests
         // cannot be true there. What is known is said instead, and the outcome field agrees.
         RecordingSession session = new RecordingSession
         {
-            DiscardRefusal = ComErrorTokens.With(ComErrorTokens.DiscardNotStarted, "COMException 0x80004005"),
+            DiscardRefusal = ComErrorTokens.With(ComErrorTokens.NotStarted, "COMException 0x80004005"),
         };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -641,8 +641,8 @@ public sealed class AtomicityClaimsTests
         System.Runtime.InteropServices.COMException failure =
             new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80004005));
 
-        Assert.Equal("DiscardNotStarted:COMException 0x80004005", OutlookComSession.DiscardFailure(deleteStarted: false, failure));
-        Assert.Equal("COMException 0x80004005", OutlookComSession.DiscardFailure(deleteStarted: true, failure));
+        Assert.Equal("NotStarted:COMException 0x80004005", OutlookComSession.FailureOfChange(started: false, failure));
+        Assert.Equal("COMException 0x80004005", OutlookComSession.FailureOfChange(started: true, failure));
         Assert.Equal("DraftNotStarted:COMException 0x80004005", OutlookComSession.DraftFailure(draftMayExist: false, failure));
         Assert.Equal("COMException 0x80004005", OutlookComSession.DraftFailure(draftMayExist: true, failure));
     }
@@ -650,7 +650,7 @@ public sealed class AtomicityClaimsTests
     [Theory]
     [InlineData(ComErrorTokens.DraftNotStarted)]
     [InlineData(ComErrorTokens.DraftsFolderUnavailable)]
-    [InlineData(ComErrorTokens.DiscardNotStarted)]
+    [InlineData(ComErrorTokens.NotStarted)]
     [InlineData(ComErrorTokens.SaveFolderRefused)]
     public void TheDraftTokens_RoundTrip_AndNeverMatchEachOtherOrTheRetryToken(string token)
     {
@@ -660,7 +660,7 @@ public sealed class AtomicityClaimsTests
         Assert.Equal("COMException 0x80004005", detail);
         Assert.True(ComErrorTokens.TryRead(token, token, out string bare));
         Assert.Equal("unknown", bare);
-        foreach (string other in new[] { ComErrorTokens.DraftNotStarted, ComErrorTokens.DraftsFolderUnavailable, ComErrorTokens.DiscardNotStarted, ComErrorTokens.SaveFolderRefused, ComErrorTokens.ItemNotFound })
+        foreach (string other in new[] { ComErrorTokens.DraftNotStarted, ComErrorTokens.DraftsFolderUnavailable, ComErrorTokens.NotStarted, ComErrorTokens.SaveFolderRefused, ComErrorTokens.ItemNotFound })
         {
             if (other != token)
             {
@@ -681,7 +681,7 @@ public sealed class AtomicityClaimsTests
     {
         RecordingSession session = new RecordingSession
         {
-            DiscardRefusal = ComErrorTokens.With(ComErrorTokens.DiscardNotStarted, "COMException 0x80004005"),
+            DiscardRefusal = ComErrorTokens.With(ComErrorTokens.NotStarted, "COMException 0x80004005"),
         };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
         service.DraftRegistry.Register(DraftId);
@@ -717,6 +717,27 @@ public sealed class AtomicityClaimsTests
         Assert.False(item.Ok);
         Assert.Equal(MutationOutcome.Unknown, item.Outcome);
         Assert.Contains("UNKNOWN", item.Error!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMoveThatFailedBeforeItBegan_SaysThatTheItemWasNotMoved()
+    {
+        RecordingSession session = new RecordingSession { MoveRefusal = ComErrorTokens.With(ComErrorTokens.NotStarted, "COMException 0x800706BA") };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        MoveItemView item = Assert.Single(service.MoveMail(new[] { ItemId }, TestFolders.FolderId("Work", "Archive")).Items);
+
+        Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome));
+        Assert.Contains("before the move began (COMException 0x800706BA). The item was not moved.", item.Error!, StringComparison.Ordinal);
+
+        // The claim holds as long as the mark is set right at the one call that moves, and both movers go through it.
+        string[] source = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core", "Com", "OutlookComSession.cs")));
+        string move = SourceText.CodeOnly(SourceText.MemberBody(source, "private static ComMoveItemResult ExecuteMove(", "        ", "OutlookComSession.cs"));
+        int mark = move.IndexOf("started = true;", StringComparison.Ordinal);
+        Assert.True(mark >= 0);
+        Assert.StartsWith("moved = mail.Move(target);", move[(mark + "started = true;".Length)..].Trim(), StringComparison.Ordinal);
+        Assert.Equal(1, source.Count(line => line.Contains(".Move(target)", StringComparison.Ordinal)));
+        Assert.Equal(2, source.Count(line => line.Contains("capturedError = FailureOfChange(started, ex);", StringComparison.Ordinal)));
     }
 
     [Fact]

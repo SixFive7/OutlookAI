@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.Com
 {
@@ -86,6 +88,14 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Why, in words a person understands.</summary>
         public string Reason { get; }
+
+        /// <summary>What did not open in one mailbox, for a sentence: each folder with its reason, and past three only how many more.</summary>
+        internal static string Join(IReadOnlyList<ComNotRead> notRead)
+        {
+            const int Named = 3;
+            return string.Join("; ", notRead.Take(Named).Select(n => (string.IsNullOrEmpty(n.FolderPath) ? string.Empty : "'" + n.FolderPath + "': ") + n.Reason))
+                + (notRead.Count > Named ? "; and " + (notRead.Count - Named).ToString(CultureInfo.InvariantCulture) + " more" : string.Empty);
+        }
     }
 
     /// <summary>One page of the contacts in a folder, read from the folder's table: no contact is opened.</summary>

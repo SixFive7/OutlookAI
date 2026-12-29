@@ -30,6 +30,9 @@ internal static class ReadOnlyProductApi
         // Snapshots handed back by the COM layer, COM-free once returned.
         ["OutlookAI.Core.Com.ComFolderInfo"] = Data,
         ["OutlookAI.Core.Com.ComFolderTree"] = Data,
+        ["OutlookAI.Core.Com.ComMailCandidate"] = Data,
+        ["OutlookAI.Core.Com.ComMailMarks"] = Data,
+        ["OutlookAI.Core.Com.SameMail"] = Data,
         ["OutlookAI.Core.Com.ComOpenResult"] = Data,
         ["OutlookAI.Core.Com.ComStoreDetail"] = Data,
         ["OutlookAI.Core.Com.ComStoreInfo"] = Data,
@@ -69,7 +72,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.IStoreList"] = "reads Outlook's store list: its count and the store at a position",
         ["OutlookAI.Core.Com.ComStoreList"] = "reads Outlook's store list: its count and the store at a position",
         ["OutlookAI.Core.Com.StoreOpenFailures"] = Data,
-        ["OutlookAI.Core.AddIn.ComObjects"] = "releases a COM reference, compares two by identity and describes a failure; it changes no data",
         ["OutlookAI.Core.Com.ComSpecialFolderStore"] = "the resolver's view of one store: reads its type and its folder ids",
 
         // The Windows Search tier: SELECT statements against the system index, and the shapes around them.
@@ -171,19 +173,24 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.GetProfileName"] = "reads the name of the profile Outlook runs with",
         ["OutlookAI.Core.Com.OutlookComSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
         ["OutlookAI.Core.Com.OutlookComSession.CountOutboxItems"] = "counts the items in each Outbox",
+        ["OutlookAI.Core.Com.OutlookComSession.FindMails"] = "reads the rows of one folder's table; no mail is opened",
         ["OutlookAI.Core.Com.OutlookComSession.TryOpenItem"] = "opens an item by entry id (GetItemFromID) and reads it; never displays it",
         ["OutlookAI.Core.Com.OutlookComSession.TryGetAttachmentFileNames"] = "reads an item's attachment names",
         ["OutlookAI.Core.Com.OutlookComSession.WalkStoreMailItems"] = "walks a store's folders and reads their items",
         ["OutlookAI.Core.Com.OutlookComSession.SweepFoldersNewerThan"] =
             "reads the newest mails of each mailbox's default folders - the check of new mail behind the search tool",
         ["OutlookAI.Core.Com.OutlookComSession.IsReadWhole"] = "compares a folder's kind with the Outbox and Drafts",
-        ["OutlookAI.Core.Com.OutlookComSession.FindFolderPathsByLeafName"] = "walks a store's folder tree by reading it",
+        ["OutlookAI.Core.Com.OutlookComSession.ListFolderPaths"] = "walks a store's folder tree by reading it",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it (no folder is created since Q84)",
         ["OutlookAI.Core.Com.OutlookComSession.ProbeTableSort"] = "reads one folder through Folder.GetTable with each sort it is asked to try",
         ["OutlookAI.Core.Com.OutlookComSession.ProbeTableDateKind"] = "reads one folder's dates through GetTable and through the items",
         ["OutlookAI.Core.Com.OutlookLiveness.Probe"] = "asks Windows whether Outlook's window answers; touches no COM",
         ["OutlookAI.Core.Com.OutlookLiveness.Describe"] = "formats a liveness reading",
+        ["OutlookAI.Core.AddIn.ComObjects.Release"] = "lets go of a COM reference",
+        ["OutlookAI.Core.AddIn.ComObjects.IsCallFailure"] = "classifies an exception",
+        ["OutlookAI.Core.AddIn.ComObjects.DescribeFailure"] = "words an exception",
         ["OutlookAI.Core.Com.HitLocator.Locate"] = "finds the item an index row describes by reading folders and items",
+        ["OutlookAI.Core.Com.HitLocator.PathsTo"] = "picks the folders of one name out of a list of folders",
         ["OutlookAI.RemediationTools.CorpusReanchor.DeriveAppliedShift"] = "computes a time shift from two dates; the re-anchor that writes is elsewhere",
 
         ["OutlookAI.Core.Services.MailService.CreateDefault"] = "builds the service and its gateway; attaches to nothing yet",

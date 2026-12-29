@@ -205,7 +205,7 @@ namespace OutlookAI.Core.Com
         /// runs exactly once more.
         /// <para>
         /// The re-run is a possible SECOND EXECUTION, not a first one:
-        /// <see cref="IsDisconnectHResult"/> includes <c>RPC_S_CALL_FAILED</c> (0x800706BE),
+        /// <see cref="AddIn.ComObjects.IsDisconnectHResult"/> includes <c>RPC_S_CALL_FAILED</c> (0x800706BE),
         /// which means precisely that the call may or may not have reached Outlook. That is
         /// harmless for a read and unrecoverable for a send, so the caller has to say which
         /// it has, and the default is <see cref="ComSessionRecovery.None"/>.
@@ -466,17 +466,9 @@ namespace OutlookAI.Core.Com
         /// the SF-2 watcher released the refs mid-flight. Public because the server's tool
         /// layer tells a draft that failed this way that Outlook went away, in the draft
         /// tools' own sentence (Q234 (b), <see cref="Services.MailService.DescribeOutlookWentAway"/>);
-        /// and <see cref="StoreWalker"/> passes over a store that will not open, but never over this.
+        /// and nothing that reads on past a refusal reads on past this (<see cref="AddIn.ComObjects.IsRefusal"/>).
         /// </summary>
-        public static bool IsDisconnectException(Exception ex)
-        {
-            if (ex is InvalidComObjectException || ex is ObjectDisposedException)
-            {
-                return true; // Session refs were force-released (watcher) while a call was staged.
-            }
-
-            return ex is COMException com && IsDisconnectHResult(com.HResult);
-        }
+        public static bool IsDisconnectException(Exception ex) => AddIn.ComObjects.IsDisconnect(ex);
 
         /// <summary>
         /// Anything that makes a HELD session worthless for the liveness ping: the
@@ -492,7 +484,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether a COM failure, as <see cref="AddIn.ComObjects.DescribeFailure"/> describes one, says Outlook went away
-        /// under the call: an HRESULT of the disconnect family (<see cref="IsDisconnectHResult"/>), or the detached
+        /// under the call: an HRESULT of the disconnect family (<see cref="AddIn.ComObjects.IsDisconnectHResult"/>), or the detached
         /// reference the process-exit watcher leaves behind (<see cref="InvalidComObjectException"/>). The draft tools
         /// tell an agent plainly that Outlook went away under it (Q234 (b), decided on the maintainer's behalf 2026-11-30;
         /// <see cref="Services.MailService.DescribeOutlookWentAway"/>): a call that failed this way failed because Outlook's
@@ -512,21 +504,7 @@ namespace OutlookAI.Core.Com
             }
 
             int? hresult = AddIn.ComObjects.HResultOf(failure);
-            return hresult.HasValue && IsDisconnectHResult(hresult.Value);
-        }
-
-        internal static bool IsDisconnectHResult(int hresult)
-        {
-            const int RpcDisconnected = unchecked((int)0x80010108); // RPC_E_DISCONNECTED
-            const int RpcServerUnavailable = unchecked((int)0x800706BA); // HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE)
-            const int RpcCallFailed = unchecked((int)0x800706BE); // RPC_S_CALL_FAILED
-            const int RpcServerDied = unchecked((int)0x80010007); // RPC_E_SERVER_DIED
-            const int RpcServerDiedDne = unchecked((int)0x80010012); // RPC_E_SERVER_DIED_DNE
-            return hresult == RpcDisconnected
-                || hresult == RpcServerUnavailable
-                || hresult == RpcCallFailed
-                || hresult == RpcServerDied
-                || hresult == RpcServerDiedDne;
+            return hresult.HasValue && AddIn.ComObjects.IsDisconnectHResult(hresult.Value);
         }
 
         /// <summary>

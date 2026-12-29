@@ -114,8 +114,7 @@ namespace OutlookAI.Core.Services
 
             string? notOnThisPc = GoThrough(request, proven);
 
-            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(
-                walked.Concat(cameIn).ToList(), indexed, DedupeToleranceSeconds, out _, proven.ReadFromOutlook);
+            IReadOnlyList<ComMailBrief> added = FreshMerge.SelectFreshOnly(walked.Concat(cameIn).ToList(), indexed, out _, proven.ReadFromOutlook);
             live.MembersAdded = added.Count(walked.Contains);
 
             // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive
@@ -123,7 +122,7 @@ namespace OutlookAI.Core.Services
             List<HitSummary> hits = indexed
                 .Select(hit => (Received: hit.DateReceivedUtc, Register: (Func<HitSummary>)(() => RegisterIndexHit(hit, SnippetCharsDefault))))
                 .Concat(added.Select(item => (
-                    Received: ToUtc(item.ReceivedTime),
+                    Received: item.ReceivedTime,
                     Register: (Func<HitSummary>)(() => RegisterLiveHit(item, SnippetCharsDefault, walked.Contains(item) ? "com" : "live")))))
                 .OrderByDescending(member => member.Received ?? DateTime.MinValue)
                 .Take(top)
@@ -136,7 +135,7 @@ namespace OutlookAI.Core.Services
             advice.AddRange(proven.StandingApart);
             advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
             advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
-                proven.WaitingInDoubt.Select(m => ToUtc(m.CreatedTime)).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
+                proven.WaitingInDoubt.Select(m => m.CreatedTime).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
             return new ThreadOutcome
             {
@@ -341,13 +340,13 @@ namespace OutlookAI.Core.Services
                 "the index's answer to the search",
                 () => _index.Value.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits);
-            DateTime? oldest = walk.More ? walk.Members.Min(m => ToUtc(m.ReceivedTime)) : null;
+            DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits
                 .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
-                    || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
+                    || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r)));
         }
 
         /// <summary>

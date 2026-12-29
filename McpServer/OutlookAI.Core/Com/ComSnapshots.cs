@@ -118,10 +118,10 @@ namespace OutlookAI.Core.Com
         /// <summary>Sender SMTP address when resolvable.</summary>
         public string? SenderAddress { get; }
 
-        /// <summary>ReceivedTime (local wall time as COM reports it).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
-        /// <summary>SentOn (local wall time as COM reports it).</summary>
+        /// <summary>When it was sent, in UTC.</summary>
         public DateTime? SentTime { get; }
 
         /// <summary>To/Cc/Bcc recipients.</summary>
@@ -133,8 +133,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Real total body length in characters before capping.</summary>
         public long BodyTotalChars { get; }
 
-        /// <summary>"text" (native plain text), "html-converted", or "none".</summary>
+        /// <summary>"text" (native plain text), "html-converted", "none" for a mail without text, or <see cref="BodyUnreadable"/>.</summary>
         public string BodyOrigin { get; }
+
+        /// <summary>The <see cref="BodyOrigin"/> of an empty body that Outlook did not give, where the mail may well have one.</summary>
+        public const string BodyUnreadable = "unreadable";
 
         /// <summary>Attachment list (indexes are stable for save_attachment).</summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
@@ -250,7 +253,7 @@ namespace OutlookAI.Core.Com
         /// <summary>StoreID for GetItemFromID.</summary>
         public string StoreId { get; }
 
-        /// <summary>Raw OlExchangeStoreType value (0 primary, 1 additional/delegate, 2 public folders, 3 not Exchange).</summary>
+        /// <summary>What kind of store it is, one of <see cref="StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; }
 
         /// <summary>Store.IsCachedExchange - false means server-only (not locally indexed, D22/D25).</summary>
@@ -320,7 +323,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal bool IsOnThisPc(bool inTheIndex)
         {
-            return ExchangeStoreType == SpecialFolders.OlNotExchange || IsCachedExchange == true || (ExchangeStoreType == 1 && inTheIndex);
+            return ExchangeStoreType == StoreTypes.NotExchange || IsCachedExchange == true || (ExchangeStoreType == StoreTypes.DelegateMailbox && inTheIndex);
         }
     }
 
@@ -335,16 +338,16 @@ namespace OutlookAI.Core.Com
         public ComFolderTree(
             IReadOnlyList<ComFolderInfo> folders,
             bool walkCapReached = false,
-            bool depthLimitReached = false,
             int storesUnnamed = 0,
             IReadOnlyList<ComStoreRoot>? stores = null,
-            IReadOnlyList<ComStoreRoot>? storesUnopened = null)
+            IReadOnlyList<ComStoreRoot>? storesUnopened = null,
+            IReadOnlyList<ComNotRead>? notRead = null)
         {
+            NotRead = notRead ?? Array.Empty<ComNotRead>();
             Stores = stores ?? Array.Empty<ComStoreRoot>();
             StoresUnopened = storesUnopened ?? Array.Empty<ComStoreRoot>();
             Folders = folders;
             WalkCapReached = walkCapReached;
-            DepthLimitReached = depthLimitReached;
             StoresUnnamed = storesUnnamed;
         }
 
@@ -360,8 +363,8 @@ namespace OutlookAI.Core.Com
         /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
         public bool WalkCapReached { get; }
 
-        /// <summary>True when the walk refused folders deeper than the depth guard.</summary>
-        public bool DepthLimitReached { get; }
+        /// <summary>The folders that would not open: they, or what is in them, are not in <see cref="Folders"/>.</summary>
+        public IReadOnlyList<ComNotRead> NotRead { get; }
 
         /// <summary>
         /// Stores in this walk carrying a <see cref="StoreNaming"/> label rather than a real
@@ -386,13 +389,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Creates a folder-path walk snapshot.</summary>
         public ComFolderPathList(
             IReadOnlyList<string> paths,
-            bool walkCapReached = false,
-            bool depthLimitReached = false,
+            bool incomplete = false,
             IReadOnlyList<IReadOnlyList<string>>? segments = null)
         {
             Paths = paths;
-            WalkCapReached = walkCapReached;
-            DepthLimitReached = depthLimitReached;
+            Incomplete = incomplete;
             Segments = segments;
         }
 
@@ -408,19 +409,14 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public IReadOnlyList<IReadOnlyList<string>>? Segments { get; }
 
-        /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
-        public bool WalkCapReached { get; }
-
-        /// <summary>True when the walk refused folders deeper than the depth guard.</summary>
-        public bool DepthLimitReached { get; }
-
         /// <summary>
-        /// True when this list is SHORT of the store's real folder set for any reason. The
+        /// True when this list is SHORT of the store's real folder set for any reason: a folder that did not open, or more or
+        /// deeper ones than are read. The
         /// delegate index namespace is flat, so a folder scope there is matched by NAME
         /// against this list - a short list therefore under-returns mail, and the caller has
-        /// to be able to say so without knowing which bound did it.
+        /// to be able to say so.
         /// </summary>
-        public bool Incomplete => WalkCapReached || DepthLimitReached;
+        public bool Incomplete { get; }
     }
 
     /// <summary>One folder in a store tree (COM-free data).</summary>
@@ -428,8 +424,7 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates a folder snapshot.</summary>
         public ComFolderInfo(
-            string storeDisplayName, string path, string name, long? itemCount, long? unreadCount, int childFolderCount,
-            string? entryId = null)
+            string storeDisplayName, string path, string name, long? itemCount, long? unreadCount, string? entryId = null)
         {
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
@@ -437,7 +432,6 @@ namespace OutlookAI.Core.Com
             Name = name;
             ItemCount = itemCount;
             UnreadCount = unreadCount;
-            ChildFolderCount = childFolderCount;
         }
 
         /// <summary>Containing store display name.</summary>
@@ -454,9 +448,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Unread items (PR_CONTENT_UNREAD) when available.</summary>
         public long? UnreadCount { get; }
-
-        /// <summary>Number of direct child folders.</summary>
-        public int ChildFolderCount { get; }
 
         /// <summary><c>Folder.EntryID</c> - what the folder's ID is built from (Q131); null when it would not read.</summary>
         public string? EntryId { get; }
@@ -686,7 +677,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Sender SMTP address when resolvable.</summary>
         public string? SenderAddress { get; }
 
-        /// <summary>ReceivedTime (local wall time as COM reports it).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>Read state.</summary>
@@ -707,7 +698,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public string? ConversationId { get; }
 
-        /// <summary>When it was made (local wall time), for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
+        /// <summary>When it was made, in UTC, for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
         public DateTime? CreatedTime { get; }
 
         /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>

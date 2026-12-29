@@ -62,7 +62,6 @@ public sealed class SearchedPlacesTests
         new(path, path.Split('/')[^1], "id of " + path, items, isMailFolder: forMail, readWhole: readWhole);
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AHitComesFromAFolderThatWasCompared()
     {
         string[] inTheIndex =
@@ -94,7 +93,6 @@ public sealed class SearchedPlacesTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ASharedMailboxsMail_IsNotTheAccountsItIsFiledUnder()
     {
         string[] inTheIndex = { "/alice@example.com/Inbox", "/alice@example.com/Sales/Inbox" };
@@ -116,7 +114,6 @@ public sealed class SearchedPlacesTests
     /// 60 of them in each of three, 2026-12-29). A search without words would end with that many hits nobody can open.
     /// </summary>
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData("Sales", "/1/Sales")]
     [InlineData(null, "/0")]
     public void AtTheVeryTopOfAMailbox_AMailIsAHit_AndABlankEntryIsNot(string? filedAs, string top)
@@ -138,7 +135,6 @@ public sealed class SearchedPlacesTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ASearchOverEverything_IsAboutMail_AndTakesEveryKindOfAttachmentInAMailFolder()
     {
         string[] inTheIndex = { "/alice@example.com/Inbox", "/alice@example.com/Contacts", "/alice@example.com/Calendar" };
@@ -153,7 +149,6 @@ public sealed class SearchedPlacesTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AFolderReadWholeFromOutlook_GivesNoHitsOfTheIndex_ButTheMailsItHoldsAsTheyAre()
     {
         string[] inTheIndex = { "/alice@example.com/Drafts" };
@@ -168,7 +163,6 @@ public sealed class SearchedPlacesTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void NothingTheIndexHoldsOfTheOutbox_IsAHit_AlsoWhereItWasNotRead()
     {
         MailboxToJudge box = Box(Alice, Folder("Inbox"), new OutlookFolderCount("To send", "To send", "an id", 2, isOutbox: true));

@@ -128,26 +128,10 @@ namespace OutlookAI.Core.Com
             {
                 return position >= 1 && position <= list.Count ? list.Item(position) : null;
             }
-            catch (Exception ex) when (IsStoreOpenFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 return null;
             }
-        }
-
-        /// <summary>
-        /// Whether a failed <c>Stores.Item(i)</c> is that store's alone - it would not open - rather than Outlook
-        /// going away under the call. Pure.
-        /// </summary>
-        public static bool IsStoreOpenFailure(Exception ex)
-        {
-            if (ex == null)
-            {
-                throw new ArgumentNullException(nameof(ex));
-            }
-
-            return ComObjects.IsCallFailure(ex)
-                && !ComGateway.IsDisconnectException(ex)
-                && ex is not MissingMemberException;
         }
 
         private static IEnumerable<StoreSlot> WalkLazily(IStoreList stores)
@@ -165,7 +149,7 @@ namespace OutlookAI.Core.Com
                         failure = NoStoreObject;
                     }
                 }
-                catch (Exception ex) when (IsStoreOpenFailure(ex))
+                catch (Exception ex) when (ComObjects.IsRefusal(ex))
                 {
                     failure = ComObjects.DescribeFailure(ex);
                 }

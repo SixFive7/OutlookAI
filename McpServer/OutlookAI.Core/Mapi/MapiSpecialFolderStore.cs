@@ -40,7 +40,7 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <inheritdoc />
-        public int? ExchangeStoreType => SpecialFolders.OlNotExchange;
+        public int? ExchangeStoreType => StoreTypes.NotExchange;
 
         /// <inheritdoc />
         public string? RootEntryId => Hex.Upper(_top);

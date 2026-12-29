@@ -1600,7 +1600,7 @@ namespace OutlookAI.Core.AddIn
                 paragraphs = ((dynamic)probe!).Paragraphs;
                 paragraph = ((dynamic)paragraphs!).Item(1);
                 range = ((dynamic)paragraph!).Range;
-                return ((int)((dynamic)range!).Start, TryGetString(() => (string?)((dynamic)range!).Text));
+                return ((int)((dynamic)range!).Start, ComObjects.TryGetString(() => (string?)((dynamic)range!).Text));
             }
             finally
             {
@@ -1608,18 +1608,6 @@ namespace OutlookAI.Core.AddIn
                 ComObjects.Release(paragraph);
                 ComObjects.Release(paragraphs);
                 ComObjects.Release(probe);
-            }
-        }
-
-        private static string? TryGetString(Func<string?> getter)
-        {
-            try
-            {
-                return getter();
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return null;
             }
         }
 

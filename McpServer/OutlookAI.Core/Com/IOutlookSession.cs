@@ -65,12 +65,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Store-relative folder paths for one store, bounded by
-        /// <paramref name="absoluteWalkCap"/> and reporting that bound for the same reason.
+        /// <paramref name="absoluteWalkCap"/>, and whether that is all of them.
         /// </summary>
         ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap);
-
-        /// <summary>Folder paths whose leaf segment matches <paramref name="leafName"/> (delegate-store resolution).</summary>
-        IReadOnlyList<IReadOnlyList<string>> FindFolderPathsByLeafName(string storeDisplayName, string leafName, int absoluteWalkCap);
 
         /// <summary>
         /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index
@@ -135,14 +132,15 @@ namespace OutlookAI.Core.Com
             out string? attemptedPath,
             out string? error);
 
-        /// <summary>Resolves an index hit to a real item by folder path and subject/time match.</summary>
-        ComOpenResult? TryResolveByPath(
-            string storeDisplayName,
-            IReadOnlyList<string> folderPath,
-            string itemSubject,
-            DateTime? indexReceivedUtc,
-            out string? error,
-            int toleranceSeconds = 120);
+        /// <summary>Opens an item by its entry id and reads what it is, without showing it; null with the reason when it does not open.</summary>
+        ComOpenResult? TryOpenItem(string entryIdHex, string? storeId, out string? error);
+
+        /// <summary>
+        /// The mails of one folder that can be the one asked for: those with its subject and its time (<see cref="SameMail.CanBe"/>). None gives the
+        /// reason in <paramref name="error"/>. <paramref name="storeEntryId"/> goes before the store's name, which two stores can have.
+        /// </summary>
+        IReadOnlyList<ComMailCandidate> FindMails(
+            string storeDisplayName, string? storeEntryId, IReadOnlyList<string> folderPath, ComMailMarks asked, out string? error);
 
         /// <summary>Opens an item in Outlook's own UI.</summary>
         ComOpenResult? TryDisplayItem(string entryIdHex, string? storeId, out string? error);
@@ -282,7 +280,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Deletes a draft this server created.</summary>
         /// <param name="error">
         /// Null on success. A failure before the delete was issued is
-        /// <see cref="ComErrorTokens.DiscardNotStarted"/> - the draft was NOT deleted (Q96 question
+        /// <see cref="ComErrorTokens.NotStarted"/> - the draft was NOT deleted (Q96 question
         /// 4 (b)); a failure from the delete on is the bare COM description, and then whether the
         /// draft was deleted is unknown.
         /// </param>

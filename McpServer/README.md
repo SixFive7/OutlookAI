@@ -213,9 +213,22 @@ defaults are Outlook's to change. The signature data in the mailbox is never rea
   already has, whose `folderId` it then gives. No tool renames or deletes a folder.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or
-the walk itself stopped, at 10,000 folders (`walkCapReached`) or 64 levels deep
-(`depthLimitReached`), and `folderTotal` is only a lower bound. Paging does not get past that, since
-every call walks again and stops at the same place. Against the 10,000, ask for one store at a time.
+the walk did not read everything, and `folderTotal` is only a lower bound: it stopped at 10,000
+folders (`walkCapReached`), or it names in `foldersNotRead`, with the reason, what Outlook did not
+open. Paging does not get past the 10,000, since every call walks again and stops at the same place:
+ask for one store at a time.
+
+**A folder Outlook does not open** is named, and nothing else fails for it. Every walk over the
+folders of a store goes through `FolderWalk`, which goes on to the next one and keeps what it could
+not read; the caller says what that means for its answer. `list_folders`, `find_folder` and
+`list_contacts` name the folder, a search refuses (`foldersNotAllRead`), and an Outlook that went
+away ends the walk as an error. Write no loop of your own here either.
+
+**A value Outlook does not give** costs its own field and nothing else, and an Outlook that went away
+in the middle of a read is an error, never a mail without a sender. `ComObjects.TryRead` is the one
+reader that knows the difference (`IsRefusal`), with `TryGetString` and `TryGetValue` for a value that
+may be missing and `GetProperty` for a property by its MAPI name. Write no `try` of your own around
+one value.
 
 **A store Outlook cannot open** is named, and nothing else fails for it (question 243). Every walk
 over the profile's stores goes through `StoreWalker`, which goes on to the next one: write no loop
@@ -410,11 +423,13 @@ making it (Q84), but for `archive_mail`, which reports the Archive folder it had
 |---|---|---|
 | before the first save | no draft exists, `unchanged` | `DraftsFolderUnavailable`, `DraftNotStarted` |
 | after it | `unknown`, with the draft's EntryID where that is known | |
-| in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `DiscardNotStarted` |
+| in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `NotStarted` |
 | from that delete on | `unknown` | |
 
-The token goes with a failure only up to the first step that can change something:
-`ComposeReopened`, which saves the draft, and the delete. Put a new step on the right side of it.
+`NotStarted` also says that `move_mail` and `archive_mail` failed before the move, and `create_folder`
+before the folder was made. The token goes with a failure only up to the first step that can change
+something: `ComposeReopened`, which saves the draft, the delete, the move and `Folders.Add`. Put a new
+step on the right side of it.
 
 **A search finds every mail, or it refuses and says why** (question 260, decided by the maintainer 2026-12-26: *"a simple system that always works perfectly or clearly refuses an answer"*; `MailService.SearchFrame.cs`). There is no answer in between and no mode for it. A search runs in this order:
 
@@ -818,11 +833,11 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 
 A comment that says "Phase-2 fact 9" or the like counts by an old plan that is not in this repository. Phase-1 facts 3 and 4 are facts 3 and 4 here, Phase-2 facts 2 and 9 are facts 5 and 12.
 
-1. **The 24-byte EntryID in an index address does not open a mail of a cached Exchange mailbox** (0x80040107). What the address does give is the store, the folder names and a time. `HitLocator` goes to the folder with them and finds the item by its subject and a time window, 5 s for a mail and 120 s for an attachment, first in `Folder.GetTable` and then with `Items.Restrict`. **Two folders of one name** can share a path, and the index keeps one path for both, so when the first folder does not have the item the others are looked in too (`Com/FolderPathCandidates.cs`). **An item without a `ReceivedTime`**, an appointment for one, is matched on its `CreationTime`, which the index takes for its date, and of several the nearest in time wins (`Com/ClosestByTime.cs`): items made in one batch sit tenths of a second apart.
-2. **Index `System.Message.DateReceived` is UTC**; COM `ReceivedTime` is local wall time. Convert deliberately, never compare raw. **A date out of an Outlook `Table` is in the zone its column's NAME asks for**: local wall time under an explicit name (`ReceivedTime`, `SentOn`), UTC under a namespace name (`urn:schemas:httpmail:datereceived`) - the same row, measured 2026-10-03. `Com/ComDateValue` is the one place that reads either: `FromTableValue(value, column)` for a table, `FromItemValue` for an item.
+1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst) and in an IMAP mailbox, and does not in a cached Exchange mailbox** (0x80040107). A mail that is no longer in the data file, moved or deleted for good, is answered with 0x8004010F, and then no other mail is it. On Exchange `HitLocator` goes to the folder that the address names and reads its table for the mail with the hit's subject and its time to the second (`FindMails`). It takes one only when nothing else the index has, the size and the sender, tells it apart and it is the only one (`Com/SameMail.cs`); otherwise the hit is refused and the mails it could be are named by their ids. An attachment's hit goes by the index's own row of the mail it is in (`System.ItemUrl` without the `/at=` part), because the subject and the size of its own row are not the mail's. **Two folders of one name** can share a path, and the index keeps one path for both, so when the first folder does not have such a mail the others are looked in too (`Com/FolderPathCandidates.cs`). **An item that never came in**, an appointment for one, goes by when it was made, which the index takes for its date; items made in one batch sit tenths of a second apart, and there the one of the very moment is the one, when the index gives the moment and not the whole second.
+2. **Index `System.Message.DateReceived` is UTC**; COM `ReceivedTime` is local wall time, in which one hour comes twice when summer time ends. So every time that leaves `OutlookComSession` is UTC and is read from the property itself (`PR_MESSAGE_DELIVERY_TIME`), and the wall clock is asked only for an item without it. Never compare the two raw, and never read a time both ways and take the nearer: an hourly report then stands for the one of an hour earlier. **A date out of an Outlook `Table` is in the zone its column's NAME asks for**: local wall time under an explicit name (`ReceivedTime`, `SentOn`), UTC under a namespace name (`urn:schemas:httpmail:datereceived`) - the same row, measured 2026-10-03. `Com/ComDateValue` is the one place that reads either: `FromTableValue(value, column)` for a table, `FromItemValue` for an item.
 3. **Delegate-store hits are indexed under the OWNER's `/1/<delegate name>` subtree**, flat - every folder stands right below the mailbox's name, without the folders above it - and the URL short id carries the OWNER's store UID — route delegate hits by folder segments, never by UID. Index URL folder segments use localized display names and match COM folder names exactly once decoded - five characters are percent-encoded in them (fact 17).
 4. **Only `CONTAINS` over named columns is index-backed for sender/recipient filters** — `=`/`LIKE` on `System.Message.FromAddress`/`ToAddress` are multi-second property scans. `SCOPE` needs the exact `($hash)` store segment; the store map (fact 16) finds it by name and hash from one `DIRECTORY` listing, and the catalog `outlook_health` falls back on without that map still discovers small stores via `CONTAINS(To/From, '"address"')`, not big URL samples.
-5. **Late-bound dynamic COM maps failure HRESULTs to plain .NET exceptions** (E_INVALIDARG → `ArgumentException`, binder failures → `RuntimeBinderException`). Catching only `COMException` misses real failures — use the one test there is for every optional COM path: `AddIn/ComObjects.IsCallFailure`, which the add-in uses too and `OutlookComSession.IsComCallFailure` passes on.
+5. **Late-bound dynamic COM maps failure HRESULTs to plain .NET exceptions** (E_INVALIDARG → `ArgumentException`, binder failures → `RuntimeBinderException`). Catching only `COMException` misses real failures — use the tests in `AddIn/ComObjects`, which the add-in uses too: `IsRefusal` for a call that Outlook refused and that is passed over, `IsCallFailure` where an Outlook that went away has to be caught as well, as after a change.
 6. **A busy Outlook rejects incoming automation calls (`RPC_E_CALL_REJECTED`)** — e.g. right after `Explorer.Search`. The pumped STA registers an `IMessageFilter` that retries every 250 ms for up to 30 s; this protects every gateway call.
 7. **`MailItem.SendUsingAccount` is a PROPERTYPUTREF property: a dynamic assignment silently no-ops** and the DEFAULT account would send. Set it via `InvokeMember(..., BindingFlags.PutRefDispProperty, ...)` and verify by getter readback **in the same session** before any `Send()`. Cross-session readback of saved drafts returns null — verify at send time, not after reopen.
 8. **Per-account draft filing:** a plain `CreateItem` draft saves into the DEFAULT store's Drafts — create per-account drafts via the target store's `Drafts.Items.Add(0)`. `Reply()`/`ReplyAll()`/`Forward()` + `Save()` land in the source store's Drafts. Threading only ever via those three methods.

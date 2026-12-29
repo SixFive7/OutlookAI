@@ -441,7 +441,8 @@ public sealed class SearchCheckTests
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData("time", "seconds outlook_health has for it were used up")]
-    [InlineData("folder", "Outlook did not open every folder")]
+    [InlineData("folder", "'Projects': Outlook does not open a folder in it")]
+    [InlineData("folders", "more than 10,000 folders")]
     [InlineData("count", "does not say how many mails its folder 'Inbox' holds")]
     [InlineData("index", "more than 10,000 folders")]
     public void AMailboxThatIsNotCountedWhole_SaysWhy(string what, string expected)
@@ -451,7 +452,8 @@ public sealed class SearchCheckTests
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
             s.Answering(nameof(IOutlookSession.CountFolders), _ => new ComFolderCounts(
                 new[] { new ComFolderCount("Inbox", "Inbox", "01", what == "count" ? null : 7) },
-                allRead: what is "count" or "index", mailFound: false, timeUsedUp: what == "time"));
+                allRead: what is "count" or "index", mailFound: false, timeUsedUp: what == "time",
+                notRead: what == "folder" ? new[] { new ComNotRead(null, "Projects", "Outlook does not open a folder in it") } : null));
         });
         CountedIndex index = new(PrefixOf(Mail)) { Folders = { ["/" + Mail + "/Inbox"] = 7 } };
         for (int i = 0; what == "index" && i < 10_000; i++)
@@ -722,7 +724,7 @@ public sealed class SearchCheckTests
         SearchCheckScope scope = new()
         {
             StoreEntryId = DataFileId(Mail),
-            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), FromTwoHoursAhead),
+            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10)),
         };
         using MailService service = Service(TwoDataFiles(inbox: 8), index, new FakeWindowsSearch(Idle()));
 
@@ -737,23 +739,20 @@ public sealed class SearchCheckTests
         Assert.Equal(("unreadableMails", 1L), (short1.Verdict, short1.Missing));
     }
 
-    /// <summary>A mail that arrived at this moment, as Outlook gives it: in the wall-clock time of a zone two hours ahead.</summary>
+    /// <summary>A mail that arrived at this moment.</summary>
     private static ComMailBrief Swept(string folder, DateTime receivedUtc) => new(
-        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, DateTime.SpecifyKind(receivedUtc.AddHours(2), DateTimeKind.Unspecified),
+        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, receivedUtc,
         null, null, null, null,
         folderEntryId: TestFolders.FolderEntryId(Mail, folder), folderPath: folder);
-
-    private static DateTime? FromTwoHoursAhead(DateTime? wallClock)
-        => wallClock == null ? null : DateTime.SpecifyKind(wallClock.Value.AddHours(-2), DateTimeKind.Utc);
 
     [Fact]
     public void TheNewMailCheck_IsBelievedFromWhereItReadAFolderWhole()
     {
         string inbox = TestFolders.FolderEntryId(Mail, "Inbox"), sub = TestFolders.FolderEntryId(Mail, "Sub");
         DateTime from = Noon.AddMinutes(-10);
-        NewMailRead ReadAll(params ComMailBrief[] items) => NewMailRead.Of(new ComSweepResult(items, 1, 0), _ => from, FromTwoHoursAhead);
+        NewMailRead ReadAll(params ComMailBrief[] items) => NewMailRead.Of(new ComSweepResult(items, 1, 0), _ => from);
         NewMailRead ReadSome(params ComMailBrief[] items) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, foldersStoppedEarly: new[] { inbox.ToLowerInvariant() }), _ => from, FromTwoHoursAhead);
+            new ComSweepResult(items, 1, 0, foldersStoppedEarly: new[] { inbox.ToLowerInvariant() }), _ => from);
 
         // From two seconds after the moment it looked back to: a mail of that very second can be on either side of it.
         NewMailRead two = ReadAll(Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));
@@ -1261,8 +1260,10 @@ public sealed class SearchCheckTests
             rows.Rows.Select(r => (r.EntryId, r.Subject, r.MessageClass, r.Size, r.ReceivedUtc, r.ModifiedUtc)));
         Assert.Equal(DateTimeKind.Utc, rows.Rows[0].ReceivedUtc!.Value.Kind);
 
-        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true));
+        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true,
+            notRead: new[] { new ComNotRead(null, "Projects", "it did not open") }));
         Assert.Equal((false, true, true), (counts.AllRead, counts.MailFound, counts.TimeUsedUp));
+        Assert.Equal(("Projects", "it did not open"), counts.NotRead.Select(n => (n.FolderPath, n.Reason)).Single());
         ComFolderCount old = Assert.Single(counts.Folders);
         Assert.Equal(
             ("Contacts/Old", "Old", "01", null, false, true, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues, old.IsOutbox));

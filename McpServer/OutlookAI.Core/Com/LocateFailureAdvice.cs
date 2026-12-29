@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 
 namespace OutlookAI.Core.Com
 {
@@ -17,11 +19,30 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class LocateFailureAdvice
     {
+        /// <summary>The most ids of mails that a message names.</summary>
+        private const int MostNamed = 5;
+
         /// <summary>Composes the message for a failed locate; never returns null or empty.</summary>
         public static string Describe(string? locateError)
         {
             string token = locateError ?? "unknown";
-            return "The item could not be opened in Outlook (" + token + "). " + Remedy(token);
+            return token.StartsWith(HitLocator.NotCertain + ":", StringComparison.Ordinal)
+                ? NotCertain(token.Substring(HitLocator.NotCertain.Length + 1).Split(','))
+                : "The item could not be opened in Outlook (" + token + "). " + Remedy(token);
+        }
+
+        /// <summary>What a hit is refused with when there are mails that can be the one it stands for, and none that certainly is.</summary>
+        private static string NotCertain(string[] entryIds)
+        {
+            string more = entryIds.Length > MostNamed
+                ? " and " + (entryIds.Length - MostNamed).ToString(CultureInfo.InvariantCulture) + " more"
+                : string.Empty;
+            return "Nothing was done, because it is not certain which mail this hit stands for. "
+                + (entryIds.Length == 1
+                    ? "The mail in its folder with its subject and its time has another size or another sender than the search index has. "
+                        + "Read it by its id, and pass that id if it is the one you mean: "
+                    : "More than one mail in its folder has its subject and its time. Read them by their ids, and pass the id of the one you mean: ")
+                + string.Join(", ", entryIds.Take(MostNamed)) + more + ".";
         }
 
         /// <summary>The actionable half of <see cref="Describe"/>, chosen from the failure token.</summary>
@@ -35,21 +56,26 @@ namespace OutlookAI.Core.Com
                     + "that mailbox in Outlook. To search one that is open, pass its storeId from list_accounts as store_id.";
             }
 
+            if (Mentions(token, HitLocator.FoldersNotAllRead))
+            {
+                return "Outlook did not list every folder of that mailbox, so whether the mail's folder is still there is not known. "
+                    + "Check outlook_health and retry.";
+            }
+
             if (Mentions(token, "FolderNotFound"))
             {
                 return "Its folder no longer exists in Outlook, and the search index still has an entry of it. A new search gives the "
                     + "same hit again, and it can never be opened: ignore this hit.";
             }
 
-            if (Mentions(token, "NoSubjectTimeMatch") || Mentions(token, "NoTimeOnlyMatch"))
+            if (Mentions(token, HitLocator.NoSuchMail))
             {
                 return "It is no longer in its folder: it was moved or deleted after the index recorded it. Search again for a fresh id.";
             }
 
-            if (Mentions(token, "FolderTooLargeForTimeOnlyProbe"))
+            if (Mentions(token, HitLocator.MailNotInIndex))
             {
-                return "It has no subject, and its folder holds too many items to find it by its time alone. Show the user the search in "
-                    + "Outlook with show_search_results instead.";
+                return "The search index has this attachment, and no longer the mail it is in. Search for the mail itself.";
             }
 
             if (Mentions(token, "RootFolderUnavailable"))
@@ -64,13 +90,6 @@ namespace OutlookAI.Core.Com
             }
 
             return "Search again for a fresh id. If the same hit keeps failing, it can be opened only by hand in Outlook.";
-        }
-
-        /// <summary>True when the hit's folder is provably gone (the orphan-index-row case).</summary>
-        public static bool IsMissingLocation(string? locateError)
-        {
-            return locateError != null
-                && (Mentions(locateError, "FolderNotFound") || Mentions(locateError, "StoreNotFound"));
         }
 
         private static bool Mentions(string token, string needle)

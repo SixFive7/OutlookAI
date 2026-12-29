@@ -73,7 +73,7 @@ public sealed class TimeZoneMarkerTests
         _output.WriteLine(
             $"{survey.Tests.Count} non-live test methods, {survey.MethodsWalked} methods walked; {reading.Count} can read the "
             + $"machine's zone, in {reading.Select(t => t.TestClass).Distinct().Count()} classes; {unmarked.Count} of them unmarked; "
-            + $"{markedOnly.Count} marked tests read it in no way this walk sees.");
+            + $"{markedOnly.Count} marked tests read it in no way this walk sees:" + string.Concat(markedOnly.Select(t => "\n  " + t.Name)));
 
         if (unmarked.Count > 0)
         {

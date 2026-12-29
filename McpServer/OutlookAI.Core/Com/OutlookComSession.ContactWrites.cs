@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
 
 namespace OutlookAI.Core.Com
@@ -229,6 +230,13 @@ namespace OutlookAI.Core.Com
                     if (!IsContact(contact, out bool isGroup))
                     {
                         error = ContactErrorTokens.NotAContact;
+                        return null;
+                    }
+
+                    // Only its save puts it somewhere, and that may never be another mailbox than it came from.
+                    if (!SameId(TryReadFolderOf(contact)?.EntryId, TryReadFolderEntryId(folder)))
+                    {
+                        error = ComErrorTokens.With(ContactErrorTokens.NotWritten, "it would go to another folder");
                         return null;
                     }
 
@@ -611,7 +619,7 @@ namespace OutlookAI.Core.Com
                     // by its own name it cuts every other list at each comma.
                     if (texts.Length > 0 && name == "Categories")
                     {
-                        SetProperty(item, MapiNames[name], texts);
+                        ComObjects.SetProperty(item, MapiNames[name], texts);
                         return;
                     }
 

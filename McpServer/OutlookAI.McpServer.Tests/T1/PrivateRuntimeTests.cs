@@ -72,25 +72,31 @@ public sealed class PrivateRuntimeTests : IDisposable
         /// <summary>How many of the first calls end half-way in a connection that breaks.</summary>
         public int BreaksOff { get; init; }
 
+        /// <summary>What such a call ends with.</summary>
+        public IOException Ending { get; init; } = new IOException("the connection was closed");
+
         public Stream Open(Uri uri, CancellationToken cancel)
         {
             Calls++;
             if (_path == null)
                 throw new HttpRequestException("no network in this test");
-            return Calls > BreaksOff ? File.OpenRead(_path) : new BrokenStream(File.ReadAllBytes(_path));
+            return Calls > BreaksOff ? File.OpenRead(_path) : new BrokenStream(File.ReadAllBytes(_path), Ending);
         }
     }
 
     /// <summary>Half of the bytes, and then the exception of a connection that was cut.</summary>
     private sealed class BrokenStream : MemoryStream
     {
-        public BrokenStream(byte[] bytes)
+        private readonly IOException _ending;
+
+        public BrokenStream(byte[] bytes, IOException ending)
             : base(bytes, 0, bytes.Length / 2)
         {
+            _ending = ending;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Position < Length ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw new IOException("the connection was closed");
+            Position < Length ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw _ending;
     }
 
     private PrivateRuntime.Outcome Ensure(PrivateRuntime.Package package, FileDownload download, string? staged = null, List<string>? said = null)
@@ -288,6 +294,21 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Empty(WorkFolders());
     }
 
+    /// <summary>A person who reads "could not be downloaded" looks at the network, and asking again brings no room.</summary>
+    [Theory]
+    [InlineData(0x80070070)]
+    [InlineData(0x80070027)]
+    public void AFullDiskIsNamed_AndNotAskedForAgain(uint windowsSays)
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        var download = new FileDownload(zip) { BreaksOff = int.MaxValue, Ending = new IOException("There is not enough space on the disk.", unchecked((int)windowsSays)) };
+
+        Assert.Equal(PrivateRuntime.Outcome.NoRoom, Ensure(PackageOf(zip), download));
+
+        Assert.Equal(1, download.Calls);
+        Assert.Empty(WorkFolders());
+    }
+
     /// <summary>Setup shows these lines above its bar, which until 2026-12-28 stood full without a word for as long as the download took.</summary>
     [Fact]
     public void TheDownloadSaysAtEveryMegabyteHowFarItIs()
@@ -405,6 +426,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal(11, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.PackageRejected, serverCanStart: false));
         Assert.Equal(12, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.UnpackFailed, serverCanStart: false));
         Assert.Equal(13, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.SwapFailed, serverCanStart: false));
+        Assert.Equal(15, (int)PrivateRuntime.ToExitCode(PrivateRuntime.Outcome.NoRoom, serverCanStart: false));
     }
 
     /// <summary>Setup would tell a person that the mail server "will not start without it", while it starts on what is there.</summary>

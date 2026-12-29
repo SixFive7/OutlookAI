@@ -63,7 +63,7 @@ namespace OutlookAI.Core.AddIn
                             unread++;
                         }
                     }
-                    catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+                    catch (Exception ex) when (ComObjects.IsRefusal(ex))
                     {
                         unread++;
                     }
@@ -75,7 +75,7 @@ namespace OutlookAI.Core.AddIn
 
                 complete = unread == 0 && count <= most;
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
                 complete = recipientsObject == null && IsNoMail(item);
                 addressesKnown = false;
@@ -95,17 +95,9 @@ namespace OutlookAI.Core.AddIn
         private static ComRecipientInfo ReadOne(object recipient, out bool addressKnown)
         {
             dynamic r = recipient;
-            int type = 1;
-            try
-            {
-                type = (int)r.Type;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-            }
-
+            int? type = ComObjects.TryGetValue(() => (int)r.Type);
             string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
-            string? name = TryGetString(() => (string?)r.Name);
+            string? name = ComObjects.TryGetString(() => (string?)r.Name);
             string? address = AddressOf(recipient, out addressKnown);
             return new ComRecipientInfo(kind, name, address);
         }
@@ -116,14 +108,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal static bool IsNoMail(object item)
         {
-            try
-            {
-                return (int)((dynamic)item).Class != 43;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return false;
-            }
+            return ComObjects.TryRead(() => (int)((dynamic)item).Class, out int kind) && kind != 43;
         }
 
         /// <summary>
@@ -140,51 +125,12 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static string? AddressOf(object recipient, out bool known)
         {
-            bool refused = false;
-            string? address = null;
-            try
-            {
-                address = (string?)((dynamic)recipient).Address;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                refused = true;
-            }
-
-            string? smtp = IsSmtpAddress(address) ? address : TryGetSmtpAddress(recipient);
-            known = IsSmtpAddress(smtp) || (!refused && string.IsNullOrEmpty(address));
+            bool given = ComObjects.TryRead(() => (string?)((dynamic)recipient).Address, out string? address);
+            string? smtp = IsSmtpAddress(address)
+                ? address
+                : ComObjects.TryGetString(() => ComObjects.GetProperty(recipient, SmtpAddressProperty) as string);
+            known = IsSmtpAddress(smtp) || (given && string.IsNullOrEmpty(address));
             return smtp ?? address;
-        }
-
-        private static string? TryGetSmtpAddress(object recipient)
-        {
-            object? accessor = null;
-            try
-            {
-                accessor = ((dynamic)recipient).PropertyAccessor;
-                object? value = ((dynamic)accessor!).GetProperty(SmtpAddressProperty);
-                return value as string;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                ComObjects.Release(accessor);
-            }
-        }
-
-        private static string? TryGetString(Func<string?> getter)
-        {
-            try
-            {
-                return getter();
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return null;
-            }
         }
     }
 
