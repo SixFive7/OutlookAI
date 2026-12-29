@@ -46,42 +46,11 @@
   and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
   does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
 
-- [ ] **One copy of code, piece B: letters and cuts in the text of a mail or a signature (Q154).** `HtmlToText` knows
-  11 names for letters and .NET's decoder, which the rest uses, knows all, so `caf&eacute;`, `&rsquo;` and `&bull;`
-  stay code in what `read` makes of an HTML mail, in signature excerpts and in tables. Eight places can cut an emoji
-  in half (`MailService.cs` has four of them, which piece A takes along), where `SendConfirmation.cs` and
-  `AttachmentFileWriter.cs` never do. A signature that exists only as `.rtf` is read by `SignatureCatalog` and not
-  recognised in a draft by `UnmarkedSignature`. Wanted: .NET's decoder everywhere, with a no-break space made a plain
-  one as now; one cut, in a new `TextCut.cs`; and the `.rtf` recognised.
-  Files: `HtmlToText.cs`, `SignatureRtf.cs`, `SignatureCatalog.cs`, `ClaudeStream.cs`, `RegisterAiDocument.cs`,
-  `DraftReadBack.cs`, `SendConfirmation.cs`, `AttachmentFileWriter.cs`, `UnmarkedSignature.cs`, `SignatureHtml.cs`,
-  `SignatureManager.cs`, `AITaskPane.cs`. After: `stream/w-word-message-page` and `stream/e-embedded-objects`. Held
-  by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
-  letter and per cut.
-
-- [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
-  reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
-  profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.
-  Cached Mode and the signatures take the cloud policy first, then the group policy, then the user's own setting;
-  `HealthReporting.cs` leaves the cloud policy out for Outlook's own search, and OutlookAI Settings names no policy
-  there at all. Wanted: one walk over the profile's sections that is told which profile runs, one order for every
-  setting, one strict reader of text in the registry, and `HealthReporting.cs`'s comment that the add-in writes
-  policies put right. Not checked: whether Outlook reads a cloud policy for that search setting.
-  Files: `AccountOfflinePeriodWriter.cs` (moves into the part of Core the add-in may use), `MailboxOfflinePeriods.cs`,
-  `MailService.SearchCheck.cs`, `HealthReporting.cs`, `ProfileAccountEntries.cs`, `TuningReconciler.cs`,
-  `CachedModeSettings.cs`, `OfficeVersions.cs`, `OutlookProfileRegistry.cs`, `OutlookTuningService.cs`. After:
-  `stream/s2-search-check`, `stream/s4-search-refusals` and `stream/w-word-message-page`. Held by: the T1 tests of
-  those classes, new ones with two profiles and with each policy alone and together, and the search check on the
-  Exchange VM.
-
 - [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
   Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
   marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
-  little: a test mail that Outlook files as junk is now found only by the whole-store census. (3) The write guard on
-  `SaveOpenDraft` and `WorkInOpenDraft`, and the T1 test that asks it of every helper that saves, moves, sends or
-  deletes, come with `stream/e-embedded-objects`; look then whether a helper from another branch goes past it.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. After: `stream/w-word-message-page`,
-  `stream/e-embedded-objects`, `stream/s4-b5-words` and `stream/c-contacts`, which all have the mailer open. Held by: T1
+  little: a test mail that Outlook files as junk is now found only by the whole-store census.
+  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. Held by: T1
   `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
   guests, ending with no tagged item.
 
@@ -95,10 +64,11 @@
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It must first set every
-  account's own offline period to All and turn on its "Download shared folders" box, or Outlook drops that mail from
-  the PC when the policy goes; it refuses until the item on the account's own period, below, is done. His word then
-  adds the button or the start-up step that calls it.
+  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
+  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
+  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
+  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
+  box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
 
 - [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
   and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
@@ -108,17 +78,13 @@
   add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
   measure again.
 
-- [ ] **Let OutlookAI Settings set the offline period of accounts that already exist (Q145 (a)).** Today the setting
-  reaches only accounts added later, and the window tells the user how to change the others in Outlook. The writer is
-  built and measured (`AccountOfflinePeriodWriter`); it has to move into `OutlookAI.Core.AddIn`, the part of Core the
-  add-in may use, here or in piece D above, whichever comes first. Then implement `IAccountOfflinePeriods` with it,
-  set that in `OutlookTuningService.AccountPeriods`, and let the window write every Exchange account of the profile
-  when the user picks a period, saying that Outlook must restart. A shorter period removes older mail from the PC, so
-  the window says that first. The same change turns on an account's "Download shared folders" box (bit 0x800 of the
-  config flags in the account's profile section; read so far, never written), measured on the Exchange VM first, as
-  the period was. The repair of question 260 for a mailbox that is not wholly on the PC, and the removal of the old
-  policy values above, both need this. Done when a period picked in the window is the one Outlook's Account Settings
-  shows after a restart.
+- [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
+  window sets the offline period and the box "Download shared folders" of every Exchange account of the running
+  profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
+  was only read so far. `T2/LiveAccountCachedModeTests` writes both on the test account alone, restarts Outlook, compares
+  its own Account Settings and puts both back: `-VMName OutlookAI-Exchange -FilterSuffix
+  '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
+  still to be measured is gone.
 
 - [ ] **See what Outlook does in a mailbox that is not one of the user's own accounts, and do the same (Q109, Q160,
   Q203 (d)).** A reply from a shared mailbox gets no default signature from OutlookAI, and a named one goes in; what

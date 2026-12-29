@@ -23,10 +23,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </para>
 ///
 /// <para>
-/// The catalog below has the add-in's shape: four search values, the five Cached Mode entries
-/// exactly as the add-in builds them (<see cref="CachedModeSettings.CatalogEntries"/>), and two OST
-/// sizes, in that order. The add-in's own catalog lives in its <c>OutlookTuningService</c>, which
-/// no test can load (it is the add-in's, net48/VSTO); what is pinned here is the walk.
+/// The catalog is the add-in's own (<see cref="TuningCatalog"/>), so what a policy may set and what is
+/// written where is the product's.
 /// </para>
 /// </summary>
 public sealed class TuningReconcilerTests
@@ -44,20 +42,7 @@ public sealed class TuningReconcilerTests
     private static readonly string[] CachingIds = CachedModeSettings.ValueNames.Select(n => "caching.user." + n).ToArray();
     private static readonly string[] PeriodIds = { "caching.user.SyncWindowSetting", "caching.user.SyncWindowSettingDays" };
 
-    private static List<TuningEntry> Catalog()
-    {
-        var catalog = new List<TuningEntry>
-        {
-            new TuningEntry("search.DisableServerAssistedSearch", TuningReconciler.GroupSearch, SearchKey, AddInServerContract.DisableServerAssistedSearchValueName, 1),
-            new TuningEntry("search.SearchResultsCap", TuningReconciler.GroupSearch, SearchKey, "SearchResultsCap", 0),
-            new TuningEntry("search.IncludeDeletedItems", TuningReconciler.GroupSearch, SearchKey, "IncludeDeletedItems", 1),
-            new TuningEntry("search.DefaultSearchScope", TuningReconciler.GroupSearch, SearchKey, "DefaultSearchScope", 2),
-        };
-        catalog.AddRange(CachedModeSettings.CatalogEntries(Office));
-        catalog.Add(new TuningEntry("ost.MaxLargeFileSize", TuningReconciler.GroupOst, PstKey, "MaxLargeFileSize", 102400));
-        catalog.Add(new TuningEntry("ost.WarnLargeFileSize", TuningReconciler.GroupOst, PstKey, "WarnLargeFileSize", 96256));
-        return catalog;
-    }
+    private static List<TuningEntry> Catalog() => TuningCatalog.Entries(Office);
 
     /// <summary>What a filtered token meets: HKCU\Software\Policies is ReadKey for the user.</summary>
     private static FakeTuningStore NotElevated()
@@ -312,6 +297,38 @@ public sealed class TuningReconcilerTests
 
         Assert.Empty(snap.PolicyConflicts); // the last reconcile's list
         Assert.Equal(new[] { "DownloadSharedFolders" }, snap.Values.Where(v => v.SetByPolicy).Select(v => v.Entry.ValueName));
+    }
+
+    /// <summary>The window's one line for a group: words, and no registry names (stream/n-eyes, 2026-12-28).</summary>
+    [Fact]
+    public void AGroupInOneLine()
+    {
+        const string GroupPolicySearchKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Search";
+        var store = new FakeTuningStore();
+        string Line() => TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch);
+        string[] names = Catalog().Where(e => e.GroupId == TuningReconciler.GroupSearch).Select(e => e.ValueName).ToArray();
+
+        Assert.Equal("Not in place yet. Apply now sets it.", Line());
+        TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
+        Assert.Equal("In place.", Line());
+        store.Set(GroupPolicySearchKey, names[0], 0);
+        Assert.Equal("In place. Your organization sets a part of it, and OutlookAI leaves that alone.", Line());
+        Assert.All(names, name => store.Set(GroupPolicySearchKey, name, 0));
+        Assert.Equal("Your organization sets this, and OutlookAI leaves it alone.", Line());
+
+        Assert.All(names, name => store.Unset(GroupPolicySearchKey, name));
+        store.Set(TuningReconciler.TuningKeyPath, TuningReconciler.ToggleName(TuningReconciler.GroupSearch), 0);
+        Assert.Equal("OutlookAI does not look after this.", Line());
+    }
+
+    [Fact]
+    public void AGroupWindowsRefused_SaysSo()
+    {
+        var store = new FakeTuningStore();
+        store.DeniedPrefixes.Add(SearchKey);
+        TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
+
+        Assert.Equal("Windows refused the change.", TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch));
     }
 
     // ===== Q143: only values the product offers are written =====

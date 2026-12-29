@@ -245,12 +245,7 @@ namespace OutlookAI.Core.AddIn
                 .Replace("\r\a", "\a").Replace("\a\a", " / ").Replace("\a", " | ")
                 .Replace('\r', ' ').Replace('\n', ' ').Replace('\v', ' ')
                 .Replace(']', ')').Trim(' ', '/', '|');
-            if (note.Length > limit)
-            {
-                note = note.Substring(0, limit) + Shortened;
-            }
-
-            return note.Length == 0 ? string.Empty : " holding: " + note;
+            return note.Length == 0 ? string.Empty : " holding: " + TextCut.Start(note, limit, Shortened);
         }
 
         /// <summary>Whether <paramref name="note"/> is a table's note, whole or shortened, given the whole one.</summary>

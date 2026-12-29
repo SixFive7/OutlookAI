@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -224,8 +223,7 @@ namespace OutlookAI.Core.AddIn
             int pictures = Pictures(region);
             return (candidates ?? Array.Empty<SignatureInfo>()).Where(c => new[] { c.PreferredFilePath, c.TextPath }.Any(file =>
             {
-                // With the accents its HTML may spell as names (&eacute;), which the catalog's reading leaves.
-                string? text = WebUtility.HtmlDecode(SignatureCatalog.TryReadPlainText(file, out int inFile));
+                string? text = SignatureCatalog.TryReadPlainText(file, out int inFile);
                 return text != null && string.Equals(Words(text), words, StringComparison.Ordinal) && pictures <= Pictures(text) + inFile;
             }));
         }
