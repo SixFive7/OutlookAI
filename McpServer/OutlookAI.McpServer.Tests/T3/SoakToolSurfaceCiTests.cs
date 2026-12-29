@@ -94,7 +94,7 @@ public sealed class SoakToolSurfaceCiTests
         // conversation by id string). Pass both when available.
         Assert.Contains("BOTH", description, StringComparison.Ordinal);
         Assert.Contains("fast", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("COM", description, StringComparison.Ordinal);
+        Assert.Contains("id lets Outlook read the conversation itself", description, StringComparison.Ordinal);
         Assert.Contains("cannot look up a conversation", description, StringComparison.OrdinalIgnoreCase);
     }
 

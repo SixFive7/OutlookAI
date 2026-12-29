@@ -10,14 +10,14 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// It used to be a hardcoded 16.0 in four places - the Outlook Search user key, that key's
 /// Policies mirror, and the profile registry root behind accounts and signature defaults - so
-/// on Outlook 2013 (15.0) or a future 17.0 the server read hives Outlook never writes and
+/// on a future 17.0 the server read hives Outlook never writes and
 /// reported empty accounts, empty signature assignments and a default-looking search setting.
 /// Every one of those is a perfectly plausible answer on a healthy machine, which is exactly
 /// what made the defect invisible.
 /// </para>
 /// <para>
 /// THE POINT OF THE SEAM. This developer machine has ONE Office version really installed
-/// (16.0 - though all three Outlook KEYS exist here, see below), so the 15.0, 17.0 and
+/// (16.0 - though the 17.0 Outlook KEY exists here too, see below), so the 17.0 and
 /// nothing-found branches cannot be reached against the real registry without installing a
 /// second Outlook. They are exercised here through the injected
 /// "is there a real Outlook hive here?" predicate - the same shape as
@@ -49,19 +49,19 @@ public sealed class OfficeVersionDetectionTests
     /// machine on 2026-08-17.
     /// <para>
     /// <c>Installer.iss</c> writes
-    /// <c>HKCU\Software\Microsoft\Office\{16.0,15.0,17.0}\Outlook\Resiliency\DoNotDisableAddinList</c>
+    /// <c>HKCU\Software\Microsoft\Office\{16.0,17.0}\Outlook\Resiliency\DoNotDisableAddinList</c>
     /// on every install, and writing that value creates the whole path above it. So on every
-    /// machine this product is installed on, ALL THREE Outlook keys exist - verified here: 15.0
-    /// and 17.0 each held exactly one subkey (<c>Resiliency</c>) and no values, while the real
+    /// machine this product is installed on, BOTH Outlook keys exist - verified here: 17.0
+    /// held exactly one subkey (<c>Resiliency</c>) and no values, while the real
     /// 16.0 held 31 subkeys and 4 values. A probe that asked only "does the key exist?" would
-    /// have answered 16.0 on an Outlook 2013 machine just as confidently, which is the exact
+    /// have answered 16.0 on a 17.0 machine just as confidently, which is the exact
     /// defect the detection was introduced to remove.
     /// </para>
     /// </summary>
     [Fact]
     public void IsOutlookHive_TellsARealHiveFromOurOwnInstallersFootprint()
     {
-        // Measured 15.0 / 17.0 on this machine: our resiliency exemption and nothing else.
+        // Measured 17.0 on this machine: our resiliency exemption and nothing else.
         Assert.False(OutlookProfileRegistry.IsOutlookHive(
             Array.Empty<string>(),
             new[] { OutlookProfileRegistry.InstallerFootprintSubKeyName }));
@@ -90,13 +90,12 @@ public sealed class OfficeVersionDetectionTests
         // One class, not a mirror: Core's AddIn\OfficeVersions.cs is what the add-in uses too,
         // so this asserts the add-in's own list. The ORDER is load-bearing - it is the probe
         // order - which is why this is a sequence comparison and not a set comparison.
-        Assert.Equal(new[] { "16.0", "17.0", "15.0" }, OutlookProfileRegistry.SupportedOfficeVersions);
+        Assert.Equal(new[] { "16.0", "17.0" }, OutlookProfileRegistry.SupportedOfficeVersions);
         Assert.Equal("16.0", OutlookProfileRegistry.FallbackOfficeVersion);
     }
 
     [Theory]
     [InlineData("16.0")]
-    [InlineData("15.0")]
     [InlineData("17.0")]
     public void DetectOfficeVersion_FindsWhicheverSingleVersionIsInstalled(string installed)
     {
@@ -106,12 +105,19 @@ public sealed class OfficeVersionDetectionTests
     [Fact]
     public void DetectOfficeVersion_WithSeveralInstalled_TakesThemInProbeOrder()
     {
-        // A machine carrying both Outlook 2013 and 2016 is treated as the newer of the two,
-        // and a future 17.0 beside a 15.0 likewise - the order in Supported decides, so this
-        // pins the whole ranking rather than one pair.
-        Assert.Equal("16.0", HealthReporting.DetectOfficeVersion(HivesPresent("15.0", "16.0", "17.0")));
+        // The order in Supported decides, not the highest number.
+        Assert.Equal("16.0", HealthReporting.DetectOfficeVersion(HivesPresent("17.0", "16.0")));
+    }
+
+    /// <summary>
+    /// Outlook 2016 is the oldest version OutlookAI supports, so what Outlook 2013 left behind is not read, beside a
+    /// newer Outlook or alone.
+    /// </summary>
+    [Fact]
+    public void DetectOfficeVersion_DoesNotLookForOutlook2013()
+    {
         Assert.Equal("16.0", HealthReporting.DetectOfficeVersion(HivesPresent("15.0", "16.0")));
-        Assert.Equal("17.0", HealthReporting.DetectOfficeVersion(HivesPresent("15.0", "17.0")));
+        Assert.Null(HealthReporting.DetectOfficeVersion(HivesPresent("15.0")));
     }
 
     [Fact]
@@ -139,7 +145,6 @@ public sealed class OfficeVersionDetectionTests
                 .ToArray(),
             probed);
         Assert.Contains(@"Software\Microsoft\Office\16.0\Outlook", probed);
-        Assert.Contains(@"Software\Microsoft\Office\15.0\Outlook", probed);
         Assert.Contains(@"Software\Microsoft\Office\17.0\Outlook", probed);
     }
 
@@ -157,7 +162,6 @@ public sealed class OfficeVersionDetectionTests
     }
 
     [Theory]
-    [InlineData("15.0", @"Software\Microsoft\Office\15.0\Outlook")]
     [InlineData("16.0", @"Software\Microsoft\Office\16.0\Outlook")]
     [InlineData("17.0", @"Software\Microsoft\Office\17.0\Outlook")]
     public void OutlookRootKeyPath_IsBuiltFromTheDetectedVersion(string officeVersion, string expected)

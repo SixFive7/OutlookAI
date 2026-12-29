@@ -126,7 +126,7 @@ public sealed class OutlookHealthLiveToolShapeTests
         if (hasOfficeVersion)
         {
             string? major = officeVersion.GetString();
-            Assert.True(major is "16.0" or "17.0" or "15.0", $"unexpected outlook.officeVersion '{major}'");
+            Assert.True(major is "16.0" or "17.0", $"unexpected outlook.officeVersion '{major}'");
         }
         else
         {

@@ -41,7 +41,7 @@ namespace OutlookAI.Services
         /// <summary>
         /// The Office major version whose hives these values are written into, detected once
         /// per session. It used to be the literal "16.0" in all four paths below, which meant
-        /// that on Outlook 2013 (15.0) or a future 17.0 every write landed in a hive Outlook
+        /// that on a future 17.0 every write landed in a hive Outlook
         /// never reads: the settings dialog showed every value as "(not set)" for ever,
         /// RestartNeeded never cleared, and the user was told to restart Outlook indefinitely.
         /// <see cref="OfficeVersions"/> is the one list of versions the whole add-in agrees on.

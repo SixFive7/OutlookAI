@@ -165,8 +165,8 @@ namespace OutlookAI.Core.Services
                 walk.StoreEntryId, (mailbox, judgedBy) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy));
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(
-                    request, null, null, null, ground.Staleness,
+                leavingOut => CheckNewMail(
+                    request, null, null, null, ground.Staleness, leavingOut,
                     mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
                 given);
             UseOutlookStoreNames(proven.Index.Hits);
@@ -224,7 +224,7 @@ namespace OutlookAI.Core.Services
                 askedFor = entryId;
                 ComConversation walk = _gateway.Run(
                     s => s.TryGetConversationItems(entryId, storeId, top, out string? error)
-                        ?? throw new InvalidOperationException("Conversation walk failed (" + (error ?? "unknown") + ")."),
+                        ?? throw new InvalidOperationException("Outlook did not give the conversation of this mail (" + (error ?? "unknown") + ")."),
                     ThreadWalkBudgetMs,
                     allowConnectFloor: true);
                 live.Performed = true;

@@ -148,8 +148,9 @@ published under the MIT License and stay under it.
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
   is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
   `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
-  uninstalled. `undo_contact_changes` puts one call back from them, leaves a contact that was changed
-  since as it is, and can itself be undone.
+  uninstalled. `undo_contact_changes` puts one call back from them, also after Deleted Items was emptied,
+  leaves a contact that was changed since as it is, and can itself be undone. Notes are read and set as
+  plain text: `read_contacts` says when they have formatting, and an undo brings the formatting back.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
   a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
@@ -533,7 +534,8 @@ published under the MIT License and stay under it.
   period offers the eleven periods Microsoft documents, 3 days to All, 3 and 5 years among them, and
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
-  changed. None of it needs administrator rights (Q145 (a)).
+  changed. None of it needs administrator rights (Q145 (a)). A choice is stored at once, so the mouse
+  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same.
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -580,6 +582,8 @@ published under the MIT License and stay under it.
   stored, which means anything you leave alone keeps following the built-in default and still
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
+  Closing the window with changes you did not apply asks you first. When Outlook or Windows closes it,
+  the changes are saved.
   The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
   the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
   was being built, Windows could remember a distance from before Outlook had given the sidebar its
@@ -596,10 +600,15 @@ published under the MIT License and stay under it.
   Unless you choose, it asks for the newest Opus by the alias `opus`, so a new Opus is used without
   an update of OutlookAI, where the last release was locked to Opus 4.6 and would have stopped
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
-  decide, by your own model setting, pin a family (opus, sonnet, haiku, fable), or take a specific
-  model id that you type. When Claude Code answers with another model than the one you chose,
-  OutlookAI tells you, so a substituted model does not pass unnoticed. By its documentation Claude
-  Code refuses an id it does not know, and the request then ends with its error.
+  decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
+  model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
+  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  "Opus", "Opus while planning" and the two with the extended context, which an earlier build
+  offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
+  sidebar the same model as another entry, and one that is chosen already goes on and shows as that
+  entry. When Claude Code answers with another model than the one you chose, OutlookAI tells you, so
+  a substituted model does not pass unnoticed. By that documentation Claude Code refuses an id it
+  does not know, and the request then ends with its error.
 
 - ✨ **AI assistants drafting through the mail tools write mail your way too.**
   When an assistant drafts a reply or a new mail through the mail tools, it is now handed your own
@@ -638,7 +647,9 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It also fails on what the window catches and only tells a debugger.
+  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
+  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
+  catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -1897,6 +1908,27 @@ published under the MIT License and stay under it.
   whether to switch "Select the best signature" on, and Outlook waited for that. Now it looks
   whether there is a signature file. v3.1.0.325 reads them all too.
 
+- 📝 **What an AI reads of OutlookAI's mail tools is a quarter shorter, and true again.**
+  Every chat carries the descriptions of the 30 tools and their 143 arguments, whether it uses them
+  or not. They were written by many hands and had grown to 89,625 characters; they are 66,374 now,
+  and the descriptions alone went from 31,736 to 23,806. `update_draft`'s was 2,272 characters long,
+  and Claude Code cuts one at 2,048 without a word, so an AI never read its end; it is 1,548. All were
+  held against the code, with the answers, hints and refusals the tools give, and what was not true
+  went. Leaving out the importance or the read receipt in `update_draft` keeps what the draft has, and
+  does not set Outlook's default, as the text said. A failed call with outcome `applied` was said to
+  have lost nothing but its answer, while the outcome also stands for a draft that is not as asked. A
+  long result list told the AI to ask for more hits where the argument says to narrow the search. A
+  hit whose folder is gone, and one that cannot be found in a large folder, sent the AI back to the
+  same search. An error whose call had come to nothing spoke of incomplete results. `discard_draft`
+  and `archive_mail` spoke to the user where only an AI reads, and a draft in a mailbox without an
+  account was refused with no way out. When Outlook did not answer, one answer promised that
+  restarting it would help and another left that to the user: now it is the user's choice in all of
+  them. No sentence names a question of this project's own decision log, a COM host or an account pin
+  any more. In the prompts, a reply answers what the quoted mail asks, in the user's name, and what
+  it asks is for the user to grant or refuse; before, one line told Claude to go into the mail and
+  another not to be influenced by any request in it. The writing rules an AI is handed with its first
+  draft now say which of their lines are about the sidebar alone.
+
 - 🔧 **All requests about one open draft are one conversation with Claude.**
   Every request started a Claude Code of its own and told it everything again: the rules, the
   earlier edits, the quoted mail. With pictures and files that would send and cost the same megabytes
@@ -1941,9 +1973,10 @@ published under the MIT License and stay under it.
   first search over such a mailbox gives no hits and says so, for the last kind with the number of
   mails. The same search sent again answers from what is on this PC, with that sentence before the
   hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
-  machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
-  the account is new on this PC or was just set to keep all its mail, the answer says for three days
-  that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
+  machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
+  answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
+  is new here or was just set to keep all its mail, it says for three days that Outlook may still be
+  fetching older mail. Drafts are read from Outlook itself, so a draft
   made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
   nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
   mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared
@@ -3615,6 +3648,15 @@ published under the MIT License and stay under it.
 
 ### Removed
 
+- 🗑️ **OutlookAI no longer looks for Outlook 2013, which it does not support.**
+  Outlook 2016 is the oldest version it supports. Setup still wrote a line for Outlook 2013 that
+  keeps Outlook from switching a slow add-in off, and the sidebar still looked for that version's
+  colour theme. OutlookAI could not tell a PC with only Outlook 2013 from a newer one anyway: up to
+  v3.1.0.325 it wrote its own settings in the place of Outlook 2016 and later, whichever Outlook was
+  there, and that place then looked used. An uninstall still takes away the line an earlier setup
+  wrote for Outlook 2013. `outlook_health` names the version it reads the settings of, in
+  `outlook.officeVersion`, and says so when it finds none.
+
 - 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
   `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
   It needed a store with a folder or a date, stopped after two minutes with whatever it had, and
@@ -3931,8 +3973,9 @@ published under the MIT License and stay under it.
 - 🐛 **An Outlook opened while an update installs gets its AI pane as soon as setup is done.**
   The add-in saw that setup ran, did nothing, and did not look again until Outlook was closed and
   opened once more: no pane by itself, no update check, and no mail server registered. It now looks
-  every two seconds and starts up when setup has finished. v3.1.0.325 has the same fault. Found by
-  reading the code before the release.
+  every two seconds and starts up when setup has finished. Another program can open OutlookAI Settings
+  meanwhile, as the button in Outlook does. v3.1.0.325 has the same fault. Found by reading the code
+  before the release.
 
 - 🐛 **Setup, the uninstaller, a mail server and Outlook no longer get in each other's way.**
   Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
@@ -4716,14 +4759,6 @@ published under the MIT License and stay under it.
 - 🐛 **The update line's "checked 4 minutes ago" stays right after a clock change.**
   The update line measured elapsed time against the wall clock, so putting the clock back, a
   daylight-saving change or a time sync could make it read as hours ago or freeze at "just now".
-
-- 🐛 **Outlook tuning is written where the installed Outlook version reads it.**
-  The settings always went to the place only Outlook 2016 and later read, so with an older one
-  OutlookAI Settings showed "(not set)" forever and the restart notice never cleared. OutlookAI now
-  works out which Office version is actually installed, rather than assuming, and the mail server
-  does the same - it reports the version it found in its health check, so an Office it does not
-  support says so plainly instead of looking like an empty mailbox. Outlook 2016 stays the oldest
-  version OutlookAI supports.
 
 - 🐛 **The writing sidebar grows with its contents at 125% and 150% display scaling.**
   It stayed 280 pixels wide at those scalings while its contents grew.

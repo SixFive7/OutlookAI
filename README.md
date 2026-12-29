@@ -149,7 +149,7 @@ Prompt and button edits are held until you press **Apply now**, so closing witho
 
 The **Claude Code** tab has a **Model** group. Out of the box OutlookAI asks for the newest Opus, by the alias `opus`, so it picks up a new Opus without an update. Every request runs at the highest effort, whatever effort your own Claude Code settings name.
 
-To change it, pick **Let Claude Code decide** - `ANTHROPIC_MODEL`, then its own `model` setting, then your account's default - or an alias (`best`, `opus`, `sonnet`, `haiku`, `fable`, `opusplan`, or an extended-context variant) - aliases always resolve to the newest model in that family, so the list cannot go stale. **Custom** lets you type a specific model id.
+To change it, pick **Let Claude Code decide** - `ANTHROPIC_MODEL`, then its own `model` setting, then your account's default - or the newest **Fable**, **Sonnet** or **Haiku**. Fable costs extra on some Claude plans, and Claude Code does not ask you first when OutlookAI is what asks for it. **Custom** lets you type a specific model id, or another of Claude Code's own names for a model.
 
 Two things worth knowing. If you type an id OutlookAI does not recognise, it says it cannot verify what that model supports rather than guessing - it has no way to check. And if Claude Code does not accept your choice, the request fails with its message, or it warns and quietly answers on its own default instead; OutlookAI surfaces that warning on the first reply it affects, so a silently substituted model does not go unnoticed.
 

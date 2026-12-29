@@ -20,6 +20,7 @@ namespace OutlookAI.Core.Contacts
 
         private const string JournalName = "journal.jsonl";
         private const string TimeFormat = "yyyyMMdd'T'HHmmss'Z'";
+        private const string DayFormat = "yyyy-MM-dd";
 
         private readonly Func<DateTime> _utcNow;
 
@@ -44,10 +45,10 @@ namespace OutlookAI.Core.Contacts
                 : (DateTime?)null;
         }
 
-        /// <summary>The last day a run can be undone.</summary>
+        /// <summary>The last day a run can be undone, to its end, UTC.</summary>
         public static string KeptUntil(DateTime startedUtc)
         {
-            return startedUtc.AddDays(KeptDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return startedUtc.AddDays(KeptDays).ToString(DayFormat, CultureInfo.InvariantCulture);
         }
 
         /// <summary>Makes the folder of a new run, with the first line of its journal, and gives the run's name.</summary>
@@ -112,7 +113,8 @@ namespace OutlookAI.Core.Contacts
         /// </summary>
         public void RemoveOld()
         {
-            foreach (string run in Names().Where(run => _utcNow() - StartOf(run) > TimeSpan.FromDays(KeptDays)))
+            string today = _utcNow().ToString(DayFormat, CultureInfo.InvariantCulture);
+            foreach (string run in Names().Where(run => string.CompareOrdinal(KeptUntil(StartOf(run)!.Value), today) < 0))
             {
                 try
                 {

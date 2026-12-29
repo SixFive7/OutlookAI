@@ -70,6 +70,6 @@ public sealed class AuditLogCiToolShapeTests
         Assert.Contains("truncated=true", description, StringComparison.Ordinal);
 
         // A read-only tool does not teach the mutation outcome field (AtomicityClaimsTests' rule).
-        Assert.DoesNotContain("ON FAILURE, the error carries outcome", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("the error says in outcome", description, StringComparison.Ordinal);
     }
 }

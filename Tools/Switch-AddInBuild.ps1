@@ -1155,7 +1155,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the add-in key carries four values' 'Manifest,LoadBehavior,FriendlyName,Description' (($spec.AddinValues | ForEach-Object { $_.Name }) -join ',')
     Assert-SelfTestEqual 'Manifest is the installer''s |vstolocal template' 'file:///{app}\OutlookAI.vsto|vstolocal' (@($spec.AddinValues | Where-Object { $_.Name -eq 'Manifest' })[0].Template)
     Assert-SelfTestEqual 'LoadBehavior is a DWORD 3' 'DWord:3' ((@($spec.AddinValues | Where-Object { $_.Name -eq 'LoadBehavior' }) | ForEach-Object { "$($_.Kind):$($_.Template)" }) -join '')
-    Assert-SelfTestEqual 'the slow-add-in exemption covers 16.0, 15.0 and 17.0' '15.0,16.0,17.0' (($spec.DoNotDisable | ForEach-Object { $_.Version } | Sort-Object) -join ',')
+    Assert-SelfTestEqual 'the slow-add-in exemption covers 16.0 and 17.0' '16.0,17.0' (($spec.DoNotDisable | ForEach-Object { $_.Version } | Sort-Object) -join ',')
     Assert-SelfTestEqual 'InstallDir is skipped on purpose - it must keep naming the installed release' 'Software\OutlookAI|InstallDir' (($spec.Skipped | ForEach-Object { "$($_.Subkey)|$($_.Name)" }) -join ',')
     $target = Get-TargetRegistration $spec 'C:\Users\u\AppData\Local\OutlookAI\Setup'
     Assert-SelfTestEqual 'expanded for the installed release, exactly as Inno writes it' 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal' $target['Manifest'].Data
@@ -1337,7 +1337,7 @@ function Invoke-SelfTest {
         $eRelease = $second.Name
         $eDebug = (Add-InclusionEntry $L.InclusionKey 'file:///C:/Source/SixFive7/OutlookAI/bin/Debug/OutlookAI.vsto' $k1).Name
         $eOther = (Add-InclusionEntry $L.InclusionKey 'file:///C:/Users/u/source/repos/Other/bin/Debug/Other.vsto' $k2).Name
-        foreach ($d in $spec.DoNotDisable) { if ($d.Version -ne '15.0') { Set-KeyValue ($L.Prefix + $d.Subkey) $d.Name 'DWord' 1 } }
+        foreach ($d in $spec.DoNotDisable) { if ($d.Version -ne '17.0') { Set-KeyValue ($L.Prefix + $d.Subkey) $d.Name 'DWord' 1 } }
         Assert-SelfTestEqual 'a second entry for the same URL (another case) replaces the first, as the runtime does' "$first|1" ("{0}|{1}" -f ($second.Removed -join ','), @(Get-InclusionEntries $L.InclusionKey | Where-Object { Test-SameInclusionUrl $_.Url $buildUrl }).Count)
 
         $s0 = Get-StatusReport -Layout $L -Spec $spec -DevRoot $devRoot

@@ -45,6 +45,35 @@ public sealed class ClaudeRequestTests
         Assert.Contains(ModelCatalog.BuildChoices(), c => c.Kind == ModelChoiceKind.ClaudeCodeDecides && c.Alias == ClaudeCommand.ClaudeCodeDecides);
     }
 
+    [Fact]
+    public void NoTwoEntriesOfTheModelList_AskForTheSame()
+    {
+        // The last entry asks for what a person types.
+        IEnumerable<string?> asked = ModelCatalog.BuildChoices().SkipLast(1).Select(c => ClaudeCommand.ModelToSend(c.Alias));
+
+        Assert.Equal(new[] { "opus", null, "fable", "sonnet", "haiku" }, asked);
+        Assert.True(ModelCatalog.IsKnownFamily("opus[1m]"));
+        Assert.False(ModelCatalog.IsKnownFamily("opsu"));
+    }
+
+    /// <summary>The last five were in the list of an earlier build. One that somebody chose there goes on being asked for as it is.</summary>
+    [Theory]
+    [InlineData(null, "Newest Opus")]
+    [InlineData("(claude-code)", "Let Claude Code decide")]
+    [InlineData("fable", "Fable")]
+    [InlineData("Haiku", "Haiku")]
+    [InlineData("claude-opus-4-6", "Custom")]
+    [InlineData("best", "Newest Opus")]
+    [InlineData("opus", "Newest Opus")]
+    [InlineData("opus[1m]", "Newest Opus")]
+    [InlineData("sonnet[1m]", "Sonnet")]
+    [InlineData("opusplan", "Sonnet")]
+    public void AStoredModel_ShowsAsTheEntryThatGivesIt_AndIsAskedForAsItWasStored(string? stored, string entry)
+    {
+        Assert.StartsWith(entry, ModelCatalog.BuildChoices()[ModelCatalog.EntryFor(stored)].Label, StringComparison.Ordinal);
+        Assert.Equal(stored switch { null => "opus", "(claude-code)" => null, _ => stored }, ClaudeCommand.ModelToSend(stored));
+    }
+
     /// <summary>
     /// The whole line, spelled out: no tools, no servers, no transcript, no file that the text names, the highest effort twice, and the events. The
     /// installed Claude Code 2.1.358 takes every option of it (2026-12-28), and <c>ClaudeQuestionTests</c> and the live

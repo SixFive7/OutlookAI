@@ -18,8 +18,8 @@ public sealed class LocateFailureAdviceTests
         string message = LocateFailureAdvice.Describe("url:FolderNotFound fallback:FolderNotFound");
 
         Assert.Contains("no longer exists in Outlook", message, StringComparison.Ordinal);
-        Assert.Contains("stale index row", message, StringComparison.Ordinal);
-        Assert.Contains("Ignore this hit", message, StringComparison.Ordinal);
+        Assert.Contains("A new search gives the same hit again", message, StringComparison.Ordinal);
+        Assert.Contains("ignore this hit", message, StringComparison.Ordinal);
         Assert.Contains("url:FolderNotFound", message, StringComparison.Ordinal);
         Assert.DoesNotContain("may have moved", message, StringComparison.Ordinal);
     }
@@ -42,13 +42,13 @@ public sealed class LocateFailureAdviceTests
         string message = LocateFailureAdvice.Describe("url:NoSubjectTimeMatch fallback:NoSubjectTimeMatch");
 
         Assert.Contains("moved or deleted", message, StringComparison.Ordinal);
-        Assert.Contains("Re-run the search", message, StringComparison.Ordinal);
+        Assert.Contains("Search again for a fresh id", message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("url:FolderTooLargeForTimeOnlyProbe fallback:NoItemPathDisplay", "narrower folder")]
+    [InlineData("url:FolderTooLargeForTimeOnlyProbe fallback:NoItemPathDisplay", "show_search_results")]
     [InlineData("url:RootFolderUnavailable fallback:RootFolderUnavailable", "outlook_health")]
-    [InlineData("url:UrlNotParsable fallback:NoItemPathDisplay", "no usable location")]
+    [InlineData("url:UrlNotParsable fallback:NoItemPathDisplay", "does not say where it is")]
     public void EveryKnownTokenGetsItsOwnRemedy(string token, string expected)
     {
         Assert.Contains(expected, LocateFailureAdvice.Describe(token), StringComparison.Ordinal);
@@ -61,7 +61,8 @@ public sealed class LocateFailureAdviceTests
         {
             string message = LocateFailureAdvice.Describe(token);
             Assert.Contains("could not be opened in Outlook", message, StringComparison.Ordinal);
-            Assert.Contains("look for the mail in Outlook", message, StringComparison.Ordinal);
+            Assert.Contains("Search again", message, StringComparison.Ordinal);
+            Assert.Contains("by hand in Outlook", message, StringComparison.Ordinal);
         }
 
         Assert.Contains("(unknown)", LocateFailureAdvice.Describe(null), StringComparison.Ordinal);
