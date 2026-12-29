@@ -1432,8 +1432,10 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo>? attachments = null,
             bool composeSurfacePromoted = false,
             string? composeSurfaceError = null,
-            ComSignatureOutcome? signatureOutcome = null)
+            ComSignatureOutcome? signatureOutcome = null,
+            IReadOnlyList<string>? attachmentsFailed = null)
         {
+            AttachmentsFailed = attachmentsFailed ?? Array.Empty<string>();
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
             ComposeSurfaceError = composeSurfaceError;
@@ -1459,6 +1461,9 @@ namespace OutlookAI.Core.Com
         /// echo of the requested paths, so what the agent is told is what Outlook holds.
         /// </summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
+
+        /// <summary>File names Outlook refused at <c>Attachments.Add</c> despite passing the pre-COM checks; the draft is made without them.</summary>
+        public IReadOnlyList<string> AttachmentsFailed { get; }
 
         /// <summary>The created draft (EntryID is final - post-move when a move happened).</summary>
         public ComDraftInfo Draft { get; }

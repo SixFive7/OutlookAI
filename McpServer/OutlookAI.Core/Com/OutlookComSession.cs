@@ -464,7 +464,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool IsInstallerMutexHeld()
         {
-            return MutexExists("OutlookAISetup") || MutexExists(@"Global\OutlookAISetup");
+            return InstallerRunning.Now();
         }
 
         /// <summary>
@@ -477,24 +477,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The same where OutlookAI was told not to start Outlook, for the same two places.</summary>
         public const string MayNotStartMessage = "Outlook is not running and starting it was not allowed.";
-
-        private static bool MutexExists(string name)
-        {
-            Mutex? mutex = null;
-            try
-            {
-                return Mutex.TryOpenExisting(name, out mutex);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Exists but inaccessible - treat as held.
-                return true;
-            }
-            finally
-            {
-                mutex?.Dispose();
-            }
-        }
 
         /// <summary>
         /// Connects to Outlook via the COM object model. Outlook is a single-instance COM
@@ -4258,10 +4240,9 @@ namespace OutlookAI.Core.Com
 
                     // Attachments AFTER the composition closed the inspector (D46/C3):
                     // adding a file re-renders the item, and the Word edits must already
-                    // be committed by then. A per-file COM refusal is reported through the
-                    // saved-item snapshot below (requested count vs what is really there)
+                    // be committed by then. A file Outlook refuses is named in the result
                     // rather than losing the draft.
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
                     // The draft is now a real item in the mailbox, and everything below can
@@ -4319,7 +4300,8 @@ namespace OutlookAI.Core.Com
                         attachments: SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome);
+                        signatureOutcome: signatureOutcome,
+                        attachmentsFailed: failedToAttach);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -4517,7 +4499,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     // Attachments AFTER the composition closed the inspector (D46/C3).
-                    _ = AddAttachmentsToDraft(draft, options?.AttachmentPaths);
+                    (_, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, options?.AttachmentPaths);
                     draft.Save();
 
                     // Captured here for the same reason as the new-draft path: the draft is
@@ -4596,7 +4578,8 @@ namespace OutlookAI.Core.Com
                         SnapshotAttachments(mail!),
                         composeSurfacePromoted: surfacePromoted,
                         composeSurfaceError: wordPlaced ? null : overrideError ?? ComErrorTokens.NoWordEditor,
-                        signatureOutcome: signatureOutcome);
+                        signatureOutcome: signatureOutcome,
+                        attachmentsFailed: failedToAttach);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -6394,8 +6377,7 @@ namespace OutlookAI.Core.Com
                     DraftAttachmentWork plan = DraftAttachmentPlan.BuildForAttempt(
                         resume, namesNow, attachmentsToAdd, attachmentsToRemove);
 
-                    (List<string> added, List<string> failedToAttach) = AddAttachmentsToDraft((object)draft, plan.PathsToAdd);
-                    List<string> removed = RemoveAttachments(draft, plan.Removals);
+                    (List<string> added, List<string> failedToAttach, List<string> removed) = ApplyAttachments((object)draft, plan);
 
                     // What an interrupted attempt already applied is reported as applied.
                     // The caller asked for an end state; telling it the file was "not
@@ -7167,11 +7149,24 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Carries out a plan: the additions first, then the removals - except of a name whose new file Outlook
+        /// refused, so that a replace that did not happen leaves the old file on the draft.
+        /// </summary>
+        internal static (List<string> Added, List<string> Failed, List<string> Removed) ApplyAttachments(
+            object draft, DraftAttachmentWork plan)
+        {
+            (List<string> added, List<string> failed) = AddAttachmentsToDraft(draft, plan.PathsToAdd);
+            List<string> removed = RemoveAttachments(
+                draft, plan.Removals.Where(r => !failed.Contains(r.FileName, StringComparer.OrdinalIgnoreCase)).ToList());
+            return (added, failed, removed);
+        }
+
+        /// <summary>
         /// Attaches already-validated absolute paths to a draft and returns the names that
-        /// went on. The paths were existence/readability-checked PRE-COM
-        /// (<c>DraftAttachments.Validate</c>); a COM refusal here is surfaced by throwing,
-        /// because a draft that silently misses a file the agent believes it attached is
-        /// exactly the failure mode the fail-closed validation exists to prevent.
+        /// went on, and the names Outlook refused. The paths were existence/readability-checked
+        /// PRE-COM (<c>DraftAttachments.Validate</c>); every caller has to report what was
+        /// refused, because a draft that silently misses a file the agent believes it attached
+        /// is exactly the failure mode the fail-closed validation exists to prevent.
         /// </summary>
         private static (List<string> Added, List<string> Failed) AddAttachmentsToDraft(dynamic mail, IReadOnlyList<string>? paths)
         {

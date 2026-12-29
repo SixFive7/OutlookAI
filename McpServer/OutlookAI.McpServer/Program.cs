@@ -31,7 +31,8 @@ HostApplicationBuilder builder = ServerHost.CreateBuilder(args);
 //     holding whatever it held. Measured on the test guest on 2026-09-15, this costs less
 //     than it reads: a client terminated while holding Application, NameSpace and a Folder
 //     left the next client's connect at 0.37 s, and so did one that also held an unclosed
-//     pin Explorer. What survives is the pin Explorer itself, which accumulates.
+//     pin Explorer. What survives is the pin Explorer itself, until the last session out
+//     closes it (Q118 (a)).
 //   - a stack overflow, a FailFast, or an unhandled exception on a background thread. The
 //     runtime tears the process down without unwinding.
 //
