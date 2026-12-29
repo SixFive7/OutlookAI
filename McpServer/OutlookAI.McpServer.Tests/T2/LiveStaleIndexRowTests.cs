@@ -115,7 +115,7 @@ public sealed class LiveStaleIndexRowTests
             return;
         }
 
-        SearchOutcome outcome = _fixture.Service.Search(new SearchRequest
+        SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(_fixture.Service, probe.StoreDisplayName),
             FolderId = LiveIds.FolderIdByName(_fixture.Service, probe.StoreDisplayName, probe.FolderName),

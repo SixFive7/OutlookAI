@@ -7,11 +7,16 @@ namespace OutlookAI.Core.Com
     /// <summary>
     /// Thrown when a COM-requiring operation cannot proceed because Outlook is
     /// unavailable and may not be started right now (D17: the OutlookAISetup installer
-    /// mutex is held, or autostart was disabled). The message is a clear retry-later
-    /// instruction for the calling agent.
+    /// mutex is held, or autostart was disabled), or could not be. The message says which.
     /// </summary>
-    public sealed class OutlookUnavailableException : Exception
+    public sealed class OutlookUnavailableException : Exception, IOutlookAway
     {
+        /// <summary>
+        /// After how long a call is worth repeating while setup runs. Nobody measured how long setup takes, and an earlier
+        /// call costs nothing: it is refused before Outlook is asked.
+        /// </summary>
+        private const int SetupRetryAfterSeconds = 30;
+
         /// <summary>Creates the exception.</summary>
         public OutlookUnavailableException(string message)
             : base(message)
@@ -23,6 +28,26 @@ namespace OutlookAI.Core.Com
             : base(message, inner)
         {
         }
+
+        /// <summary>What the message begins with when Windows did not connect OutlookAI to Outlook.</summary>
+        private const string NotConnectedMessage = "Windows did not connect OutlookAI to Outlook";
+
+        /// <summary>The exception for a connection that Windows refused, or that broke off before anything was asked of Outlook.</summary>
+        internal static OutlookUnavailableException NotConnected(Exception failure)
+        {
+            return new OutlookUnavailableException(NotConnectedMessage + " (" + OutlookComSession.DescribeComFailure(failure) + ").", failure);
+        }
+
+        /// <summary>Whether it is setup that keeps Outlook closed: only the message crosses the COM host's pipe, and one text says so.</summary>
+        private bool IsForSetup => Message == OutlookComSession.BeingUpdatedMessage;
+
+        /// <inheritdoc />
+        public string? NextStep => IsForSetup
+            ? null
+            : Message.StartsWith(NotConnectedMessage, StringComparison.Ordinal) ? OutlookNextSteps.LetItConnect : OutlookNextSteps.StartIt;
+
+        /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
+        public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
     }
 
     /// <summary>
@@ -58,6 +83,7 @@ namespace OutlookAI.Core.Com
     {
         private readonly object _lock = new object();
         private readonly bool _allowStartingOutlook;
+        private readonly Func<bool, Action<OutlookComSession>, OutlookComSession> _connect;
         private OutlookComSession? _session;
         private bool _disposed;
 
@@ -70,8 +96,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Creates the gateway; connection happens lazily on first use.</summary>
         public ComGateway(bool allowStartingOutlook = true)
+            : this(allowStartingOutlook, (mayStart, onGone) => OutlookComSession.Connect(mayStart, onGone))
+        {
+        }
+
+        /// <summary>Creates the gateway over another way to connect. Test seam.</summary>
+        internal ComGateway(bool allowStartingOutlook, Func<bool, Action<OutlookComSession>, OutlookComSession> connect)
         {
             _allowStartingOutlook = allowStartingOutlook;
+            _connect = connect;
         }
 
         /// <summary>True when an OUTLOOK.EXE process exists for this user.</summary>
@@ -214,7 +247,7 @@ namespace OutlookAI.Core.Com
                 throw new ObjectDisposedException(nameof(ComGateway));
             }
 
-            OutlookComSession session = GetOrConnect();
+            OutlookComSession session = GetOrConnect(mayStartOutlook: recovery != ComSessionRecovery.WhileOutlookRuns);
             try
             {
                 return operation(session);
@@ -222,7 +255,7 @@ namespace OutlookAI.Core.Com
             catch (Exception ex) when (IsDisconnectException(ex))
             {
                 Invalidate(session);
-                if (recovery != ComSessionRecovery.RebuildOnce)
+                if (recovery == ComSessionRecovery.None)
                 {
                     throw;
                 }
@@ -365,11 +398,17 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    _session = OutlookComSession.Connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
+                    _session = _connect(_allowStartingOutlook && mayStartOutlook, HandleSessionGone);
                 }
                 catch (InvalidOperationException ex)
                 {
                     throw new OutlookUnavailableException(ex.Message, ex);
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    // Nothing was asked of Outlook yet, so whatever the caller wanted to change is as it was. This used to come
+                    // out as a failure of the change itself, with "it may have been done".
+                    throw OutlookUnavailableException.NotConnected(ex);
                 }
 
                 return _session;

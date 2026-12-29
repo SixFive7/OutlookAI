@@ -124,8 +124,8 @@ namespace OutlookAI.Core.AddIn
         // tuning Search group (D22) WRITES the value below, and HealthReporting READS it back as
         // outlook_health's tuning.uiSearchBackend - which show_search_results then uses to decide
         // whether to tell an agent that the user's Outlook search box is looking somewhere other
-        // than the corpus the agent searched. The KEY PATH is version-dependent and is therefore
-        // built by OfficeVersions.OutlookSearchKeyPath, beside this file; only the VALUE NAME is a
+        // than the corpus the agent searched. The KEY PATH depends on the Office version and is
+        // built by OfficeSettingKeys.OutlookSearch, beside this file; only the VALUE NAME is a
         // constant, and it lives here with the rest of them.
 
         /// <summary>
@@ -262,6 +262,29 @@ namespace OutlookAI.Core.AddIn
         // ===== OutlookAI's entry in an app =====
         // RegisterAI writes it in every app under the one name, and the add-in's project button writes the same
         // name into a project's .mcp.json (McpConfigEditor's splice discipline).
+
+        // ===== HKCU\Software\OutlookAI\Search\LeftOut =====
+        // The mailboxes left out of searches after the user's yes (question 270). The mail server writes a mark when it
+        // leaves one out and takes it away when the mailbox can be searched again; OutlookAI Settings shows the marks and
+        // takes one away when a person asks. Both go through LeftOutMailboxesRegistry.
+        //
+        // One REG_MULTI_SZ per mailbox, named by its store id in hex - or by its place in Outlook's list and its error when
+        // Outlook does not open it (UnopenedMailbox) - and not one key: a value is written and deleted
+        // whole, so nobody reads half a mark, and of two processes that delete it at the same moment Windows tells the
+        // second that it is not there. That is how one server, and no other, says that a mailbox is back. Its lines are
+        // "field=value", in the fields below.
+
+        /// <summary>The key with one value per mailbox left out, under HKEY_CURRENT_USER.</summary>
+        public const string LeftOutKeyPath = AppKeyPath + @"\Search\LeftOut";
+
+        /// <summary>Its name in Outlook when it was left out.</summary>
+        public const string LeftOutNameField = "Name";
+
+        /// <summary>Why it could not be searched, as a refused search's reason word.</summary>
+        public const string LeftOutReasonField = "Reason";
+
+        /// <summary>ISO 8601 ("o") UTC time since when.</summary>
+        public const string LeftOutSinceField = "SinceUtc";
 
         /// <summary>The top-level object holding the servers in Claude Code's files.</summary>
         public const string ServersProperty = "mcpServers";

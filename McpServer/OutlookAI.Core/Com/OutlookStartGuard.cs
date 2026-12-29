@@ -286,7 +286,8 @@ namespace OutlookAI.Core.Com
                         null,
                         connectLockHeldElsewhere: false,
                         connectStepMilliseconds: null,
-                        finishedStartingBefore: false));
+                        observation.FinishedStartingBefore,
+                        observation.IsClosing ? OutlookStartPolicy.StartingLimitMilliseconds : (long?)null));
                     throw NotResponding("settle.end", expired, observation, waited);
                 }
 

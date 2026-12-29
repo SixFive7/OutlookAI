@@ -167,10 +167,7 @@ public sealed class LiveDraftTests
                 CleanupDraft(Hub, draftId);
             }
 
-            // Seed copies (Inbox + Sent) can MATERIALIZE AFTER a one-shot cleanup
-            // (self-send delivery lag, Phase-4 live finding) - loop until stable zero.
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         foreach (string draftId in draftIds)
@@ -223,8 +220,7 @@ public sealed class LiveDraftTests
                 CleanupDraft(Hub, replyId);
             }
 
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         if (replyId != null)
@@ -429,10 +425,10 @@ public sealed class LiveDraftTests
         QuotedDraftLayout.AssertTextAboveTheHeaderBlock(
             LiveOutlookTestMailer.ReadDraftLook(Hub, outcome.EntryId, Marker), agentText, signatureText: null, expectedKind, _output.WriteLine);
 
-        // An ordinary message, with no form of its own in it: one that has one leaves Outlook with a winmail.dat.
-        (string messageClass, IReadOnlyList<string> formProperties) = LiveOutlookTestMailer.ReadFormFacts(Hub, outcome.EntryId, Marker);
-        Assert.Equal("IPM.Note", messageClass, ignoreCase: true);
-        Assert.True(formProperties.Count == 0, expectedKind + ": the draft carries form-definition properties: " + string.Join(", ", formProperties));
+        // An ordinary message, with no custom form in it: Outlook sends one that has one as a winmail.dat.
+        MailFormFacts facts = LiveOutlookTestMailer.ReadFormFacts(Hub, outcome.EntryId, Marker);
+        Assert.Equal("IPM.Note", facts.MessageClass, ignoreCase: true);
+        Assert.True(facts.Form.NoneThere, expectedKind + ": the draft is not shown to be free of a custom form: " + facts.Form);
 
         _output.WriteLine(
             $"{expectedKind}: conversationIndexExtends=true (len {seedInfo.ConversationIndex!.Length} -> {reopened.ConversationIndex!.Length}) "

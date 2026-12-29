@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -43,6 +44,26 @@ public sealed class DraftAttachmentsTests : IDisposable
     {
         Assert.Empty(DraftAttachments.Validate(null));
         Assert.Empty(DraftAttachments.Validate(Array.Empty<string>()));
+    }
+
+    /// <summary>Outlook opens such a file, fails at the locked part and cannot save the mail any more.</summary>
+    [Fact]
+    public void AFileLockedInItsLastPart_IsRefused_BeforeAnyDraftIsMade()
+    {
+        const int size = 256 * 1024;
+        const int locked = 64 * 1024;
+        string path = WriteFile("data.db", new string('x', size));
+        using (FileStream held = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            held.Lock(size - locked, locked);
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() => DraftAttachments.Validate(new[] { path }));
+
+            Assert.Contains("'" + path + "': cannot be read (IOException", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("no draft was changed", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Single(DraftAttachments.Validate(new[] { path }));
     }
 
     [Fact]
@@ -174,9 +195,9 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void FormatBytes_ReadsAsHumanSizes()
     {
-        Assert.Equal("512 B", DraftAttachments.FormatBytes(512));
-        Assert.Equal("1.0 KB", DraftAttachments.FormatBytes(1024));
-        Assert.Equal("150.0 MB", DraftAttachments.FormatBytes(DraftAttachments.MaxTotalBytes));
+        Assert.Equal("512 B", ByteSize.Text(512));
+        Assert.Equal("1.0 KB", ByteSize.Text(1024));
+        Assert.Equal("150.0 MB", ByteSize.Text(DraftAttachments.MaxTotalBytes));
     }
 
     [Fact]

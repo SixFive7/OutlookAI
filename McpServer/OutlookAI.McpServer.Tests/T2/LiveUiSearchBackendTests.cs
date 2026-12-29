@@ -57,7 +57,7 @@ public sealed class LiveUiSearchBackendTests
         // value exists (policy is authoritative by design). A policy value used to turn this
         // into a SKIP line and a green result; it is the Q57 pattern now (Q101): a refusal on a
         // Production profile, a PROVED NOTHING line on a Portable one.
-        int? policyValue = ReadDword(HealthReporting.OutlookSearchPolicyKeyPath);
+        int? policyValue = HealthReporting.OutlookSearchKeys.ByPolicy((key, name) => ReadDword(key), HealthReporting.DisableServerAssistedSearchValueName);
         if (policyValue.HasValue)
         {
             _output.WriteLine($"policy-hive DisableServerAssistedSearch={policyValue} is set and overrides the user hive.");
@@ -65,7 +65,7 @@ public sealed class LiveUiSearchBackendTests
 
         IReadOnlyList<string> flippable = LivePopulationCoverage.Require(
             _fixture.Settings,
-            policyValue.HasValue ? Array.Empty<string>() : new[] { HealthReporting.OutlookSearchUserKeyPath },
+            policyValue.HasValue ? Array.Empty<string>() : new[] { HealthReporting.OutlookSearchKeys.User },
             UserHiveInControlPopulation,
             "the two-state user-hive flip",
             UserHiveInControlRemedy,
@@ -79,14 +79,14 @@ public sealed class LiveUiSearchBackendTests
         // content only (an empty list for the no-match query).
         _fixture.Service.GotoFolder(storeId: LiveIds.StoreId(_fixture.Service, _fixture.Settings.TestHubStoreDisplayName));
 
-        int? original = ReadDword(HealthReporting.OutlookSearchUserKeyPath);
+        int? original = ReadDword(HealthReporting.OutlookSearchKeys.User);
         RawRegistryValues userHive = RawRegistryValues.Capture(
-            HealthReporting.OutlookSearchUserKeyPath, HealthReporting.DisableServerAssistedSearchValueName);
+            HealthReporting.OutlookSearchKeys.User, HealthReporting.DisableServerAssistedSearchValueName);
         _output.WriteLine($"original user-hive DisableServerAssistedSearch: {(original.HasValue ? original.Value.ToString() : "(absent)")}");
         try
         {
             // --- State 1: server-assisted (value 0) -> advice present, health reports it.
-            WriteDword(HealthReporting.OutlookSearchUserKeyPath, 0);
+            WriteDword(HealthReporting.OutlookSearchKeys.User, 0);
             Assert.Equal(
                 HealthReporting.UiSearchBackendServerAssisted,
                 HealthReporting.ReadUiSearchBackendFromRegistry());
@@ -105,7 +105,7 @@ public sealed class LiveUiSearchBackendTests
             _fixture.VerifySession.TryClearSearch(out _);
 
             // --- State 2: local (value 1) -> no advice, health reports local.
-            WriteDword(HealthReporting.OutlookSearchUserKeyPath, 1);
+            WriteDword(HealthReporting.OutlookSearchKeys.User, 1);
             Assert.Equal(
                 HealthReporting.UiSearchBackendLocal,
                 HealthReporting.ReadUiSearchBackendFromRegistry());

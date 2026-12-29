@@ -63,10 +63,10 @@ namespace OutlookAI.ComHost.Client
         /// still apply the cold-start connect floor on top of it.
         /// <para>
         /// An explicit budget normally outranks the floor, and it has to: outlook_health's
-        /// 5 s probe was once silently widened to 90 s and health took 200 s+ to answer.
-        /// But the freshness sweep's explicit 30 s was suppressing the floor too, so on a
-        /// FRESH host the very first search had to fit the COM attach and the whole sweep
-        /// into 30 s - on a machine where attaching to a large OST takes longer than that,
+        /// 5 s probe was once silently widened to the floor, and health took 200 s+ to answer.
+        /// But the freshness sweep's explicit budget, 30 s then, was suppressing the floor too,
+        /// so on a FRESH host the very first search had to fit the COM attach and the whole
+        /// sweep into it - on a machine where attaching to a large OST takes longer than that,
         /// the sweep could never succeed, and each attempt killed the host and restarted
         /// Outlook. So the caller says which it means.
         /// </para>

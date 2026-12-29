@@ -149,6 +149,15 @@ namespace OutlookAI.Core.Com
         /// <summary><c>Folder.EntryID</c>, or null when it would not read.</summary>
         string? EntryIdOf(object folder);
 
+        /// <summary><c>Folder.Parent</c>, or null when it would not read; the caller releases it. Above the store's root stands the session, which has no EntryID.</summary>
+        object? ParentOf(object folder);
+
+        /// <summary>The <c>EntryID</c> of the folder <c>Store.GetRootFolder</c> hands out, at which a walk up its folders ends; null when it would not read.</summary>
+        string? RootEntryId { get; }
+
+        /// <summary>Whether what <see cref="ParentOf"/> gave is the session, and the folder it was asked for the store's root; false when it does not say.</summary>
+        bool IsSession(object parent);
+
         /// <summary>The facts the archive answer and its verification need, read without side effects.</summary>
         SpecialFolderFacts Describe(object folder);
 
@@ -614,6 +623,67 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// The entry id of the folder in which Outlook keeps its sync logs and conflict copies, "Sync Issues" - or, only where the
+        /// store does not say which one that is, of the three that stand below it. Empty when it has none or does not say. They are
+        /// read off the Inbox, on an Exchange store too: Outlook makes these folders itself, once it has something to put in them,
+        /// so asking for one by its kind can make it, in a shared mailbox for everyone who uses it.
+        /// </summary>
+        public static IReadOnlyCollection<string> SyncIssuesEntryIds(ISpecialFolderStore store)
+        {
+            if (store == null)
+            {
+                throw new ArgumentNullException(nameof(store));
+            }
+
+            List<string> found = new List<string>();
+            object? inbox;
+            OutlookComSession.DefaultFolderResolution opened = IsExchangeStore(store.ExchangeStoreType)
+                ? CallDefaultFolder(store, OlFolderInbox, out inbox)
+                : ResolveByValidMask(store, OlFolderInbox, FolderIpmInboxValid, out inbox);
+            if (opened != OutlookComSession.DefaultFolderResolution.Resolved)
+            {
+                return found;
+            }
+
+            try
+            {
+                PropertyRead designations = store.ReadFolderProperty(inbox!, AdditionalRenEntryIdsSchema);
+                foreach (int kind in new[] { OlFolderSyncIssues, OlFolderConflicts, OlFolderLocalFailures, OlFolderServerFailures })
+                {
+                    if (OpenDesignated(store, designations, AdditionalRenIndex(kind), out object? folder) != OutlookComSession.DefaultFolderResolution.Resolved)
+                    {
+                        continue;
+                    }
+
+                    string? entryId;
+                    try
+                    {
+                        entryId = store.EntryIdOf(folder!);
+                    }
+                    finally
+                    {
+                        store.Release(folder);
+                    }
+
+                    if (!string.IsNullOrEmpty(entryId))
+                    {
+                        found.Add(entryId!);
+                        if (kind == OlFolderSyncIssues)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                store.Release(inbox);
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// <c>Store.GetDefaultFolder</c> with NO proof that the folder exists: on a store without
         /// it, Outlook creates it. For the move-to-archive path ONLY - the caller asked for mail
         /// to be moved INTO the folder - and that path must report what it created
@@ -985,12 +1055,18 @@ namespace OutlookAI.Core.Com
         private bool _exchangeStoreTypeRead;
         private int? _exchangeStoreType;
 
-        /// <summary>Wraps one store. <paramref name="storeId"/> scopes <c>GetFolderFromID</c>; null or empty uses the one-argument form.</summary>
-        public ComSpecialFolderStore(object store, object session, string? storeId)
+        /// <summary>
+        /// Wraps one store. <paramref name="storeId"/> scopes <c>GetFolderFromID</c>; null or empty uses the one-argument form.
+        /// <paramref name="provenOnly"/> has an Exchange store looked up as every other store is: a folder is asked for only once the
+        /// store itself has shown that it is there, so that nothing is made.
+        /// </summary>
+        public ComSpecialFolderStore(object store, object session, string? storeId, bool provenOnly = false)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _storeId = storeId;
+            _exchangeStoreTypeRead = provenOnly;
+            _exchangeStoreType = provenOnly ? SpecialFolders.OlNotExchange : (int?)null;
         }
 
         /// <inheritdoc />
@@ -1130,6 +1206,43 @@ namespace OutlookAI.Core.Com
         }
 
         /// <inheritdoc />
+        public object? ParentOf(object folder)
+        {
+            try
+            {
+                return ((dynamic)folder).Parent;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc />
+        public string? RootEntryId
+        {
+            get
+            {
+                OutlookComSession.TryReadRootFolder(_store, out _, out string? entryId);
+                return entryId;
+            }
+        }
+
+        /// <inheritdoc />
+        public bool IsSession(object parent)
+        {
+            const int OlNamespace = 1; // OlObjectClass; a folder is 2
+            try
+            {
+                return (int)((dynamic)parent).Class == OlNamespace;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return false;
+            }
+        }
+
+        /// <inheritdoc />
         public SpecialFolderFacts Describe(object folder)
         {
             dynamic f = folder;
@@ -1171,7 +1284,8 @@ namespace OutlookAI.Core.Com
             OutlookComSession.Release(comObject);
         }
 
-        private static PropertyRead ReadProperty(object owner, string schemaName)
+        /// <summary>One property of a store, a folder or an item, by its MAPI name.</summary>
+        internal static PropertyRead ReadProperty(object owner, string schemaName)
         {
             object? accessor = null;
             try

@@ -121,8 +121,8 @@
       * Never starts, quits or kills Outlook. Outlook reads its add-in list when it starts, so a
         change here takes effect at the next Outlook restart - and the script says so.
       * Never touches the MCP server, the installed release's folder, or the server executable
-        that is deliberately disabled there (TODO.md, "Restore the installed MCP server"). A dev
-        build carries no server, and this script refuses a build output that does.
+        that is deliberately disabled there. A dev build carries no server, and this script
+        refuses a build output that does.
       * Never writes HKCU\Software\OutlookAI. The installer's InstallDir value there is how the
         add-in finds the installed server, so it keeps naming the installed release. The add-in
         looks for a server under InstallDir and then up to four folders above itself; neither
@@ -1155,7 +1155,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the add-in key carries four values' 'Manifest,LoadBehavior,FriendlyName,Description' (($spec.AddinValues | ForEach-Object { $_.Name }) -join ',')
     Assert-SelfTestEqual 'Manifest is the installer''s |vstolocal template' 'file:///{app}\OutlookAI.vsto|vstolocal' (@($spec.AddinValues | Where-Object { $_.Name -eq 'Manifest' })[0].Template)
     Assert-SelfTestEqual 'LoadBehavior is a DWORD 3' 'DWord:3' ((@($spec.AddinValues | Where-Object { $_.Name -eq 'LoadBehavior' }) | ForEach-Object { "$($_.Kind):$($_.Template)" }) -join '')
-    Assert-SelfTestEqual 'the slow-add-in exemption covers 16.0, 15.0 and 17.0' '15.0,16.0,17.0' (($spec.DoNotDisable | ForEach-Object { $_.Version } | Sort-Object) -join ',')
+    Assert-SelfTestEqual 'the slow-add-in exemption is written for 16.0 alone' '16.0' (($spec.DoNotDisable | ForEach-Object { $_.Version } | Sort-Object) -join ',')
     Assert-SelfTestEqual 'InstallDir is skipped on purpose - it must keep naming the installed release' 'Software\OutlookAI|InstallDir' (($spec.Skipped | ForEach-Object { "$($_.Subkey)|$($_.Name)" }) -join ',')
     $target = Get-TargetRegistration $spec 'C:\Users\u\AppData\Local\OutlookAI\Setup'
     Assert-SelfTestEqual 'expanded for the installed release, exactly as Inno writes it' 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal' $target['Manifest'].Data
@@ -1322,7 +1322,7 @@ function Invoke-SelfTest {
         [System.IO.File]::WriteAllText((Join-Path $publish 'Application Files\OutlookAI_99_99_99_0\OutlookAI.dll.deploy'), 'x')
 
         # Today's workstation, in miniature: registered at a build folder, the installed release
-        # and two build folders trusted, another add-in's entry, one exemption missing.
+        # and two build folders trusted, another add-in's entry, no exemption.
         $uninstall = $L.UninstallRoot + '\' + $spec.UninstallKeyName
         Set-KeyValue $uninstall 'InstallLocation' 'String' ($setup + '\')
         Set-KeyValue $uninstall 'DisplayVersion' 'String' '3.0.1.321'
@@ -1337,7 +1337,6 @@ function Invoke-SelfTest {
         $eRelease = $second.Name
         $eDebug = (Add-InclusionEntry $L.InclusionKey 'file:///C:/Source/SixFive7/OutlookAI/bin/Debug/OutlookAI.vsto' $k1).Name
         $eOther = (Add-InclusionEntry $L.InclusionKey 'file:///C:/Users/u/source/repos/Other/bin/Debug/Other.vsto' $k2).Name
-        foreach ($d in $spec.DoNotDisable) { if ($d.Version -ne '15.0') { Set-KeyValue ($L.Prefix + $d.Subkey) $d.Name 'DWord' 1 } }
         Assert-SelfTestEqual 'a second entry for the same URL (another case) replaces the first, as the runtime does' "$first|1" ("{0}|{1}" -f ($second.Removed -join ','), @(Get-InclusionEntries $L.InclusionKey | Where-Object { Test-SameInclusionUrl $_.Url $buildUrl }).Count)
 
         $s0 = Get-StatusReport -Layout $L -Spec $spec -DevRoot $devRoot
@@ -1369,7 +1368,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'install: one trust entry for the copy''s URL' (ConvertTo-InclusionUrl $devVsto) ($entry | ForEach-Object { $_.Url })
         Assert-SelfTestEqual 'install: with the build''s key' $true (Test-SameRsaKey ($entry | ForEach-Object { $_.PublicKey }) $k2)
         $dnd = @(Get-DoNotDisableChanges $L $spec)
-        Assert-SelfTestEqual 'install: the missing exemption was written, the others left' 0 @($dnd | Where-Object { -not $_.Same }).Count
+        Assert-SelfTestEqual 'install: the missing exemption was written' 0 @($dnd | Where-Object { -not $_.Same }).Count
         Assert-SelfTestEqual 'install: HKCU\Software\OutlookAI was never written' $false (Test-Path -LiteralPath ("Registry::HKEY_CURRENT_USER\" + $L.Prefix + 'Software\OutlookAI'))
         $rec = Get-Content -LiteralPath $inst.Record -Raw | ConvertFrom-Json
         Assert-SelfTestEqual 'record: status registered' 'registered' $rec.status

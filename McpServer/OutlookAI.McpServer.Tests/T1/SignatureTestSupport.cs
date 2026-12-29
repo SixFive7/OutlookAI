@@ -11,7 +11,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 {
-    public const string Office = "16.0";
 
     private readonly Dictionary<(SignatureRegistryHive, string, string), object> _values = new();
 
@@ -50,14 +49,14 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 
     public FakeSignatureSettings RoamingSwitchedOff(bool policy = false, bool temporaryToggleName = false)
     {
-        string key = (policy ? @"Software\Policies\Microsoft\Office\" : @"Software\Microsoft\Office\") + Office + @"\Outlook\Setup";
+        string key = (policy ? @"Software\Policies\Microsoft\Office\16.0" : @"Software\Microsoft\Office\16.0") + @"\Outlook\Setup";
         return Set(SignatureRegistryHive.CurrentUser, key,
             temporaryToggleName ? SignatureRoaming.DisableTemporaryToggleValueName : SignatureRoaming.DisableValueName, 1);
     }
 
     public FakeSignatureSettings Policy(SignaturePolicySource source, bool? disable = null, string? newMessage = null, string? reply = null)
     {
-        string key = SignaturePolicy.KeyPath(source, Office);
+        string key = SignaturePolicy.KeyPath(source);
         if (disable != null)
         {
             Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.DisableSignaturesValueName, disable.Value ? 1 : 0);
@@ -81,7 +80,7 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
     {
         foreach (SignaturePolicySource source in new[] { SignaturePolicySource.CloudPolicy, SignaturePolicySource.GroupPolicy, SignaturePolicySource.Preference })
         {
-            string key = SignaturePolicy.KeyPath(source, Office);
+            string key = SignaturePolicy.KeyPath(source);
             Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.NewSignatureValueName, raw);
             Set(SignatureRegistryHive.CurrentUser, key, SignaturePolicy.ReplySignatureValueName, raw);
         }
@@ -91,7 +90,7 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 
     public FakeSignatureSettings FolderValue(string value)
     {
-        return Set(SignatureRegistryHive.CurrentUser, @"Software\Microsoft\Office\" + Office + @"\Common\General", "Signatures", value);
+        return Set(SignatureRegistryHive.CurrentUser, @"Software\Microsoft\Office\16.0\Common\General", "Signatures", value);
     }
 
     public object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName)
@@ -125,7 +124,7 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
 
     public static string KeyFor(string profile, int entry)
     {
-        return OutlookProfileRegistry.BuildOutlookRootKeyPath(FakeSignatureSettings.Office) + "\\"
+        return OutlookProfileRegistry.OutlookRootKeyPath + "\\"
             + OutlookProfileRegistry.ProfilesSubKeyName + "\\" + profile + "\\" + OutlookProfileRegistry.AccountsSubKeyName
             + "\\" + entry.ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
     }

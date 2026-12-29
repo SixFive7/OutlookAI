@@ -38,6 +38,32 @@ public sealed class SignatureCatalogTests : IDisposable
         Assert.Empty(SignatureCatalog.ListSignatures(Path.Combine(_dir, "does-not-exist")));
     }
 
+    /// <summary>
+    /// The pane asks this on Outlook's own thread each time it opens, so no signature is read for it: until 2026-12-29 it
+    /// listed them all, with the first words of each, to know whether there is one.
+    /// </summary>
+    [Fact]
+    public void AnySignature_IsWhatTheListWouldSay_AndIsAllThePaneAsksWhileItOpens()
+    {
+        Assert.False(SignatureCatalog.AnySignature(Path.Combine(_dir, "does-not-exist")));
+        Assert.False(SignatureCatalog.AnySignature(_dir));
+        File.WriteAllText(Path.Combine(_dir, "readme.docx"), "no signature");
+        File.WriteAllText(Path.Combine(_dir, ".htm"), "no name");
+        Directory.CreateDirectory(Path.Combine(_dir, "Work_files.htm"));
+        Assert.False(SignatureCatalog.AnySignature(_dir));
+        Assert.Empty(SignatureCatalog.ListSignatures(_dir));
+
+        File.WriteAllText(Path.Combine(_dir, "Work.TXT"), "Kind regards");
+        Assert.True(SignatureCatalog.AnySignature(_dir));
+        Assert.Single(SignatureCatalog.ListSignatures(_dir));
+
+        const string file = "TaskPane/AITaskPane.cs";
+        string[] pane = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), file)));
+        string opening = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void RefreshSignatureAvailability(", "        ", file));
+        Assert.Contains("SignatureCatalog.AnySignature()", opening, StringComparison.Ordinal);
+        Assert.DoesNotContain("ListSignatures", opening, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ListSignatures_GroupsRenditions_SortsByName_AndPrefersHtml()
     {
@@ -139,6 +165,14 @@ public sealed class SignatureCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Excerpt_FromAnHtmlThatWritesItsLettersAsNames()
+    {
+        File.WriteAllText(Path.Combine(_dir, "Names.htm"), "<p>Caf&eacute; Jane&rsquo;s</p><p>&bull;&nbsp;Example</p>");
+
+        Assert.Equal("Caf\u00e9 Jane\u2019s / \u2022 Example", Assert.Single(SignatureCatalog.ListSignatures(_dir)).Excerpt);
+    }
+
+    [Fact]
     public void Excerpt_FromTheRtf_WhenItIsTheOnlyRendition()
     {
         File.WriteAllText(Path.Combine(_dir, "RtfOnly.rtf"), @"{\rtf1\ansi{\fonttbl{\f0 Calibri;}}\f0 Caf\'e9\par Team}");
@@ -147,11 +181,12 @@ public sealed class SignatureCatalogTests : IDisposable
     }
 
     [Fact]
-    public void DecodeRegistryString_HandlesBothShapes()
+    public void ATextOfTheProfile_InEitherShape_AndNothingElse()
     {
-        Assert.Equal("plain", SignatureCatalog.DecodeRegistryString("plain\0"));
-        Assert.Equal("bin", SignatureCatalog.DecodeRegistryString(Encoding.Unicode.GetBytes("bin\0")));
-        Assert.Null(SignatureCatalog.DecodeRegistryString(null));
-        Assert.Null(SignatureCatalog.DecodeRegistryString(7));
+        Assert.Equal("plain", OutlookProfileRegistry.Text("plain\0"));
+        Assert.Equal("bin", OutlookProfileRegistry.Text(Encoding.Unicode.GetBytes("bin\0")));
+        Assert.Null(OutlookProfileRegistry.Text(null));
+        Assert.Null(OutlookProfileRegistry.Text(7));
+        Assert.Null(OutlookProfileRegistry.Text(new byte[] { 0x62, 0x00, 0x69 }));
     }
 }

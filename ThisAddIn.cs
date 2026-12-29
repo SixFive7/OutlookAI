@@ -14,6 +14,17 @@ namespace OutlookAI
         /// <summary>How often a start that found setup at work looks whether it is done.</summary>
         private const int SetupWatchMs = 2000;
 
+        /// <summary>
+        /// Without this a screen reader hears that the pane says something, and not what. Windows Forms gives it a label's
+        /// text only in a program built for .NET 4.8, and takes the add-in for one built for 4.0, because VSTO makes its
+        /// application domain without saying which. It holds in that domain alone, and Windows Forms looks at it once.
+        /// </summary>
+        static ThisAddIn()
+        {
+            foreach (string improvements in new[] { "", ".2", ".3" })
+                AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures" + improvements, false);
+        }
+
         private System.Windows.Forms.Timer _setupWatch;
         private Outlook.Inspectors _inspectors;
         private Outlook.Explorers _explorers;
@@ -46,6 +57,26 @@ namespace OutlookAI
         {
             try { ComObjects.Release(obj); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("ReleaseCom: " + ex.Message); }
+        }
+
+        /// <summary>The name of the profile this Outlook runs with; null when it does not say. On Outlook's UI thread.</summary>
+        internal static string RunningProfile()
+        {
+            Outlook.NameSpace session = null;
+            try
+            {
+                session = Globals.ThisAddIn.Application.Session;
+                return session.CurrentProfileName;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("RunningProfile: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                ReleaseCom(session);
+            }
         }
 
         internal CustomTaskPane FindPaneForWindow(object window)
@@ -84,6 +115,11 @@ namespace OutlookAI
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            // OutlookAI Settings can open while setup is at work, so these two do not wait for the start-up.
+            MakeUiMarshalControl();
+            // Outlook does not raise the add-in's Shutdown event when it closes, only this one.
+            ((Outlook.ApplicationEvents_11_Event)Application).Quit += SettingsDialog.CloseIfOpen;
+
             if (InstallerRunning.Now())
                 StartUpOnceSetupIsDone();
             else
@@ -121,7 +157,7 @@ namespace OutlookAI
             _setupWatch = null;
         }
 
-        private void StartUp()
+        private void MakeUiMarshalControl()
         {
             try
             {
@@ -133,7 +169,10 @@ namespace OutlookAI
                 System.Diagnostics.Debug.WriteLine("UI marshal control: " + ex.Message);
                 _uiMarshalControl = null;
             }
+        }
 
+        private void StartUp()
+        {
             // No Claude Code warm-up here any more (Q182 (a), decided by the maintainer 2026-11-18). Every
             // Outlook start - the ones OutlookAI's mail server makes for an agent included - ran a whole
             // Claude Code session from inside OUTLOOK.EXE, in system32 when Outlook was started over COM,
@@ -164,17 +203,26 @@ namespace OutlookAI
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
+            // Windows can be open already: Outlook opened while setup was at work, which can take minutes, or the add-in was
+            // switched on later. Each is listened to as one that opens from now on, so that its pane goes when it closes.
             _inspectors = this.Application.Inspectors;
             _inspectors.NewInspector += Inspectors_NewInspector;
+            try
+            {
+                for (int i = 1; i <= _inspectors.Count; i++)
+                    Inspectors_NewInspector(_inspectors[i]);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Mail windows open at the start: " + ex.Message);
+            }
 
             try
             {
                 _explorers = this.Application.Explorers;
                 _explorers.NewExplorer += Explorers_NewExplorer;
-
-                var explorer = this.Application.ActiveExplorer();
-                if (explorer != null && !HookExplorer(explorer))
-                    ReleaseCom(explorer);
+                for (int i = 1; i <= _explorers.Count; i++)
+                    Explorers_NewExplorer(_explorers[i]);
             }
             catch (Exception ex)
             {
@@ -400,12 +448,9 @@ namespace OutlookAI
             Outlook.MailItem mailItem = null;
             try
             {
-                var existingPane = FindPaneForWindow(inspector);
-                if (existingPane != null)
-                {
-                    existingPane.Visible = true;
+                // The ribbon's button works before the add-in listens to the window. A pane it opened stays as it was left.
+                if (FindPaneForWindow(inspector) != null)
                     return true;
-                }
 
                 object rawItem = inspector.CurrentItem;
                 mailItem = rawItem as Outlook.MailItem;
@@ -417,7 +462,7 @@ namespace OutlookAI
                 if (mailItem.Sent)
                     return false;
 
-                var taskPaneControl = new AITaskPane(inspector: inspector);
+                var taskPaneControl = new AITaskPane(mailItem, inspector: inspector);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -470,7 +515,7 @@ namespace OutlookAI
                     if (existingPane.Control is AITaskPane ctrl)
                     {
                         EndRequestOf(ctrl);
-                        ctrl.ResetForNewEmail();
+                        ctrl.ResetForNewEmail(item);
                         if (_requestLeft.ReplyIsBack(ctrl))
                             ctrl.SayTheRequestLeft();
                     }
@@ -478,7 +523,7 @@ namespace OutlookAI
                     return;
                 }
 
-                var taskPaneControl = new AITaskPane(explorer: explorer);
+                var taskPaneControl = new AITaskPane(item, explorer: explorer);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", explorer);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -543,7 +588,7 @@ namespace OutlookAI
                         }
                         else if (!mailItem.Sent)
                         {
-                            var taskPaneControl = new AITaskPane(inspector: asInspector);
+                            var taskPaneControl = new AITaskPane(mailItem, inspector: asInspector);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asInspector);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -568,7 +613,7 @@ namespace OutlookAI
                         }
                         else
                         {
-                            var taskPaneControl = new AITaskPane(explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
+                            var taskPaneControl = new AITaskPane(inlineItem, explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asExplorer);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;

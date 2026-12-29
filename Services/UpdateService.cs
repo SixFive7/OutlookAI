@@ -681,53 +681,56 @@ namespace OutlookAI.Services
 
                 RemoveEarlierDownloads();
                 tempPath = Path.Combine(Path.GetTempPath(), UpdateInstaller.NewName());
-                using (var downloadCts = new CancellationTokenSource(DownloadTimeout))
-                using (var response2 = await _httpClient.GetAsync(
-                    downloadUrl, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token))
+                if (!CopyRefusedInstaller(rv, tempPath))
                 {
-                    response2.EnsureSuccessStatusCode();
-                    var contentLength = response2.Content.Headers.ContentLength;
-                    if (contentLength.HasValue && contentLength.Value > MaxDownloadBytes)
+                    using (var downloadCts = new CancellationTokenSource(DownloadTimeout))
+                    using (var response2 = await _httpClient.GetAsync(
+                        downloadUrl, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token))
                     {
-                        LastError = "Installer download too large";
-                        return;
-                    }
-                    // Disposing the response tears down its content stream, which is what makes
-                    // a read that has stopped delivering bytes actually fail instead of waiting
-                    // forever. Without it a stalled socket hangs this copy loop, and because the
-                    // one-at-a-time guard is only released in the finally below, both version
-                    // indicators would sit on "checking..." for the rest of the session.
-                    using (downloadCts.Token.Register(() => { try { response2.Dispose(); } catch { } }))
-                    {
-                        try
+                        response2.EnsureSuccessStatusCode();
+                        var contentLength = response2.Content.Headers.ContentLength;
+                        if (contentLength.HasValue && contentLength.Value > MaxDownloadBytes)
                         {
-                            using (var src = await response2.Content.ReadAsStreamAsync())
-                            using (var dst = File.Create(tempPath))
+                            LastError = "Installer download too large";
+                            return;
+                        }
+                        // Disposing the response tears down its content stream, which is what makes
+                        // a read that has stopped delivering bytes actually fail instead of waiting
+                        // forever. Without it a stalled socket hangs this copy loop, and because the
+                        // one-at-a-time guard is only released in the finally below, both version
+                        // indicators would sit on "checking..." for the rest of the session.
+                        using (downloadCts.Token.Register(() => { try { response2.Dispose(); } catch { } }))
+                        {
+                            try
                             {
-                                // The .NET default CopyTo buffer size.
-                                var buf = new byte[81920];
-                                long total = 0;
-                                int read;
-                                while ((read = await src.ReadAsync(buf, 0, buf.Length, downloadCts.Token)) > 0)
+                                using (var src = await response2.Content.ReadAsStreamAsync())
+                                using (var dst = File.Create(tempPath))
                                 {
-                                    total += read;
-                                    if (total > MaxDownloadBytes)
+                                    // The .NET default CopyTo buffer size.
+                                    var buf = new byte[81920];
+                                    long total = 0;
+                                    int read;
+                                    while ((read = await src.ReadAsync(buf, 0, buf.Length, downloadCts.Token)) > 0)
                                     {
-                                        dst.Close();
-                                        File.Delete(tempPath);
-                                        LastError = "Installer download too large";
-                                        return;
+                                        total += read;
+                                        if (total > MaxDownloadBytes)
+                                        {
+                                            dst.Close();
+                                            File.Delete(tempPath);
+                                            LastError = "Installer download too large";
+                                            return;
+                                        }
+                                        await dst.WriteAsync(buf, 0, read, downloadCts.Token);
                                     }
-                                    await dst.WriteAsync(buf, 0, read, downloadCts.Token);
                                 }
                             }
-                        }
-                        catch (Exception) when (downloadCts.IsCancellationRequested)
-                        {
-                            // The deadline fired and pulled the response out from under the
-                            // read. Whatever the stream threw on the way out names the
-                            // mechanism, not the problem - so report the problem.
-                            throw new OperationCanceledException(downloadCts.Token);
+                            catch (Exception) when (downloadCts.IsCancellationRequested)
+                            {
+                                // The deadline fired and pulled the response out from under the
+                                // read. Whatever the stream threw on the way out names the
+                                // mechanism, not the problem - so report the problem.
+                                throw new OperationCanceledException(downloadCts.Token);
+                            }
                         }
                     }
                 }
@@ -799,6 +802,25 @@ namespace OutlookAI.Services
                     continue;
                 try { File.Delete(file); }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            }
+        }
+
+        /// <summary>
+        /// An update that setup refused, because a program had OutlookAI's files open, left its installer behind. It is held
+        /// to the same signature as a download, which takes its place when it is not whole or another release is out by now.
+        /// </summary>
+        private static bool CopyRefusedInstaller(Version release, string target)
+        {
+            try
+            {
+                if (!UpdateInstaller.Installs(UpdateInstaller.RefusedCopy, release))
+                    return false;
+                File.Copy(UpdateInstaller.RefusedCopy, target);
+                return InstallerSignature.Refusal(target, ExpectedCertThumbprint).Length == 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
             }
         }
 

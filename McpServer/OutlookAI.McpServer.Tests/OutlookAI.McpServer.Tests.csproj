@@ -11,6 +11,8 @@
     <!-- Leaves the MSBuild task out of Tools\Build\RiskyCalls.cs, linked below: only its scanner
          compiles here, and this project references no MSBuild assembly. -->
     <DefineConstants>$(DefineConstants);OUTLOOKAI_RISKY_CALLS_TESTS</DefineConstants>
+    <!-- Compiles the drawing of pictures, linked below, which Core has in its .NET Framework build only. -->
+    <DefineConstants>$(DefineConstants);OUTLOOKAI_PICTURE_TESTS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -81,6 +83,7 @@
     <!-- The build's risky-call scanner (Q173 (b)), so T1/RiskyCallScannerTests proves on controls the
          very code every build runs, and Support/IlReader walks method bodies with its IlWalk. -->
     <Compile Include="..\..\Tools\Build\RiskyCalls.cs" Link="Linked\RiskyCalls.cs" />
+    <Compile Include="..\OutlookAI.Core\AddIn\PictureDrawing.cs" Link="Linked\PictureDrawing.cs" />
     <!-- The hand-declared Windows Search interop (Testbed/guest/SearchCrawlScope.cs) is compiled into
          OutlookAI.Core since question 260, so T1/SearchCrawlScopeInteropTests pins it there. -->
   </ItemGroup>

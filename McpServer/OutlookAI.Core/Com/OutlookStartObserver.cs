@@ -3,8 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
-using OutlookAI.Core.Interop;
-using AddInServerContract = OutlookAI.Core.AddIn.AddInServerContract;
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.Core.Com
 {
@@ -169,10 +169,15 @@ namespace OutlookAI.Core.Com
         /// <summary>When the OUTLOOK.EXE started (UTC); null when none runs or it could not be read.</summary>
         public DateTime? ProcessStartUtc { get; }
 
-        /// <summary>How long ago it started; null when unknown.</summary>
-        public long? AgeMilliseconds => ProcessStartUtc is DateTime start
-            ? Math.Max(0, (long)(ObservedUtc - start).TotalMilliseconds)
-            : (long?)null;
+        /// <summary>
+        /// How long ago it started; null when none runs. The time of its start is on the clock of the PC, which can be set
+        /// back: this Outlook was then "0 s old" for as long as the clock was behind, and no tool reached it. So it is at
+        /// least as old as this process has seen it run, and that is all there is where its start could not be read.
+        /// </summary>
+        public long? AgeMilliseconds => Longest(ProcessStartUtc, Seen.OutlookMilliseconds);
+
+        /// <summary>For how long this process has seen things as they are now, on a clock that cannot be set.</summary>
+        internal OutlookSeenFor Seen { get; set; }
 
         /// <summary>Whether the add-in has finished starting inside it.</summary>
         public AddInStartupStamp AddIn { get; }
@@ -218,26 +223,102 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// How long the connection holding the lock has been in its step, when the record says; null when
-        /// nobody holds it.
+        /// nobody holds it. As with <see cref="AgeMilliseconds"/>, at least as long as this process has seen it there.
         /// </summary>
-        public long? ConnectStepMilliseconds => ConnectLockHeldElsewhere && Connect is { InProgress: true } record
-            ? Math.Max(0, (long)(ObservedUtc - record.StepSinceUtc).TotalMilliseconds)
-            : (long?)null;
+        public long? ConnectStepMilliseconds => StepInProgress == null
+            ? (long?)null
+            : Longest(StepInProgress.StepSinceUtc, Seen.ConnectStepMilliseconds);
+
+        /// <summary>The record of the connection that holds the lock and is in one of its steps; null when there is none.</summary>
+        internal OutlookConnectRecord? StepInProgress => ConnectLockHeldElsewhere && Connect is { InProgress: true } ? Connect : null;
+
+        /// <summary>Whether this Outlook had finished starting and has no windows any more: it is shutting down.</summary>
+        internal bool IsClosing => Windows.State == OutlookLivenessState.Starting && FinishedStartingBefore;
 
         /// <summary>The decision's facts, with the main thread measured or not.</summary>
         public OutlookStartFacts ToFacts(bool? mainThreadIdle = null)
         {
             return new OutlookStartFacts(
                 Windows.State, AgeMilliseconds, AddIn.AsFact, mainThreadIdle, ConnectLockHeldElsewhere, ConnectStepMilliseconds,
-                FinishedStartingBefore);
+                FinishedStartingBefore, Seen.ClosingMilliseconds);
         }
 
         /// <summary>A few words on what was seen, for health and the supervisor's last-failure line.</summary>
         public string Describe()
         {
             return Windows.Detail
-                + (AgeMilliseconds is long age ? "; started " + (age / 1000).ToString(CultureInfo.InvariantCulture) + " s ago" : string.Empty)
+                + (ProcessStartUtc != null && AgeMilliseconds is long age ? "; started " + (age / 1000).ToString(CultureInfo.InvariantCulture) + " s ago" : string.Empty)
                 + (Windows.State == OutlookLivenessState.NotRunning ? string.Empty : Windows.HasVisibleWindow ? "; has a window" : "; no window on screen");
+        }
+
+        private long? Longest(DateTime? sinceUtc, long? seen)
+        {
+            long? byTheClock = sinceUtc is DateTime since ? Math.Max(0, (long)(ObservedUtc - since).TotalMilliseconds) : (long?)null;
+            return byTheClock is long told && !(seen > told) ? told : seen;
+        }
+    }
+
+    /// <summary>For how long one process has seen an Outlook the way it is, in milliseconds; null for what is not so.</summary>
+    internal readonly struct OutlookSeenFor
+    {
+        internal OutlookSeenFor(long? outlookMilliseconds, long? closingMilliseconds, long? connectStepMilliseconds)
+        {
+            OutlookMilliseconds = outlookMilliseconds;
+            ClosingMilliseconds = closingMilliseconds;
+            ConnectStepMilliseconds = connectStepMilliseconds;
+        }
+
+        /// <summary>This OUTLOOK.EXE.</summary>
+        internal long? OutlookMilliseconds { get; }
+
+        /// <summary>It is closing.</summary>
+        internal long? ClosingMilliseconds { get; }
+
+        /// <summary>Another connection is in the step it is in.</summary>
+        internal long? ConnectStepMilliseconds { get; }
+    }
+
+    /// <summary>
+    /// Counts <see cref="OutlookSeenFor"/> from one look to the next, on <see cref="MonotonicClock"/>. Each thing counts from the
+    /// first look that found it, and anew when it is another one or was gone.
+    /// </summary>
+    internal sealed class OutlookSeenClock
+    {
+        private readonly object _lock = new object();
+        private readonly Func<DateTime> _now;
+        private (string? What, DateTime Since) _outlook;
+        private (string? What, DateTime Since) _closing;
+        private (string? What, DateTime Since) _connectStep;
+
+        internal OutlookSeenClock(Func<DateTime>? now = null)
+        {
+            _now = now ?? (() => MonotonicClock.UtcNow);
+        }
+
+        /// <summary>For how long what <paramref name="look"/> found has been so.</summary>
+        internal OutlookSeenFor Count(OutlookStartObservation look)
+        {
+            string? outlook = look.Windows.ProcessId is int pid
+                ? pid.ToString(CultureInfo.InvariantCulture) + "@" + look.ProcessStartUtc?.Ticks.ToString(CultureInfo.InvariantCulture)
+                : null;
+            lock (_lock)
+            {
+                DateTime now = _now();
+                return new OutlookSeenFor(
+                    Count(ref _outlook, outlook, now),
+                    Count(ref _closing, look.IsClosing ? outlook : null, now),
+                    Count(ref _connectStep, look.StepInProgress?.Format(), now));
+            }
+        }
+
+        private static long? Count(ref (string? What, DateTime Since) seen, string? what, DateTime now)
+        {
+            if (what == null || !string.Equals(seen.What, what, StringComparison.Ordinal))
+            {
+                seen = (what, now);
+            }
+
+            return what == null ? (long?)null : (long)(now - seen.Since).TotalMilliseconds;
         }
     }
 
@@ -248,6 +329,8 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class OutlookStartObserver
     {
+        private static readonly OutlookSeenClock SeenClock = new OutlookSeenClock();
+
         /// <summary>Takes one look.</summary>
         /// <param name="connectLockHeldElsewhere">
         /// Null to ask whether another connection holds the start lock; the answer, when the caller already
@@ -264,7 +347,7 @@ namespace OutlookAI.Core.Com
 
             bool abandoned = false;
             bool held = connectLockHeldElsewhere ?? OutlookStartLock.IsHeldElsewhere(out abandoned);
-            return new OutlookStartObservation(
+            OutlookStartObservation look = new OutlookStartObservation(
                 now,
                 windows,
                 started,
@@ -273,6 +356,8 @@ namespace OutlookAI.Core.Com
                 abandoned,
                 OutlookStartRecord.ReadConnect(),
                 windows.ProcessId == null ? null : OutlookStartRecord.ReadNote(OutlookStartRecord.WindowSeenValueName));
+            look.Seen = SeenClock.Count(look);
+            return look;
         }
 
         /// <summary>

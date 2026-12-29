@@ -24,11 +24,10 @@ internal sealed class DirectGateway : IComGateway
         _connected = connected;
     }
 
-    public event Action? OutlookGone
-    {
-        add { }
-        remove { }
-    }
+    public event Action? OutlookGone;
+
+    /// <summary>Says that Outlook has gone, as the gateway of a session does.</summary>
+    internal void SayOutlookIsGone() => OutlookGone?.Invoke();
 
     /// <summary>While true, Outlook reads as not connected and every operation throws <see cref="OutlookUnavailableException"/>.</summary>
     public bool Down { get; set; }
@@ -43,8 +42,14 @@ internal sealed class DirectGateway : IComGateway
 
     public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery) => Invoke(operation);
 
+    /// <summary>The time each operation that came with one was given, in order.</summary>
+    public List<int> Budgets { get; } = new List<int>();
+
     public T Run<T>(Func<IOutlookSession, T> operation, int budgetMilliseconds, bool allowConnectFloor = false)
-        => Invoke(operation);
+    {
+        Budgets.Add(budgetMilliseconds);
+        return Invoke(operation);
+    }
 
     public ComHostDiagnostics GetDiagnostics() => new ComHostDiagnostics("in-process", "ready");
 

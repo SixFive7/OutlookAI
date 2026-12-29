@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -5,7 +6,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// D35 (soak fix 5): the DisableServerAssistedSearch coupling made self-documenting.
-/// Pins the effective-state mapping (policy hive authoritative, absent/0 =
+/// Pins the effective-state mapping (a policy decides before the user's own, absent/0 =
 /// server-assisted - Outlook's default), the never-throw registry read, and the
 /// deliberately strong show_search_results advice wording: it must convey BOTH the
 /// divergence (UI results server-capped/ranked vs the agent's local search) AND the
@@ -13,24 +14,38 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class UiSearchBackendTests
 {
+    /// <summary>
+    /// The first of cloud policy, group policy and the user's own that holds a value decides; absent everywhere is Outlook's
+    /// default, the search on the server. A cloud policy used to be read by the add-in alone, so the report said "local" while
+    /// OutlookAI Settings said the organization had turned local search off.
+    /// </summary>
     [Theory]
-    // Neither hive set: Outlook's default is server-assisted search.
-    [InlineData(null, null, "server-assisted")]
-    // User hive alone decides when no policy value exists.
-    [InlineData(null, 1, "local")]
-    [InlineData(null, 0, "server-assisted")]
-    // Policy hive present: AUTHORITATIVE, user hive ignored (both directions).
-    [InlineData(1, 0, "local")]
-    [InlineData(1, null, "local")]
-    [InlineData(0, 1, "server-assisted")]
-    [InlineData(0, null, "server-assisted")]
-    // Any nonzero DWORD counts as enabled (registry-bool semantics).
-    [InlineData(null, 2, "local")]
-    [InlineData(2, 0, "local")]
-    public void DescribeUiSearchBackend_PolicyHiveWins_AbsentMeansServerAssisted(
-        int? policyValue, int? userValue, string expected)
+    [InlineData(null, null, null, "server-assisted")]
+    [InlineData(null, null, 1, "local")]
+    [InlineData(null, null, 0, "server-assisted")]
+    [InlineData(null, null, 2, "local")]
+    [InlineData(null, 1, 0, "local")]
+    [InlineData(null, 1, null, "local")]
+    [InlineData(null, 0, 1, "server-assisted")]
+    [InlineData(null, 0, null, "server-assisted")]
+    [InlineData(null, 2, 0, "local")]
+    [InlineData(1, null, null, "local")]
+    [InlineData(1, 0, 0, "local")]
+    [InlineData(0, 1, 1, "server-assisted")]
+    [InlineData(0, null, 1, "server-assisted")]
+    public void TheStrongestKeyThatHoldsAValueDecides(int? cloud, int? group, int? user, string expected)
     {
-        Assert.Equal(expected, HealthReporting.DescribeUiSearchBackend(policyValue, userValue));
+        OfficeSettingKeys keys = HealthReporting.OutlookSearchKeys;
+        var store = new FakeTuningStore();
+        foreach ((string key, int? value) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
+        {
+            if (value.HasValue)
+            {
+                store.Set(key, HealthReporting.DisableServerAssistedSearchValueName, value.Value);
+            }
+        }
+
+        Assert.Equal(expected, HealthReporting.ReadUiSearchBackend(store.ReadDword));
     }
 
     [Fact]
@@ -73,8 +88,8 @@ public sealed class UiSearchBackendTests
 
         // Divergence: the user-visible list is not the agent's list.
         Assert.Contains("server-assisted", advice, StringComparison.Ordinal);
-        Assert.Contains("may differ from agent search results", advice, StringComparison.Ordinal);
-        Assert.Contains("server-capped", advice, StringComparison.Ordinal);
+        Assert.Contains("may diverge from what search finds", advice, StringComparison.Ordinal);
+        Assert.Contains("the mail server cuts it short", advice, StringComparison.Ordinal);
 
         // Recommendation: strong wording plus the concrete fix location.
         Assert.Contains("RECOMMENDED", advice, StringComparison.Ordinal);

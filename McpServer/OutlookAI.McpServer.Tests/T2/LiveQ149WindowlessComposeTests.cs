@@ -1909,7 +1909,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 explorers = app.Explorers;
                 explorer = (object)explorers.Add(drafts, 0);
                 ((dynamic)explorer).Display();
-                IntPtr hwnd = LiveComposeProbe.WindowOf(explorer);
+                IntPtr hwnd = NativeWindows.WindowOf(explorer);
                 if (hwnd != IntPtr.Zero)
                 {
                     Q149Native.Park(hwnd);
@@ -2034,7 +2034,7 @@ public sealed class LiveQ149WindowlessComposeTests
             try
             {
                 object pin = explorers.Add(folder, 0);
-                attempt.Set("pinWindowViaIOleWindow", LiveComposeProbe.WindowOf(pin) != IntPtr.Zero);
+                attempt.Set("pinWindowViaIOleWindow", NativeWindows.WindowOf(pin) != IntPtr.Zero);
                 return pin;
             }
             finally
@@ -2119,7 +2119,7 @@ public sealed class LiveQ149WindowlessComposeTests
                 explorers = app.Explorers;
                 explorer = explorers.Add(drafts, 0);
                 explorer.Display();
-                IntPtr hwnd = LiveComposeProbe.WindowOf((object)explorer);
+                IntPtr hwnd = NativeWindows.WindowOf((object)explorer);
                 if (hwnd != IntPtr.Zero)
                 {
                     Q149Native.Park(hwnd);
@@ -2170,14 +2170,15 @@ public sealed class LiveQ149WindowlessComposeTests
             Q149Attempt attempt = new(cell + "-commit", iteration);
             try
             {
-                (string html, _, string messageClass, IReadOnlyList<string> formProperties, _, _, _) = Q149Drafts.Read(Run, entryId, storeId);
+                (string html, _, string messageClass, FormPropertyReading form, _, _, _) = Q149Drafts.Read(Run, entryId, storeId);
                 bool present = html.Contains(token, StringComparison.Ordinal);
                 bool oldGone = !html.Contains(OldToken(iteration), StringComparison.Ordinal);
-                bool clean = string.Equals(messageClass, "IPM.Note", StringComparison.OrdinalIgnoreCase) && formProperties.Count == 0;
+                bool clean = string.Equals(messageClass, "IPM.Note", StringComparison.OrdinalIgnoreCase) && form.NoneThere;
                 int typed = TypedKeysIn(html);
                 attempt.Set("tokenPresent", present).Set("oldAbsent", oldGone).Set("html", Q149Html.Analyze(html).ToFields())
                     .Set("messageClass", messageClass)
-                    .Set("formPropertiesPresent", formProperties.Count == 0 ? null : formProperties.ToArray())
+                    .Set("formPropertiesPresent", form.Present.Count == 0 ? null : form.Present.ToArray())
+                    .Set("formPropertiesUnreadable", form.Unreadable.Count == 0 ? null : form.Unreadable.ToArray())
                     .Set("typedKeysInDraft", typed);
                 committed += present ? 1 : 0;
                 changedForm += clean ? 0 : 1;

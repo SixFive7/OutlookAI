@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Mapi
 {
@@ -459,6 +460,12 @@ namespace OutlookAI.Core.Mapi
                 return "'" + parameterName + "' is empty. " + pointer;
             }
 
+            if (UnopenedMailbox.PlaceOf(input) != null)
+            {
+                return "'" + parameterName + "' " + shown + " stands for a mailbox that Outlook does not open, so nothing in it can be read or "
+                    + "searched. Only " + SearchFixNames.Tool + " with fix=" + SearchFixNames.LeaveMailboxOut + " takes it.";
+            }
+
             if (LooksLikeAnId(input!) && TryReadSymbols(input, out string canonical, out int[] values))
             {
                 if (!CheckHolds(values))
@@ -696,7 +703,7 @@ namespace OutlookAI.Core.Mapi
             }
 
             string trimmed = input.Trim();
-            return trimmed.Length <= 80 ? "'" + trimmed + "'" : "'" + trimmed.Substring(0, 77) + "...'";
+            return "'" + (trimmed.Length <= 80 ? trimmed : TextCut.Start(trimmed, 77) + "...") + "'";
         }
 
         /// <summary>

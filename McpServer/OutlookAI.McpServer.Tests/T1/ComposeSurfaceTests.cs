@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using Xunit;
 
@@ -26,6 +28,54 @@ public class ComposeSurfaceTests
 {
     private static ComposeSurface.WindowState W(int handle, bool visible)
         => new ComposeSurface.WindowState(new IntPtr(handle), visible);
+
+    /// <summary>
+    /// Outlook's main window that stood maximized before it was minimized came back at its normal size with goto_folder and
+    /// show_search_results: its own WindowState was set to that.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 3)] // SW_MAXIMIZE
+    [InlineData(1, 1)] // SW_SHOWNORMAL
+    public void AMinimizedWindow_ComesBackAsItWas(int before, uint after)
+    {
+        const uint overlappedWindow = 0x00CF0000;
+        const int minimize = 6;
+        IntPtr window = CreateWindowExW(0, "STATIC", string.Empty, overlappedWindow, 10, 10, 200, 100, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        Assert.NotEqual(IntPtr.Zero, window);
+        try
+        {
+            _ = NativeWindows.ShowWindow(window, before);
+            _ = NativeWindows.ShowWindow(window, minimize);
+            Assert.True(NativeWindows.IsIconic(window), "it should be minimized; without that this test proves nothing");
+
+            ComposeSurface.ShowAgainWhereItStood(window);
+            Assert.Equal(after, ShownAs(window));
+
+            // And one that is not minimized stays as it is.
+            ComposeSurface.ShowAgainWhereItStood(window);
+            Assert.Equal(after, ShownAs(window));
+        }
+        finally
+        {
+            _ = DestroyWindow(window);
+        }
+    }
+
+    private static uint ShownAs(IntPtr window)
+    {
+        NativeWindows.WINDOWPLACEMENT placement = new() { Length = (uint)Marshal.SizeOf<NativeWindows.WINDOWPLACEMENT>() };
+        Assert.True(NativeWindows.GetWindowPlacement(window, ref placement));
+        return placement.ShowCommand;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWindowExW(
+        uint extendedStyle, string className, string windowName, uint style, int x, int y, int width, int height,
+        IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(IntPtr window);
 
     /// <summary>The draft's own window in these tests.</summary>
     private static readonly IntPtr Draft = new(1);

@@ -81,6 +81,33 @@ public sealed class OpenedWindowsTests
         Assert.Empty(Moves(shownBefore: null, Frame(1, visible: false, Rect(-32000, -32000, -32000, -32000))));
     }
 
+    /// <summary>
+    /// When Windows does not answer the first look, which windows are new is not known: every one counts as there already, and
+    /// one its owner put half off a screen stays where it is. The same for one whose place Windows did not give then.
+    /// </summary>
+    [Fact]
+    public void WhenWindowsDoesNotSayWhichFramesShow_NoneCountsAsNew()
+    {
+        HashSet<IntPtr>? unknown = OpenedWindows.Tidy(shownBefore: null, () => throw new InvalidOperationException("Windows did not list every window."));
+        Assert.Null(unknown);
+        OutlookFrame halfOff = Frame(1, visible: true, Rect(1000, -40, 1768, 479));
+        Assert.Empty(OpenedWindows.SelectMoves(new[] { halfOff }, unknown, Desktop));
+
+        HashSet<IntPtr>? noPlace = OpenedWindows.Tidy(shownBefore: null, () => new[] { Frame(1, visible: true, default), Frame(2, visible: false, default) });
+        Assert.Equal(new[] { new IntPtr(1) }, noPlace);
+        Assert.Empty(OpenedWindows.SelectMoves(new[] { halfOff }, noPlace, Desktop));
+    }
+
+    /// <summary>What the test above rests on: a listing Windows broke off is a failure, and a frame without a place is listed.</summary>
+    [Fact]
+    public void AListingThatFailed_IsNeverHalfAList()
+    {
+        string listing = SourceText.CodeOnly(Body(Surface, "public static IReadOnlyList<WindowState> SnapshotOutlookWindows()"));
+        Assert.Contains("return listedAll ? windows : throw", listing, StringComparison.Ordinal);
+        string frames = SourceText.CodeOnly(Body(Opened, "private static IReadOnlyList<OutlookFrame> Frames()"));
+        Assert.Contains("placed ? place : default", frames, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AfterTheMoves_NothingIsLeftToMove()
     {
@@ -98,6 +125,7 @@ public sealed class OpenedWindowsTests
     {
         List<string> bare = new();
         int opened = 0;
+        int raised = 0;
         foreach ((string file, int line, string code) in CoreCode())
         {
             if (!code.Contains(".Display(", StringComparison.Ordinal))
@@ -108,6 +136,10 @@ public sealed class OpenedWindowsTests
             if (code.Contains("OpenedWindows.Open(() => ", StringComparison.Ordinal))
             {
                 opened++;
+            }
+            else if (code.Contains("OpenedWindows.Raise(() => ", StringComparison.Ordinal))
+            {
+                raised++;
             }
             else
             {
@@ -120,6 +152,9 @@ public sealed class OpenedWindowsTests
         // open_in_outlook, new_draft, reply_draft and forward_draft, update_draft, and the main window goto_folder and
         // show_search_results open where there is none.
         Assert.Equal(5, opened);
+
+        // update_draft on a draft the person has open: Display() of one that is open brings its window forward.
+        Assert.Equal(1, raised);
     }
 
     [Fact]
@@ -129,6 +164,10 @@ public sealed class OpenedWindowsTests
         int raise = body.IndexOf("OpenedWindows.Raise(", StringComparison.Ordinal);
         int activate = body.IndexOf(".Activate()", StringComparison.Ordinal);
         Assert.True(raise >= 0 && activate > raise, "EnsureVisibleExplorer must bring the window to the front inside OpenedWindows.Raise");
+
+        // Minimized, it comes back as it stood; Outlook's own WindowState made a maximized one a normal one.
+        Assert.Contains("ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer))", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(".WindowState", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -145,7 +184,7 @@ public sealed class OpenedWindowsTests
     [Fact]
     public void AWindowIsLookedAtAgain_AlsoWhenOpeningItFailed()
     {
-        string body = SourceText.CodeOnly(Body(Opened, "internal static void Open(Action open)"));
+        string body = SourceText.CodeOnly(Body(Opened, "internal static bool Open(Action open)"));
         int open = body.IndexOf("open();", StringComparison.Ordinal);
         int whatever = body.IndexOf("finally", StringComparison.Ordinal);
         int look = body.IndexOf("BringWithinReach(shownBefore)", StringComparison.Ordinal);

@@ -755,6 +755,70 @@ public sealed partial class LiveSearchTruthMeasurementTests
             Sweep();
         }
     }
+
+    /// <summary>
+    /// Whether a word begins after an apostrophe, by the language of the mail: six words with one, three straight and
+    /// three curly, the same in mails of five languages, told by the HTML's own mark or by sentences around them. Then
+    /// whether a name in quotes finds a mail that holds only its possessive.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void QA_WhatAnApostropheCuts()
+    {
+        if (!Wanted())
+        {
+            return;
+        }
+
+        const string Line = "l'\u00E9cole and l\u2019h\u00F4pital and geht's and gibt\u2019s and O'Brien and O\u2019Connor";
+        ReportMachine();
+        string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
+        try
+        {
+            WireMail Mail(string label) => new(label, LiveOutlookTestMailer.TaggedSubject(_marker, label));
+            WireMail Marked(string label, string language, string text) => Mail(label) with { Html = "<html lang=\"" + language + "\"><head></head><body><p>" + text + "</p></body></html>" };
+            var mails = new List<WireMail>
+            {
+                Mail("plain") with { Text = Line },
+                Mail("texten") with { Text = "Dear customer, thank you for your order. We mailed the goods yesterday and hope that they will reach you before the end of the week. The names are " + Line + ". Please let me know whether that is correct. Kind regards" },
+                Mail("textnl") with { Text = "Geachte heer of mevrouw, hartelijk dank voor uw bestelling. Wij hebben de goederen gisteren op de post gedaan en hopen dat u ze voor het einde van de week ontvangt. De namen zijn " + Line + ". Wilt u mij laten weten of dat klopt? Met vriendelijke groet" },
+                Mail("textde") with { Text = "Guten Tag, vielen Dank f\u00FCr Ihre Bestellung. Wir haben die Ware gestern zur Post gebracht und hoffen, dass Ihnen alles noch vor dem Ende der Woche zugestellt wird. Die Namen lauten " + Line + ". Bitte teilen Sie mir mit, ob das richtig ist. Mit freundlichen Gr\u00FC\u00DFen" },
+                Mail("textfr") with { Text = "Bonjour Madame, merci beaucoup pour votre commande. Nous avons remis le colis hier au transporteur et nous pensons que vous le recevrez avant la fin du mois. Les noms du dossier restent " + Line + ". Pouvez-vous me dire quelle date vous convient ? Cordialement" },
+                Mail("textit") with { Text = "Buongiorno, grazie mille per il vostro ordine. Abbiamo consegnato la merce ieri al corriere e pensiamo che la riceverete prima della fine del mese. I nomi della pratica restano " + Line + ". Potete dirmi per favore quale data va bene? Grazie ancora" },
+            };
+            foreach (string language in new[] { "en", "nl", "de", "fr", "it" })
+            {
+                mails.Add(Marked("mark" + language, language, Line));
+                mails.Add(Marked("name" + language, language, "O'Brien called"));
+                mails.Add(Marked("names" + language, language, "O'Brien's letter"));
+                mails.Add(Marked("curly" + language, language, "O\u2019Brien\u2019s letter"));
+            }
+
+            Submit(mails);
+            WaitForSubjects(scope, mails.Count, TimeSpan.FromMinutes(6));
+            Thread.Sleep(15_000);
+            Dictionary<string, string> labels = LabelsByUrl(scope, mails);
+            Say("QA mails indexed " + labels.Count + " of " + mails.Count);
+            foreach (string asked in new[]
+            {
+                "\u00E9cole*", "h\u00F4pital*", "brien*", "connor*", "geht", "gibt", "geht*", "s", "s*", "l'\u00E9cole*", "l\u2019\u00E9cole*", "l'h\u00F4pital*", "l\u2019h\u00F4pital*", "geht's*", "gibt's*",
+                "O'Brien", "O\u2019Brien", "O'Brien*", "O\u2019Brien*", "O'Brien's", "O Brien", "O Brien*",
+            })
+            {
+                // The answers that are alike stand together, so that a language number that changes the answer shows by itself.
+                foreach (var alike in new[] { string.Empty, ", 0", ", 1033", ", 1043", ", 1031", ", 1036" }.GroupBy(
+                    n => string.Join(" ", IndexAsks.Urls(scope, "CONTAINS(System.Search.Contents, '\"" + IndexAsks.Quote(asked) + "\"'" + n + ")").Select(u => LabelOfUrl(u, labels)).Distinct().Order(StringComparer.Ordinal)), StringComparer.Ordinal))
+                {
+                    Say("QA [" + asked + "] with " + string.Join(", ", alike.Select(n => n.Length == 0 ? "no number" : n[2..])) + " | " + (alike.Key.Length == 0 ? "NOTHING" : alike.Key));
+                }
+            }
+        }
+        finally
+        {
+            Sweep();
+        }
+    }
 }
 
 /// <summary>

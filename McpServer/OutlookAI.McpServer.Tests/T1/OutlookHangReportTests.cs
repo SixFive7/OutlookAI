@@ -2,6 +2,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
@@ -61,15 +62,17 @@ public sealed class OutlookHangReportTests
         // The two sentences that were wrong on 2026-11-15.
         string report = OutlookHangReport.Describe(Facts());
 
-        Assert.DoesNotContain("clears by itself", report, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("restarting Outlook fixes", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("by itself", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("restarting Outlook", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("restarting it", report, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("may recover", report, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void EveryReportOnAProcess_CarriesTheRisksOfEndingIt_AndThatOutlookAINeverDoes()
     {
-        foreach (OutlookStuckKind kind in new[] { OutlookStuckKind.Hung, OutlookStuckKind.NoWindows, OutlookStuckKind.ConnectStuck })
+        foreach (OutlookStuckKind kind in new[]
+            { OutlookStuckKind.Hung, OutlookStuckKind.NoWindows, OutlookStuckKind.ConnectStuck, OutlookStuckKind.NotClosed })
         {
             foreach (bool hasWindow in new[] { false, true })
             {
@@ -103,7 +106,7 @@ public sealed class OutlookHangReportTests
         Assert.Contains("It may recover if it is only busy.", report, StringComparison.Ordinal);
         Assert.Contains("close it when Windows offers to", report, StringComparison.Ordinal);
         Assert.DoesNotContain("without a window", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("clears by itself", report, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("by itself", report, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------ the other kinds of stuck
@@ -120,6 +123,21 @@ public sealed class OutlookHangReportTests
     }
 
     [Fact]
+    public void AnOutlookThatWasClosedAndDidNotEnd_IsNamedWithItsProcess_AndNothingIsSaidOfAStart()
+    {
+        // Noted as not responding too, which is no word of Windows: this one has no window for Windows to judge.
+        string report = OutlookHangReport.Describe(Facts(
+            OutlookStuckKind.NotClosed, notRespondingSince: Now, reason: "it closed its windows at least 120 s ago and its process still runs"));
+
+        Assert.StartsWith("Outlook was closed and has not ended: it closed its windows at least 120 s ago", report, StringComparison.Ordinal);
+        Assert.Contains("OUTLOOK.EXE with PID 76888", report, StringComparison.Ordinal);
+        Assert.Contains("starting Outlook does nothing until it is ended", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("never shown a window", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("Windows has reported", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("starting: ", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AConnectionStuckInAStep_NamesItsServerAndStep_AndThatADialogMayBeWaiting()
     {
         OutlookConnectRecord connect = new(76888, Started, true, 68964, 4242, OutlookStartSteps.Logon, Started.AddSeconds(21), Started);
@@ -132,6 +150,7 @@ public sealed class OutlookHangReportTests
         Assert.StartsWith("Outlook is not answering OutlookAI:", report, StringComparison.Ordinal);
         Assert.Contains("server process 68964 has been waiting in start-up step 'logon' since 2026-11-15 15:28:00 UTC", report, StringComparison.Ordinal);
         Assert.Contains("dialog", report, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.NotAsAdministrator, report, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -149,6 +168,7 @@ public sealed class OutlookHangReportTests
         Assert.Contains("nothing to end", report, StringComparison.Ordinal);
         Assert.DoesNotContain("Task Manager", report, StringComparison.Ordinal);
         Assert.DoesNotContain("PID", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("administrator", report, StringComparison.Ordinal);
     }
 
     [Fact]

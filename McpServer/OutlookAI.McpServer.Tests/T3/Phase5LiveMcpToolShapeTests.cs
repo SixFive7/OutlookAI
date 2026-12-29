@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// with a confirm code, a code that is not this draft's is refused, the code sends, and the same
 /// call repeated sends nothing. The user's words: one call with user_direction sends, and the
 /// same call repeated sends nothing. Arrival is verified on the INBOX side (Phase-2 fact: the
-/// Sent copy lags) via COM read-back AND the product surface (search fresh + read), the From
+/// Sent copy lags) via COM read-back AND the product surface (search + read), the From
 /// identity is asserted = the hub account (Phase-4 putref lesson), Sent Items filing is verified
 /// lag-tolerantly, and an audit line is asserted for EVERY step. All artifacts are hub-only
 /// (S2/D20), tagged + marker'd and deleted to stable zero (S3).
@@ -29,9 +29,6 @@ public sealed class Phase5LiveMcpToolShapeTests
     /// read back from the Inbox or from the Sent Items copy.
     /// </summary>
     private const int ArrivalSeconds = 180;
-
-    /// <summary>How long a just-sent mail may take to become readable over stdio.</summary>
-    private const int ReadableHitSeconds = 120;
 
     private readonly LivePhase5Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -133,11 +130,11 @@ public sealed class Phase5LiveMcpToolShapeTests
                 "the RECEIVED copy must report the hub as sender (From identity)");
             _output.WriteLine($"arrival: inbox copy {arrivalSeconds:F1} s after send, sender={arrived.SenderAddress}");
 
-            // --- Product surface: the sent mail is findable via search(fresh) over
-            // stdio and reads back with the hub From identity.
-            (string hitId, JsonElement read) = await FindReadableHitAsync(client, sendSubject);
+            // --- Product surface: the sent mail is findable over stdio and reads back with the hub From identity.
+            string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
+            JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 0 });
             Assert.Equal(Hub, read.GetProperty("fromAddress").GetString(), ignoreCase: true);
-            _output.WriteLine($"stdio: hit {hitId} read back fromAddress=hub");
+            _output.WriteLine("stdio: the arrived mail read back fromAddress=hub");
 
             // --- NEGATIVE: sending the ARRIVED (already sent) copy refuses.
             JsonElement refuseSent = await client.CallToolAsync("send", new { id = arrived.EntryId });
@@ -168,23 +165,7 @@ public sealed class Phase5LiveMcpToolShapeTests
         }
         finally
         {
-            // Inbox/Sent copies can materialize AFTER a one-shot cleanup pass
-            // (Phase-4 live finding) - loop delete+count until stable zero.
-            int deleted = 0;
-            for (int attempt = 0; attempt < 3; attempt++)
-            {
-                try
-                {
-                    deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-                    break;
-                }
-                catch (Exception) when (attempt < 2)
-                {
-                    await Task.Delay(1000);
-                }
-            }
-
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -245,8 +226,7 @@ public sealed class Phase5LiveMcpToolShapeTests
         }
         finally
         {
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
@@ -258,47 +238,6 @@ public sealed class Phase5LiveMcpToolShapeTests
     // file's own loop swept the hub every three seconds and never asked Outlook to deliver, and
     // on the first guest live run the sent mail sat in the local sink for the whole deadline -
     // the send had triggered no fetch at all - while the shared wait would have nudged.
-
-    /// <summary>
-    /// Polls search(fresh) over stdio for the subject and returns the first hit that
-    /// READS successfully (index rows of just-deleted drafts can linger - Phase-2
-    /// fact 9 - so unlocatable hits are skipped, not failed).
-    /// </summary>
-    private async Task<(string HitId, JsonElement Read)> FindReadableHitAsync(McpStdioClient client, string subject)
-    {
-        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(ReadableHitSeconds);
-        while (wait.HasTimeLeft)
-        {
-            JsonElement search = await client.CallToolAsync("search", new
-            {
-                query = Marker,
-                store_id = WireIds.StoreId(Hub),
-                include_attachment_hits = false,
-                top = 25,
-            });
-            foreach (JsonElement hit in search.GetProperty("hits").EnumerateArray())
-            {
-                if (!hit.TryGetProperty("subject", out JsonElement subjectProp)
-                    || subjectProp.GetString() != subject)
-                {
-                    continue;
-                }
-
-                string hitId = hit.GetProperty("id").GetString()!;
-                JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 0 });
-                if (read.TryGetProperty("error", out _))
-                {
-                    continue; // stale index row of the deleted draft - try the next hit
-                }
-
-                return (hitId, read);
-            }
-
-            await Task.Delay(3000);
-        }
-
-        throw new TimeoutException($"Sent mail not readable over stdio within {ReadableHitSeconds} s.");
-    }
 
     /// <summary>Sent Items filing check via direct folder count (lag-tolerant, Phase-2 fact).</summary>
     private double WaitForSentItemsCopy(DateTime sentUtc)

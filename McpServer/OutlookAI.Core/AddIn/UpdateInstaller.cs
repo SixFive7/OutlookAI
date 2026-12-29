@@ -1,3 +1,5 @@
+using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -39,6 +41,21 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// The copy of itself that setup leaves beside its folder when a silent update was refused, because a program had
+        /// OutlookAI's files open: <c>OwnCopy</c> in Installer.iss. The next update is made from it instead of from a new
+        /// download of 48 MB.
+        /// </summary>
+        public static string RefusedCopy => Path.Combine(SharedState.Root, "Setup.update.exe");
+
+        /// <summary>Whether <paramref name="installer"/> is there and says that it installs <paramref name="release"/>.</summary>
+        public static bool Installs(string installer, Version release)
+        {
+            return File.Exists(installer)
+                && Version.TryParse((FileVersionInfo.GetVersionInfo(installer).ProductVersion ?? "").Trim(), out Version? version)
+                && version == release;
+        }
+
+        /// <summary>
         /// Waits for this user's Outlook to close and runs <paramref name="installer"/>, unless OutlookAI is no longer
         /// installed, an Outlook is open again, whose own updater then takes the update up, or setup or the uninstaller is at
         /// work. The file goes in every case.
@@ -60,10 +77,13 @@ namespace OutlookAI.Core.AddIn
                 "Remove-Item -LiteralPath " + file + " -ErrorAction SilentlyContinue");
         }
 
-        /// <summary>A text between PowerShell's single quotes, where two of them stand for one.</summary>
+        /// <summary>
+        /// A text between PowerShell's single quotes, where two of them stand for one. PowerShell takes the four typographic
+        /// ones for the same character.
+        /// </summary>
         private static string Quoted(string text)
         {
-            return "'" + text.Replace("'", "''") + "'";
+            return "'" + Regex.Replace(text, "['\u2018-\u201B]", "$0$0") + "'";
         }
     }
 }

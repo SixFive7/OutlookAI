@@ -59,6 +59,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void C_TheHtmlOnlyDraft_AgainstTodaysDraft()
     {
         if (!_fixture.Begin(_output))
@@ -73,6 +74,7 @@ public sealed class LiveQ149HtmlOnlyParityTests
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "LocalSignatures")]
     public void Smoke_EveryParityCellOnce()
     {
         if (!_fixture.Begin(_output))

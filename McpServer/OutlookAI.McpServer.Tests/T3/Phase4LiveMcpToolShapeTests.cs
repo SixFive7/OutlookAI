@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OutlookAI.Core.Audit;
+using OutlookAI.Core.Com;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 using Xunit.Abstractions;
@@ -18,12 +19,6 @@ namespace OutlookAI.McpServer.Tests.T3;
 [Trait("Category", "Live")]
 public sealed class Phase4LiveMcpToolShapeTests
 {
-    /// <summary>
-    /// How long the seed may take to become visible over stdio. Covers a real mail round
-    /// trip plus the ~10 s sweep cache TTL, which can delay an arrival during rapid polling.
-    /// </summary>
-    private const int SeedVisibleSeconds = 180;
-
     private readonly LivePhase4Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -49,45 +44,11 @@ public sealed class Phase4LiveMcpToolShapeTests
         {
             // Seed (D20: hub -> itself) and wait for the Inbox copy.
             DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 seed body " + Marker, null);
+            ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
 
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(8));
 
-            // Find the seed over stdio: the always-on freshness sweep (D34) catches
-            // not-yet-indexed arrivals. The ~10 s sweep cache can delay visibility of
-            // an arrival by up to its TTL during rapid polling - the 180 s deadline
-            // absorbs that by design.
-            string? hitId = null;
-            LiveWaitBudget wait = LiveWaitBudget.OfSeconds(SeedVisibleSeconds);
-            int polls = 0;
-            while (hitId == null && wait.HasTimeLeft)
-            {
-                // A local sink delivers only when Outlook is asked to fetch (2026-10-03).
-                LiveInboxArrival.NudgeIfDue(polls++);
-                JsonElement search = await client.CallToolAsync("search", new
-                {
-                    query = Marker,
-                    store_id = WireIds.StoreId(Hub),
-                    include_attachment_hits = false,
-                    top = 25,
-                });
-                foreach (JsonElement hit in search.GetProperty("hits").EnumerateArray())
-                {
-                    bool subjectMatches = hit.TryGetProperty("subject", out JsonElement subj)
-                        && subj.GetString() == seedSubject;
-                    if (subjectMatches && IsArrivedCopy(hit))
-                    {
-                        hitId = hit.GetProperty("id").GetString();
-                        break;
-                    }
-                }
-
-                if (hitId == null)
-                {
-                    await Task.Delay(3000);
-                }
-            }
-
-            Assert.True(hitId != null, "seed mail not findable over stdio within 180 s");
+            string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
             _output.WriteLine($"seed found over stdio: secondsAfterSend={(DateTime.UtcNow - sentUtc).TotalSeconds:F1}");
 
             // The first drafting call of a server process is answered with the user's writing
@@ -143,63 +104,11 @@ public sealed class Phase4LiveMcpToolShapeTests
         }
         finally
         {
-            // Self-send copies can arrive AFTER a one-shot cleanup (delivery lag,
-            // Phase-4 live finding) - loop delete+count until stable zero.
-            int deleted = 0;
-            for (int attempt = 0; attempt < 3; attempt++)
-            {
-                try
-                {
-                    deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-                    break;
-                }
-                catch (Exception) when (attempt < 2)
-                {
-                    await Task.Delay(1000);
-                }
-            }
-
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
         _output.WriteLine("t3 drafts: 0 marker artifacts remain in hub");
-    }
-
-    /// <summary>
-    /// True when a hit is the seed's ARRIVED (Inbox) copy - the only copy the draft tools
-    /// can safely be pointed at.
-    /// <para>
-    /// A self-send briefly exists as a Drafts and then an Outbox copy, and the index can
-    /// ingest one of those within a second or two (the same fact soak fix 14 hit in the
-    /// freshness test). The old acceptance took ANY index hit - no folderKind means
-    /// "index row" - so the test could reply to a copy that had already moved on, and
-    /// the id then failed to locate: "Hit could not be located in Outlook
-    /// (url:NoSubjectTimeMatch)". Requiring the Inbox copy removes the race instead of
-    /// widening a timeout around it.
-    /// </para>
-    /// </summary>
-    private static bool IsArrivedCopy(JsonElement hit)
-    {
-        if (hit.TryGetProperty("folderKind", out JsonElement kind))
-        {
-            return kind.GetString() == "inbox"; // live (freshness sweep) hit
-        }
-
-        if (!hit.TryGetProperty("folder", out JsonElement folderElement))
-        {
-            return false;
-        }
-
-        string? folder = folderElement.GetString();
-        if (string.IsNullOrEmpty(folder))
-        {
-            return false;
-        }
-
-        string leaf = folder!.Split('/')[^1];
-        return leaf.Equals("Inbox", StringComparison.OrdinalIgnoreCase)
-            || leaf.Equals("Postvak IN", StringComparison.OrdinalIgnoreCase);
     }
 
     private string AssertDraftShape(JsonElement outcome, string expectedKind)

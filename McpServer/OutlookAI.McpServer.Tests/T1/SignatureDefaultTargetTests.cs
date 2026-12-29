@@ -47,7 +47,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     /// <summary>The tier profile's account-manager key, as the live reader spells an entry's handle.</summary>
     private static readonly string AccountList =
-        OutlookProfileRegistry.BuildOutlookRootKeyPath("16.0") + "\\" + OutlookProfileRegistry.ProfilesSubKeyName
+        OutlookProfileRegistry.OutlookRootKeyPath + "\\" + OutlookProfileRegistry.ProfilesSubKeyName
         + "\\OutlookAI-Tier\\" + OutlookProfileRegistry.AccountsSubKeyName;
 
     private static readonly string TierAccountKey = AccountList + "\\00000001";
@@ -481,14 +481,14 @@ public sealed class SignatureDefaultTargetTests : IDisposable
             List<(string Key, string Account, string? NewSignature)> rows = new();
             foreach (ProfileRegistryEntry entry in registry.ReadEntries())
             {
-                string? address = SignatureCatalog.DecodeRegistryString(
+                string? address = OutlookProfileRegistry.Text(
                     entry.Values.TryGetValue("Account Name", out object? a) ? a : null);
                 if (address == null || address.IndexOf('@') < 0)
                 {
                     continue;
                 }
 
-                string? signature = SignatureCatalog.DecodeRegistryString(
+                string? signature = OutlookProfileRegistry.Text(
                     entry.Values.TryGetValue("New Signature", out object? n) ? n : null);
                 rows.Add((entry.Key, address.Trim(), string.IsNullOrWhiteSpace(signature) ? null : signature.Trim()));
             }

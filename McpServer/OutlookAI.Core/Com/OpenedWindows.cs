@@ -25,7 +25,7 @@ namespace OutlookAI.Core.Com
         /// <summary>A minimized window stands at (-32000,-32000): Windows puts it there, and takes it from there when it is restored.</summary>
         public bool Minimized { get; }
 
-        /// <summary>Its rectangle in screen coordinates.</summary>
+        /// <summary>Its rectangle in screen coordinates; empty when Windows would not say, and then it is never moved.</summary>
         public NativeWindows.RECT Place { get; }
     }
 
@@ -67,9 +67,11 @@ namespace OutlookAI.Core.Com
         /// reach on a monitor - also when <paramref name="open"/> failed, since its window may be up all the same. A failure
         /// is the caller's, as it was thrown. On the session's STA thread.
         /// </summary>
-        internal static void Open(Action open)
+        /// <returns>False when no window of Outlook's came up; true when one did, and when Windows would not say.</returns>
+        internal static bool Open(Action open)
         {
-            HashSet<IntPtr> shownBefore = BringBackStranded();
+            HashSet<IntPtr>? shownBefore = BringBackStranded();
+            bool? cameUp;
             try
             {
                 open();
@@ -77,7 +79,7 @@ namespace OutlookAI.Core.Com
             finally
             {
                 Stopwatch elapsed = Stopwatch.StartNew();
-                while (!BringWithinReach(shownBefore) && elapsed.ElapsedMilliseconds < AppearBudgetMilliseconds)
+                while ((cameUp = BringWithinReach(shownBefore)) != true && elapsed.ElapsedMilliseconds < AppearBudgetMilliseconds)
                 {
                     PumpedStaRunner.PumpedWait(LookIntervalMilliseconds);
                 }
@@ -85,6 +87,8 @@ namespace OutlookAI.Core.Com
                 PumpedStaRunner.PumpedWait(SettleMilliseconds);
                 _ = BringWithinReach(shownBefore);
             }
+
+            return cameUp != false;
         }
 
         /// <summary>
@@ -93,7 +97,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static void Raise(Action raise)
         {
-            HashSet<IntPtr> shownBefore = BringBackStranded();
+            HashSet<IntPtr>? shownBefore = BringBackStranded();
             try
             {
                 raise();
@@ -106,16 +110,11 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Puts every frame of Outlook's that stands on no monitor back on one, hidden ones too - Outlook opens the next mail
-        /// in one of those - and says which frames are shown. Before any window is opened, before a draft's editor is had,
-        /// and once more after the promotion hid the draft's window: closing a draft's hidden window makes Outlook keep that
-        /// window's place for the next one it makes.
+        /// in one of those - and says which frames are shown, or null when Windows would not say. Before any window is opened,
+        /// before a draft's editor is had, and once more after the promotion hid the draft's window: closing a draft's hidden
+        /// window makes Outlook keep that window's place for the next one it makes.
         /// </summary>
-        internal static HashSet<IntPtr> BringBackStranded()
-        {
-            HashSet<IntPtr> shown = new HashSet<IntPtr>();
-            _ = Tidy(shownBefore: null, shown);
-            return shown;
-        }
+        internal static HashSet<IntPtr>? BringBackStranded() => Tidy(shownBefore: null, Frames);
 
         /// <summary>
         /// Which frames have to move, and where to. A frame that stands on no monitor at all, shown or hidden, whoever left
@@ -123,7 +122,10 @@ namespace OutlookAI.Core.Com
         /// Every other window stays where its owner put it, half off a screen included, and a minimized one is Windows' own.
         /// Pure, so T1 proves it without a window manager.
         /// </summary>
-        /// <param name="shownBefore">The frames shown before the window was opened; null when none was opened.</param>
+        /// <param name="shownBefore">
+        /// The frames shown before the window was opened; null when none was opened, and when that is not known: then no frame
+        /// counts as new.
+        /// </param>
         internal static IReadOnlyList<KeyValuePair<IntPtr, NativeWindows.RECT>> SelectMoves(
             IEnumerable<OutlookFrame> frames,
             ICollection<IntPtr>? shownBefore,
@@ -156,25 +158,28 @@ namespace OutlookAI.Core.Com
             return moves;
         }
 
-        /// <summary>One look after a window was opened or raised; true when a frame shows that did not show before.</summary>
-        private static bool BringWithinReach(HashSet<IntPtr> shownBefore)
+        /// <summary>
+        /// One look after a window was opened or raised: whether a frame shows that did not show before, null when that is not
+        /// known.
+        /// </summary>
+        private static bool? BringWithinReach(HashSet<IntPtr>? shownBefore)
         {
-            HashSet<IntPtr> shown = new HashSet<IntPtr>();
-            return Tidy(shownBefore, shown) && shown.Any(h => !shownBefore.Contains(h));
+            HashSet<IntPtr>? shown = Tidy(shownBefore, Frames);
+            return shown == null || shownBefore == null ? (bool?)null : shown.Any(h => !shownBefore.Contains(h));
         }
 
         /// <summary>
-        /// Moves what <see cref="SelectMoves"/> names, and fills <paramref name="shown"/> with the frames that show. False
-        /// when Windows would not say; a window's place is never a reason to fail the draft or the item it belongs to.
+        /// Moves what <see cref="SelectMoves"/> names among <paramref name="frames"/>, and gives the ones that show. Null when
+        /// Windows would not say; a window's place is never a reason to fail the draft or the item it belongs to.
         /// </summary>
-        private static bool Tidy(HashSet<IntPtr>? shownBefore, HashSet<IntPtr> shown)
+        internal static HashSet<IntPtr>? Tidy(HashSet<IntPtr>? shownBefore, Func<IReadOnlyList<OutlookFrame>> frames)
         {
             try
             {
                 using (new RealPixels())
                 {
-                    List<OutlookFrame> frames = Frames();
-                    foreach (KeyValuePair<IntPtr, NativeWindows.RECT> move in SelectMoves(frames, shownBefore, WindowPlaces.Monitors()))
+                    IReadOnlyList<OutlookFrame> now = frames();
+                    foreach (KeyValuePair<IntPtr, NativeWindows.RECT> move in SelectMoves(now, shownBefore, WindowPlaces.Monitors()))
                     {
                         NativeWindows.RECT to = move.Value;
                         _ = NativeWindows.SetWindowPos(
@@ -187,26 +192,28 @@ namespace OutlookAI.Core.Com
                             NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
                     }
 
-                    shown.UnionWith(frames.Where(f => f.Visible).Select(f => f.Handle));
-                    return true;
+                    return new HashSet<IntPtr>(now.Where(f => f.Visible).Select(f => f.Handle));
                 }
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                return false;
+                return null;
             }
         }
 
-        /// <summary>Outlook's frames now: its main windows and its message windows, the hidden ones it keeps among them.</summary>
-        private static List<OutlookFrame> Frames()
+        /// <summary>
+        /// Outlook's frames now: its main windows and its message windows, the hidden ones it keeps among them. One whose place
+        /// Windows does not give is there all the same, so that it is not taken for a new one later.
+        /// </summary>
+        private static IReadOnlyList<OutlookFrame> Frames()
         {
             List<OutlookFrame> frames = new List<OutlookFrame>();
             foreach (ComposeSurface.WindowState window in ComposeSurface.SnapshotOutlookWindows())
             {
-                if (string.Equals(NativeWindows.ClassNameOf(window.Handle), OutlookLiveness.ExplorerWindowClass, StringComparison.Ordinal)
-                    && NativeWindows.GetWindowRect(window.Handle, out NativeWindows.RECT place))
+                if (string.Equals(NativeWindows.ClassNameOf(window.Handle), OutlookLiveness.ExplorerWindowClass, StringComparison.Ordinal))
                 {
-                    frames.Add(new OutlookFrame(window.Handle, window.Visible, NativeWindows.IsIconic(window.Handle), place));
+                    bool placed = NativeWindows.GetWindowRect(window.Handle, out NativeWindows.RECT place);
+                    frames.Add(new OutlookFrame(window.Handle, window.Visible, NativeWindows.IsIconic(window.Handle), placed ? place : default));
                 }
             }
 

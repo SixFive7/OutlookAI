@@ -354,8 +354,9 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// One fresh start without a window, by the product itself: the first draft has its editor by the promotion, every
-    /// later one directly. Each kind has the first place once, a new mail twice.
+    /// One fresh start without a window, by the product itself: Word is loaded through the first draft
+    /// (<see cref="ComposeSurface.LoadWordUnseen"/>), and no draft shows a window. Each kind has the first place once, a new
+    /// mail twice.
     /// </summary>
     private void WithoutAWindow(int start)
     {
@@ -439,7 +440,7 @@ public sealed class LiveDraftOnTheWireTests
                     WithThePage => left.HasTnef ? null : "the control left without a winmail.dat: the reader proves nothing",
                     Rich or RichRevised => null,
                     Alone or AloneWithPicture => AsAPersonsOwn(left, kind, how == AloneWithPicture, first: true),
-                    _ => string.Join("; ", new[] { unlike, customForm, WhatIsWrong(left, kind, token, signed: IsSigned(how) && !LosesItsSignature(kind, how)), Lacks(left, how, token), LacksOfTheSenders(left, how, token), AsAPersonsOwn(left, kind, IsSigned(how), first: false) }.Where(w => w != null)),
+                    _ => string.Join("; ", new[] { unlike, customForm, WhatIsWrong(left, kind, token, signed: IsSigned(how)), Lacks(left, how, token), LacksOfTheSenders(left, how, token), AsAPersonsOwn(left, kind, IsSigned(how), first: false) }.Where(w => w != null)),
                 };
             wrong = string.IsNullOrEmpty(wrong) ? null : wrong;
             string? arrived = Arrival(subject);
@@ -450,7 +451,6 @@ public sealed class LiveDraftOnTheWireTests
                 row += " | received: " + string.Join(" ", received.Where(f => f.Key.StartsWith("attachment", StringComparison.Ordinal)).Select(f => f.Value));
             }
 
-            row += left != null && LosesItsSignature(kind, how) ? " | " + DraftsOnTheWire.KnownFault(left) : string.Empty;
             row += wrong == null ? string.Empty : " | WRONG: " + wrong;
             _failures = 0;
         }
@@ -478,15 +478,6 @@ public sealed class LiveDraftOnTheWireTests
             attempt.Set("wrong", wrong);
             Run.Write(attempt);
         }
-    }
-
-    /// <summary>
-    /// The case that has <see cref="DraftsOnTheWire.KnownFault"/>: it is held to everything but the signature (9 of 9 lost it
-    /// on 2026-12-28). A rich-text draft keeps Outlook's marks when it is saved, and with them its signature (6 of 6).
-    /// </summary>
-    private static bool LosesItsSignature(string kind, string how)
-    {
-        return how == Revised && DraftsOnTheWire.IsPlain(kind);
     }
 
     /// <summary>
@@ -688,14 +679,9 @@ public sealed class LiveDraftOnTheWireTests
         shows = _windows.Shows - shows;
         foreground = _windows.ForegroundToOutlook - foreground;
         bool promoted = made.ComposeSurfacePromoted == true;
-        if (promoted != (round == 1))
+        if (promoted || shows > 0)
         {
-            unlike.Add(state + ", draft " + round + ": " + (promoted ? "promoted again" : "not promoted"));
-        }
-
-        if (round > 1 && shows > 0)
-        {
-            unlike.Add(shows + " window(s) shown for a draft after the first");
+            unlike.Add(state + ", draft " + round + ": " + (promoted ? "its window activated" : "its editor read directly") + ", " + shows + " window(s) shown");
         }
 
         attempt.Set("placement", placement).Set("signatureApplied", made.SignatureApplied).Set("composeError", made.ComposeSurfaceError)
@@ -836,6 +822,7 @@ public sealed class LiveDraftOnTheWireTests
     /// </summary>
     private string SendFromTheWindow(object nameSpace, string entryId)
     {
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Send, "wire send from the window");
         dynamic ns = nameSpace;
         dynamic? item = null;
         dynamic? inspector = null;
@@ -1281,7 +1268,6 @@ public sealed class LiveDraftOnTheWireTests
     /// <summary>A reply or forward a person started in Outlook's window, typed in and maybe put a picture in, saved as a draft.</summary>
     private string StartedByHand(string source, string typed, bool forward = false, string? picture = null)
     {
-        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
         string entryId = (string)InAFreshWindow(source, forward, document =>
         {
             dynamic windows = ((dynamic)document).Windows;
@@ -1311,6 +1297,7 @@ public sealed class LiveDraftOnTheWireTests
     private object? InAFreshWindow(string source, bool forward, Func<object, object?> work)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
+        LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "wire reply by hand");
         return _client!.Run((_, ns) =>
         {
             dynamic? item = null;

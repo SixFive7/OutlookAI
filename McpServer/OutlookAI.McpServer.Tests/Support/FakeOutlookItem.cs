@@ -34,6 +34,9 @@ public sealed class FakeOutlookItem
 
     public int Class { get; init; } = 43;
 
+    /// <summary>Whether Outlook has nothing of it left to save.</summary>
+    public bool Saved { get; init; } = true;
+
     public string? Subject
     {
         get => Text(nameof(Subject), _subject);

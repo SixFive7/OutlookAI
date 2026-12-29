@@ -171,7 +171,7 @@ namespace OutlookAI.TaskPane
             this.lnkUpdateError.LinkColor = Services.ThemeService.LinkError;
             this.lnkUpdateError.Name = "lnkUpdateError";
             this.lnkUpdateError.Size = new System.Drawing.Size(260, 14);
-            this.lnkUpdateError.TabStop = false;
+            this.lnkUpdateError.TabIndex = 3;
             this.lnkUpdateError.Text = "update error";
             this.lnkUpdateError.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.lnkUpdateError.Visible = false;
@@ -184,7 +184,7 @@ namespace OutlookAI.TaskPane
             this.lnkCheckUpdates.DisabledLinkColor = Services.ThemeService.SecondaryText;
             this.lnkCheckUpdates.Name = "lnkCheckUpdates";
             this.lnkCheckUpdates.Size = new System.Drawing.Size(260, 14);
-            this.lnkCheckUpdates.TabStop = false;
+            this.lnkCheckUpdates.TabIndex = 4;
             this.lnkCheckUpdates.Text = "check for updates";
             this.lnkCheckUpdates.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.lnkCheckUpdates.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lnkCheckUpdates_LinkClicked);

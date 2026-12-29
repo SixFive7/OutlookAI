@@ -35,11 +35,12 @@ public sealed class HtmlBodyCiToolShapeTests
         Assert.True(properties.TryGetProperty("body", out JsonElement body), $"{toolName} must still expose body");
 
         // Exactly-one-of cannot be expressed in the schema, so NEITHER may be required -
-        // otherwise an agent sending only body_html would be rejected by the client.
+        // otherwise an agent sending only body_html would be rejected by the client. update_draft takes neither, too:
+        // it then keeps the text.
         AssertOptional(schema, toolName, "body", "body_html");
 
         string hint = bodyHtml.GetProperty("description").GetString()!;
-        Assert.Contains("exactly one of body or body_html", hint, StringComparison.Ordinal);
+        Assert.Contains(toolName == "update_draft" ? "at most one of body and body_html" : "exactly one of body or body_html", hint, StringComparison.Ordinal);
         Assert.Contains("REAL HTML", hint, StringComparison.Ordinal);
 
         string bodyHint = body.GetProperty("description").GetString()!;
@@ -164,8 +165,10 @@ public sealed class HtmlBodyCiToolShapeTests
 
         Assert.Contains("include_html", description, StringComparison.Ordinal);
         Assert.Contains("HIDES layout", description, StringComparison.Ordinal);
-        // Drafts are not in the search index - the direct-EntryID path is the only way in.
-        Assert.Contains("not in the search index", description, StringComparison.Ordinal);
+        // A draft that was just made needs no search first. Until 2026-12-28 this said that drafts are not in the search
+        // index: they are, and a search reads Drafts from Outlook besides.
+        Assert.Contains("a draft you just created: pass the entryId", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("not in the search index", description, StringComparison.Ordinal);
     }
 
     private static object ArgumentsFor(string toolName, string? body, string? bodyHtml)

@@ -100,7 +100,7 @@ public sealed class LiveIndexSearchTests
             IndexSearchResult result = _fixture.Service.Search(new IndexQuery
             {
                 Scope = scope.StorePrefix,
-                Terms = new[] { _fixture.Settings.ProbeTerm },
+                Words = SearchWords.Parse(_fixture.Settings.ProbeTerm, "query"),
                 Top = 25,
             });
 
@@ -246,7 +246,7 @@ public sealed class LiveIndexSearchTests
                 {
                     Scope = scope.StorePrefix,
                     Kinds = KindFilter.MailKindOnly,
-                    SenderContains = candidate,
+                    Sender = SearchWords.Parse(candidate, "from"),
                     Top = 5,
                 });
                 filteredOn = candidate;
@@ -254,7 +254,7 @@ public sealed class LiveIndexSearchTests
             }
             catch (ArgumentException)
             {
-                // Address contains characters outside the term allowlist - try the next.
+                // An address too long to search for - try the next.
             }
         }
 
@@ -272,7 +272,7 @@ public sealed class LiveIndexSearchTests
         {
             Scope = largestScope.StorePrefix,
             Kinds = KindFilter.MailKindOnly,
-            SenderContains = filteredOn!,
+            Sender = SearchWords.Parse(filteredOn!, "from"),
             Top = 5,
         });
         AssertTimedOnTheLargestStore(timed, largestScope, "sender filter");

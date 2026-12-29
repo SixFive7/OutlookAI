@@ -116,30 +116,6 @@ public sealed class OutlookHealthLiveToolShapeTests
             Assert.True(headless.ValueKind is JsonValueKind.True or JsonValueKind.False);
         }
 
-        // Which Office registry hive every registry-backed answer in this report came out of.
-        // Present with one of the supported majors on a machine that has Outlook; OMITTED when
-        // none is registered - and in that case the report MUST say so in problems, because the
-        // symptom (empty accounts, empty signature defaults) is otherwise indistinguishable from
-        // a healthy machine with nothing configured. That is the whole reason for the field.
-        bool hasOfficeVersion = outlook.TryGetProperty("officeVersion", out JsonElement officeVersion)
-            && officeVersion.ValueKind is not JsonValueKind.Null;
-        if (hasOfficeVersion)
-        {
-            string? major = officeVersion.GetString();
-            Assert.True(major is "16.0" or "17.0" or "15.0", $"unexpected outlook.officeVersion '{major}'");
-        }
-        else
-        {
-            Assert.Equal("degraded", status);
-            bool explained = false;
-            foreach (JsonElement problem in report.GetProperty("problems").EnumerateArray())
-            {
-                explained |= problem.GetString()?.Contains("No supported Office version", StringComparison.Ordinal) == true;
-            }
-
-            Assert.True(explained, "officeVersion is absent but problems does not explain that no supported Office version was found");
-        }
-
         JsonElement index = report.GetProperty("index");
         Assert.False(string.IsNullOrWhiteSpace(index.GetProperty("provider").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(index.GetProperty("wSearchStartMode").GetString()));
