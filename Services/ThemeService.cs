@@ -188,71 +188,18 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>Office's per-user "Office Theme" value, under the Common key of the Office
-        /// major that is actually installed.</summary>
+        /// <summary>Office's per-user "Office Theme" value, under Office's Common key.</summary>
         private const string UiThemeValueName = "UI Theme";
 
+        private const string OfficeCommonKeyPath = OfficeSettingKeys.UserRoot + @"\Common";
+
+        /// <summary>
+        /// What Office is set to, and Windows' own light or dark where Office has no opinion: "use system" (6), or no value yet.
+        /// Office itself follows Windows then.
+        /// </summary>
         private static bool DetectDarkMode()
         {
-            return DecideDarkMode(OfficeVersions.HasOutlookKey, ReadUiTheme, WindowsAppsAreDark);
-        }
-
-        /// <summary>
-        /// The whole light/dark decision, with the registry replaced by three functions so the
-        /// branches this machine cannot produce - an Office major other than the installed one, a
-        /// detected Office with no Common key, and nothing detected at all - are reachable
-        /// without a second Office install.
-        /// <paramref name="outlookKeyExists"/> is the
-        /// <see cref="OfficeVersions.TryDetectOutlookVersion(Func{string, bool}, out string)"/>
-        /// seam. <paramref name="readUiTheme"/> is handed the FULL HKCU path of the Common key
-        /// and returns its <c>UI Theme</c> value, or null when the key or the value is absent.
-        /// None of the three may throw.
-        /// </summary>
-        internal static bool DecideDarkMode(
-            Func<string, bool> outlookKeyExists,
-            Func<string, object> readUiTheme,
-            Func<bool> windowsAppsAreDark)
-        {
-            string themeKeyPath;
-            if (TryGetOfficeThemeKeyPath(outlookKeyExists, out themeKeyPath))
-            {
-                bool? officeSaysDark = OfficeThemeIsDark(readUiTheme(themeKeyPath));
-                if (officeSaysDark.HasValue)
-                    return officeSaysDark.Value;
-            }
-
-            // DELIBERATE FALLBACK, and it answers three different questions with one value: no
-            // Office major was detected, the detected one has no Common key, or Office is set to
-            // "use system" (6). All three mean Office has no opinion of its own, and the Windows
-            // app mode is then the RIGHT answer rather than a shrug - it is precisely what Office
-            // itself follows for 6. What we no longer do is read SOME OTHER major's Common key
-            // because it happened to open first: that answered confidently with a setting
-            // belonging to an Office that is not the one running, which is the silent-wrong-read
-            // shape rather than this deliberate one.
-            return windowsAppsAreDark();
-        }
-
-        /// <summary>
-        /// The HKCU Common key whose UI Theme applies, chosen from the Office version actually
-        /// installed rather than from whichever supported major's key opens first. False means
-        /// detection found no Office at all; <paramref name="keyPath"/> is empty then, because
-        /// there is nothing to read and nothing to watch.
-        /// </summary>
-        internal static bool TryGetOfficeThemeKeyPath(Func<string, bool> outlookKeyExists, out string keyPath)
-        {
-            string version;
-            if (!OfficeVersions.TryDetectOutlookVersion(outlookKeyExists, out version))
-            {
-                // Detection hands back OfficeVersions.Fallback here, and this caller deliberately
-                // discards it. OutlookTuningService has to write SOMEWHERE and so must take the
-                // guess; a read that has a better source available (Windows) should not read
-                // 16.0's theme on a machine we could not prove runs 16.0.
-                keyPath = string.Empty;
-                return false;
-            }
-
-            keyPath = OfficeVersions.CommonKeyPath(version);
-            return true;
+            return OfficeThemeIsDark(ReadUiTheme()) ?? WindowsAppsAreDark();
         }
 
         /// <summary>
@@ -277,11 +224,11 @@ namespace OutlookAI.Services
         /// <summary>Live UI Theme read. Null - "no opinion" - for a missing key, a missing value
         /// or any registry failure, because <see cref="DecideDarkMode"/> takes seams that do not
         /// throw.</summary>
-        private static object ReadUiTheme(string commonKeyPath)
+        private static object ReadUiTheme()
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(commonKeyPath))
+                using (var key = Registry.CurrentUser.OpenSubKey(OfficeCommonKeyPath))
                 {
                     return key == null ? null : key.GetValue(UiThemeValueName);
                 }
@@ -384,30 +331,8 @@ namespace OutlookAI.Services
         // StopWatching may have nulled (avoids a WaitAny(null) crash on this background thread).
         private static void WatchLoop(ManualResetEvent stop)
         {
-            // Watch the Common key of the Office that is actually installed - the same key
-            // DetectDarkMode reads, from the same detection, so the watcher cannot end up
-            // subscribed to a hive the reader ignores. It used to take whichever supported
-            // major's Common key opened first, which on a machine carrying a left-over Common
-            // from an earlier Office would have watched a key nothing writes any more: the theme
-            // dropdown would then appear to do nothing until the next restart.
-            string themeKeyPath = string.Empty;
-            bool detected;
-            try { detected = TryGetOfficeThemeKeyPath(OfficeVersions.HasOutlookKey, out themeKeyPath); }
-            catch { detected = false; }
-
-            if (!detected)
-            {
-                // No Office detected, so there is no Office theme to follow: Detect() answers
-                // from the Windows app mode in this state, and SystemEvents.UserPreferenceChanged
-                // already carries changes to THAT. Nothing was opened, so nothing leaks - but the
-                // watch state has to go back, or the add-in spends the session believing a
-                // watcher is running.
-                ReleaseWatchState(stop);
-                return;
-            }
-
             IntPtr hKey;
-            if (RegOpenKeyEx(HKEY_CURRENT_USER, themeKeyPath, 0, KEY_NOTIFY, out hKey) != 0 || hKey == IntPtr.Zero)
+            if (RegOpenKeyEx(HKEY_CURRENT_USER, OfficeCommonKeyPath, 0, KEY_NOTIFY, out hKey) != 0 || hKey == IntPtr.Zero)
             {
                 // Office is installed but has never written its Common key. A failed
                 // RegOpenKeyEx assigns no handle, so there is nothing to close here either.

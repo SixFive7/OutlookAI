@@ -375,12 +375,11 @@ namespace OutlookAI.Core.Services
             string action = ValidateAction(request.Action);
             string name = ValidateName(request.Name);
             ISignatureSettingsRegistry registry = settings ?? new LiveSignatureSettingsRegistry();
-            string officeVersion = OutlookProfileRegistry.OfficeVersion;
             string root = directory ?? SignatureFolder.Read(
-                registry, officeVersion, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
-            SignaturePolicy policy = SignaturePolicy.Read(registry, officeVersion);
+                registry, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
+            SignaturePolicy policy = SignaturePolicy.Read(registry);
             ISignatureDefaultsStore store = defaultsStore ?? new ProfileSignatureDefaultsStore();
-            SignatureRoaming roaming = SignatureRoaming.Read(registry, officeVersion);
+            SignatureRoaming roaming = SignatureRoaming.Read(registry);
             if (roaming.EvidenceDecides)
             {
                 // Outlook's own copies decide on a perpetual Office (Q152): the folder's names against the

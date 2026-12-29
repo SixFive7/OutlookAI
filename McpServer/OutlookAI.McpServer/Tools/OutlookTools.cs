@@ -405,9 +405,6 @@ public static partial class OutlookTools
     // reached 80% of that, and a later insertion had already landed mid-sentence inside the
     // comHost paragraph, splitting it in two. DescriptionBudgetCiTests measures it from the
     // wire.
-    //
-    // officeVersion follows that same rule: what an absent one implies stands in
-    // HealthReporting.NoOfficeVersionProblem, which the payload carries whenever it applies.
     [McpServerTool(Name = "outlook_health")]
     [Description("Read-only report on all this server depends on: Outlook (running, version, whether it answers, its "
         + "stores), the helper process it drives Outlook through (comHost), what the search index holds of each mailbox "

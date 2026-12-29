@@ -140,9 +140,9 @@ public sealed class LiveSignatureSettingsTests
             return;
         }
 
-        string preferenceKey = SignaturePolicy.KeyPath(SignaturePolicySource.Preference, OutlookProfileRegistry.OfficeVersion);
+        string preferenceKey = SignaturePolicy.KeyPath(SignaturePolicySource.Preference);
         RawRegistryValues original = RawRegistryValues.Capture(preferenceKey, SignaturePolicy.NewSignatureValueName);
-        if (SignaturePolicy.Read(new LiveSignatureSettingsRegistry(), OutlookProfileRegistry.OfficeVersion).NewMessage != null)
+        if (SignaturePolicy.Read(new LiveSignatureSettingsRegistry()).NewMessage != null)
         {
             _output.WriteLine("PROVED NOTHING: this machine already deploys a new-message default in Common\\MailSettings; "
                 + "the test does not overwrite a real setting.");
@@ -286,7 +286,7 @@ public sealed class LiveSignatureSettingsTests
         SignaturePolicySource source = scenario == LiveSignatureSettingsStep.GroupPolicy
             ? SignaturePolicySource.GroupPolicy
             : SignaturePolicySource.Preference;
-        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry(), OutlookProfileRegistry.OfficeVersion);
+        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry());
         Assert.False(policy.SignaturesDisabled, "the step never disables signatures");
         Dictionary<string, string> roles = new(StringComparer.Ordinal);
         if (LiveSignatureSettingsStep.WritesSetting(scenario))
@@ -330,7 +330,7 @@ public sealed class LiveSignatureSettingsTests
 
         // How the step wrote the two values - Outlook treats an expandable string and a plain one differently (one of
         // the things this measures).
-        string settingKey = SignaturePolicy.KeyPath(source, OutlookProfileRegistry.OfficeVersion);
+        string settingKey = SignaturePolicy.KeyPath(source);
         string valueKinds = RegistryValueKinds(settingKey, SignaturePolicy.NewSignatureValueName, SignaturePolicy.ReplySignatureValueName);
         _output.WriteLine($"MEASURED {scenario}: HKCU\\{settingKey} holds {valueKinds}; the hub's own defaults are new '{ownNew ?? "-"}', "
             + $"reply '{ownReply ?? "-"}'");
@@ -471,7 +471,7 @@ public sealed class LiveSignatureSettingsTests
         SignatureDefaultsRow hubRow = _fixture.HubSignatureRow(running)
             ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
                 + "step set its own defaults.");
-        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry(), OutlookProfileRegistry.OfficeVersion);
+        SignaturePolicy policy = SignaturePolicy.Read(new LiveSignatureSettingsRegistry());
         string setting = policy.NewMessageSource == SignaturePolicySource.GroupPolicy ? "the policy's" : "the deployed";
         Dictionary<string, string> roles = new(StringComparer.Ordinal);
         if (LiveSignatureSettingsStep.WritesSetting(scenario))

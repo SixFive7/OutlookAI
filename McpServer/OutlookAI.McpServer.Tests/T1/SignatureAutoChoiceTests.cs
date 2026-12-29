@@ -151,7 +151,7 @@ public sealed class SignatureAutoChoiceTests
 
         FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
             .Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(address, newSignature: "Kind regards"));
-        SignatureEnvironment environment = SignatureEnvironment.Read(settings, accounts, "16.0", folder.Root, folder.Directory);
+        SignatureEnvironment environment = SignatureEnvironment.Read(settings, accounts, folder.Root, folder.Directory);
         return SignatureSelector.Candidates(environment, new SignatureSendingAccount(address, null));
     }
 
