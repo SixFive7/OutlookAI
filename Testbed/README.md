@@ -1239,7 +1239,10 @@ by `guest/Set-OutlookCrashDumps.ps1`; `-ProveCrashDumps` proves them first; runb
 2026-11-18, WER's own report of each OUTLOOK.EXE crash: its event 1001 in `guest\crash-events.log` and the
 files of its report folder in `wer\<guest>\` (runbook section 4.15); a fetch that fails is tried again over a
 new connection while the run's lease lasts, half an hour, and every session to a guest whose opening fails is
-opened again for up to three minutes (`Open-TestbedSession` in `host/TestbedPool.ps1`; 2026-12-28); with `-HuntFirstChance`, and only then, a
+opened again for up to three minutes (`Open-TestbedSession` in `host/TestbedPool.ps1`; 2026-12-28); ends a
+suite that is not done within `-RunTimeoutMinutes`, 120 unless given - a picture of the screen first, not on
+the Exchange VM, then the test host and the OutlookAI helpers, never Outlook - so that its results come back,
+and names the test that hung (2026-12-29); with `-HuntFirstChance`, and only then, a
 debugger on every OUTLOOK.EXE (`guest/Watch-OutlookFirstChance.ps1`) while the suite repeats the tests the
 crashes of 2026-11-18 struck in, up to `-HuntRounds` rounds in `-HuntMinutes` minutes (runbook section 4.15); and then, on
 every path, restores the resting checkpoint, stages the settings on it, SAVES the guest and releases

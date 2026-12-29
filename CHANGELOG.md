@@ -1675,7 +1675,13 @@ published under the MIT License and stay under it.
   machine that is not running ends it at once, and so does a password refused three times, since every
   refusal counts towards locking the account. The runner of the build machines, the restart of a guest,
   the frozen-clock check and the trust probe do the same, and the script that makes a new test machine
-  stops when it cannot learn whether the name is taken. Nothing that ships to users is affected.
+  stops when it cannot learn whether the name is taken.
+  On 2026-12-29 a test hung, and its machine stood half an hour longer than the run's limit of two hours:
+  the test host went on, and its open log failed the fetch of every result, 41 times. At the limit the
+  runner now takes a picture of the screen, ends the test host and the OutlookAI helpers - never Outlook -
+  and fetches what the tests that ended wrote; the summary names the test that hung. A file that is still
+  in use is fetched as it stands, or left out, and the run's log says which. Nothing that ships to users is
+  affected.
 
 - ✅ **It is measured which date the search index gives appointments, contacts and tasks.**
   In a data file (Q98), appointments and tasks get a received date - their creation time - so they

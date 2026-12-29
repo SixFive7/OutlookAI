@@ -691,12 +691,7 @@ $Kind = [System.Windows.Automation.ControlType]
 function Save-Picture([string] $Name) {
     $n = @(Get-ChildItem -LiteralPath $results -Filter '*.png' -ErrorAction SilentlyContinue).Count + 1
     $file = Join-Path $results ('{0:00}-{1}.png' -f $n, $Name)
-    $b = New-Object System.Drawing.Rectangle([System.Drawing.Point]::Empty, [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize)
-    $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png) }
-    catch { Note "no picture '$Name': $($_.Exception.Message)" }
-    finally { $g.Dispose(); $bmp.Dispose() }
+    try { Save-ScreenPicture $file } catch { Note "no picture '$Name': $($_.Exception.Message)" }
     Note "picture $(Split-Path -Leaf $file)"
 }
 
