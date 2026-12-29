@@ -107,6 +107,8 @@ $ClaudeExe = Join-Path $AppsDir 'claude.exe'
 $CodexExe = Join-Path $AppsDir 'codex.exe'
 # How the released version writes its own entry in Claude Code.
 $ReleasedClaudeCommand = '${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe'
+# What that version left beside Claude Code's configuration when it changed it: the file as it was before.
+$ClaudeCopy = Join-Path $env:USERPROFILE '.claude.json.outlookai-backup'
 $OtherServer = 'C:\Tools\other-server.exe'
 $OtherRule = 'Bash(git status)'
 # The person's choices: a prompt of the new version's, the switch for bigger data files, and a value no version knows.
@@ -389,6 +391,10 @@ function Get-AppEntries([string] $Label) {
     $text = "Claude Code: command '$($c.command)', runs the tools without asking $($c.rule); Codex: command '$($x.command)', approval '$($x.approval)'"
     return [pscustomobject]@{ Claude = $c; Codex = $x; Text = $text; Others = ($c.otherServer -and $c.otherRule -and $x.otherServer) }
 }
+# The copy 3.1.0.325 kept of Claude Code's configuration goes once the new version is registered there, and stays till then.
+function Add-OldCopyCheck([bool] $Gone) {
+    Add-Check "the released version's copy of Claude Code's configuration $(if ($Gone) { 'is gone' } else { 'is still there' })" ((Test-Path -LiteralPath $ClaudeCopy) -ne $Gone) $ClaudeCopy
+}
 # Whether Claude Code holds the installed server's entry and its rule, or neither of them.
 function Test-ClaudeEntry($Entry, [bool] $On) {
     if ($On) { return ($Entry.command -eq $ServerExe -and $Entry.rule) }
@@ -444,6 +450,8 @@ if ($Phase -eq 'Prepare') {
         $said = @(Invoke-NativeCommand { & $ClaudeExe mcp add --scope user other -- $OtherServer 2>&1 })
         $said += @(Invoke-NativeCommand { & $CodexExe mcp add other -- $OtherServer 2>&1 })
         if ($config.claudeCode -eq 'on') { $said += @(Invoke-NativeCommand { & $ClaudeExe mcp add --scope user outlookai -- $ReleasedClaudeCommand 2>&1 }) }
+        # The released version finds its entry right and makes no copy, so it is laid here as that version would have.
+        Copy-Item -LiteralPath (Join-Path $env:USERPROFILE '.claude.json') -Destination $ClaudeCopy
         $e = Get-AppEntries 'before'
         $wanted = ''
         if ($config.claudeCode -eq 'on') { $wanted = $ReleasedClaudeCommand }
@@ -1018,12 +1026,14 @@ function Test-AfterUpdate {
             $on = $config.claudeCode -eq 'on'
             Add-Check "Claude Code $(if ($on) { 'has the new version''s entry, by its full path, and its rule' } else { 'is left alone, as the person had told the released version' })" (Test-ClaudeEntry $e.Claude $on) $e.Text
             Add-Check 'Codex has the new version''s entry, and runs its tools without asking' ($e.Codex.command -eq $ServerExe -and $e.Codex.approval -eq 'approve') $e.Text
+            Add-OldCopyCheck $on
         }
         else {
             # Nothing is written while the server could not start: the start that gets the runtime writes the entries.
             $was = ''
             if ($config.claudeCode -eq 'on') { $was = $ReleasedClaudeCommand }
             Add-Check 'the AI apps'' entries are as they were, while the server could not start' ($e.Claude.command -eq $was -and $e.Codex.command -eq '') $e.Text
+            Add-OldCopyCheck $false
         }
         Add-Check 'the other server and the person''s own rule are as they were' $e.Others "$($e.Others)"
     }
@@ -1664,6 +1674,7 @@ try {
         if ($config.aiApps) {
             $e = Get-AppEntries 'with-the-runtime'
             Add-Check 'and it is registered in the AI apps' ((Test-ClaudeEntry $e.Claude ($config.claudeCode -eq 'on')) -and $e.Codex.command -eq $ServerExe -and $e.Others) $e.Text
+            Add-OldCopyCheck ($config.claudeCode -eq 'on')
         }
         $f = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet-setup.log'
         if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $results 'dotnet-setup-later.log') -Force }

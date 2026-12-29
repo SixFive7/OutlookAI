@@ -1845,7 +1845,9 @@ work slowed down, and every run took about twice as long. So a run starts only t
   start on the same reading. The janitor and the idle-saver are not gated: they put VMs away.
 - **A waiting run holds nothing and says so**: what it waits for, and since when, once a minute in its
   own output, and in `gate\waiting\<pid>.json`, which `Set-TestbedPause.ps1` lists. It waits up to
-  its own limit - `-QueueTimeoutMinutes`, `-LeaseWaitMinutes` - and then ends as INFRA, not tested.
+  its own limit - `-QueueTimeoutMinutes`, `-LeaseWaitMinutes`, 480 minutes each unless a caller names another -
+  and then ends as INFRA, exit 3, with `NOT TESTED: gave up its place in the line after ... minutes` as its last
+  line, the first of its `summary.txt` and, for a live run, the first of its `run.log`: no test ran, nothing is red.
   The first look at the load takes 30 s. Between looks a run sleeps until a file of the testbed's
   state changes - the switch turned off wakes every waiting run at once - or 30 s pass, and then reads
   the load from its own readings, without waiting a window out again.
