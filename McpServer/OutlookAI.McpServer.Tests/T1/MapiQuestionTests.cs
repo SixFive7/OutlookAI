@@ -57,7 +57,7 @@ public sealed class MapiQuestionTests
         using ManualResetEventSlim ended = new();
         bool toldSo = false;
 
-        string? hung = line.Ask(50, isGivenUp =>
+        string? hung = line.Ask(100, isGivenUp =>
         {
             goOn.Wait();
             toldSo = isGivenUp();
@@ -66,7 +66,7 @@ public sealed class MapiQuestionTests
         bool answered = false;
         string? next = line.Ask(Patiently, _ => answered = true);
 
-        Assert.Equal("no answer in 0.05 seconds", hung);
+        Assert.Equal("no answer in 0.1 seconds", hung);
         Assert.Equal("an earlier question has had no answer yet", next);
         Assert.False(answered);
 
