@@ -113,20 +113,20 @@ published under the MIT License and stay under it.
   moved out of the Outbox or Drafts, because a mail that waits there to be sent would never be sent.
   The Windows Search service is started when it is off, as a rule without a question from Windows,
   and stopped and started again when it is stuck, for which Windows may ask you for administrator
-  rights. An account that keeps only the last months of mail on the PC is set to keep all of it.
-  Searches of it then refuse until you have restarted Outlook, and after that say how many of its
-  mails are still on the server only; the same goes when you change that setting yourself. And a
-  mailbox that nothing helps can be left out of searches. The first call of a repair changes
-  nothing: it is held back, and the assistant gets what would happen, to how many mails and where
-  they go, to tell you and to ask. The same call sent again carries it out, without a code. If what
-  it would change is no longer the same by then, it is held back anew. When you told the assistant
-  in your own words to repair without asking, it does so at once. Such words cover only mails you
-  were told of one by one: a refusal names 10 at most, and a move of more is held back once all the
-  same, with the number, because so many can also mean that the index lost a part of the folder. A
-  repair is not offered where it cannot help, such as for a Windows Search that somebody disabled or
-  a period that a policy sets. Every repair is in the audit log. None of them promises a cure: the
-  next search shows it. Whether Outlook downloads the older mail of an account that was set to keep
-  all of it was not measured (question 260).
+  rights. When it does not stop, its program is ended. An account that keeps only the last months of
+  mail on the PC is set to keep all of it. Searches of it then refuse until you have restarted
+  Outlook, and after that say how many of its mails are still on the server only; the same goes when
+  you change that setting yourself. And a mailbox that nothing helps can be left out of searches.
+  The first call of a repair changes nothing: it is held back, and the assistant gets what would
+  happen, to how many mails and where they go, to tell you and to ask. The same call sent again
+  carries it out, without a code. If what it would change is no longer the same by then, it is held
+  back anew. When you told the assistant in your own words to repair without asking, it does so at
+  once. Such words cover only mails you were told of one by one: a refusal names 10 at most, and a
+  move of more is held back once all the same, with the number, because so many can also mean that
+  the index lost a part of the folder. A repair is not offered where it cannot help, such as for a
+  Windows Search that somebody disabled or a period that a policy sets. Every repair is in the audit
+  log. None of them promises a cure: the next search shows it. Whether Outlook downloads the older
+  mail of an account that was set to keep all of it was not measured (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index

@@ -329,7 +329,7 @@ public sealed class RestartWindowsSearchTests
     // ================================================================ the command
 
     /// <summary>
-    /// With administrator rights run two programs of Windows' own, and neither is a .NET one: such a program takes over the user's
+    /// With administrator rights run three programs of Windows' own, and none is a .NET one: such a program takes over the user's
     /// environment. Each step comes whatever became of the one before, so the services that ran are started again on every way out.
     /// </summary>
     [Fact]
@@ -343,8 +343,11 @@ public sealed class RestartWindowsSearchTests
 
         // /d leaves out the user's own AutoRun command, which would run with administrator rights.
         string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\" ";
+
+        // Only a stop that failed ends the program.
+        string end = "\"" + Path.Combine(Environment.SystemDirectory, "taskkill.exe") + "\" /f /t /im SearchIndexer.exe";
         Assert.Equal(
-            "/d /s /c \"" + net + "stop WSearch /y & " + net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"",
+            "/d /s /c \"" + net + "stop WSearch /y || " + end + " & " + net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"",
             start.Arguments);
     }
 

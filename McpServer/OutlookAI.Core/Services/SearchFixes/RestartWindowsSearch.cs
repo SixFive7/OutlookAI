@@ -49,7 +49,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                     "|", remedy.Reason, judged.Reading.ProcessId?.ToString(CultureInfo.InvariantCulture), judged.StandsStillSinceUtc?.ToString("o", CultureInfo.InvariantCulture)),
                 WhatHappens = SearchRefusalTexts.ServiceState(judged) + ". "
                     + (runs
-                        ? TheService + " of this PC would be stopped and started again, with the services that depend on it. Windows may ask for administrator rights, " + ThePrompt
+                        ? TheService + " of this PC would be stopped and started again, with the services that depend on it. When it does not stop, its program is ended. Windows may ask for administrator rights, " + ThePrompt
                         : TheService + " of this PC would be started. As a rule that takes no administrator rights. When it does, Windows asks for them, " + ThePrompt)
                     + "No mail is touched and nothing is deleted. For a few minutes, nothing on this PC can be found through Windows Search.",
             };
