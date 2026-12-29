@@ -46,21 +46,6 @@
   and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
   does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
 
-- [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
-  Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
-  marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
-  little: a test mail that Outlook files as junk is now found only by the whole-store census.
-  Files: `T2/LiveOutlookTestMailer.cs`, `T1/LiveArtifactLedgerTests.cs`. Held by: T1
-  `LiveArtifactLedgerTests`, `ReadOnlyLiveTestTests` and `StoreWriteAllowlistTests`, and the live tier on both Outlook
-  guests, ending with no tagged item.
-
-- [ ] **The tests' last small copies (Q154).** Each of these stands twice or more: the search for a seed mail
-  (`T3/MoveArchiveLiveMcpToolTests`, `T3/Phase4LiveMcpToolShapeTests`); the clean-up loop (`T3/Phase4...` and
-  `T3/Phase5LiveMcpToolShapeTests`); and `WindowOf` in `T2/LiveComposeProbe` with the window interface it uses, which
-  `NativeWindows` in Core has, and which `T2/LiveOutlookTestMailer` declares once more. After: `stream/s4-b5-words`,
-  `stream/n-offline` and `stream/n-pane`, which have these files open. Done when each has one copy and the build VM's
-  suite passes.
-
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
@@ -69,14 +54,6 @@
   would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
   for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
   box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
-
-- [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
-  and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
-  than today's), still there a minute later. Windows allows a program 10,000 of each, so after some 450 drafts Outlook
-  could no longer open windows, if they are never given back. Measure on an Outlook guest with the tested commit's
-  add-in (`-WithAddIn`): 200 drafts shown and closed, the counts read at once and an hour later, with and without the
-  add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
-  measure again.
 
 - [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
   window sets the offline period and the box "Download shared folders" of every Exchange account of the running

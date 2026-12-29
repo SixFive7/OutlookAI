@@ -128,7 +128,7 @@ public static class LiveComposeProbe
     /// </summary>
     internal static (IntPtr Handle, string FoundBy) FrameOf(object outlookWindowObject, HashSet<IntPtr> framesBefore)
     {
-        IntPtr hwnd = WindowOf(outlookWindowObject);
+        IntPtr hwnd = NativeWindows.WindowOf(outlookWindowObject);
         if (hwnd != IntPtr.Zero)
         {
             return (hwnd, "IOleWindow");
@@ -136,23 +136,6 @@ public static class LiveComposeProbe
 
         List<IntPtr> added = FrameSnapshot().Where(h => !framesBefore.Contains(h)).ToList();
         return added.Count == 1 ? (added[0], "snapshot") : (IntPtr.Zero, "none (" + added.Count.ToString(CultureInfo.InvariantCulture) + " new frames)");
-    }
-
-    /// <summary>The handle of an Inspector's or Explorer's frame, through IOleWindow; zero when Outlook will not say.</summary>
-    internal static IntPtr WindowOf(object outlookWindowObject)
-    {
-        try
-        {
-            if (outlookWindowObject is Q149Native.IOleWindow window && window.GetWindow(out IntPtr hwnd) == 0)
-            {
-                return hwnd;
-            }
-        }
-        catch (Exception ex) when (ex is InvalidCastException or COMException or InvalidComObjectException)
-        {
-        }
-
-        return IntPtr.Zero;
     }
 }
 
@@ -1733,18 +1716,6 @@ internal static class Q149Native
 
     /// <summary>One top-level window of OUTLOOK.EXE.</summary>
     internal sealed record TopWindow(IntPtr Handle, string ClassName, bool Visible, bool OnScreen);
-
-    [ComImport]
-    [Guid("00000114-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IOleWindow
-    {
-        [PreserveSig]
-        int GetWindow(out IntPtr phwnd);
-
-        [PreserveSig]
-        int ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool enterMode);
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct MSG
