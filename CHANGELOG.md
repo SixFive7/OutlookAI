@@ -2025,12 +2025,13 @@ published under the MIT License and stay under it.
   search of that folder. An organization's public folders, which Outlook reads from their server,
   are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
   v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
-  between two searches could be missing. A search over everything asks Outlook for the number of
-  every folder, which takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a
-  folder); one with `folder_id` or `store_id` counts those folders alone. Unless you name a folder,
-  new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so
-  after a rule files mail elsewhere a search can take some 20 seconds, the time Windows Search needs
-  for it. The fields that said an answer was incomplete are gone, because no such answer is given
+  between two searches could be missing. A search over everything needs the number of mails in every
+  folder, and gets those of all mailboxes in one question. That took 18 to 31 ms for two mailboxes
+  with 77 folders on a test machine, and 0.7 seconds folder by folder; with every processor at work
+  it was 0.2 seconds against 3.9. One with `folder_id` or `store_id` counts those folders alone.
+  Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email,
+  Drafts and the Outbox, so after a rule files mail elsewhere a search can take some 20 seconds, the
+  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because no such answer is given
   any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
   `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
   decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
