@@ -83,18 +83,19 @@ their values stand in `ComOperationBudgets`:
 | `FreshnessSweep` | 675 s | the check of recent mail and `thread`'s walk; both hand in a budget of 600 s, and that one ends them |
 | `HealthProbe` | 5 s | `GetProfileName`, the cheapest question. Short on purpose: health is asked when Outlook is wedged. Running out degrades its report and never fails it |
 
-**One request is with the child at a time, and its deadline starts when it is sent.** The others wait
-in the server for their turn, for as long as their own deadline. Sent at once, they would wait in the
-pipe with their clocks running, and at a deadline the child is ended whatever it is doing:
-`outlook_health`'s 5 s, asked during a longer call, could end a move or a draft in the middle. A
-request whose time is up before its turn gives up on its own wait (`OutlookBusyException`,
-`OutlookBusy` to the agent) and was never sent. The request in front goes on.
+**One request is with the child at a time, and its deadline starts when it is sent.** Sent at once, the
+others would wait in the pipe with their clocks running, and at a deadline the child is ended whatever
+it is doing: `outlook_health`'s 5 s, asked during a longer call, could end a move or a draft in the
+middle. So they wait in the server for their turn. A tool's call waits as long as the longest request
+there is may take (`ComHostPolicy.LongestWaitFor`), and that wait is not taken off its own time. A call
+whose caller set a limit waits no longer than that. A request whose wait is up before its turn gives up
+(`OutlookBusyException`, `OutlookBusy` to the agent) and was never sent. The request in front goes on.
 
-- **A request that only reads** counts its wait as part of its budget, so health's 5 s stay 5 s. Its
-  caller leaves when they are up; what it asked ends by itself or at its deadline.
+- **A request that only reads, for a caller with a limit,** counts its wait as part of it, so health's
+  5 s stay 5 s. Its caller leaves when they are up; what it asked ends by itself or at its deadline.
 - **A request that changes something** is waited for to the end once it is sent, and always gets the
   whole deadline of its class then (`ComHostPolicy.DeadlineAfterQueue`). What its caller had left
-  bounds its wait for the turn, and is no reason to end a draft or a move half way.
+  after earlier steps is no reason to end a draft or a move half way.
 
 A child that hangs is ended at the deadline of the request that hangs in it, and the next request gets
 a new child.
@@ -180,8 +181,8 @@ immediately for 30 s, then allows one **cheap** liveness probe — `GetProfileNa
 would make every cooldown expiry cost two minutes again. Any success closes it, so a user
 who restarts Outlook is picked up automatically.
 
-The freshness sweep also got its own, shorter budget (180 s against the ordinary 300 s; it
-was 30 s against 120 s when this was written). It is an *enhancement*: search already holds
+The freshness sweep also got its own budget: 600 s today, with a deadline of 675 s (it was 30 s
+against the ordinary 120 s when this was written). It is an *enhancement*: search already holds
 its indexed answer before the sweep runs, and the tool's own description promises
 "sub-second and cheap". Healthy sweeps measure 0.5–6 s.
 
@@ -218,11 +219,13 @@ tracks whether a window's thread services its message queue and says so in micro
 since it started (next section). What the gate finds:
 
 - **Not responding** - refused at once, as `OutlookUnresponsive`. No child spawned, no budget spent.
-- **Starting, settling or closing** - `OutlookStarting` with `retryAfterSeconds`, and a warm-up
-  connects in the background, so that the retry lands on a ready session.
+- **Starting, settling or closing** - a warm-up connects in the background, and a tool's call waits
+  here, before a child has it, and looks again every half second (`InvokeWhenReadyAsync`, question 267).
+  A start that hangs or fails ends the wait with its reason. `outlook_health` does not wait: it says that
+  Outlook is starting.
 - **Not running** - that warm-up starts Outlook, at most once per 20 s
-  (`AutostartCooldownMilliseconds`), and the caller is told to come back in 25 s. While OutlookAI's
-  setup runs nothing is started, and the answer is `OutlookUnavailable`.
+  (`AutostartCooldownMilliseconds`), and the call waits for it in the same way. While OutlookAI's setup
+  runs nothing is started, and the answer is `OutlookUnavailable`.
 - **Ready** - the request goes on, to the breaker and then to the child.
 
 Measured on 2026-08-16 against a wedged Outlook, first call: `outlook_health` 0.6 s, `search` 0.2 s,
@@ -315,9 +318,9 @@ invite clients to throw them away. It carries `degraded: true` and
 `freshness: "index-only"` alongside prose opening with `INCOMPLETE RESULTS - TELL THE
 USER`. `degraded: true` means "not fully fresh" and now has two shapes: the sweep did not
 run at all (`freshness: "index-only"`, above), or it ran and covered only part of its
-scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which of the seven
-coverage holes fired - failed folders, the per-folder item cap, the folder cap, the time
-budget, the depth limit, skipped folders, or a sweep that swept nothing at all). Read the
+scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which
+coverage holes fired - failed folders, the per-folder item cap, the time budget, skipped
+folders and the rest of `FreshMerge.DescribeCoverageGaps`). Read the
 flag, not either value: a partial sweep used to report `freshness: "live"` with no
 degradation, so a caller reading fields rather than prose was told a partial answer was
 complete. A result that looks complete and quietly is not is the one failure mode here that

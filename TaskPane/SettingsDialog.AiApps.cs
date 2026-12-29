@@ -27,9 +27,9 @@ namespace OutlookAI.TaskPane
     /// </para>
     /// <para>
     /// <b>RegisterAI runs when a person changes something or asks, not whenever the tab is shown.</b>
-    /// Opening the window shows the reading every process of the user shares
-    /// (<see cref="RegistryMcpClientStatusStore"/>) when it is at most <see cref="McpClientStatusCache.MaxAge"/>
-    /// old, and takes a new one only when there is none.
+    /// Opening the window shows the reading every process of the user shares when it is at most
+    /// <see cref="McpClientStatusCache.MaxAge"/> old and no switch was used since, and takes a new one only when
+    /// there is none (<see cref="McpClientStatusCache.Read"/>).
     /// </para>
     /// <para>
     /// <b>Nothing here runs on the UI thread but the painting.</b> A pass runs RegisterAI, which takes
@@ -80,11 +80,9 @@ namespace OutlookAI.TaskPane
         private void BuildAiAppsControls()
         {
             lblAppsHelp = NewLabel(
-                "OutlookAI registers its mail server in the AI apps below, for your Windows user, so a new "
-                + "conversation there can search and read your mail. It checks the entries at every install, update and "
-                + "Outlook start and puts one back if need be. Switch an app off, and OutlookAI removes its own entry "
-                + "there and keeps it out. It never changes an entry it did not write. The program that does this is "
-                + "RegisterAI, which comes with OutlookAI.",
+                "Switched on, an AI app can search, read, draft and send your mail through OutlookAI, from the next "
+                + "conversation you start in it. OutlookAI checks this at every install, update and Outlook start. "
+                + "Switched off, OutlookAI takes itself out of that app and stays out.",
                 LabelRole.Secondary, wrap: true);
             lblAppsHelp.Name = "lblAppsHelp";
 
@@ -229,13 +227,15 @@ namespace OutlookAI.TaskPane
 
             if (McpClientRegistrar.InstalledDirectory() == null)
             {
-                RefreshApps(false);
+                RefreshApps();
                 return;
             }
 
             _clientsBusy = true;
             SetAppsState("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
+            // What is kept was read before this: a window that is opened while the pass runs waits for the pass's answer.
+            RegistryMcpClientStatusStore.Invalidate();
 
             Task.Run(() =>
             {
@@ -250,50 +250,30 @@ namespace OutlookAI.TaskPane
                         return;
                     }
 
-                    // A pass whose own answer says what every app holds now is shown as it is; after any
-                    // other, RegisterAI is asked.
+                    // A pass says what every app holds after it, unless it did not get its turn.
                     if (result != null && result.Reading != null)
                         ShowReading(result.Reading);
                     else
-                        RefreshApps(true);
+                        RefreshApps();
                 });
             });
         }
 
-        /// <summary>Set while a first reading waits for the window's handle.</summary>
-        private bool _appsRefreshWhenShown;
-
-        /// <summary>Whether the reading that waits for the handle was asked for anew.</summary>
-        private bool _appsAskWhenShown;
-
         /// <summary>
-        /// Shows what every app holds: the shared reading when it is fresh and
-        /// <paramref name="ask"/> is false, else a new one - RegisterAI's <c>status</c>, which writes
-        /// nothing - taken on the thread pool and kept for the other processes too.
+        /// Shows what every app holds: the shared reading while it is fresh, else a new one, which comes on the thread
+        /// pool, after the pass that runs if there is one, and is kept for the other processes too.
         /// </summary>
-        private void RefreshApps(bool ask)
+        private void RefreshApps()
         {
             ShowApps();
             if (_clientsBusy)
                 return;
 
-            // The constructor refreshes before the window has a handle, and an answer from the thread
-            // pool can only come back through one (UiThread.Post skips a control without it). So the
-            // first reading starts once the handle is there.
+            // The constructor comes here before the window has a handle, and an answer from the thread pool can only
+            // come back through one (UiThread.Post skips a control without it): OnShown asks.
             if (!IsHandleCreated)
             {
-                if (!_appsRefreshWhenShown)
-                {
-                    _appsRefreshWhenShown = true;
-                    _appsAskWhenShown = ask;
-                    HandleCreated += RefreshAppsOnceShown;
-                }
-                else if (ask)
-                {
-                    _appsAskWhenShown = true;
-                }
-
-                SetAppsState("Asking RegisterAI what the AI apps hold...", false);
+                SetAppsState(AskingText, false);
                 return;
             }
 
@@ -306,32 +286,21 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            var store = new RegistryMcpClientStatusStore();
             McpClientStatusReading kept;
             DateTime keptUtc;
-            if (!ask && store.TryRead(out kept, out keptUtc) && McpClientStatusCache.IsFresh(keptUtc, DateTime.UtcNow))
+            if (new RegistryMcpClientStatusStore().TryRead(out kept, out keptUtc) && McpClientStatusCache.IsFresh(keptUtc, DateTime.UtcNow))
             {
                 ShowReading(kept);
                 return;
             }
 
             _clientsBusy = true;
-            SetAppsState("Asking RegisterAI what the AI apps hold...", false);
+            SetAppsState(AskingText, false);
             RelayoutAfterTextChange();
 
             Task.Run(() =>
             {
-                McpClientStatusReading reading;
-                try
-                {
-                    reading = McpClientRegistrar.ReadStatus(installDir, RegisterAiTool.Under(installDir));
-                    store.Write(reading, DateTime.UtcNow);
-                }
-                catch (Exception ex)
-                {
-                    reading = new McpClientStatusReading(RegisterAiTool.PathUnder(installDir), null, new RegisterAiProblem(ex.Message));
-                }
-
+                McpClientStatusReading reading = McpClientStatusCache.ForInstall(installDir).Read();
                 UiThread.Post(this, _disposedCustom, () =>
                 {
                     _clientsBusy = false;
@@ -347,11 +316,12 @@ namespace OutlookAI.TaskPane
             });
         }
 
-        private void RefreshAppsOnceShown(object sender, EventArgs e)
+        private const string AskingText = "Asking RegisterAI what the AI apps hold...";
+
+        protected override void OnShown(EventArgs e)
         {
-            HandleCreated -= RefreshAppsOnceShown;
-            _appsRefreshWhenShown = false;
-            RefreshApps(_appsAskWhenShown);
+            base.OnShown(e);
+            RefreshApps();
         }
 
         private void ShowReading(McpClientStatusReading reading)
@@ -367,11 +337,11 @@ namespace OutlookAI.TaskPane
                 McpClientPassReport problem = McpClientRecord.ReadProblem();
                 string text = LastCheck(problem);
                 if (problem != null)
-                    text += Environment.NewLine + problem.Detail;
+                    text += Environment.NewLine + InWords(problem.Detail, !problem.IsWhatWasAskedFor);
                 if (reading.Document == null)
                 {
                     if (problem == null)
-                        text += Environment.NewLine + "OutlookAI could not ask RegisterAI what is registered: " + reading.Problem + ".";
+                        text += Environment.NewLine + InWords("OutlookAI could not ask RegisterAI what is registered: " + reading.Problem + ".", true);
                     text += " What the AI apps hold now is unknown, which is not the same as nothing being registered.";
                 }
 
@@ -406,7 +376,9 @@ namespace OutlookAI.TaskPane
                     AppRow row = _apps[i];
                     row.Switch.Text = "Keep OutlookAI registered in " + lines[i].Name + (lines[i].Found ? "" : " (not on this PC)");
                     row.Switch.Checked = lines[i].Wanted;
-                    row.Line.Text = lines[i].Text;
+                    row.Line.Text = InWords(lines[i].Text, lines[i].Problem);
+                    // A screen reader is on the switch: the line below it is no control it comes to.
+                    row.Switch.AccessibleDescription = row.Line.Text;
                     row.Problem = lines[i].Problem;
                 }
 
@@ -490,6 +462,12 @@ namespace OutlookAI.TaskPane
                 case McpClientPass.Settings: return "from this window";
                 default: return "when OutlookAI was uninstalled";
             }
+        }
+
+        /// <summary>A problem is said to be one, for whoever does not see its colour.</summary>
+        private static string InWords(string text, bool problem)
+        {
+            return problem ? "Needs attention: " + text : text;
         }
 
         private void SetAppsState(string text, bool problem)

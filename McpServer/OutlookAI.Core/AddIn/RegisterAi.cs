@@ -216,7 +216,6 @@ namespace OutlookAI.Core.AddIn
             {
             }
 
-            Stopwatch clock = Stopwatch.StartNew();
             bool exited;
             try
             {
@@ -235,10 +234,9 @@ namespace OutlookAI.Core.AddIn
                 return new RegisterAiRun(null, output.Snapshot(), error.Snapshot(), true, null);
             }
 
-            TimeSpan left = wait - clock.Elapsed;
-            TimeSpan drain = left < TimeSpan.Zero ? TimeSpan.Zero : left < OutputDrain ? left : OutputDrain;
-            output.WaitForDocument(drain);
-            error.WaitForEnd(TimeSpan.FromMilliseconds(Math.Min(250, drain.TotalMilliseconds)));
+            // Its own time, beside the wait: a RegisterAI that took the whole of that has a whole answer to hand over too.
+            output.WaitForDocument(OutputDrain);
+            error.WaitForEnd(TimeSpan.FromMilliseconds(250));
 
             int? exitCode = null;
             try

@@ -68,6 +68,17 @@ public sealed class LivePaneTests
         });
 
     /// <summary>
+    /// "Select the best signature" on a signature with something of the person's own in it, a line typed or a picture put
+    /// right in front of it: the first press leaves it whole and says so, asking Claude nothing, and the second replaces it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "AddInRegistry")]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
+    public void SelectTheBestSignature_ReplacesWhatAPersonPutInTheSignature_OnlyOnASecondPress() =>
+        OnTheTestedAddIn(DriveSelectSignatureOverAPersonsOwn);
+
+    /// <summary>
     /// How a request ends that brings no answer, and what Claude Code is given, read back in the program the add-in in
     /// Outlook started: the pane says how long it has been working; Stop, and closing the draft, end Claude Code and the
     /// process it started, and the draft stays as it was; a request that fails says why. Then "Draft new email": it asks
@@ -493,6 +504,85 @@ public sealed class LivePaneTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
+    private void DriveSelectSignatureOverAPersonsOwn()
+    {
+        using TestSignature first = TestSignature.Create(Marker, "K");
+        using TestSignature second = TestSignature.Create(Marker, "L");
+        using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: second.Name, bodyAnswer: "No text was asked for " + Marker);
+        string agentsText = "The agent's text " + Marker;
+        string typed = "Typed in the signature " + Marker;
+
+        PaneControls.ParkPointer();
+        DraftOutcome draft = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-ownwords"),
+            agentsText, display: true, signature: first.Name);
+        try
+        {
+            OpenDraftReading opened = WaitFor(
+                "the draft's compose window",
+                () => LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker),
+                r => r.Window != IntPtr.Zero && r.SignatureText.Contains(first.BodyMarker, StringComparison.Ordinal));
+            IntPtr select = WaitForWindow(
+                "the pane's Select the best signature button",
+                () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Select the best signature"));
+
+            // 1. A line typed right in front of the signature, which Word takes into it.
+            PutInFrontOfTheSignature(draft, at => ((dynamic)at).InsertBefore(typed + "\r"));
+            OpenDraftReading own = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
+            Assert.Contains(typed, own.SignatureText, StringComparison.Ordinal);
+            PressTwice(own, second);
+
+            // 2. A picture there. The signature that is in the draft now has one itself.
+            standIn.AnswerSignaturesWith(first.Name);
+            PutInFrontOfTheSignature(draft, at =>
+            {
+                object pictures = ((dynamic)at).InlineShapes;
+                try
+                {
+                    ComObjects.Release(((dynamic)pictures).AddPicture(first.PicturePath, false, true));
+                }
+                finally
+                {
+                    ComObjects.Release(pictures);
+                }
+            });
+            own = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
+            Assert.Equal(2, own.SignaturePictures);
+            PressTwice(own, first);
+
+            void PressTwice(OpenDraftReading before, TestSignature chosen)
+            {
+                _output.WriteLine("a person's own in the signature: \"" + Escaped(before.SignatureText) + "\", pictures " + before.SignaturePictures);
+                int prompts = standIn.Prompts().Count;
+                ClickOnceEnabled(select);
+                _ = WaitFor<string>("the pane's word that the signature holds something else", () => PaneControls.ReadStatus(opened.Window),
+                    st => st.Contains(DraftReplacement.SignatureQuestion, StringComparison.Ordinal));
+                Thread.Sleep(1000); // no double-click any more, as in PressDraftNewEmailTwice
+                _output.WriteLine("MEASURED the keyboard, after the question: " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));
+                OpenDraftReading kept = ReadOpenDraftWhileThePaneWrites(draft.EntryId)!;
+                Assert.Equal(before.SignatureText, kept.SignatureText);
+                Assert.Equal(before.SignaturePictures, kept.SignaturePictures);
+                Assert.Equal(prompts, standIn.Prompts().Count);
+
+                ClickOnceEnabled(select);
+                OpenDraftReading replaced = WaitFor(
+                    "the chosen signature in place of it", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
+                    r => r.SignatureText.Contains(chosen.BodyMarker, StringComparison.Ordinal)
+                         && PaneControls.ReadStatus(opened.Window).Contains("Applied signature \"" + chosen.Name + "\"", StringComparison.Ordinal));
+                Assert.DoesNotContain(typed, replaced.SignatureText, StringComparison.Ordinal);
+                Assert.Equal(1, replaced.SignaturePictures);
+                Assert.Contains(agentsText, replaced.DraftText, StringComparison.Ordinal);
+                Assert.Equal(prompts + 1, standIn.Prompts().Count);
+            }
+        }
+        finally
+        {
+            CloseAndDelete(draft, "after the pane test of a person's own words in the signature");
+        }
+
+        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
+    }
+
     private void DriveRequestsThatBringNoAnswer()
     {
         using TestSignature signature = TestSignature.Create(Marker, "G");
@@ -517,6 +607,7 @@ public sealed class LivePaneTests
             // 1. A request that takes its time: the pane counts, and Stop ends it and what it started.
             standIn.Behave(StandInBehaviour.Silent);
             string counted = WaitForAWorkingRequest(standIn, opened.Window, edit);
+            _output.WriteLine("MEASURED the keyboard, while Claude works: " + PaneControls.Describe(Q149ForegroundHolder.KeyboardIsAt()));
             IntPtr stop = WaitForWindow("the pane's Stop button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Stop"));
             _output.WriteLine($"a request that takes its time: pane status \"{counted}\", {PaneControls.Describe(stop)}, {PaneControls.Describe(edit)}");
             Assert.True(PaneControls.IsVisible(stop), "Stop must show while a request runs");
@@ -761,6 +852,28 @@ public sealed class LivePaneTests
             }),
             "no open window shows the draft");
 
+    /// <summary>Work right in front of the draft's signature in its open window, where a person's cursor can stand.</summary>
+    private void PutInFrontOfTheSignature(DraftOutcome draft, Action<object> put) =>
+        Assert.True(
+            LiveOutlookTestMailer.WorkInOpenDraft(Hub, draft.EntryId, Marker, document =>
+            {
+                object bookmarks = ((dynamic)document).Bookmarks;
+                object? at = null;
+                try
+                {
+                    ((dynamic)bookmarks).ShowHidden = true;
+                    at = ((dynamic)bookmarks).Item(ComposeDocument.SignatureBookmark).Range;
+                    ((dynamic)at).SetRange(((dynamic)at).Start, ((dynamic)at).Start);
+                    put(at);
+                }
+                finally
+                {
+                    ComObjects.Release(at);
+                    ComObjects.Release(bookmarks);
+                }
+            }),
+            "no open window shows the draft");
+
     /// <summary>
     /// The button pressed, and pressed again on its question once that is no double-click any more. A slow machine can let the question lapse between the two, so
     /// they are tried again until the request comes.
@@ -957,27 +1070,13 @@ public sealed class LivePaneTests
         }
     }
 
-    private void TryDeleteArtifact(string entryId)
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                LiveOutlookTestMailer.DeleteItemByEntryId(Hub, entryId, Marker);
-                return;
-            }
-            catch (Exception) when (attempt < 2)
-            {
-                Thread.Sleep(1000);
-            }
-        }
-    }
+    private void TryDeleteArtifact(string entryId) => LiveDraftCleanup.DeleteItem(Hub, Marker, entryId);
 
     /// <summary>
     /// The pane's controls, found under the compose window by their Win32 class and caption - WinForms
     /// controls are real windows - and worked with the messages a person's typing and clicking send.
     /// </summary>
-    private static class PaneControls
+    internal static class PaneControls
     {
         private const uint WmSetText = 0x000C;
         private const uint BmClick = 0x00F5;
@@ -1044,7 +1143,7 @@ public sealed class LivePaneTests
         /// Moves the pointer to the screen's bottom-left corner - Windows clamps the point to the screen - over the
         /// taskbar, where no Outlook window is: nothing of Outlook's is hovered, so none of its tooltips comes up.
         /// </summary>
-        public static void ParkPointer() => _ = SetCursorPos(0, short.MaxValue);
+        public static void ParkPointer() => _ = TestWin32.SetCursorPos(0, short.MaxValue);
 
         private static string ReadText(IntPtr window)
         {
@@ -1059,9 +1158,5 @@ public sealed class LivePaneTests
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool IsWindowEnabled(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetCursorPos(int x, int y);
     }
 }

@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <para>
 /// <b>Where it comes from.</b> The host's runner (<c>Testbed/host/Invoke-LiveTierOnGuest.ps1</c>) makes it
 /// before the run starts, RECORDS it in its run ledger on the host, and hands it to the run in
-/// <see cref="EnvironmentVariable"/> - with the markers of earlier runs that never reported a clean sweep in
+/// <see cref="EnvironmentVariable"/> - with the markers of every earlier run in
 /// <see cref="PriorEnvironmentVariable"/>. A checkpoint restore wipes the guest's disk but not the Exchange
 /// server, so the record that survives an aborted run has to live on the host. Without the variable - a
 /// PST guest, a run by hand - the process makes its own, which nothing records; the Exchange VM's test

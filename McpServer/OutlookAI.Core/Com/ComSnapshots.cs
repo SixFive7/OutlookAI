@@ -1461,8 +1461,10 @@ namespace OutlookAI.Core.Com
             bool recipientsComplete = true,
             bool attachmentsComplete = true,
             bool subjectRead = true,
-            bool textRead = true)
+            bool textRead = true,
+            bool inDeletedItems = false)
         {
+            InDeletedItems = inDeletedItems;
             RecipientsComplete = recipientsComplete;
             AttachmentsComplete = attachmentsComplete;
             SubjectRead = subjectRead;
@@ -1531,6 +1533,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The same for the text, as plain text and as HTML.</summary>
         public bool TextRead { get; }
+
+        /// <summary>Whether the draft lies in Deleted Items or in a folder under it; false too when that could not be read.</summary>
+        public bool InDeletedItems { get; }
 
         /// <summary>
         /// What Outlook did not give of the draft, in words, or null when it gave it all. A draft with such a part

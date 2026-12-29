@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -275,8 +276,12 @@ namespace OutlookAI.Core.AddIn
         /// One rendition's whole text, decoded the way it was written (<see cref="SignatureText"/>): the .txt as it is,
         /// the HTML and the RTF converted. Null when the file is absent or cannot be read.
         /// </summary>
-        public static string? TryReadPlainText(string? path)
+        public static string? TryReadPlainText(string? path) => TryReadPlainText(path, out _);
+
+        /// <summary>The same, with the number of pictures and lines across the page that the file puts in a mail.</summary>
+        internal static string? TryReadPlainText(string? path, out int pictures)
         {
+            pictures = 0;
             try
             {
                 if (path == null || !File.Exists(path))
@@ -289,9 +294,13 @@ namespace OutlookAI.Core.AddIn
                     case ".txt":
                         return SignatureText.ReadText(path).Text;
                     case ".rtf":
-                        return SignatureRtf.ToPlainText(SignatureText.ReadRtf(path).Text);
+                        string rtf = SignatureText.ReadRtf(path).Text;
+                        pictures = Regex.Matches(rtf, @"\\pict\b").Count;
+                        return SignatureRtf.ToPlainText(rtf);
                     default:
-                        return HtmlToText.Convert(SignatureText.ReadHtml(path).Text);
+                        string html = SignatureText.ReadHtml(path).Text;
+                        pictures = Regex.Matches(html, @"<(?:img|hr)\b", RegexOptions.IgnoreCase).Count;
+                        return HtmlToText.Convert(html);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)

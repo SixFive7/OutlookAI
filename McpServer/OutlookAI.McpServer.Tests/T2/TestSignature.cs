@@ -44,7 +44,7 @@ internal sealed class TestSignature : IDisposable
         if (withPicture)
         {
             Directory.CreateDirectory(_resourceDir);
-            File.WriteAllBytes(Path.Combine(_resourceDir, "sigimg.png"), TinyPng);
+            File.WriteAllBytes(PicturePath, TinyPng);
         }
 
         File.WriteAllText(FilePath,
@@ -64,6 +64,9 @@ internal sealed class TestSignature : IDisposable
 
     /// <summary>The .htm path (what the override inserts).</summary>
     public string FilePath { get; }
+
+    /// <summary>Its picture, a file of its own.</summary>
+    public string PicturePath => Path.Combine(_resourceDir, "sigimg.png");
 
     /// <summary>
     /// The run's test signature, in the folder Outlook uses now. <paramref name="label"/> makes a

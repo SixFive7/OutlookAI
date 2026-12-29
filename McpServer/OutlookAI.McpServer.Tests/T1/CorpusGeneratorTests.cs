@@ -1394,6 +1394,26 @@ public class CorpusGeneratorTests
         Assert.Contains("60d=", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ATeardownsLineSaysItsFoldersWereMoved_InTheInvariantCulture()
+    {
+        CultureInfo original = CultureInfo.CurrentCulture;
+        string line;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nl-NL");
+            line = CorpusCommands.TeardownLine(new ComCorpusMailbox.TeardownOutcome(
+                Considered: 1_112, Deleted: 1_111, RefusedByRule: 0, AlreadyGone: 1, Failed: 0, FoldersMoved: 2, RemainingInStore: 0, LegacyTagged: 0));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        Assert.Equal(
+            "Teardown: considered 1,112, deleted 1,111, refused by rule 0, already gone 1, failed 0, folders moved to Deleted Items 2.", line);
+    }
+
     private static CorpusItemSpec FindSpec(CorpusPlan plan, Func<CorpusItemSpec, bool> predicate)
     {
         for (int ordinal = 1; ordinal <= 100_000; ordinal++)
