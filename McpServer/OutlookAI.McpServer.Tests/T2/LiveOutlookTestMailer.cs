@@ -63,7 +63,7 @@ public static partial class LiveOutlookTestMailer
 
     /// <summary>
     /// Default-folder ids swept for tagged artifacts: Drafts, Inbox, Sent Items, the
-    /// OUTBOX, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
+    /// OUTBOX, JUNK EMAIL, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
     /// (<see cref="FoldersToSweep"/>), then Deleted Items LAST so the final pass
     /// purges what Delete() moved there.
     /// <para>
@@ -81,20 +81,25 @@ public static partial class LiveOutlookTestMailer
     /// there is S3-legal (tag AND marker must both match) and cannot touch real mail.
     /// </para>
     /// <para>
+    /// Junk Email (23) is where Outlook or Exchange may file a test mail by itself; until 2026-12-29 it was swept on the
+    /// Exchange VM alone. Counting it is cheap: a test guest's mail file mostly has none, and on the Exchange VM the count
+    /// guard reads the 46 folders of both mailboxes, Junk Email among them, in 1.2 s.
+    /// </para>
+    /// <para>
     /// ⚠ Deliberately WITHOUT the Archive folder: business-store archives hold ~100k
     /// items and a LIKE count over them takes minutes - adding 39 here made the
     /// cross-account sweeps time out (live-bitten 2026-07-26). Hub-scoped D39
     /// cleanups pass <see cref="HubSweepFolderIdsWithArchive"/> explicitly instead.
     /// </para>
     /// </summary>
-    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3 };
+    private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// Sweep set for the TINY test hub only (D39): includes the designated Archive
     /// folder (39) so archive_mail artifacts are counted and purged. Never use
     /// against business stores (their archives are huge - see SweepFolderIds).
     /// </summary>
-    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 20, 19, 21, 22, 10, 9, 3 };
+    public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
     /// The Sync Issues subtree ids, exposed so a targeted purge can name them
@@ -353,46 +358,23 @@ public static partial class LiveOutlookTestMailer
         }
 
         IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the clean-up", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
             int deleted = 0;
-            try
+            foreach (int folderId in folders)
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                dynamic? store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Test-hub store not found for cleanup.");
-                try
+                if (folderId != ContactsFolderId && folderId != CalendarFolderId)
                 {
-                    foreach (int folderId in folders)
-                    {
-                        if (folderId != ContactsFolderId && folderId != CalendarFolderId)
-                        {
-                            deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
-                        }
-
-                        if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
-                        {
-                            deleted += DeleteTaggedContacts((object)ns, (object)store, folderId, uniqueMarker);
-                        }
-                    }
-                }
-                finally
-                {
-                    Release(store);
+                    deleted += DeleteMatchingInFolder((object)ns, store, folderId, uniqueMarker);
                 }
 
-                return deleted;
+                if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                {
+                    deleted += DeleteTaggedContacts((object)ns, (object)store, folderId, uniqueMarker);
+                }
             }
-            finally
-            {
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+
+            return deleted;
         });
     }
 
@@ -496,19 +478,11 @@ public static partial class LiveOutlookTestMailer
         // In the ledger before the delete (question 9 (a)): if Outlook crashes before the delete lands, the sweep at the run's
         // end still looks the item up by this EntryID.
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(DeleteItemByEntryId));
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the delete by EntryID", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for EntryID delete.");
                 string storeId = (string)store.StoreID;
                 try
                 {
@@ -533,10 +507,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -583,19 +553,11 @@ public static partial class LiveOutlookTestMailer
             throw new InvalidOperationException(refusal);
         }
 
-        return RunSta(() =>
+        return WithStore(store, "the removal of the confirmed leftover", (ns, storeObject) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? storeObject = null;
             object? deletedItems = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                storeObject = FindStore(stores, store)
-                    ?? throw new InvalidOperationException("The bystander store is not in the running profile; nothing was removed.");
                 string storeId = (string)storeObject.StoreID;
                 if (ResolveWithoutCreating((object)ns, (object)storeObject, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
@@ -615,10 +577,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(deletedItems);
-                Release(storeObject);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -720,21 +678,13 @@ public static partial class LiveOutlookTestMailer
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the move to Deleted Items", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             object? deletedItems = null;
             dynamic? item = null;
             dynamic? moved = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the move to Deleted Items.");
                 string storeId = (string)store.StoreID;
                 if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
@@ -769,10 +719,6 @@ public static partial class LiveOutlookTestMailer
                 Release(moved);
                 Release(item);
                 Release(deletedItems);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -797,19 +743,11 @@ public static partial class LiveOutlookTestMailer
             throw new InvalidOperationException("Refusing to purge: the pin's subject does not carry both the test tag and this run's marker (S3).");
         }
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the purge from Deleted Items", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             object? deletedItems = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the purge from Deleted Items.");
                 string storeId = (string)store.StoreID;
                 if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
                     != OutlookComSession.DefaultFolderResolution.Resolved)
@@ -822,10 +760,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(deletedItems);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -1086,19 +1020,11 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     private static T ChangeTaggedItem<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<dynamic, T> change)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the change of an item", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the change of an item.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
 
                 string? subject = null;
@@ -1122,10 +1048,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -1219,27 +1141,9 @@ public static partial class LiveOutlookTestMailer
     /// <summary>What a MAPI session of this process opens a store with (<see cref="MapiMailbox"/>): the profile Outlook runs on and the store's id.</summary>
     public static (string Profile, byte[] StoreId) ReadStoreAddress(string storeDisplayName)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "its address", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
-            try
-            {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for its address.");
-                return ((string)ns.CurrentProfileName, Convert.FromHexString((string)store.StoreID));
-            }
-            finally
-            {
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+            return ((string)ns.CurrentProfileName, Convert.FromHexString((string)store.StoreID));
         });
     }
 
@@ -1290,41 +1194,23 @@ public static partial class LiveOutlookTestMailer
         RequireTagFragment(subjectFragment, "sweep");
         bool isHub = LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName);
         IReadOnlyList<int> folders = FoldersToSweep(folderIds, isHub);
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the artifact sweep", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             int total = 0;
-            try
+            foreach (int folderId in folders)
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for artifact sweep.");
-                foreach (int folderId in folders)
+                if (folderId != ContactsFolderId && folderId != CalendarFolderId)
                 {
-                    if (folderId != ContactsFolderId && folderId != CalendarFolderId)
-                    {
-                        total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
-                    }
-
-                    if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
-                    {
-                        total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
-                    }
+                    total += CountMatchingInFolder((object)ns, store, folderId, subjectFragment);
                 }
 
-                return total;
+                if (isHub && folderId is ContactsFolderId or CalendarFolderId or DeletedItemsFolderId)
+                {
+                    total += CountTaggedContacts((object)ns, (object)store, folderId, subjectFragment);
+                }
             }
-            finally
-            {
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+
+            return total;
         });
     }
 
@@ -1441,33 +1327,15 @@ public static partial class LiveOutlookTestMailer
     {
         RequireTagFragment(subjectFragment, "census");
         IReadOnlyList<int> folders = FoldersToSweep(folderIds, LiveStoreWriteGuard.Allowlist.IsHub(storeDisplayName));
-        return RunSta<IReadOnlyList<(string Text, int Tagged)>>(() =>
+        return WithStore<IReadOnlyList<(string Text, int Tagged)>>(storeDisplayName, "the census", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             List<(string Text, int Tagged)> lines = new();
-            try
+            foreach (int folderId in folders)
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the census.");
-                foreach (int folderId in folders)
-                {
-                    lines.Add(CensusOfFolder((object)ns, store, folderId, subjectFragment));
-                }
+                lines.Add(CensusOfFolder((object)ns, store, folderId, subjectFragment));
+            }
 
-                return lines;
-            }
-            finally
-            {
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+            return lines;
         });
     }
 
@@ -1666,33 +1534,22 @@ public static partial class LiveOutlookTestMailer
     /// <summary>Hands the session, the store and its Outbox, never made by asking for it, to <paramref name="read"/>.</summary>
     private static T InTheOutboxOf<T>(string storeDisplayName, Func<dynamic, dynamic, object, T> read)
     {
-        return RunSta(() =>
+        const int Outbox = 4; // olFolderOutbox
+        return WithStore(storeDisplayName, "the read of its Outbox", (ns, store) =>
         {
-            const int Outbox = 4; // olFolderOutbox
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             object? folder = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName) ?? throw new InvalidOperationException("Store not found for the read of its Outbox.");
                 if (ResolveWithoutCreating((object)ns, (object)store, Outbox, out folder, out _) != OutlookComSession.DefaultFolderResolution.Resolved)
                 {
                     throw new InvalidOperationException(DescribeUnprovenFolder(Outbox));
                 }
 
-                return read(ns, store, folder!);
+                return (T)read(ns, store, folder!);
             }
             finally
             {
                 Release(folder);
-                Release((object?)store);
-                Release((object?)stores);
-                Release((object?)ns);
-                Release((object?)app);
             }
         });
     }
@@ -1730,19 +1587,11 @@ public static partial class LiveOutlookTestMailer
     public static (IReadOnlyList<string> Lines, int Tagged, int TaggedOutsideTheSweep) CensusTaggedArtifactsInWholeStore(string storeDisplayName, string subjectFragment)
     {
         RequireTagFragment(subjectFragment, "census");
-        return RunSta<(IReadOnlyList<string>, int, int)>(() =>
+        return WithStore<(IReadOnlyList<string>, int, int)>(storeDisplayName, "the whole-store census", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? root = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the whole-store census.");
                 Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
                 root = store.GetRootFolder();
                 WholeStoreTally tally = new();
@@ -1758,10 +1607,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -1946,35 +1791,17 @@ public static partial class LiveOutlookTestMailer
     public static IReadOnlyList<string> WhereAreItems(string storeDisplayName, IReadOnlyList<string> entryIdsHex, string uniqueMarker)
     {
         ArgumentNullException.ThrowIfNull(entryIdsHex);
-        return RunSta<IReadOnlyList<string>>(() =>
+        return WithStore<IReadOnlyList<string>>(storeDisplayName, "the items' whereabouts", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
-            try
+            string storeId = (string)store.StoreID;
+            Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
+            List<string> where = new(entryIdsHex.Count);
+            foreach (string entryIdHex in entryIdsHex)
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the items' whereabouts.");
-                string storeId = (string)store.StoreID;
-                Dictionary<string, int> named = DefaultFolderNumbers((object)ns, store);
-                List<string> where = new(entryIdsHex.Count);
-                foreach (string entryIdHex in entryIdsHex)
-                {
-                    where.Add(WhereIs((object)ns, storeId, named, entryIdHex, uniqueMarker));
-                }
+                where.Add(WhereIs((object)ns, storeId, named, entryIdHex, uniqueMarker));
+            }
 
-                return where;
-            }
-            finally
-            {
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
-            }
+            return where;
         });
     }
 
@@ -2081,9 +1908,9 @@ public static partial class LiveOutlookTestMailer
         for (int start = 0; start < entries.Count; start += LedgerChunk)
         {
             List<LedgerEntry> chunk = entries.Skip(start).Take(LedgerChunk).ToList();
-            RunSta<object?>(() =>
+            _ = WithStore<object?>(storeDisplayName, "the ledger sweep", (ns, store) =>
             {
-                SweepLedgerChunk(storeDisplayName, chunk, mayDelete, mayMove, tally);
+                SweepLedgerChunk((object)ns, (object)store, chunk, mayDelete, mayMove, tally);
                 return null;
             });
         }
@@ -2092,22 +1919,14 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary><see cref="SweepLedgerEntries"/> for one chunk, through one session.</summary>
-    private static void SweepLedgerChunk(string storeDisplayName, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, bool mayMove, LedgerSweepTally tally)
+    private static void SweepLedgerChunk(object ns, object store, IReadOnlyList<LedgerEntry> chunk, bool mayDelete, bool mayMove, LedgerSweepTally tally)
     {
-        dynamic app = CreateOutlookApplication();
-        dynamic? ns = null;
-        dynamic? stores = null;
-        dynamic? store = null;
         object? deletedItems = null;
         try
         {
-            ns = app.GetNamespace("MAPI");
-            stores = ns.Stores;
-            store = FindStore(stores, storeDisplayName)
-                ?? throw new InvalidOperationException("Store not found for the ledger sweep.");
-            string storeId = (string)store.StoreID;
+            string storeId = (string)((dynamic)store).StoreID;
             string? deletedItemsId = null;
-            if (ResolveWithoutCreating((object)ns, (object)store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
+            if (ResolveWithoutCreating(ns, store, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
                 == OutlookComSession.DefaultFolderResolution.Resolved)
             {
                 deletedItemsId = TryRead<string>(() => (string?)((dynamic)deletedItems!).EntryID);
@@ -2117,7 +1936,7 @@ public static partial class LiveOutlookTestMailer
             foreach (LedgerEntry entry in chunk)
             {
                 tally.LookedUp++;
-                (LedgerItemReading reading, string? subject) = ReadLedgerItem((object)ns, storeId, entry.EntryId, deletedItemsId);
+                (LedgerItemReading reading, string? subject) = ReadLedgerItem(ns, storeId, entry.EntryId, deletedItemsId);
                 if (reading == LedgerItemReading.NotFound)
                 {
                     continue;
@@ -2145,7 +1964,7 @@ public static partial class LiveOutlookTestMailer
                     {
                         try
                         {
-                            PurgeLedgerItem((object)ns, storeId, entry, action, deletedItems, ref movedEntryId);
+                            PurgeLedgerItem(ns, storeId, entry, action, deletedItems, ref movedEntryId);
                         }
                         catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
                         {
@@ -2154,8 +1973,8 @@ public static partial class LiveOutlookTestMailer
                     }
                 }
 
-                bool still = OpensByEntryId((object)ns, storeId, entry.EntryId)
-                    || (!string.IsNullOrWhiteSpace(movedEntryId) && OpensByEntryId((object)ns, storeId, movedEntryId!));
+                bool still = OpensByEntryId(ns, storeId, entry.EntryId)
+                    || (!string.IsNullOrWhiteSpace(movedEntryId) && OpensByEntryId(ns, storeId, movedEntryId!));
                 if (still)
                 {
                     tally.Still++;
@@ -2169,10 +1988,6 @@ public static partial class LiveOutlookTestMailer
         finally
         {
             Release(deletedItems);
-            Release(store);
-            Release(stores);
-            Release(ns);
-            Release(app);
         }
     }
 
@@ -2315,22 +2130,13 @@ public static partial class LiveOutlookTestMailer
 
         RefuseUnmarkedSubject(subject, nameof(SaveTaggedDraftWithAttachments));
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the attachment draft", (_, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? drafts = null;
             dynamic? items = null;
             dynamic? mail = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the attachment draft.");
-
                 // Per-account filing (Phase-4 footgun): a plain CreateItem draft lands in
                 // the DEFAULT store's Drafts.
                 drafts = store.GetDefaultFolder(16);
@@ -2363,10 +2169,6 @@ public static partial class LiveOutlookTestMailer
                 Release(mail);
                 Release(items);
                 Release(drafts);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2413,12 +2215,8 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveTaggedDraftWithNamedAttachments));
         RefuseUnmarkedSubject(subject, nameof(SaveTaggedDraftWithNamedAttachments));
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the named-attachment draft", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? drafts = null;
             dynamic? items = null;
             dynamic? mail = null;
@@ -2426,10 +2224,6 @@ public static partial class LiveOutlookTestMailer
             List<string?> setErrors = new();
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the named-attachment draft.");
                 string storeId = (string)store.StoreID;
 
                 // The store's own Drafts: a plain CreateItem draft lands in the DEFAULT store's (Phase-4 footgun).
@@ -2521,10 +2315,6 @@ public static partial class LiveOutlookTestMailer
                 Release(mail);
                 Release(items);
                 Release(drafts);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2611,12 +2401,8 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(FileTaggedItemInNewTestFolder));
         LiveArtifactLedger.Record(storeDisplayName, itemEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the test-folder filing", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? current = null;
             dynamic? folders = null;
             dynamic? created = null;
@@ -2624,10 +2410,6 @@ public static partial class LiveOutlookTestMailer
             dynamic? moved = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the test-folder filing.");
                 string storeId = (string)store.StoreID;
 
                 // The item first: refuse before anything is created if it is not this run's.
@@ -2694,10 +2476,6 @@ public static partial class LiveOutlookTestMailer
                 Release(created);
                 Release(folders);
                 Release(current);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2774,20 +2552,12 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static StoreIdentity ReadStoreIdentity(string storeDisplayName)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the identity read", (_, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? root = null;
             dynamic? accessor = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the identity read.");
                 root = store.GetRootFolder();
                 accessor = store.PropertyAccessor;
                 ReadBinaryProperties((object)accessor, StoreIdentityProperties, out Dictionary<string, string?> values, out Dictionary<string, string> errors);
@@ -2804,10 +2574,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(accessor);
                 Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2825,12 +2591,8 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("Folder EntryID required.", nameof(folderEntryId));
         }
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the identity read", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? folder = null;
             dynamic? parent = null;
             dynamic? accessor = null;
@@ -2838,10 +2600,6 @@ public static partial class LiveOutlookTestMailer
             dynamic? lowercase = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the identity read.");
                 string storeId = (string)store.StoreID;
                 folder = ns.GetFolderFromID(folderEntryId, storeId);
                 string entryId = (string)folder.EntryID;
@@ -2902,10 +2660,6 @@ public static partial class LiveOutlookTestMailer
                 Release(accessor);
                 Release(parent);
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2917,19 +2671,11 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static (bool Opens, string? Name, string? FolderPath, string? Error) TryOpenFolder(string storeDisplayName, string folderEntryId)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the open of a folder", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? folder = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the open.");
                 try
                 {
                     folder = ns.GetFolderFromID(folderEntryId, (string)store.StoreID);
@@ -2943,10 +2689,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2957,29 +2699,17 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static string? FindChildFolderEntryId(string storeDisplayName, string parentEntryId, string childName)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the child lookup", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? parent = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the child lookup.");
                 parent = ns.GetFolderFromID(parentEntryId, (string)store.StoreID);
                 return FindChildEntryId((object)parent, childName);
             }
             finally
             {
                 Release(parent);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -2989,29 +2719,17 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static string ReadDeletedItemsEntryId(string storeDisplayName)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the Deleted Items read", (_, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? deletedItems = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the Deleted Items read.");
                 deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems: every mail store has one
                 return (string)deletedItems.EntryID;
             }
             finally
             {
                 Release(deletedItems);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3022,20 +2740,12 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static (bool Opens, string? ParentEntryId, string? Error) ReadItemParent(string storeDisplayName, string itemEntryId)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the item read", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             dynamic? parent = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the item read.");
                 try
                 {
                     item = ns.GetItemFromID(itemEntryId, (string)store.StoreID);
@@ -3051,10 +2761,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(parent);
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3066,19 +2772,11 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static IReadOnlyList<FolderListing> ListFolderIdentities(string storeDisplayName, int maxFolders, int maxDepth)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the folder listing", (_, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? root = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the folder listing.");
                 root = store.GetRootFolder();
                 List<FolderListing> listing = new();
                 CollectFolderListing(root, listing, 1, maxFolders, maxDepth);
@@ -3087,10 +2785,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         }, TimeSpan.FromMinutes(5));
     }
@@ -3111,20 +2805,12 @@ public static partial class LiveOutlookTestMailer
         }
 
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(RenameTestFolder));
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the test-folder rename", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? folder = null;
             dynamic? reopened = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the test-folder rename.");
                 string storeId = (string)store.StoreID;
                 folder = ns.GetFolderFromID(folderEntryId, storeId);
                 string? live = RefuseTestFolderChange((string?)folder.Name, newName, null);
@@ -3142,10 +2828,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(reopened);
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3161,20 +2843,12 @@ public static partial class LiveOutlookTestMailer
     public static TestFolderChange MoveTestFolder(string storeDisplayName, string folderEntryId, string newParentEntryId)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(MoveTestFolder));
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the test-folder move", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? folder = null;
             dynamic? newParent = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the test-folder move.");
                 string storeId = (string)store.StoreID;
                 folder = ns.GetFolderFromID(folderEntryId, storeId);
                 newParent = ns.GetFolderFromID(newParentEntryId, storeId);
@@ -3207,10 +2881,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(newParent);
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3227,20 +2897,12 @@ public static partial class LiveOutlookTestMailer
     public static TestFolderChange SoftDeleteTestFolder(string storeDisplayName, string folderEntryId)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Folder, nameof(SoftDeleteTestFolder));
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the test-folder delete", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? folder = null;
             dynamic? deletedItems = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the test-folder delete.");
                 folder = ns.GetFolderFromID(folderEntryId, (string)store.StoreID);
                 string name = (string)folder.Name;
                 string? live = RefuseTestFolderChange(name, null, null);
@@ -3258,10 +2920,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(deletedItems);
                 Release(folder);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3450,21 +3108,12 @@ public static partial class LiveOutlookTestMailer
         string storeDisplayName, CensusIdentityPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return RunSta<IReadOnlyDictionary<string, FolderCensus>>(
-            () =>
+        string purpose = "the count tripwire: '" + storeDisplayName + "'";
+        return WithStore<IReadOnlyDictionary<string, FolderCensus>>(storeDisplayName, purpose, (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? root = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException(
-                        "Store not found for the count tripwire: '" + storeDisplayName + "'.");
                 root = store.GetRootFolder();
 
                 // Folders the SYSTEM prunes on its own: Deleted Items ages out, JUNK MAIL
@@ -3516,13 +3165,8 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
-        },
-            CensusStaBudget);
+        }, CensusStaBudget);
     }
 
     internal static void CollectMailFolderCensus(
@@ -3870,20 +3514,12 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     public static TestFolderReading ReadTestFolders(string storeDisplayName)
     {
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the test-folder check", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? root = null;
             dynamic? deleted = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the test-folder check.");
                 root = store.GetRootFolder();
                 deleted = store.GetDefaultFolder(3);
                 string deletedId = (string)deleted.EntryID;
@@ -3937,10 +3573,6 @@ public static partial class LiveOutlookTestMailer
             {
                 Release(deleted);
                 Release(root);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -3967,19 +3599,11 @@ public static partial class LiveOutlookTestMailer
         int total = 0;
         for (int pass = 0; pass < 6; pass++)
         {
-            int actionsThisPass = RunSta(() =>
+            int actionsThisPass = WithStore(storeDisplayName, "the test-folder clean-up", (ns, store) =>
             {
-                dynamic app = CreateOutlookApplication();
-                dynamic? ns = null;
-                dynamic? stores = null;
-                dynamic? store = null;
                 dynamic? root = null;
                 try
                 {
-                    ns = app.GetNamespace("MAPI");
-                    stores = ns.Stores;
-                    store = FindStore(stores, storeDisplayName)
-                        ?? throw new InvalidOperationException("Store not found for test-folder cleanup.");
                     string storeId = (string)store.StoreID;
                     root = store.GetRootFolder();
                     List<(string EntryId, string Name, int Depth)> matches = new();
@@ -4027,10 +3651,6 @@ public static partial class LiveOutlookTestMailer
                 finally
                 {
                     Release(root);
-                    Release(store);
-                    Release(stores);
-                    Release(ns);
-                    Release(app);
                 }
             });
 
@@ -4602,25 +4222,8 @@ public static partial class LiveOutlookTestMailer
     /// <summary>True or false when the Explorer's window could be read, null when it could not.</summary>
     private static bool? WindowVisibility(object explorer)
     {
-        if (explorer is not IOleWindowForPins window)
-        {
-            return null;
-        }
-
-        return window.GetWindow(out IntPtr hwnd) == 0 && hwnd != IntPtr.Zero ? NativeWindows.IsWindowVisible(hwnd) : null;
-    }
-
-    /// <summary>The OLE window interface every Outlook Explorer implements; the one way from it to its HWND.</summary>
-    [ComImport]
-    [Guid("00000114-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IOleWindowForPins
-    {
-        [PreserveSig]
-        int GetWindow(out IntPtr phwnd);
-
-        [PreserveSig]
-        int ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool fEnterMode);
+        IntPtr window = NativeWindows.WindowOf(explorer);
+        return window == IntPtr.Zero ? null : NativeWindows.IsWindowVisible(window);
     }
 
     /// <summary>
@@ -4721,21 +4324,13 @@ public static partial class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadSignatureEngine));
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the signature-engine read", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             object? inspector = null;
             object? document = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the signature-engine read.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
                 if (!CarriesSubjectTag(subject)
@@ -4779,10 +4374,6 @@ public static partial class LiveOutlookTestMailer
                 Release(document);
                 Release(inspector);
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -4879,12 +4470,8 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("A reply or a forward needs the mail of this run it answers.", nameof(sourceEntryIdHex));
         }
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the signature reading", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? drafts = null;
             dynamic? items = null;
             dynamic? accounts = null;
@@ -4897,10 +4484,6 @@ public static partial class LiveOutlookTestMailer
             object? commandBars = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the signature reading.");
                 string storeId = (string)store.StoreID;
                 if (kind == OutlookComposeKind.New)
                 {
@@ -5015,10 +4598,6 @@ public static partial class LiveOutlookTestMailer
                 Release(drafts);
                 Release(account);
                 Release(accounts);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -5081,19 +4660,11 @@ public static partial class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
-        return RunSta(() =>
+        return WithStore(storeDisplayName, "the form read", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the form read.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
                 if (!CarriesSubjectTag(subject)
@@ -5108,10 +4679,6 @@ public static partial class LiveOutlookTestMailer
             finally
             {
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -5194,21 +4761,13 @@ public static partial class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadDraftLookThrough));
 
-        return RunSta<IReadOnlyList<WordParagraphLook>>(() =>
+        return WithStore<IReadOnlyList<WordParagraphLook>>(storeDisplayName, "the layout read", (ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             dynamic? item = null;
             object? inspector = null;
             object? document = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the layout read.");
                 item = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 string? subject = (string?)item.Subject;
                 if (!CarriesSubjectTag(subject)
@@ -5240,10 +4799,6 @@ public static partial class LiveOutlookTestMailer
                 Release(document);
                 Release(inspector);
                 Release(item);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
         });
     }
@@ -5262,12 +4817,7 @@ public static partial class LiveOutlookTestMailer
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadOpenDraft));
         return RunSta<OpenDraftReading?>(() => WithOpenDraft(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
         {
-            IntPtr window = IntPtr.Zero;
-            if (inspector is NativeWindows.IOleWindow ole && ole.GetWindow(out IntPtr handle) == 0)
-            {
-                window = handle;
-            }
-
+            IntPtr window = NativeWindows.WindowOf(inspector);
             int draftEnd = ComposeDocument.FindDraftEnd(document);
             int paragraphs = 0;
             object? range = null;
@@ -5451,12 +5001,8 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(ReplyInReadingPane));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReplyInReadingPane));
-        return RunSta(() =>
+        return RunSta(() => WithOpenStore(storeDisplayName, "the mail to reply to", (app, ns, store) =>
         {
-            dynamic app = CreateOutlookApplication();
-            dynamic? ns = null;
-            dynamic? stores = null;
-            dynamic? store = null;
             object? mail = null;
             object? folder = null;
             object? explorer = null;
@@ -5465,10 +5011,6 @@ public static partial class LiveOutlookTestMailer
             object? bars = null;
             try
             {
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                store = FindStore(stores, storeDisplayName)
-                    ?? throw new InvalidOperationException("Store not found for the mail to reply to.");
                 mail = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
                 RequireTagged((string?)((dynamic)mail!).Subject, uniqueMarker);
                 folder = ((dynamic)mail).Parent;
@@ -5506,12 +5048,8 @@ public static partial class LiveOutlookTestMailer
                 Release(explorer);
                 Release(folder);
                 Release(mail);
-                Release(store);
-                Release(stores);
-                Release(ns);
-                Release(app);
             }
-        });
+        }));
     }
 
     /// <summary>
@@ -5779,75 +5317,66 @@ public static partial class LiveOutlookTestMailer
     /// </summary>
     private static T? WithOpenDraft<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object, T> work)
     {
-        dynamic app = CreateOutlookApplication();
-        dynamic? ns = null;
-        dynamic? stores = null;
-        dynamic? store = null;
-        object? inspectors = null;
-        try
+        return WithOpenStore<T?>(storeDisplayName, "the open draft", (app, _, store) =>
         {
-            ns = app.GetNamespace("MAPI");
-            stores = ns.Stores;
-            store = FindStore(stores, storeDisplayName)
-                ?? throw new InvalidOperationException("Store not found for the open draft.");
-            string storeId = (string)store.StoreID;
-            inspectors = app.Inspectors;
-            int count = (int)((dynamic)inspectors!).Count;
-            for (int i = 1; i <= count; i++)
+            object? inspectors = null;
+            try
             {
-                object? inspector = null;
-                object? item = null;
-                object? parent = null;
-                object? itemStore = null;
-                object? document = null;
-                try
+                string storeId = (string)store.StoreID;
+                inspectors = app.Inspectors;
+                int count = (int)((dynamic)inspectors!).Count;
+                for (int i = 1; i <= count; i++)
                 {
-                    inspector = ((dynamic)inspectors!)[i];
-                    item = ((dynamic)inspector!).CurrentItem;
-                    string? id = TryRead(() => (string?)((dynamic)item!).EntryID);
-                    if (!string.Equals(id, entryIdHex, StringComparison.OrdinalIgnoreCase))
+                    object? inspector = null;
+                    object? item = null;
+                    object? parent = null;
+                    object? itemStore = null;
+                    object? document = null;
+                    try
                     {
-                        continue;
-                    }
+                        inspector = ((dynamic)inspectors!)[i];
+                        item = ((dynamic)inspector!).CurrentItem;
+                        string? id = TryRead(() => (string?)((dynamic)item!).EntryID);
+                        if (!string.Equals(id, entryIdHex, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
 
-                    parent = ((dynamic)item!).Parent;
-                    itemStore = ((dynamic)parent!).Store;
-                    if (!string.Equals((string)((dynamic)itemStore!).StoreID, storeId, StringComparison.OrdinalIgnoreCase))
+                        parent = ((dynamic)item!).Parent;
+                        itemStore = ((dynamic)parent!).Store;
+                        if (!string.Equals((string)((dynamic)itemStore!).StoreID, storeId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        string? subject = (string?)((dynamic)item!).Subject;
+                        if (!CarriesSubjectTag(subject)
+                            || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker (S3).");
+                        }
+
+                        document = ((dynamic)inspector!).WordEditor;
+                        return work(inspector!, document!);
+                    }
+                    finally
                     {
-                        continue;
+                        Release(document);
+                        Release(itemStore);
+                        Release(parent);
+                        Release(item);
+                        Release(inspector);
                     }
-
-                    string? subject = (string?)((dynamic)item!).Subject;
-                    if (!CarriesSubjectTag(subject)
-                        || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException(
-                            "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker (S3).");
-                    }
-
-                    document = ((dynamic)inspector!).WordEditor;
-                    return work(inspector!, document!);
                 }
-                finally
-                {
-                    Release(document);
-                    Release(itemStore);
-                    Release(parent);
-                    Release(item);
-                    Release(inspector);
-                }
+
+                return default;
             }
-
-            return default;
-        }
-        finally
-        {
-            Release(inspectors);
-            Release(store);
-            Release(stores);
-            Release(ns);
-            Release(app);
-        }
+            finally
+            {
+                Release(inspectors);
+            }
+        });
     }
 
     private static (int Pictures, int Linked) CountSignaturePictures(object document)
@@ -5919,6 +5448,39 @@ public static partial class LiveOutlookTestMailer
         catch (Exception ex) when (ex is COMException or RuntimeBinderException)
         {
             return "(unreadable: " + ex.GetType().Name + ")";
+        }
+    }
+
+    /// <summary>
+    /// The one way into a store: Outlook, its session and the store of that name, on a thread of their own for as long as
+    /// <paramref name="work"/> takes, and let go of after it. Which mail <paramref name="work"/> may touch is its helper's to
+    /// check: the marker and the tag each helper judges by stand in the helper.
+    /// </summary>
+    /// <param name="purpose">What the store is opened for, as the refusal of a store that is not there names it.</param>
+    private static T WithStore<T>(string storeDisplayName, string purpose, Func<dynamic, dynamic, T> work, TimeSpan? budget = null) =>
+        RunSta(() => WithOpenStore(storeDisplayName, purpose, (_, ns, store) => work((object)ns, (object)store)), budget);
+
+    /// <summary><see cref="WithStore"/> on the thread it is called on, with Outlook itself handed over as well.</summary>
+    private static T WithOpenStore<T>(string storeDisplayName, string purpose, Func<dynamic, dynamic, dynamic, T> work)
+    {
+        dynamic app = CreateOutlookApplication();
+        dynamic? ns = null;
+        dynamic? stores = null;
+        object? store = null;
+        try
+        {
+            ns = app.GetNamespace("MAPI");
+            stores = ns.Stores;
+            store = FindStore(stores, storeDisplayName)
+                ?? throw new InvalidOperationException("Store not found for " + purpose + ".");
+            return work((object)app, (object)ns, store);
+        }
+        finally
+        {
+            Release(store);
+            Release(stores);
+            Release(ns);
+            Release(app);
         }
     }
 

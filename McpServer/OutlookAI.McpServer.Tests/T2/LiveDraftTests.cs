@@ -167,10 +167,7 @@ public sealed class LiveDraftTests
                 CleanupDraft(Hub, draftId);
             }
 
-            // Seed copies (Inbox + Sent) can MATERIALIZE AFTER a one-shot cleanup
-            // (self-send delivery lag, Phase-4 live finding) - loop until stable zero.
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         foreach (string draftId in draftIds)
@@ -223,8 +220,7 @@ public sealed class LiveDraftTests
                 CleanupDraft(Hub, replyId);
             }
 
-            int deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            _output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+            LiveDraftCleanup.DeleteUntilStableZero(Hub, Marker, _output);
         }
 
         if (replyId != null)

@@ -28,6 +28,18 @@ internal static class LiveDraftCleanup
     internal static void DeleteItem(string store, string marker, string entryId) =>
         UpToThreeTimes(() => LiveOutlookTestMailer.DeleteItemByEntryId(store, entryId, marker));
 
+    /// <summary>
+    /// The end of a test that sent mail to the hub itself: deletes everything that carries <paramref name="marker"/>
+    /// until nothing of it has come for a while, because a copy can still arrive in the Inbox or in Sent Items after one
+    /// pass (Phase-4 live finding), and says how many went.
+    /// </summary>
+    internal static void DeleteUntilStableZero(string store, string marker, ITestOutputHelper output)
+    {
+        int deleted = 0;
+        UpToThreeTimes(() => deleted = LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(store, marker));
+        output.WriteLine($"cleanup: taggedArtifactsDeleted={deleted} (stable zero)");
+    }
+
     private static void UpToThreeTimes(Action delete)
     {
         for (int attempt = 0; attempt < 3; attempt++)
