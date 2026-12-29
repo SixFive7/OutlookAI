@@ -1510,9 +1510,8 @@ namespace OutlookAI.Core.Services
             string? bodyHtml = null;
             long? bodyHtmlTotalChars = null;
             bool? bodyHtmlTruncated = null;
-            if (includeHtml)
+            if (detail.HtmlBody is string html)
             {
-                string html = detail.HtmlBody ?? string.Empty;
                 bodyHtmlTotalChars = html.Length;
                 bodyHtmlTruncated = html.Length > maxHtmlChars;
                 bodyHtml = TextCut.Start(html, maxHtmlChars);
@@ -1551,12 +1550,27 @@ namespace OutlookAI.Core.Services
                 Attachments = attachments,
                 AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
                 AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
-                Advice = detail.ItemClass == OutlookComSession.ContactWork.OlContact || detail.ItemClass == OutlookComSession.ContactWork.OlDistributionList
-                    ? "This is a contact, not a mail: read_contacts gives its fields."
-                    : null,
+                Advice = ReadAdvice(detail, bodyOrigin, includeHtml),
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,
             };
+        }
+
+        /// <summary>What to do instead where this is no mail, or what of it Outlook did not give; null where there is nothing to say.</summary>
+        private static string? ReadAdvice(ComItemDetail detail, string bodyOrigin, bool includeHtml)
+        {
+            if (detail.ItemClass == OutlookComSession.ContactWork.OlContact || detail.ItemClass == OutlookComSession.ContactWork.OlDistributionList)
+            {
+                return "This is a contact, not a mail: read_contacts gives its fields.";
+            }
+
+            if (bodyOrigin == ComItemDetail.BodyUnreadable)
+            {
+                return "Outlook did not give the text of this mail, so it can have text that is not in this answer. Read it again; "
+                    + "open_in_outlook shows it in Outlook.";
+            }
+
+            return includeHtml && detail.HtmlBody == null ? "Outlook gave no HTML for this item, so there is no bodyHtml. Its text is in body." : null;
         }
 
         /// <summary>
@@ -4532,16 +4546,32 @@ namespace OutlookAI.Core.Services
                     // The create-allowed resolution (Q84 (c)): the one lookup that may make the
                     // Archive folder, because this call is moving mail into it.
                     archiveFolderAsked = true;
+                    string? madePath = null;
                     archive = _gateway.Run(
                         s =>
                         {
                             ComArchiveFolderInfo? resolvedInfo = s.TryResolveOrCreateArchiveFolder(
                                 info.StoreDisplayName, info.StoreId, out string? createdPath, out string? resolveError);
+                            madePath = createdPath;
                             return (resolvedInfo, resolveError, createdPath == null ? null : CreatedArchiveFolderLabel(info.StoreDisplayName, createdPath));
                         },
                         TimeLeft(),
                         allowConnectFloor: true);
                     archiveByStore[store] = archive;
+                    if (archive.Created != null)
+                    {
+                        try
+                        {
+                            AuditCreatedFolder(
+                                info.StoreDisplayName, StoreIdForEntries(info.StoreId, archive.Info?.EntryId), null, null, madePath, archive.Info?.EntryId);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            auditFailed = true;
+                            return FailedItem(
+                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(new[] { archive.Created }));
+                        }
+                    }
                 }
 
                 if (archive.Info == null)
@@ -5945,14 +5975,7 @@ namespace OutlookAI.Core.Services
                 indexAnswered = false;
             }
 
-            HashSet<string> deliveryStores = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ComAccountInfo account in accounts)
-            {
-                if (account.DeliveryStoreDisplayName != null)
-                {
-                    deliveryStores.Add(account.DeliveryStoreDisplayName);
-                }
-            }
+            HashSet<string?> deliveryStores = new HashSet<string?>(accounts.Select(account => DeliveryStoreIdOf(account, stores)).Where(id => id != null));
 
             List<StoreView> storeViews = new List<StoreView>(stores.Count);
             IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
@@ -5980,7 +6003,7 @@ namespace OutlookAI.Core.Services
                 // locally cached AND indexed, IsCachedExchange=false - so index
                 // presence, not the cached flag, is the searchability ground truth
                 // (D22/D25). Non-default account mailboxes report type 4.
-                bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(store.DisplayName);
+                bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(StoreIdOf(store));
 
                 bool? inLocalIndex = null;
                 if (indexAnswered)

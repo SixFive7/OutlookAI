@@ -799,9 +799,11 @@ namespace OutlookAI.Core.Services
             List<string> advice = new List<string>();
             if (matched.Count == 0)
             {
+                // The way to make it only when every folder was read: one that was not can be the folder asked for.
+                bool allRead = !tree.WalkCapReached && tree.NotRead.Count == 0 && tree.StoresUnopened.Count == 0;
                 advice.Add("No folder's name matches '" + wanted + "'. Names are matched case-insensitively, as a whole name, "
-                    + "as the end of a folder's path, or as part of a name. list_folders shows the whole tree with every "
-                    + "folderId; create_folder makes a folder that is not there yet.");
+                    + "as the end of a folder's path, or as part of a name. list_folders shows the tree with every folderId"
+                    + (allRead ? "; create_folder makes a folder that is not there yet." : "."));
             }
             else if (matched.Count > 1 && matched.Count(m => m.Rank == 0) != 1)
             {
@@ -941,10 +943,49 @@ namespace OutlookAI.Core.Services
 
             if (created == null)
             {
-                throw DescribeCreateFolderFailure(error, parentId!, name!);
+                throw CreateFolderFailure(error, parentId!, name!);
             }
 
             return RecordCreatedFolder(created, parentId!);
+        }
+
+        /// <summary>
+        /// The failure of a create_folder. A folder that was made all the same and did not read back gets its audit line first, with
+        /// its id and the name that was asked for in the place of its path.
+        /// </summary>
+        private OperationOutcomeException CreateFolderFailure(string? error, string parentId, string name)
+        {
+            OperationOutcomeException failure = DescribeCreateFolderFailure(error, parentId, name);
+            string? madeEntryId = MadeButUnreadEntryIdOf(error);
+            if (madeEntryId == null)
+            {
+                return failure;
+            }
+
+            try
+            {
+                AuditCreatedFolder(null, StoreIdForEntries(null, madeEntryId), null, parentId, name, madeEntryId);
+                return failure;
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new OperationOutcomeException(
+                    failure.Outcome, failure.Message + " Its audit line could not be written either: " + ex.Message);
+            }
+        }
+
+        /// <summary>The audit line of a folder that was made; what Outlook did not give stays out of it. Throws when it cannot be written.</summary>
+        private static void AuditCreatedFolder(string? store, string? storeId, string? parentFolder, string? parentId, string? folder, string? folderEntryId)
+        {
+            Audit.AuditLog.Append(
+                "create_folder",
+                ("store", store),
+                ("storeId", storeId),
+                ("parentFolder", parentFolder),
+                ("parentFolderId", OutlookIds.Canonical(parentId) ?? parentId),
+                ("folder", folder),
+                ("folderId", OutlookIds.FolderIdFromEntryId(folderEntryId)),
+                ("folderEntryId", folderEntryId));
         }
 
         /// <summary>The audit line of a folder that was made, and what the caller is told of it.</summary>
@@ -958,15 +999,7 @@ namespace OutlookAI.Core.Services
             string? storeId = StoreIdForEntries(created.StoreEntryId, created.EntryId);
             try
             {
-                Audit.AuditLog.Append(
-                    "create_folder",
-                    ("store", created.StoreDisplayName),
-                    ("storeId", storeId),
-                    ("parentFolder", parentPath),
-                    ("parentFolderId", OutlookIds.Canonical(parentId) ?? parentId),
-                    ("folder", path),
-                    ("folderId", folderId),
-                    ("folderEntryId", created.EntryId));
+                AuditCreatedFolder(created.StoreDisplayName, storeId, parentPath, parentId, path, created.EntryId);
             }
             catch (InvalidOperationException ex)
             {
@@ -1024,6 +1057,15 @@ namespace OutlookAI.Core.Services
                 : null;
         }
 
+        /// <summary>What Outlook's side answers when the folder was made and did not read back, before that folder's entry id.</summary>
+        private const string CreatedUnreadable = "CreatedUnreadable:";
+
+        /// <summary>The entry id of a folder that was made and did not read back, by that answer; null for any other answer. Pure.</summary>
+        private static string? MadeButUnreadEntryIdOf(string? error)
+        {
+            return error != null && error.StartsWith(CreatedUnreadable, StringComparison.Ordinal) ? error.Substring(CreatedUnreadable.Length) : null;
+        }
+
         /// <summary>What a refused or failed create_folder tells the caller - the outcome decided by where it stopped. Pure.</summary>
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
@@ -1075,9 +1117,10 @@ namespace OutlookAI.Core.Services
                     + "CREATED IS UNKNOWN - look with find_folder before trying again.");
             }
 
-            if (error != null && error.StartsWith("CreatedUnreadable:", StringComparison.Ordinal))
+            string? madeEntryId = MadeButUnreadEntryIdOf(error);
+            if (madeEntryId != null)
             {
-                string made = OutlookIds.FolderIdFromEntryId(error.Substring("CreatedUnreadable:".Length)) ?? "unknown";
+                string made = OutlookIds.FolderIdFromEntryId(madeEntryId) ?? "unknown";
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Applied,
                     "The folder WAS created (folderId " + made + ") but could not be read back. Do not create it again; "

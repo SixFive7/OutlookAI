@@ -25,6 +25,17 @@ public sealed class StoreFlagsTests
         => Assert.Equal(expected, MailService.IsOnlineOnly(exchangeStoreType, isCachedExchange, inLocalIndex));
 
     [Fact]
+    public void ASharedMailboxOfTheNameOfAnAccountsOwn_IsStillADelegate()
+    {
+        ComStoreDetail[] stores = { new("Sales", "AA40", 0, true), new("Sales", "AA50", 1, false) };
+        IOutlookSession session = StandInSession.Create(
+            stores, s => s.Answering(nameof(IOutlookSession.GetAccounts), _ => (IReadOnlyList<ComAccountInfo>)new[] { new ComAccountInfo("sales@example.com", "Sales", "Sales", "AA40") }));
+        using MailService service = new(new DirectGateway(session), null, new StubIndexClient(Array.Empty<string>(), DateTime.UnixEpoch));
+
+        Assert.Equal(new[] { false, true }, service.ListAccounts().Stores.Select(s => s.IsDelegate));
+    }
+
+    [Fact]
     public void AStoreOnThisPcThatTheIndexDoesNotHold_IsNotOnlineOnly_AndStillNotSearchable()
     {
         ComStoreDetail[] stores =

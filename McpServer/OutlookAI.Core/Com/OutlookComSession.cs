@@ -2823,18 +2823,49 @@ namespace OutlookAI.Core.Com
             return result;
         }
 
-        /// <summary>Pumped wait between re-reads of a just-created Explorer whose CurrentFolder still reads empty.</summary>
+        /// <summary>Pumped wait between re-reads of an Explorer that does not show the folder it was sent to yet.</summary>
         private const int ExplorerFolderSettleDelayMs = 250;
 
-        /// <summary>How many times an empty CurrentFolder is re-read before the state is reported as-is.</summary>
+        /// <summary>How many times its folder is read again before the window counts as showing another one.</summary>
         private const int ExplorerFolderSettleAttempts = 6;
+
+        /// <summary>
+        /// STA-side: sends a window to a folder, and gives its state once it shows that folder; null, with what it shows, when it does
+        /// not. A just-created window (headless cold start) can report an empty CurrentFolder for a beat while it initializes. The wait
+        /// is PUMPED, and that is load-bearing (soak fix 21, PumpedStaRunner remarks): a plain Thread.Sleep on this thread blocks the
+        /// very message queue the window needs to get there. Internal so T1 can hand it a window.
+        /// </summary>
+        internal static ComExplorerState? ShowFolder(object explorer, object folder, out string? error)
+        {
+            string? asked = TryReadFolderEntryId(folder);
+            ((dynamic)explorer).CurrentFolder = folder;
+            for (int attempt = 0; ; attempt++)
+            {
+                ComExplorerState state = SnapshotExplorer(explorer);
+                if (asked != null && string.Equals(state.CurrentFolderEntryId, asked, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = null;
+                    return state;
+                }
+
+                if (attempt == ExplorerFolderSettleAttempts)
+                {
+                    error = string.IsNullOrEmpty(state.CurrentFolderPath)
+                        ? "Outlook does not say which folder its window shows"
+                        : "Outlook's window shows '" + state.CurrentFolderPath + "'";
+                    return null;
+                }
+
+                PumpedStaRunner.PumpedWait(ExplorerFolderSettleDelayMs);
+            }
+        }
 
         /// <summary>
         /// goto_folder backbone: resolves the store-relative folder path (empty path:
         /// the store's Inbox, falling back to its root folder), makes sure a VISIBLE
         /// Explorer window exists (created + shown when Outlook runs headless, D17/D30),
-        /// sets ActiveExplorer().CurrentFolder to it and returns the resulting explorer
-        /// state for verification.
+        /// sets ActiveExplorer().CurrentFolder to it and returns the explorer's state once it
+        /// shows that folder (<see cref="ShowFolder"/>).
         /// </summary>
         public ComExplorerState? TryGotoFolder(string? folderEntryId, string? storeEntryId, out string? error)
         {
@@ -2865,27 +2896,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    ((dynamic)explorer!).CurrentFolder = folder;
-
-                    // A just-created window (headless cold start) can report an empty
-                    // CurrentFolder for a beat while it initializes - retry briefly.
-                    //
-                    // PUMPED, and that is load-bearing (soak fix 21, PumpedStaRunner
-                    // remarks): this runs inside a _runner.Run work item on the pumped STA
-                    // thread, and a plain Thread.Sleep there blocks the very message queue
-                    // the just-created Explorer needs in order to finish initializing. The
-                    // state being waited for could not change during the wait, so the six
-                    // attempts were 1.5 s of guaranteed-stale reads.
-                    ComExplorerState state = SnapshotExplorer(explorer!);
-                    for (int attempt = 0;
-                        attempt < ExplorerFolderSettleAttempts && string.IsNullOrEmpty(state.CurrentFolderPath);
-                        attempt++)
-                    {
-                        PumpedStaRunner.PumpedWait(ExplorerFolderSettleDelayMs);
-                        state = SnapshotExplorer(explorer!);
-                    }
-
-                    return state;
+                    return ShowFolder(explorer!, folder!, out capturedError);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -2948,13 +2959,13 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    dynamic e = explorer!;
-                    if (folder != null)
+                    // Not before the window shows the folder: a search of one folder goes over the one shown.
+                    if (folder != null && ShowFolder(explorer!, folder, out capturedError) == null)
                     {
-                        e.CurrentFolder = folder;
+                        return null;
                     }
 
-                    e.Search(query, olSearchScope);
+                    ((dynamic)explorer!).Search(query, olSearchScope);
                     return SnapshotExplorer(explorer!);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
@@ -8881,7 +8892,7 @@ namespace OutlookAI.Core.Com
             // The raw markup, only on request (read include_html): the plain-text
             // rendering above collapses exactly the structure an agent needs to verify -
             // formatting, where the signature region starts, where the quote begins.
-            string? htmlBody = includeHtml ? (TryGetString(() => (string?)item.HTMLBody) ?? string.Empty) : null;
+            string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
 
             // Recipients with SMTP resolution (PR_SMTP_ADDRESS via PropertyAccessor).
             List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);

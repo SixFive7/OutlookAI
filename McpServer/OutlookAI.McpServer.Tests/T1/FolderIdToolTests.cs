@@ -349,6 +349,85 @@ public sealed class FolderIdToolTests
         Assert.Contains("would not read - find_folder shows it", existsWithoutId.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AFolderThatWasMadeAndDidNotReadBack_HasItsLineInTheAuditLog()
+    {
+        string made = TestFolders.FolderEntryId("Work", "Made " + Guid.NewGuid().ToString("N"));
+        using MailService service = new(new DirectGateway(ForwardingSession.Create(
+            (method, args) =>
+            {
+                if (method.Name == nameof(IOutlookSession.TryCreateFolder))
+                {
+                    ProxyArgs.SetOut(method, args, "error", "CreatedUnreadable:" + made);
+                }
+
+                return null;
+            },
+            defaultsForTheRest: true)));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => service.CreateFolder(TestFolders.FolderId("Work", "Inbox"), "Projects"));
+        Assert.Equal(MutationOutcome.Applied, failure.Outcome);
+        string line = Assert.Single(AuditLines.Of(made));
+        Assert.Contains(" op=create_folder ", line, StringComparison.Ordinal);
+        Assert.Contains(" folder=\"Projects\"", line, StringComparison.Ordinal);
+        Assert.Contains("parentFolderId=\"" + TestFolders.FolderId("Work", "Inbox") + "\"", line, StringComparison.Ordinal);
+
+        using (AuditLines.Lock())
+        {
+            failure = Assert.Throws<OperationOutcomeException>(() => service.CreateFolder(TestFolders.FolderId("Work", "Inbox"), "Projects"));
+            Assert.Equal(MutationOutcome.Applied, failure.Outcome);
+            Assert.Contains("audit line could not be written", failure.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // ------------------------------------------------------------------ the folder a window shows
+
+    [Fact]
+    public void AWindowThatShowsAnotherFolderThanTheOneAsked_IsNotAFolderShown()
+    {
+        FakeWindow moves = new(new FakeChildFolder("Inbox", "AA02"));
+        Assert.Equal("AA05", OutlookComSession.ShowFolder(moves, new FakeChildFolder("Projects", "AA05"), out string? error)?.CurrentFolderEntryId);
+        Assert.Null(error);
+
+        FakeWindow late = new(new FakeChildFolder("Inbox", "AA02")) { MovesAfterReads = 3 };
+        Assert.Equal("AA05", OutlookComSession.ShowFolder(late, new FakeChildFolder("Projects", "AA05"), out _)?.CurrentFolderEntryId);
+
+        FakeWindow stays = new(new FakeChildFolder("Inbox", "AA02")) { MovesAfterReads = int.MaxValue };
+        Assert.Null(OutlookComSession.ShowFolder(stays, new FakeChildFolder("Projects", "AA05"), out error));
+        Assert.Contains("'\\\\Work\\Inbox'", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>A window of Outlook's, which goes to the folder it is sent to once it was read so many times. Public: the product binds it dynamically.</summary>
+    public sealed class FakeWindow
+    {
+        private FakeChildFolder _shown;
+        private FakeChildFolder? _sentTo;
+        private int _reads;
+
+        public FakeWindow(FakeChildFolder shown) => _shown = shown;
+
+        public int MovesAfterReads { get; init; }
+
+        public string Caption => _shown.Name + " - Outlook";
+
+        public int WindowState => 2;
+
+        public object CurrentFolder
+        {
+            get
+            {
+                if (_sentTo != null && _reads++ >= MovesAfterReads)
+                {
+                    _shown = _sentTo;
+                }
+
+                return _shown;
+            }
+
+            set => _sentTo = (FakeChildFolder)value;
+        }
+    }
+
     // ------------------------------------------------------------------ create_folder's look at the parent's folders
 
     [Fact]
@@ -487,6 +566,8 @@ public sealed class FolderIdToolTests
         }
 
         public string? Name { get; }
+
+        public string FolderPath => @"\\Work\" + Name;
 
         public string EntryID => _entryId
             ?? throw new System.Runtime.InteropServices.COMException("The property is not available.", unchecked((int)0x8004010F));

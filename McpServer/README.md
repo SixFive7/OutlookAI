@@ -292,9 +292,9 @@ with `body_offset` cuts its window from that same copy, which `BodyCache` keeps 
 `/`.
 
 **A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
-`bodyOrigin: "unreadable"`. An Outlook that goes away in the middle of a read is an error, and never a
-mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`), so write no `try` of
-your own around one value.
+`bodyOrigin: "unreadable"`, with an `advice` that says so. An Outlook that goes away in the middle of a
+read is an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference
+(`IsRefusal`), so write no `try` of your own around one value.
 
 ### How a draft is composed
 

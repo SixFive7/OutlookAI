@@ -490,11 +490,12 @@ published under the MIT License and stay under it.
   of its mailbox does not read, since the parent may then be in Deleted Items. If Outlook fails
   while making the folder, the parent is looked at again, so the answer says whether a folder was
   made, or that this is unknown when the parent will not read then either; a folder that was there
-  already is never reported as made. Every folder made is in the audit log. T1 `FolderIdToolTests`
-  drives every case through stand-ins for Outlook's folder list, and the live edge-name test asks
-  for names its parent has and expects each refused with that folder's ID: on the indexed test
-  machine all four were (runbook section 8 item 30). An unreadable folder list cannot be made on a
-  test machine, so that half is tested in T1 only.
+  already is never reported as made. Every folder made is in the audit log, one that Outlook made
+  and did not give back included. T1 `FolderIdToolTests` drives every case through stand-ins for
+  Outlook's folder list, and the live edge-name test asks for names its parent has and expects each
+  refused with that folder's ID: on the indexed test machine all four were (runbook section 8 item
+  30). An unreadable folder list cannot be made on a test machine, so that half is tested in T1
+  only.
 
 - ✨ **A signature can be read in full and changed in place, pictures included.**
   list_signatures with a name returns all three versions Outlook keeps of a signature - the HTML one
@@ -3862,6 +3863,19 @@ published under the MIT License and stay under it.
   memory. Now a hit keeps what finds its mail again and no more. The list itself is not cut
   short: an id that the AI was given would stop working. v3.1.0.325 has the same fault.
 
+- 🐛 **`goto_folder` says that a folder is shown only when Outlook's window shows it.**
+  The answer was `displayed: true` as soon as Outlook had taken the request, and which folder its
+  window then showed was not compared with the one asked for. It is now, for up to a second and a
+  half while the window gets there. When it is another folder, or Outlook does not say, the call
+  fails and names what the window shows. `show_search_results` waits for the folder it was given in
+  the same way before it searches, because a search of one folder goes over the folder that is
+  shown. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
+
+- 🐛 **`list_accounts` calls a shared mailbox a delegate, also when it has the name of your own.**
+  Whether a mailbox is the one an account's mail comes in was decided by its name, so a shared
+  mailbox with the name of an account's own got `isDelegate: false`. It goes by the mailbox's own ID
+  now. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
+
 - 🐛 **`outlook_health` answers in seconds when Outlook hangs, also while a search waits for it.**
   OutlookAI keeps Outlook's list of mailboxes for five minutes at most, and whoever asked for a new one
   kept every other call away from it until Outlook had answered. With an Outlook that hung and a search
@@ -4165,9 +4179,11 @@ published under the MIT License and stay under it.
   anything was changed says that nothing was; it said that the outcome was unknown. An archive that ran
   out of time while the mail was read says that the mail was not moved, and one that ran out of time at
   the mailbox's Archive folder adds that Outlook may have made that folder. A mail whose text Outlook
-  refuses has `bodyOrigin: "unreadable"`; it was given as a mail without text. Behind it, a value
-  and a property of an Outlook object each have one reader now, shared by the add-in and the mail
-  server, where every file had its own (Q154).
+  refuses has `bodyOrigin: "unreadable"`, and its `advice` says that the mail can have text; it was
+  given as a mail without text. HTML asked for with `include_html` that Outlook does not give is left
+  out, and `advice` says that too, where `bodyHtml` was empty. Behind it, a value and a property of an
+  Outlook object each have one reader now, shared by the add-in and the mail server, where every file
+  had its own (Q154).
 
 - 🐛 **A mail is not moved into a folder whose place in the mailbox cannot be read.**
   Moving mail into Deleted Items, or into a folder under it, is refused, because that is deleting
@@ -4937,11 +4953,12 @@ published under the MIT License and stay under it.
   folder your mail was just archived into is found, and a draft saved in such a data file can be
   discarded or revised. Archiving mail is the one action that may still create the Archive folder,
   because you asked for mail to be moved into it, and it now tells you when it did instead of
-  promising that nothing is ever created. Checking that a message is still a draft before revising
-  or discarding it, and that a move is not into Deleted Items or the Outbox, now looks those folders
-  up the same way; if such a check cannot be made, on any kind of mailbox, the change is refused and
-  says why - a move used to go ahead unchecked. Microsoft 365 and Exchange mailboxes, which always
-  have these folders, otherwise work exactly as before.
+  promising that nothing is ever created. That folder has its line in the audit log, as one made
+  with `create_folder` has, and without that line no mail is moved. Checking that a message is still
+  a draft before revising or discarding it, and that a move is not into Deleted Items or the Outbox,
+  now looks those folders up the same way; if such a check cannot be made, on any kind of mailbox,
+  the change is refused and says why - a move used to go ahead unchecked. Microsoft 365 and Exchange
+  mailboxes, which always have these folders, otherwise work exactly as before.
 
 - 🐛 **The check for new mail keeps the newest 200 mails per folder.**
   It kept an ARBITRARY 200 instead, on every account, for every user, since the feature shipped.
@@ -5056,13 +5073,14 @@ published under the MIT License and stay under it.
   already-shortened list. It now reports that the listing is short, and that paging cannot reach the
   rest - list one account at a time instead. v3.1.0.325 also left out a folder Outlook did not open,
   with everything below it, and never said so; an Outlook that went away during the walk gave a tree
-  with less in it. `list_folders` and `find_folder` now name each such folder with Outlook's reason in
-  `foldersNotRead`, a mailbox whose top folder does not open and a folder too deep to read included,
-  and an Outlook that went away is an error. A search's refusal over folders that were not all read
-  names them too. A mail in a shared mailbox's subfolder that is not found while folders did not open
-  is no longer called gone: the answer says that this is not known. Behind it, seven walks over
-  Outlook's folders, each with its own idea of a failure, are one (Q154), held by T1
-  `FolderWalkTests`.
+  with less in it. `list_folders` and `find_folder` now name each such folder with Outlook's reason
+  in `foldersNotRead`, a mailbox whose top folder does not open and a folder too deep to read
+  included, and an Outlook that went away is an error. Where a folder was not read, a `find_folder`
+  that finds nothing no longer points to `create_folder`. A search's refusal over folders that were
+  not all read names them too. A mail in a shared mailbox's subfolder that is not found while
+  folders did not open is no longer called gone: the answer says that this is not known. Behind it,
+  seven walks over Outlook's folders, each with its own idea of a failure, are one (Q154), held by
+  T1 `FolderWalkTests`.
 
 - 🐛 **A failed read, reply, open, save, send or archive is not tried again in every other account.**
   Only a mail that genuinely was not found where the assistant looked is now searched for elsewhere.
