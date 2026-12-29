@@ -1034,10 +1034,9 @@ namespace OutlookAI.TaskPane
         // The lesson of the fixed dialog's clipped help text: a wrapped label's height is
         // MEASURED, never written down, because the same sentence needs two lines at 96 DPI and
         // three at 120. Here the measuring is done by the label itself - AutoSize with a bounded
-        // MaximumSize.Width makes Label.GetPreferredSize run TextRenderer.MeasureText with
-        // WordBreak, which is the same measurement, and it feeds the AutoSize rows above it. All
-        // this has to do is keep that bound equal to the width actually available, which changes
-        // every time the user drags the window edge.
+        // MaximumSize.Width - and it feeds the AutoSize rows above it. All this has to do is keep
+        // that bound equal to the width actually available, which changes every time the user
+        // drags the window edge.
 
         protected override void OnLayout(LayoutEventArgs levent)
         {
@@ -1742,41 +1741,17 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// Sets <paramref name="label"/>'s text and answers whether that changed how much room
-        /// it needs - measured the same way the label itself will measure it, at the wrap width
-        /// it currently has, so the two cannot disagree about whether a re-layout is due.
+        /// it needs - measured by the label itself, at the wrap width it currently has, so the
+        /// two cannot disagree about whether a re-layout is due.
         /// </summary>
         private static bool SetMeasuredText(Label label, string text)
         {
             if (label.Text == text)
                 return false;
-            int width = label.MaximumSize.Width > 0 ? label.MaximumSize.Width : Math.Max(1, label.Width);
-            int before = MeasureWrapped(label, label.Text, width);
+            var room = new Size(label.MaximumSize.Width > 0 ? label.MaximumSize.Width : Math.Max(1, label.Width), 0);
+            int before = label.GetPreferredSize(room).Height;
             label.Text = text;
-            return MeasureWrapped(label, text, width) != before;
-        }
-
-        /// <summary>
-        /// How tall <paramref name="text"/> is once wrapped at <paramref name="width"/>, measured
-        /// with the font it will actually paint with rather than the font someone had in mind
-        /// while writing a number down.
-        /// </summary>
-        private static int MeasureWrapped(Label label, string text, int width)
-        {
-            if (width <= 0)
-                return 0;
-            try
-            {
-                return TextRenderer.MeasureText(
-                    text ?? "",
-                    label.Font,
-                    new Size(width, int.MaxValue),
-                    TextFormatFlags.WordBreak).Height;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Settings measure: " + ex.Message);
-                return label.Height;
-            }
+            return label.GetPreferredSize(room).Height != before;
         }
 
         // "Check for updates": the UpdateService poll, on demand. async void is what an event
