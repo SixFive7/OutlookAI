@@ -50,7 +50,7 @@ public sealed class FreshMergeTests
             ["System.ItemUrl"] =
                 $"mapi16://{{S-1-5-21-1-2-3-1001}}/{store}($abcd1234)/0/{folder}/{EntryIdCodecTests.SyntheticEncodedTail()}",
             ["System.Subject"] = subject,
-            ["System.Message.DateReceived"] = (receivedUtc ?? BaseUtc).ToUniversalTime(),
+            ["System.Message.DateReceived"] = receivedUtc ?? BaseUtc,
             ["System.Size"] = sizeBytes,
         };
         return IndexRowMapper.Map(row);
@@ -218,14 +218,12 @@ public sealed class FreshMergeTests
     // ---------------------------------------------------------------- IsDuplicate
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void IsDuplicate_SameStoreFolderSubjectAndTime_IsTrue()
     {
         Assert.True(FreshMerge.IsDuplicate(Brief(), Hit()));
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void IsDuplicate_DifferentFolder_SentVsInboxCopy_IsFalse()
     {
         // A self-send: identical subject + near-identical time, but Sent Items vs Inbox
@@ -235,21 +233,18 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void IsDuplicate_DifferentStore_IsFalse()
     {
         Assert.False(FreshMerge.IsDuplicate(Brief(store: "bob@example.com"), Hit(store: "alice@example.com")));
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void IsDuplicate_DifferentSubject_IsFalse()
     {
         Assert.False(FreshMerge.IsDuplicate(Brief(subject: "Other"), Hit(subject: "Quarterly invoice")));
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void IsDuplicate_AnotherTime_IsFalse()
     {
         // An hourly report: the index has one, and those of the hours around it are other mails. Until 2026-12-29 a time was also read as
@@ -265,7 +260,6 @@ public sealed class FreshMergeTests
     // ---------------------------------------------------------------- SelectFreshOnly
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void SelectFreshOnly_DropsIndexDuplicates_KeepsNewItems()
     {
         var swept = new List<ComMailBrief>
@@ -295,7 +289,6 @@ public sealed class FreshMergeTests
     }
 
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData(true)]
     [InlineData(false)]
     public void SelectFreshOnly_OfTwoMailsAlike_KeepsTheOneTheIndexLacks(bool newestFirst)
@@ -323,7 +316,6 @@ public sealed class FreshMergeTests
 
     /// <summary>A hit of a mail that was read and is not known to match stands for that one, and for the other only when it is nearer to it.</summary>
     [Theory]
-    [Trait("TimeZone", "Machine")]
     [InlineData(0, false)]
     [InlineData(500, true)]
     [InlineData(900, true)]
@@ -354,7 +346,6 @@ public sealed class FreshMergeTests
 
     /// <summary>Of two that nothing tells apart one is shown twice at most, because the other way round it would not be shown at all.</summary>
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void SelectFreshOnly_WhereNothingTellsTheTwoApart_TheMailIsShown()
     {
         ComMailBrief matches = Brief();
@@ -379,7 +370,6 @@ public sealed class FreshMergeTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ResolveHitStore_PrimaryStore_UsesStoreDisplayName()
     {
         Assert.Equal("alice@example.com", FreshMerge.ResolveHitStore(Hit()));
