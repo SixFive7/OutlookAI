@@ -99,6 +99,10 @@ public sealed class SameMailTests
         ComMailCandidate[] years = Enumerable.Range(0, 3).Select(n => There("AB0" + n, Marks(Ten.AddMilliseconds(300 * n)))).ToArray();
         Assert.Same(years[1], SameMail.Of(Marks(Ten.AddMilliseconds(300)), years));
         Assert.Null(SameMail.Of(Marks(Ten.AddMilliseconds(150)), years));
+
+        // A mail on Exchange, whose time is cut off at the second on one side: which of the two it was is not to be seen, and the first is not taken for it.
+        Assert.Null(SameMail.Of(Marks(Ten), years));
+        Assert.Same(years[2], SameMail.Of(Marks(Ten), years.Skip(2)));
     }
 
     [Fact]

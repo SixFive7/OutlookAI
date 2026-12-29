@@ -35,7 +35,8 @@ public sealed class LiveSameMailTests
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
             string storeId = _fixture.GetComStoreId(store);
-            foreach (IndexHit hit in Rows(store, KindFilter.MailKindOnly, 40))
+            // And of items that never came in, such as the holidays of a calendar, which the index files under the time they were made.
+            foreach (IndexHit hit in Rows(store, KindFilter.MailKindOnly, 40).Concat(Rows(store, KindFilter.MessagesOnly, 200).Where(h => !h.Kinds.Contains("email")).Take(40)))
             {
                 // A data file takes the hit's own id: the mail it opens is the one the folder has to give.
                 ComOpenResult? itself = _fixture.Session.TryOpenItem(hit.EntryIdHex!, storeId, out string? refusedId);
@@ -45,6 +46,7 @@ public sealed class LiveSameMailTests
                 ComMailCandidate? found = SameMail.Of(SameMail.MarksOf(hit), there);
                 bool beside = Mails(hit, storeId, 1, out _).Concat(Mails(hit, storeId, -2, out _)).Any(m => m.EntryId == found?.EntryId);
                 string says = string.Join(" | ",
+                    string.Join(",", hit.Kinds) + " " + hit.DateReceivedUtc!.Value.ToString("ss.fff", CultureInfo.InvariantCulture),
                     itself == null ? "id refused: " + refusedId : "opens by its id",
                     there.Count + " in its folder in " + took + " ms, " + (found == null ? "none is certain" : "one is certain") + " " + error,
                     string.Join("; ", there.Select(m => "apart " + SameMail.SecondsApart(hit.DateReceivedUtc, m.Marks.TimeUtc)?.ToString("F7", CultureInfo.InvariantCulture)

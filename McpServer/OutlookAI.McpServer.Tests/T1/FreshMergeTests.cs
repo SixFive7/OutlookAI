@@ -23,7 +23,8 @@ public sealed class FreshMergeTests
         string? body = null,
         string? senderName = null,
         string? senderAddress = null,
-        ComSearchFields? searchFields = null)
+        ComSearchFields? searchFields = null,
+        long sizeBytes = 1000)
     {
         return new ComMailBrief(
             entryId: "AA" + Guid.NewGuid().ToString("N"),
@@ -37,12 +38,12 @@ public sealed class FreshMergeTests
             receivedTime: received ?? BaseUtc,
             isRead: false,
             hasAttachments: false,
-            sizeBytes: 1000,
+            sizeBytes: sizeBytes,
             body: body,
             searchFields: searchFields);
     }
 
-    private static IndexHit Hit(string subject = "Quarterly invoice", string store = "alice@example.com", string folder = "Inbox", DateTime? receivedUtc = null)
+    private static IndexHit Hit(string subject = "Quarterly invoice", string store = "alice@example.com", string folder = "Inbox", DateTime? receivedUtc = null, long? sizeBytes = null)
     {
         var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -50,6 +51,7 @@ public sealed class FreshMergeTests
                 $"mapi16://{{S-1-5-21-1-2-3-1001}}/{store}($abcd1234)/0/{folder}/{EntryIdCodecTests.SyntheticEncodedTail()}",
             ["System.Subject"] = subject,
             ["System.Message.DateReceived"] = (receivedUtc ?? BaseUtc).ToUniversalTime(),
+            ["System.Size"] = sizeBytes,
         };
         return IndexRowMapper.Map(row);
     }
@@ -335,6 +337,19 @@ public sealed class FreshMergeTests
 
         Assert.Equal(isOfTheOther ? Array.Empty<ComMailBrief>() : new[] { matches }, fresh);
         Assert.Empty(FreshMerge.SelectFreshOnly(new[] { matches }, new[] { hit }, out _));
+    }
+
+    /// <summary>
+    /// Of two mails with one title in one second the index has the one of its size, also when the other is nearer to a time that was cut off at its
+    /// second, as on Exchange.
+    /// </summary>
+    [Fact]
+    public void SelectFreshOnly_OfTwoInOneSecond_TheIndexHasTheOneOfItsSize()
+    {
+        ComMailBrief isNew = Brief(received: BaseUtc.AddMilliseconds(100), sizeBytes: 1001);
+        ComMailBrief isIndexed = Brief(received: BaseUtc.AddMilliseconds(800));
+
+        Assert.Same(isNew, Assert.Single(FreshMerge.SelectFreshOnly(new[] { isNew, isIndexed }, new[] { Hit(sizeBytes: 1000) }, out _)));
     }
 
     /// <summary>Of two that nothing tells apart one is shown twice at most, because the other way round it would not be shown at all.</summary>
