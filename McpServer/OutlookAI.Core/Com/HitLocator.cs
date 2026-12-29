@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Not located.</summary>
         Failed = 0,
 
-        /// <summary>By the id in the hit's address, which is the mail's own in a data file and in an IMAP mailbox.</summary>
+        /// <summary>By the id in the hit's address, which is the mail's own in a data file.</summary>
         EntryId = 1,
 
         /// <summary>In the folder the hit's address names.</summary>
@@ -53,7 +53,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Finds the mail a search hit stands for. In a data file and in an IMAP mailbox the id in the hit's address opens it. A mailbox on
+    /// Finds the mail a search hit stands for. In a data file, and by what is known of its file in an IMAP mailbox, the id in the hit's address opens it. A mailbox on
     /// Exchange refuses that id (0x80040107): there the mail is looked for in its folder, by everything the index says of it
     /// (<see cref="SameMail"/>). What only looks like it is not taken for it: the hit is refused, and the mails it could be are named.
     /// <para>

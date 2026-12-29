@@ -3770,12 +3770,13 @@ published under the MIT License and stay under it.
   earlier, in New York the one of five hours later. When the hit's own mail had been moved or
   deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
   other mail, and said that it went well. A hit of an attachment took any mail with that title from
-  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
-  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
-  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
-  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
-  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
-  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+  the same two minutes. Now a hit in a data file (.pst) is opened by the id of the mail itself, and
+  when that mail is gone, no other can be it. An IMAP mailbox should do the same, which nobody has
+  tried: no test machine has one. An Exchange mailbox does not take that id. There a mail is the
+  hit's only when its title, its time to the second, its size and its sender are what the search
+  index has, and when it is the only one. Otherwise nothing is done, and the answer gives the ids of
+  the mails it could be, so that the AI can read them and choose. A hit of an attachment goes by the
+  mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
   A search and `thread` read from Outlook what the search index does not have yet, and leave out what
