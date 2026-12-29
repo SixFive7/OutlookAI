@@ -129,32 +129,6 @@ public static class ProcessHandleCensus
         }
     }
 
-    /// <summary>
-    /// The process's GDI objects by kind, from the table Windows shares with every program: a pointer to it in this
-    /// process's PEB, then 65,536 entries of 24 bytes, the owner's process at 8 and the kind at 14. It names not all of
-    /// them - 181 of an Outlook's 242 on Windows 11 - so it is read for what grows, beside the count Windows gives.
-    /// </summary>
-    internal static IReadOnlyDictionary<string, int> GdiObjectsByKind(int processId)
-    {
-        IntPtr table = Marshal.ReadIntPtr(RtlGetCurrentPeb(), 0xF8);
-        return Enumerable.Range(0, table == IntPtr.Zero ? 0 : 65536)
-            .Select(i => table + (i * 24))
-            .Where(e => (Marshal.ReadInt32(e, 8) & ~1) == processId)
-            .GroupBy(e => (Marshal.ReadInt16(e, 14) & 0x7F) switch
-            {
-                0x01 => "device context",
-                0x04 => "region",
-                0x05 => "bitmap",
-                0x0A => "font",
-                0x10 => "brush",
-                int kind => "kind " + kind.ToString(CultureInfo.InvariantCulture),
-            }, StringComparer.Ordinal)
-            .ToDictionary(k => k.Key, k => k.Count(), StringComparer.Ordinal);
-    }
-
-    [DllImport("ntdll.dll")]
-    private static extern IntPtr RtlGetCurrentPeb();
-
     /// <summary>The handles of a ProcessHandleInformation buffer, each with its type's name.</summary>
     internal static IReadOnlyList<ProcessHandle> ParseSnapshot(ReadOnlySpan<byte> buffer, IReadOnlyDictionary<int, string> types)
     {

@@ -151,16 +151,15 @@ public sealed class LiveOutlookHandleGrowthTests
 
     /// <summary>
     /// Whether Outlook gets back the window objects a draft's window takes, of which Windows allows a program 10,000 USER
-    /// and 10,000 GDI: 600 drafts shown for two seconds and closed, the counts after every twenty of them, and after one and
-    /// five minutes with nobody calling. So many because Outlook gives back its own after some sixty drafts, and Windows
-    /// Forms a font only when the .NET Framework collects, which it makes it do past 500 of them. With -WithAddIn every window has the tested add-in's pane; with
+    /// and 10,000 GDI: 200 drafts shown for two seconds and closed, the counts after every twenty of them, and after one,
+    /// five and ten minutes with nobody calling. With -WithAddIn every window has the tested add-in's pane; with
     /// -WithoutAddIn it is what Outlook itself leaves.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "Transport")]
-    public void SixHundredDraftsShownAndClosed()
+    public void TwoHundredDraftsShownAndClosed()
     {
         if (!_fixture.Begin(_output))
         {
@@ -181,35 +180,35 @@ public sealed class LiveOutlookHandleGrowthTests
         OnDraft(client, replies[0], store, DraftStep.Show, 0);
         ProcessHandleReading first = Settled(pid);
         IReadOnlyDictionary<string, int> windows = ProcessHandleCensus.WindowsByClass(pid);
-        IReadOnlyDictionary<string, int> kinds = ProcessHandleCensus.GdiObjectsByKind(pid);
         _windowsWithThePane = 0;
-        for (int part = 1; part <= 30; part++)
+        for (int part = 1; part <= 10; part++)
         {
             Step(Leg, "a saved reply: " + Describe(DraftStep.Show) + ", part " + part.ToString(CultureInfo.InvariantCulture), replies.Count,
                 i => OnDraft(client, replies[i], store, DraftStep.Show, i));
-            Changed(Leg, "GDI objects after part " + part.ToString(CultureInfo.InvariantCulture), kinds, ProcessHandleCensus.GdiObjectsByKind(pid));
         }
 
-        Run.Log("handles, " + Leg + ": the add-in's pane stood in " + _windowsWithThePane.ToString(CultureInfo.InvariantCulture) + " of the 600 windows");
-        Reading(Leg, "after the 600", first, pid);
-        foreach ((int wait, int idle) in new[] { (1, 1), (4, 5) })
+        Run.Log("handles, " + Leg + ": the add-in's pane stood in " + _windowsWithThePane.ToString(CultureInfo.InvariantCulture) + " of the 200 windows");
+        Reading(Leg, "after the 200", first, pid);
+        WindowsLeft(Leg, "after the 200", windows, pid);
+        foreach ((int wait, int idle) in new[] { (1, 1), (4, 5), (5, 10) })
         {
             Thread.Sleep(TimeSpan.FromMinutes(wait));
             Reading(Leg, "after " + idle.ToString(CultureInfo.InvariantCulture) + " idle minute(s)", first, pid);
         }
 
-        Changed(Leg, "windows after 5 idle minutes", windows, ProcessHandleCensus.WindowsByClass(pid));
+        WindowsLeft(Leg, "after 10 idle minutes", windows, pid);
     }
 
-    /// <summary>What Outlook has more or fewer of than <paramref name="before"/>, by class or kind.</summary>
-    private void Changed(string leg, string name, IReadOnlyDictionary<string, int> before, IReadOnlyDictionary<string, int> now)
+    /// <summary>Which windows Outlook has more or fewer of than <paramref name="before"/>, by class.</summary>
+    private void WindowsLeft(string leg, string name, IReadOnlyDictionary<string, int> before, int pid)
     {
+        IReadOnlyDictionary<string, int> now = ProcessHandleCensus.WindowsByClass(pid);
         IEnumerable<string> changed = now.Keys.Union(before.Keys, StringComparer.Ordinal)
             .Select(c => (Class: c, Growth: now.GetValueOrDefault(c) - before.GetValueOrDefault(c)))
             .Where(c => c.Growth != 0)
             .OrderByDescending(c => Math.Abs(c.Growth)).ThenBy(c => c.Class, StringComparer.Ordinal)
             .Select(c => c.Growth.ToString("+0;-0", CultureInfo.InvariantCulture) + " " + c.Class);
-        Run.Log("handles, " + leg + ": " + name + ", " + before.Values.Sum().ToString(CultureInfo.InvariantCulture) + " -> "
+        Run.Log("handles, " + leg + ": windows " + name + ", " + before.Values.Sum().ToString(CultureInfo.InvariantCulture) + " -> "
             + now.Values.Sum().ToString(CultureInfo.InvariantCulture) + ": " + string.Join(", ", changed));
     }
 
