@@ -1542,32 +1542,28 @@ namespace OutlookAI.Core.Com
         /// gets a numeric suffix. Returns the full saved path. Every file it writes is written by
         /// <see cref="Services.AttachmentFileWriter"/>.
         /// </summary>
-        /// <param name="attemptedPath">
-        /// The path the write was aimed at, reported even when the call fails. A
-        /// <c>SaveAsFile</c> that throws part-way leaves whatever it had written, and without
-        /// this the caller was told the save failed and never told where to look for the
-        /// remains - a file at a name it could not predict, because a clashing name gets a
-        /// numeric suffix chosen in here.
+        /// <param name="targetDirectory">
+        /// The folder as the caller asked for it, null for the download folder itself. Not its final path: a network
+        /// share is refused in what a caller asks for, and the download folder itself may stand on one.
+        /// </param>
+        /// <param name="leftPath">
+        /// The file a <c>SaveAsFile</c> that threw part-way left behind, at a name the caller cannot predict, because
+        /// a clashing name gets a numeric suffix chosen in here. Null when nothing was left.
         /// </param>
         public string? TrySaveAttachment(
             string entryIdHex,
             string? storeId,
             int attachmentIndex,
-            string targetDirectory,
+            string? targetDirectory,
             out long sizeBytes,
-            out string? attemptedPath,
+            out string? leftPath,
             out string? error)
         {
             EnsureNotDisposed();
-            attemptedPath = null;
+            leftPath = null;
             if (string.IsNullOrWhiteSpace(entryIdHex))
             {
                 throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
-            }
-
-            if (string.IsNullOrWhiteSpace(targetDirectory))
-            {
-                throw new ArgumentException("Target directory must not be blank.", nameof(targetDirectory));
             }
 
             // Q198 (a): the folder is checked here as well as by the caller, because this is the
@@ -1624,11 +1620,9 @@ namespace OutlookAI.Core.Com
                     // Everything from here to the file on disk is the writer's: the folder checked
                     // again and made, the sender's name made safe, a free name claimed, the write,
                     // and the size read back - which is reporting, not saving, so it cannot turn a
-                    // completed save into a reported failure. The claimed path is published BEFORE
-                    // the write, so a SaveAsFile that throws part-way can still tell the caller
-                    // where the remains are.
+                    // completed save into a reported failure.
                     (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(
-                        attachment!, targetDirectory, claimed => capturedPath = claimed);
+                        attachment!, targetDirectory, left => capturedPath = left);
                     capturedSize = savedSize;
                     return savedPath;
                 }
@@ -1639,14 +1633,9 @@ namespace OutlookAI.Core.Com
                     capturedError = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
                     return null;
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
                 {
-                    capturedError = DescribeComFailure(ex);
-                    return null;
-                }
-                catch (IOException ex)
-                {
-                    capturedError = "IOException: " + ex.GetType().Name;
+                    capturedError = WhyNotSaved(ex);
                     return null;
                 }
                 finally
@@ -1658,9 +1647,18 @@ namespace OutlookAI.Core.Com
             });
 
             sizeBytes = capturedSize;
-            attemptedPath = capturedPath;
+            leftPath = capturedPath;
             error = capturedError;
             return path;
+        }
+
+        /// <summary>
+        /// Why a save failed, in Windows' or Outlook's own words after the kind of failure: a full disk, a folder this
+        /// account may not write in. The words can hold the file's name, which whoever asked for the save has read.
+        /// </summary>
+        internal static string WhyNotSaved(Exception ex)
+        {
+            return DescribeComFailure(ex) + ": " + ex.Message;
         }
 
         /// <summary>Lists the profile's mail accounts (list_accounts, D22/D25 flags built by the caller).</summary>

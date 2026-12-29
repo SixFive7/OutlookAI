@@ -370,11 +370,11 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         string entryIdHex,
         string? storeId,
         int attachmentIndex,
-        string targetDirectory,
+        string? targetDirectory,
         out long sizeBytes,
-        out string? attemptedPath,
+        out string? leftPath,
         out string? error)
-        => _inner.TrySaveAttachment(entryIdHex, storeId, attachmentIndex, targetDirectory, out sizeBytes, out attemptedPath, out error);
+        => _inner.TrySaveAttachment(entryIdHex, storeId, attachmentIndex, targetDirectory, out sizeBytes, out leftPath, out error);
 
     /// <inheritdoc/>
     public ComOpenResult? TryResolveByPath(

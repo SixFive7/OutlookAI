@@ -3666,6 +3666,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A save of an attachment that fails says why, and names a file only when one is left.**
+  `save_attachment` answered `IOException: IOException` when Windows refused the file, which says
+  neither that the disk is full nor that the folder may not be written in, and only a number when
+  Outlook refused it. The answer now has Windows' or Outlook's own words. It looks at the disk after a
+  failure as well: a file that Outlook wrote in part is named, with the advice to check it, and when
+  nothing is there the answer says that nothing was written, with the outcome `unchanged`.
+
+- 🐛 **The audit log no longer holds the subject of an attached mail that is saved.**
+  Outlook names the file of a mail attached to another mail after its subject, and the audit log held
+  the whole path of every file saved, while it is meant to hold no subject at all. Of a mail's file,
+  `.msg` or `.eml`, it now holds the folder and `*.msg`; the time and the size on the same line tell which
+  file in the folder it is. Any other file is still there by its full path.
+
 - 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
   Every mail also holds the name of its conversation. By Microsoft's description of the format it goes
   out in a header called `Thread-Topic`, which the reader's mail program can show and sort by. When `update_draft` changed the title of a
@@ -5479,7 +5492,8 @@ published under the MIT License and stay under it.
   refused on their text; junctions, symbolic links and 8.3 short names are followed to the folder's
   final path before it is compared. The server checks the folder before Outlook is asked anything,
   its Outlook process checks it again before it opens the mail, and the writer checks it before and
-  after it makes the folder. The sender's file name is made safe: separators, `:` and the other
+  after it makes the folder. OutlookAI's own download folder may stand on a network share, as it does
+  where a company keeps its people's Windows folders on a server. The sender's file name is made safe: separators, `:` and the other
   characters Windows cannot store become `_`, a device name such as `CON` gets a leading `_`,
   trailing dots and spaces go, and so do the Unicode controls that can make `exe.pdf` read as
   `fdp.exe`. A file is never replaced. The name is claimed by creating an empty file that must not

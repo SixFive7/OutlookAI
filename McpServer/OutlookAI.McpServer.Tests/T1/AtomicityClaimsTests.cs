@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
@@ -758,11 +759,11 @@ public sealed class AtomicityClaimsTests
     {
         // The folder is a name inside the download folder (Q198 (a)): it is checked on the disk,
         // read-only, and never made - the session here is a stand-in that writes nothing.
-        string attempted = Path.Combine(AttachmentFileWriter.DownloadFolder, "offers", "offer.pdf");
+        string left = Path.Combine(AttachmentFileWriter.DownloadFolder, "offers", "offer.pdf");
         RecordingSession session = new RecordingSession
         {
-            AttachmentRefusal = "IOException: IOException",
-            AttemptedPath = attempted,
+            AttachmentRefusal = "COMException 0x80030070: There is insufficient disk space to complete operation.",
+            LeftPath = left,
         };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -770,8 +771,77 @@ public sealed class AtomicityClaimsTests
             () => service.SaveAttachment(ItemId, 1, "offers"));
 
         Assert.Equal(MutationOutcome.Unknown, failure.Outcome);
-        Assert.Contains(attempted, failure.Message, StringComparison.Ordinal);
-        Assert.Contains("PARTIAL OR COMPLETE FILE MAY EXIST", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("insufficient disk space", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("PARTIAL OR COMPLETE FILE MAY EXIST at " + left, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailedAttachmentSaveThatLeftNoFile_SaysWhy_AndWarnsOfNone()
+    {
+        RecordingSession session = new RecordingSession { AttachmentRefusal = "IOException: There is not enough space on the disk." };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => service.SaveAttachment(ItemId, 1, "offers"));
+
+        Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
+        Assert.Contains("not enough space on the disk", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was written to disk", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("MAY EXIST", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Re-run", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhyASaveFailed_IsSaidInTheWordsOfWhatRefusedIt()
+    {
+        foreach ((Exception refused, string said) in new (Exception, string)[]
+        {
+            (new IOException("There is not enough space on the disk."), "IOException: There is not enough space on the disk."),
+            (new UnauthorizedAccessException("Access is denied."), "UnauthorizedAccessException: Access is denied."),
+            (new System.Runtime.InteropServices.COMException("Cannot save the attachment.", unchecked((int)0x80030070)), "COMException 0x80030070: Cannot save the attachment."),
+        })
+        {
+            Assert.Equal(said, OutlookComSession.WhyNotSaved(refused));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("offers")]
+    public void TheFolderReachesTheComHostAsItWasAsked(string? asked)
+    {
+        // Never its final path: that is a \\server\share path when the download folder stands on a network share, which
+        // the COM host's own check refuses, so that every save there failed.
+        RecordingSession session = new RecordingSession { AttachmentRefusal = ComErrorTokens.ItemNotFound };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        Assert.Throws<OperationOutcomeException>(() => service.SaveAttachment(ItemId, 1, asked));
+
+        Assert.All(session.AttachmentFolders, folder => Assert.Equal(asked, folder));
+        Assert.NotEmpty(session.AttachmentFolders);
+    }
+
+    [Fact]
+    public void ASavedAttachment_IsInTheAuditLogByItsPath_AndAnAttachedMailWithoutItsSubject()
+    {
+        string folder = Path.Combine(AttachmentFileWriter.DownloadFolder, "offers");
+        foreach ((string file, string logged) in new[]
+        {
+            ("offer.pdf", "offer.pdf"),
+            ("Confidential reorganisation (2).msg", "*.msg"),
+            ("Confidential reorganisation.EML", "*.EML"),
+        })
+        {
+            string id = ItemId[..32] + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+            RecordingSession session = new RecordingSession { SavedPath = Path.Combine(folder, file) };
+            using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+            SaveAttachmentOutcome saved = service.SaveAttachment(id, 1, "offers");
+
+            Assert.Equal((file, Path.Combine(folder, file)), (saved.FileName, saved.SavedPath));
+            string line = Assert.Single(AuditLines.Of(id));
+            Assert.Equal(Path.Combine(folder, logged), AuditLogReader.ParseLine(line)!.Fields.Single(f => f.Key == "path").Value);
+            Assert.Equal(logged == file, line.Contains(Path.GetFileNameWithoutExtension(file), StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -1222,9 +1292,13 @@ public sealed class AtomicityClaimsTests
 
         internal string? AttachmentRefusal { get; set; }
 
-        internal string? AttemptedPath { get; set; }
+        internal string? LeftPath { get; set; }
+
+        internal string? SavedPath { get; set; }
 
         internal int AttachmentCalls { get; private set; }
+
+        internal List<string?> AttachmentFolders { get; } = new();
 
         internal string? DisplayRefusal { get; set; }
 
@@ -1304,14 +1378,15 @@ public sealed class AtomicityClaimsTests
 
                 case nameof(IOutlookSession.TrySaveAttachment):
                     AttachmentCalls++;
+                    AttachmentFolders.Add((string?)args![3]);
 
                     // A VALUE-TYPE out parameter has to be filled explicitly: DispatchProxy
                     // hands the args array to Invoke with null in every out slot, so leaving
                     // sizeBytes alone unboxes null into a long and the proxy throws.
                     ProxyArgs.SetOut(method, args, "sizeBytes", 0L);
-                    ProxyArgs.SetOut(method, args, "attemptedPath", AttemptedPath);
+                    ProxyArgs.SetOut(method, args, "leftPath", LeftPath);
                     ProxyArgs.SetOut(method, args, "error", AttachmentRefusal);
-                    return null;
+                    return SavedPath;
 
                 case nameof(IOutlookSession.TryGetMailInfo):
                     return Snapshot();
