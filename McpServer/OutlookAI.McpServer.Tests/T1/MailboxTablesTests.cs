@@ -60,6 +60,17 @@ public sealed class MailboxTablesTests
         Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), Row(2, above: 2, "Loop", 1) }, Top));
     }
 
+    /// <summary>Its true place is not known, so Outlook is asked, folder by folder.</summary>
+    [Fact]
+    public void AFolderInOneThatIsNotInTheTable_IsNotPutAtTheTop()
+    {
+        Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), Row(3, above: 2, "Below a folder that is not there", 1) }, Top));
+
+        object?[] withoutParent = Row(3, 9, "Somewhere", 1);
+        withoutParent[1] = null;
+        Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), withoutParent }, Top));
+    }
+
     /// <summary>An Exchange mailbox gives the folders of every depth at once, a data file those right below alone.</summary>
     [Theory]
     [InlineData(true, 1)]

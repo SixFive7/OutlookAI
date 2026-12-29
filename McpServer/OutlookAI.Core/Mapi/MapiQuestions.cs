@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -18,9 +19,10 @@ namespace OutlookAI.Core.Mapi
     /// It shows no window: neither MAPI_LOGON_UI nor a dialog is asked for, so MAPI fails where it would have had to ask something.
     /// </para>
     /// <para>
-    /// MAPI is switched on once and stays on until this program ends, on the one thread that asks. The program with which this was
-    /// measured first switched it off after its last question, and ended there with an access violation. The session and the mailboxes
-    /// are let go of after every question: an open one holds the data file, which a user can want to move.
+    /// One thread asks what is on this PC, and each mailbox that is asked on its server has a thread of its own: one that does not answer
+    /// costs no other its answer. On each thread MAPI is switched on once and stays on until this program ends. The program with which
+    /// this was measured first switched it off after its last question, and ended there with an access violation. The session and the
+    /// mailboxes are let go of after every question: an open one holds the data file, which a user can want to move.
     /// </para>
     /// </summary>
     internal static class MapiQuestions
@@ -38,35 +40,53 @@ namespace OutlookAI.Core.Mapi
         private const uint OnTheServer = AsTheProfileHasIt | 0x100;
         private static readonly uint[] MultithreadNotifications = { 0, 1 }; // MAPIINIT_0: version, flags
 
-        private static readonly WaitingLine Line = new WaitingLine("OutlookAI.MapiQuestions");
+        private static readonly WaitingLines Lines = new WaitingLines("OutlookAI.MapiQuestions");
+
+        [ThreadStatic]
         private static OutlookMapiLibrary? _mapi;
 
         /// <summary>
-        /// Asks each of <paramref name="mailboxes"/>, in one session. The answers stand in their order. Never throws: what went wrong
-        /// is said by <paramref name="notRead"/>.
+        /// Asks each of <paramref name="mailboxes"/>, and those on this PC in one session. The answers stand in their order. Never throws:
+        /// what went wrong is said by <paramref name="notRead"/>. A mailbox without the id of its top folder is not opened.
         /// </summary>
-        /// <param name="read">Asks one mailbox, by its place among them. It lets go of all it opens, the mailbox aside.</param>
+        /// <param name="read">Asks one mailbox, by the id of its top folder. It lets go of all it opens, the mailbox aside.</param>
         internal static IReadOnlyList<T> Ask<T>(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs,
-            Func<OutlookMapiLibrary, IMapiStore, int, T> read, Func<string, T> notRead)
+            Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
             where T : class
         {
-            if (mailboxes.Count == 0)
+            T?[] answers = new T?[mailboxes.Count];
+            string?[] because = new string?[mailboxes.Count];
+            List<(int Place, byte[] Id, byte[] Top)> asked = new List<(int, byte[], byte[])>();
+            for (int i = 0; i < mailboxes.Count; i++)
             {
-                return Array.Empty<T>();
+                if (!Hex.TryDecode(mailboxes[i].StoreEntryId, out byte[] id) || id.Length == 0)
+                {
+                    because[i] = "Outlook gave no id to open the mailbox by";
+                }
+                else if (!Hex.TryDecode(mailboxes[i].TopFolderEntryId, out byte[] top) || top.Length == 0)
+                {
+                    because[i] = "Outlook gave no id of the mailbox's top folder";
+                }
+                else
+                {
+                    asked.Add((i, id, top));
+                }
             }
 
-            T?[] answers = new T?[mailboxes.Count];
-            string? because = Line.Ask(timeLimitMs, isGivenUp =>
+            List<IGrouping<string, (int Place, byte[] Id, byte[] Top)>> together = asked
+                .GroupBy(a => onTheServer ? mailboxes[a.Place].StoreEntryId : string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            IReadOnlyList<string?> failures = Lines.AskEach(timeLimitMs, together.Select(g => g.Key).ToList(), (which, isGivenUp) =>
             {
                 IMapiSession? session = null;
                 try
                 {
                     OutlookMapiLibrary mapi = SwitchedOn();
                     MapiRows.Check("MAPILogonEx", mapi.LogonEx(IntPtr.Zero, profile, null, SessionOfItsOwn, out session));
-                    for (int i = 0; i < answers.Length && !isGivenUp(); i++)
+                    foreach ((int place, byte[] id, byte[] top) in together[which].TakeWhile(_ => !isGivenUp()))
                     {
-                        Volatile.Write(ref answers[i], AnswerOf(mapi, session!, mailboxes[i], onTheServer, i, read, notRead));
+                        Volatile.Write(ref answers[place], AnswerOf(mapi, session!, id, top, onTheServer, read, notRead));
                     }
                 }
                 finally
@@ -75,7 +95,15 @@ namespace OutlookAI.Core.Mapi
                     ComObjects.Release(session);
                 }
             });
-            return Enumerable.Range(0, answers.Length).Select(i => Volatile.Read(ref answers[i]) ?? notRead(because ?? "no answer")).ToList();
+            for (int g = 0; g < together.Count; g++)
+            {
+                foreach ((int place, _, _) in together[g])
+                {
+                    because[place] = failures[g];
+                }
+            }
+
+            return Enumerable.Range(0, answers.Length).Select(i => Volatile.Read(ref answers[i]) ?? notRead(because[i] ?? "no answer")).ToList();
         }
 
         private static OutlookMapiLibrary SwitchedOn()
@@ -91,20 +119,15 @@ namespace OutlookAI.Core.Mapi
         }
 
         private static T AnswerOf<T>(
-            OutlookMapiLibrary mapi, IMapiSession session, ComMailboxToCount mailbox, bool onTheServer, int place,
-            Func<OutlookMapiLibrary, IMapiStore, int, T> read, Func<string, T> notRead)
+            OutlookMapiLibrary mapi, IMapiSession session, byte[] id, byte[] top, bool onTheServer,
+            Func<OutlookMapiLibrary, IMapiStore, byte[], T> read, Func<string, T> notRead)
         {
             IMapiStore? store = null;
             try
             {
-                if (!Hex.TryDecode(mailbox.StoreEntryId, out byte[] id) || id.Length == 0)
-                {
-                    return notRead("Outlook gave no id to open the mailbox by");
-                }
-
                 MapiRows.Check("OpenMsgStore", session.OpenMsgStore(
                     IntPtr.Zero, (uint)id.Length, id, IntPtr.Zero, onTheServer ? OnTheServer : AsTheProfileHasIt, out store));
-                return read(mapi, store!, place);
+                return read(mapi, store!, top);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -114,6 +137,29 @@ namespace OutlookAI.Core.Mapi
             {
                 ComObjects.Release(store);
             }
+        }
+    }
+
+    /// <summary>A <see cref="WaitingLine"/> for each of several who are asked, so that one who does not answer holds up no other.</summary>
+    internal sealed class WaitingLines
+    {
+        private readonly string _name;
+        private readonly ConcurrentDictionary<string, WaitingLine> _lines = new ConcurrentDictionary<string, WaitingLine>(StringComparer.OrdinalIgnoreCase);
+
+        internal WaitingLines(string name)
+        {
+            _name = name;
+        }
+
+        /// <summary>Does the work for all of <paramref name="asked"/> at the same time, and returns when all is done or the time is up.</summary>
+        /// <param name="work">The work for one, by its place among them. See <see cref="WaitingLine.Ask"/>.</param>
+        /// <returns>For each in their order: null when its work is done, else why not.</returns>
+        internal IReadOnlyList<string?> AskEach(int timeLimitMs, IReadOnlyList<string> asked, Action<int, Func<bool>> work)
+        {
+            List<Func<string?>> begun = asked
+                .Select((one, i) => _lines.GetOrAdd(one, _ => new WaitingLine(_name)).Begin(timeLimitMs, isGivenUp => work(i, isGivenUp)))
+                .ToList();
+            return begun.Select(outcome => outcome()).ToList();
         }
     }
 
@@ -138,15 +184,18 @@ namespace OutlookAI.Core.Mapi
         /// </summary>
         /// <param name="work">Asks in between whether its caller still waits, and ends when not.</param>
         /// <returns>Null when the work is done, else why not.</returns>
-        internal string? Ask(int timeLimitMs, Action<Func<bool>> work)
+        internal string? Ask(int timeLimitMs, Action<Func<bool>> work) => Begin(timeLimitMs, work)();
+
+        /// <summary>The same without the wait: that is in what it returns, which counts the time from now on.</summary>
+        internal Func<string?> Begin(int timeLimitMs, Action<Func<bool>> work)
         {
-            Turn turn = new Turn(work);
+            Turn turn = new Turn(work, timeLimitMs);
             lock (_lock)
             {
                 _ = _open.RemoveAll(t => t.IsOver);
                 if (_open.Any(t => t.IsGivenUp))
                 {
-                    return "an earlier question has had no answer yet";
+                    return () => "an earlier question has had no answer yet";
                 }
 
                 if (_turns == null)
@@ -161,7 +210,7 @@ namespace OutlookAI.Core.Mapi
                 _turns.Add(turn);
             }
 
-            return turn.DoneWithin(timeLimitMs);
+            return turn.Outcome;
         }
 
         private void DoTurns()
@@ -175,28 +224,31 @@ namespace OutlookAI.Core.Mapi
         private sealed class Turn
         {
             private readonly Action<Func<bool>> _work;
+            private readonly int _timeLimitMs;
+            private readonly Stopwatch _since = Stopwatch.StartNew();
             private readonly ManualResetEventSlim _over = new ManualResetEventSlim();
             private volatile bool _givenUp;
             private volatile string? _failure;
 
-            internal Turn(Action<Func<bool>> work)
+            internal Turn(Action<Func<bool>> work, int timeLimitMs)
             {
                 _work = work;
+                _timeLimitMs = timeLimitMs;
             }
 
             internal bool IsOver => _over.IsSet;
 
             internal bool IsGivenUp => _givenUp;
 
-            internal string? DoneWithin(int timeLimitMs)
+            internal string? Outcome()
             {
-                if (_over.Wait(timeLimitMs))
+                if (_over.Wait((int)Math.Max(0, _timeLimitMs - _since.ElapsedMilliseconds)))
                 {
                     return _failure;
                 }
 
                 _givenUp = true;
-                return "no answer in " + (timeLimitMs / 1000d).ToString("0.#", CultureInfo.InvariantCulture) + " seconds";
+                return "no answer in " + (_timeLimitMs / 1000d).ToString("0.#", CultureInfo.InvariantCulture) + " seconds";
             }
 
             internal void Do()

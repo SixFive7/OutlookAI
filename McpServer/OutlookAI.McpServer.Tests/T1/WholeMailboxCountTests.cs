@@ -80,4 +80,32 @@ public sealed class WholeMailboxCountTests
         Assert.Equal(7, service.CountMails(TestFolders.WithRoots(new[] { inbox.Mailbox.Detail })[0]));
         Assert.Equal(1, world.TablesAsked);
     }
+
+    /// <summary>A server that does not answer would hold up every question after it.</summary>
+    [Fact]
+    public void AMailboxReadFromItsServer_IsAskedForNoTable()
+    {
+        SearchWorld world = OneDataFile(out _);
+        Mailbox archive = world.Add(new Mailbox(new ComStoreDetail("Online Archive", "AA40", 1, false), null, "Online Archive", null));
+        archive.Holding(world, "Inbox", 4);
+        using MailService service = world.Service();
+
+        Assert.Equal(4, service.CountMails(TestFolders.WithRoots(new[] { archive.Detail })[0]));
+        Assert.Equal((0, "Online Archive"), (world.TablesAsked, string.Join(", ", world.Counted)));
+    }
+
+    /// <summary>Which mailboxes are asked for their table and for their default folders.</summary>
+    [Theory]
+    [InlineData(3, null, false, true)]
+    [InlineData(0, true, false, true)]
+    [InlineData(0, false, false, false)]
+    [InlineData(0, false, true, false)]
+    [InlineData(1, false, false, false)]
+    [InlineData(1, false, true, true)]
+    [InlineData(2, false, true, false)]
+    [InlineData(null, null, true, false)]
+    public void WhatOutlookHasOfAMailbox_IsOnThisPc(int? kind, bool? cached, bool inTheIndex, bool isHere)
+    {
+        Assert.Equal(isHere, new ComStoreDetail("A", "AA", kind, cached).IsOnThisPc(inTheIndex));
+    }
 }

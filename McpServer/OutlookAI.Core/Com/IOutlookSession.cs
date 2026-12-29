@@ -79,6 +79,7 @@ namespace OutlookAI.Core.Com
         /// is what a store not named in it gets.
         /// </summary>
         /// <param name="onlyStore">The one store to sweep, or null for all.</param>
+        /// <param name="leaveOut">The stores of a sweep of all that are not to be opened, by entry id; null for none.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
         /// boundary and returns what it covered: a folder it did not reach is in none of its lists.
@@ -99,7 +100,8 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null);
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null);
 
         /// <summary>Opens one item and snapshots it. Null with <paramref name="error"/> set when it cannot be opened.</summary>
         ComItemDetail? TryReadItem(

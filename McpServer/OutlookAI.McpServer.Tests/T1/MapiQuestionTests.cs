@@ -78,6 +78,37 @@ public sealed class MapiQuestionTests
     }
 
     [Fact]
+    public void OneThatDoesNotAnswer_CostsNoOtherItsAnswer_NowOrLater()
+    {
+        WaitingLines lines = new("test");
+        string[] mailboxes = { "a", "hangs", "b" };
+        using ManualResetEventSlim goOn = new();
+        void Work(int which, Func<bool> isGivenUp)
+        {
+            if (mailboxes[which] == "hangs")
+            {
+                goOn.Wait();
+            }
+        }
+
+        Assert.Equal(new[] { null, "no answer in 2 seconds", null }, lines.AskEach(2_000, mailboxes, Work));
+        Assert.Equal(new[] { null, "an earlier question has had no answer yet", null }, lines.AskEach(Patiently, mailboxes, Work));
+        goOn.Set();
+    }
+
+    /// <summary>No MAPI session is begun for it either: the test's own PC has no profile of that name.</summary>
+    [Fact]
+    public void AMailboxWithoutAnId_OrWithoutThatOfItsTopFolder_IsNotOpened()
+    {
+        IReadOnlyList<string> said = MapiQuestions.Ask(
+            "no such profile", new[] { new ComMailboxToCount("0A0B", null), new ComMailboxToCount("0A0B", string.Empty), new ComMailboxToCount(string.Empty, "0C") },
+            onTheServer: false, Patiently, (_, _, _) => "opened", because => because);
+
+        Assert.Equal(
+            new[] { "Outlook gave no id of the mailbox's top folder", "Outlook gave no id of the mailbox's top folder", "Outlook gave no id to open the mailbox by" }, said);
+    }
+
+    [Fact]
     public void WhatWentWrong_IsTheAnswer_AndTheNextQuestionIsAsked()
     {
         WaitingLine line = new("test");

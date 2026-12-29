@@ -165,8 +165,8 @@ namespace OutlookAI.Core.Services
                 walk.StoreEntryId, (mailbox, judgedBy) => WhatOutlookDidNotGive(mailbox, walk, conversationId, judgedBy));
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(
-                    request, null, null, null, ground.Staleness,
+                leavingOut => CheckNewMail(
+                    request, null, null, null, ground.Staleness, leavingOut,
                     mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
                 given);
             UseOutlookStoreNames(proven.Index.Hits);

@@ -661,7 +661,7 @@ namespace OutlookAI.Core.Services
 
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(request, words, sender, recipient, ground.Staleness));
+                leavingOut => CheckNewMail(request, words, sender, recipient, ground.Staleness, leavingOut));
             IndexSearchResult indexResult = proven.Index;
             UseOutlookStoreNames(indexResult.Hits);
             string? notOnThisPc = GoThrough(request, proven);
@@ -1060,8 +1060,13 @@ namespace OutlookAI.Core.Services
 
             if (request.ScopeStoreName != null)
             {
-                // Scoped: the search's own probe was already scoped to this store.
+                // Scoped: the search's own probe was already scoped to this store. It is named as well, which says that the index has mail of it.
                 plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
+                if (staleness.NewestIndexedReceivedUtc is DateTime newest && request.ScopeStoreEntryId is string scopedTo)
+                {
+                    plan.PerStoreBaseUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [scopedTo] = newest };
+                }
+
                 return plan;
             }
 
@@ -1108,12 +1113,13 @@ namespace OutlookAI.Core.Services
         /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
         /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
         /// by what Outlook gave some seconds ago would miss it and call itself complete. When it fails, the search refuses
-        /// (<see cref="NewMailCheck.Failure"/>). <paramref name="isMember"/> decides in place of the words and filters where the question
+        /// (<see cref="NewMailCheck.Failure"/>). Of the mailboxes in <paramref name="leavingOut"/>, by entry id, nothing is read.
+        /// <paramref name="isMember"/> decides in place of the words and filters where the question
         /// is which mails are of one conversation.
         /// </summary>
         private NewMailCheck CheckNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
-            Func<ComMailBrief, bool?>? isMember = null)
+            IReadOnlyCollection<string> leavingOut, Func<ComMailBrief, bool?>? isMember = null)
         {
             SweepInfo info = new SweepInfo();
             NewMailCheck check = new NewMailCheck(info);
@@ -1186,7 +1192,7 @@ namespace OutlookAI.Core.Services
                 sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
                         baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
-                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId),
+                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId, leavingOut),
                     SweepBudgetMs,
                     allowConnectFloor: true);
             }

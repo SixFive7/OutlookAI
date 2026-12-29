@@ -2657,7 +2657,8 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null)
         {
             EnsureNotDisposed();
             if (perFolderCap < 1)
@@ -2666,6 +2667,8 @@ namespace OutlookAI.Core.Com
             }
 
             IReadOnlyDictionary<string, DateTime> windows = NormalizeSweepWindows(perStoreSinceUtc);
+            bool Covers(string storeId) =>
+                onlyStore != null ? onlyStore.Is(storeId) : leaveOut == null || !leaveOut.Contains(storeId, StringComparer.OrdinalIgnoreCase);
 
             return _runner.Run(() =>
             {
@@ -2701,7 +2704,7 @@ namespace OutlookAI.Core.Com
                     // Every store fetched ONCE for the whole sweep (question 243 (b)): one walk gives the entries
                     // the twin rule reads and the store objects swept below.
                     using HeldStores held = HoldStoreEntries(stores);
-                    IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = DefaultFoldersOf(held, onlyStore, timeBudgetMs);
+                    IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = DefaultFoldersOf(held, windows, Covers, timeBudgetMs);
 
                     // A second view of an indexed mailbox - the online entry Exchange automaps beside the
                     // mailbox's own cached store - is the same mail: the search covers the mailbox once, through
@@ -2742,7 +2745,7 @@ namespace OutlookAI.Core.Com
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
-                        if (onlyStore != null && !onlyStore.Is(storeId))
+                        if (!Covers(storeId))
                         {
                             // Another store, whatever its name. One that will not say its id can be neither
                             // matched nor ruled out, and sweeping it would answer a store-scoped search with
@@ -2879,15 +2882,18 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// STA-side: the default folders of each mailbox as the mailboxes themselves have them, by the mailbox's place in the list, in one
         /// question. Outlook is asked for the rest. Of a mailbox that is in the profile twice it is asked for all: an id does not say
-        /// through which of the two entries it opens.
+        /// through which of the two entries it opens. And of one that is read from its server, because a server that does not answer would
+        /// keep this question, and every one after it, waiting. A mailbox has a window in <paramref name="windows"/> when the index holds mail
+        /// of it.
         /// </summary>
-        private IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> DefaultFoldersOf(HeldStores held, SweptStore? onlyStore, int timeBudgetMs)
+        private IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> DefaultFoldersOf(
+            HeldStores held, IReadOnlyDictionary<string, DateTime> windows, Func<string, bool> covers, int timeBudgetMs)
         {
             Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = new Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>>();
             string? profile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
             List<int> asked = Enumerable.Range(0, held.Entries.Count)
                 .Where(k => held.Entries[k].OpenFailure == null && held.Entries[k].StoreId.Length > 0 && held.KeptEntryOf[k] < 0 && !held.KeptEntryOf.Contains(k)
-                    && (onlyStore == null || onlyStore.Is(held.Entries[k].StoreId)))
+                    && covers(held.Entries[k].StoreId) && held.Entries[k].IsOnThisPc(windows.ContainsKey(held.Entries[k].StoreId)))
                 .ToList();
             if (string.IsNullOrEmpty(profile) || asked.Count == 0)
             {

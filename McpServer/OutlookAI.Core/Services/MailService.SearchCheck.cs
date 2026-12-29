@@ -430,7 +430,7 @@ namespace OutlookAI.Core.Services
             // Every Outlook folder the index files under the same path is read, or a namesake's mail would look like a leftover.
             string joined = FolderScopeResolver.JoinNames(folder.PathSegments);
             string indexPath = mailbox.IndexPathOf(new OutlookFolderCount(joined, folder.Name, folder.EntryId, folder.ItemCount));
-            mailbox.Folders = CountWhole(store).Folders
+            mailbox.Folders = CountWhole(store, inTheIndex: true).Folders
                 .Select(f => new OutlookFolderCount(f.Path, f.Name, f.EntryId, f.Items))
                 .Where(f => f.EntryId != null && string.Equals(mailbox.IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -711,8 +711,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The folders of whole mailboxes with their numbers, by the mailbox's id, from one table per mailbox: Outlook is not asked folder
-        /// by folder. One that is missing here gave no table, and Outlook is asked, which says why when it cannot either. What is on this PC
-        /// goes first, so that a server that does not answer keeps no other mailbox waiting.
+        /// by folder. One that is missing here gave no table, and Outlook is asked, which says why when it cannot either. What Outlook says is
+        /// on this PC goes first: a mailbox whose server has to be asked after all, and does not answer, keeps no other waiting.
         /// </summary>
         private IReadOnlyDictionary<string, ComFolderCounts> ReadFolderTables(IReadOnlyList<ComStoreDetail> stores, int? timeLeftMs)
         {
@@ -744,11 +744,13 @@ namespace OutlookAI.Core.Services
             return tables;
         }
 
-        /// <summary>One whole mailbox by itself: its table, or what Outlook says folder by folder where it gives none.</summary>
-        private ComFolderCounts CountWhole(ComStoreDetail store)
+        /// <summary>
+        /// One whole mailbox by itself: its table, or what Outlook says folder by folder where it gives none or is read from its server.
+        /// </summary>
+        private ComFolderCounts CountWhole(ComStoreDetail store, bool inTheIndex)
         {
             bool listedTwice = _gateway.Run(s => GetStoreDetails(s)).Count(s => string.Equals(s.StoreId, store.StoreId, StringComparison.OrdinalIgnoreCase)) > 1;
-            return !listedTwice && ReadFolderTables(new[] { store }, null).TryGetValue(store.StoreId, out ComFolderCounts? table)
+            return store.IsOnThisPc(inTheIndex) && !listedTwice && ReadFolderTables(new[] { store }, null).TryGetValue(store.StoreId, out ComFolderCounts? table)
                 ? table
                 : _gateway.Run(s => s.CountFolders(
                     store.StoreId, store.ProfilePosition, null, includeSubfolders: true, FolderWalkAbsoluteCap, untilMail: false, timeBudgetMs: 0));

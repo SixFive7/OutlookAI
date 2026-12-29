@@ -201,6 +201,20 @@ public sealed class LeaveMailboxOutTests
         Assert.DoesNotContain("..", text, StringComparison.Ordinal);
     }
 
+    /// <summary>Its mail would be thrown away, and its server can be one that does not answer.</summary>
+    [Fact]
+    public void OneThatIsLeftOut_IsNotReadForNewMailEither()
+    {
+        using MailService service = Scene("read from its server", out SearchWorld world, out Mailbox mailbox);
+        service.LeftOut.LeaveOut(new LeftOutMailbox { StoreEntryId = mailbox.StoreEntryId, Name = mailbox.Name, Reason = "notKeptOnThisPc", SinceUtc = Noon });
+
+        SearchOutcome answer = service.Search(Request());
+
+        Assert.Equal(new[] { "invoice in order" }, Subjects(answer));
+        Assert.Equal(mailbox.Name, Assert.Single(answer.NotSearched!).Store);
+        Assert.Equal(new[] { "Mail" }, world.SweptMailboxes);
+    }
+
     // ================================================================ which mailbox may be left out
 
     [Theory]

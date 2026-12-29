@@ -46,17 +46,11 @@ namespace OutlookAI.Core.Mapi
         internal static IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> Read(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, IReadOnlyList<int> folders, int timeLimitMs)
         {
-            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, i) => FoldersOf(mapi, store, mailboxes[i].TopFolderEntryId, folders), _ => None);
+            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, top) => FoldersOf(mapi, store, top, folders), _ => None);
         }
 
-        private static IReadOnlyDictionary<int, DefaultFolder> FoldersOf(
-            OutlookMapiLibrary mapi, IMapiStore store, string? topFolderEntryId, IReadOnlyList<int> folders)
+        private static IReadOnlyDictionary<int, DefaultFolder> FoldersOf(OutlookMapiLibrary mapi, IMapiStore store, byte[] top, IReadOnlyList<int> folders)
         {
-            if (!Hex.TryDecode(topFolderEntryId, out byte[] top) || top.Length == 0)
-            {
-                return None;
-            }
-
             MapiSpecialFolderStore special = new MapiSpecialFolderStore(mapi, store, top);
             Dictionary<int, DefaultFolder> found = new Dictionary<int, DefaultFolder>();
             foreach (int number in folders)

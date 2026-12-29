@@ -93,17 +93,11 @@ namespace OutlookAI.Core.Mapi
         internal static IReadOnlyList<MailboxTable> Read(string profile, IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs)
         {
             return MapiQuestions.Ask(
-                profile, mailboxes, onTheServer, timeLimitMs, (mapi, store, i) => TableOf(mapi, store, mailboxes[i].TopFolderEntryId, onTheServer),
-                MailboxTable.NotRead);
+                profile, mailboxes, onTheServer, timeLimitMs, (mapi, store, top) => TableOf(mapi, store, top, onTheServer), MailboxTable.NotRead);
         }
 
-        private static MailboxTable TableOf(OutlookMapiLibrary mapi, IMapiStore store, string? topFolderEntryId, bool onTheServer)
+        private static MailboxTable TableOf(OutlookMapiLibrary mapi, IMapiStore store, byte[] top, bool onTheServer)
         {
-            if (!Hex.TryDecode(topFolderEntryId, out byte[] top) || top.Length == 0)
-            {
-                return MailboxTable.NotRead("Outlook gave no id of the mailbox's top folder");
-            }
-
             List<TableFolder> folders = FoldersIn(RowsBelow(top, id => TableBelow(mapi, store, id)), top);
             if (onTheServer)
             {
@@ -189,7 +183,8 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>
         /// The rows as folders, each before the folders below it. A value a row does not have is not known, never 0 or no. Throws when a
-        /// row leads to no top: then a folder can be missing. Internal so that T1 can hand it rows.
+        /// row leads to no top, or when the folders at the top do not all stand in the same one: then a folder can be missing, or stand
+        /// where it does not belong. Internal so that T1 can hand it rows.
         /// </summary>
         /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
         internal static List<TableFolder> FoldersIn(IReadOnlyList<object?[]> rows, byte[] top)
@@ -197,6 +192,11 @@ namespace OutlookAI.Core.Mapi
             HashSet<string> ids = new HashSet<string>(rows.Select(r => r[IdColumn]).OfType<byte[]>().Select(Hex.Upper), StringComparer.Ordinal);
             string AboveOf(object?[] row) => row[ParentColumn] is byte[] parent && ids.Contains(Hex.Upper(parent)) ? Hex.Upper(parent) : string.Empty;
             ILookup<string, object?[]> below = rows.ToLookup(AboveOf, StringComparer.Ordinal);
+            if (below[string.Empty].Select(r => r[ParentColumn] is byte[] parent ? Hex.Upper(parent) : string.Empty).Distinct(StringComparer.Ordinal).Count() > 1)
+            {
+                throw new InvalidOperationException("the folders do not make a tree: one stands in a folder that is not there");
+            }
+
             List<TableFolder> folders = new List<TableFolder>(rows.Count);
             void Add(string parent, string path, bool hidden, int depth)
             {

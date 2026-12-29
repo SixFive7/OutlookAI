@@ -138,6 +138,9 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal string? StillComing { get; set; }
 
+        /// <summary>Whether its server was to say how much it holds, and did not: then nobody knows whether all of it is on this PC.</summary>
+        internal bool ServerDidNotSay { get; set; }
+
         /// <summary>Its place in the profile's list, which tells a mailbox from its second view.</summary>
         internal int? ProfilePosition { get; set; }
 

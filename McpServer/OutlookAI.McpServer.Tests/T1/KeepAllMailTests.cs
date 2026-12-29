@@ -167,6 +167,27 @@ public sealed class KeepAllMailTests
         Assert.Equal(("notAllHereYet", 2), (refusal.Reason, scene.World.ServersAsked));
     }
 
+    /// <summary>One mailbox's server says nothing: the other's number counts all the same, and the answer names the one.</summary>
+    [Fact]
+    public void WhereOneServerDoesNotSay_TheAnswerNamesThatMailbox_AndTheOthersNumberCounts()
+    {
+        const string Unsaid = "Not checked: whether all mail of 'Sales' is on this PC, because the server did not say how much it holds.";
+        using Scene scene = new(months: 0);
+        Folder sales = scene.World.Shared("Sales", "AA20", scene.Account).Holding(scene.World, "Inbox", 2);
+        long here = scene.Account["Inbox"].InOutlook.Count;
+        scene.World.Servers[Alice] = new() { ["Inbox"] = here };
+
+        string Advice() => string.Join("|", scene.Service.Search(Request()).Advice ?? Array.Empty<string>());
+        Assert.Contains(Unsaid, Advice(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Alice", Advice(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Unsaid, Advice(), StringComparison.Ordinal);
+        Assert.Equal(1, scene.World.ServersAsked);
+
+        scene.World.Now += ServerCounts.AskAgainAfter;
+        scene.World.Servers["Sales"] = new() { ["Inbox"] = sales.InOutlook.Count };
+        Assert.DoesNotContain("Not checked", Advice(), StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// What is on the server alone is named with its number and the folder most of it stands in, a folder this PC does not have among them.
     /// Such a search is held back once, like one of a mailbox Outlook is not connected for, and the same one again is answered.

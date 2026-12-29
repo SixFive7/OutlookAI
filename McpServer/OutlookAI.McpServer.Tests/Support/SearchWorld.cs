@@ -288,6 +288,9 @@ internal sealed class SearchWorld
     /// <summary>Every sweep Outlook was asked for: the one mailbox, the start for a mailbox without its own, and the mailboxes' own.</summary>
     internal List<(string? OnlyStore, DateTime SinceUtc, IReadOnlyDictionary<string, DateTime>? PerStore)> Swept { get; } = new();
 
+    /// <summary>The mailboxes in which those sweeps read a folder.</summary>
+    internal HashSet<string> SweptMailboxes { get; } = new();
+
     internal static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };
 
     internal static WindowsSearchReading Working(long waiting = 1350) =>
@@ -594,7 +597,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryResolveByPath), args => Locate((string)args![0]!, (string)args[2]!, (DateTime?)args[3]));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(
                 (DateTime)args![0]!, (int)args[1]!, ((SweptStore?)args[3])?.EntryId, (bool)args[4]!, (IReadOnlyDictionary<string, DateTime>?)args[5],
-                (string?)args[7]));
+                (string?)args[7], (IReadOnlyCollection<string>?)args[8]));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
     }
@@ -697,7 +700,8 @@ internal sealed class SearchWorld
 
     /// <summary>The check of new mail: the default folders of the mailboxes asked for, or one folder with what is below it, the top of a mailbox too.</summary>
     private ComSweepResult Sweep(
-        DateTime sinceUtc, int cap, string? onlyStore, bool below, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc, string? folderEntryId)
+        DateTime sinceUtc, int cap, string? onlyStore, bool below, IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc, string? folderEntryId,
+        IReadOnlyCollection<string>? leaveOut)
     {
         Step("sweep");
         Swept.Add((onlyStore, sinceUtc, perStoreSinceUtc));
@@ -708,11 +712,12 @@ internal sealed class SearchWorld
         Folder? top = folderEntryId == null || all != null ? null : _mailboxes.SelectMany(m => m.Folders).Single(f => f.EntryId == folderEntryId);
         List<Folder> folders = _mailboxes
             .Where((m, i) => m.Detail.OpenFailure == null
-                && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null || m.StoreEntryId == onlyStore))))
+                && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null ? leaveOut?.Contains(m.StoreEntryId) != true : m.StoreEntryId == onlyStore))))
             .SelectMany(m => m.Folders)
             .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.Path)
                 && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
+        SweptMailboxes.UnionWith(folders.Select(f => f.Mailbox.Name));
         List<Folder> notGiven = folders.Where(f => f.NotGiven).ToList();
         folders.RemoveAll(notGiven.Contains);
         List<ComMailBrief> read = new();
