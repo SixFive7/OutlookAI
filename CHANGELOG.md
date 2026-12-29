@@ -510,6 +510,13 @@ published under the MIT License and stay under it.
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
 
+- ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
+  The tests on that window read its source, so none of them saw a control that was used before it was
+  made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
+  what needs a process of its own now compiles the window from the add-in's files, opens it with an
+  empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
+  without. It also fails on what the window catches and only tells a debugger.
+
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
   Windows Search, a mail the index lacks, and a mailbox Windows Search leaves out. Each test goes
@@ -3486,6 +3493,10 @@ published under the MIT License and stay under it.
   instead: taken as words they gave a short list and did not say so. `search_in` is `everywhere` by
   default; its old name `subject_and_body` still works. With `body` it looks in the text of
   attachments too, and with `subject` it gives mails alone.
+
+- 🐛 **OutlookAI Settings says why when it cannot open.**
+  The button did nothing then, and nobody was told the reason. It is in a message now, and a program
+  that opens the window through the add-in gets it as an error.
 
 - 🐛 **Two equal mails sent within seconds are both found, also when the index has only one yet.**
   A mail read from Outlook was dropped as a duplicate when the index had one with the same subject

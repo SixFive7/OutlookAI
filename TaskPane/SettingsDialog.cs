@@ -185,7 +185,8 @@ namespace OutlookAI.TaskPane
             get { return _open != null && !_open.IsDisposed; }
         }
 
-        internal static void ShowSettings()
+        /// <summary>Opens the window, or brings the open one to the front. Null when it is there, and else a sentence that says why not.</summary>
+        internal static string ShowSettings()
         {
             // Callers must be on the UI thread (ribbon callbacks are; the COM automation
             // surface marshals via the add-in's UI-thread control before calling this).
@@ -197,7 +198,7 @@ namespace OutlookAI.TaskPane
                     if (_open.WindowState == FormWindowState.Minimized)
                         _open.WindowState = FormWindowState.Normal;
                     _open.Activate();
-                    return;
+                    return null;
                 }
                 dlg = new SettingsDialog();
                 var opened = dlg;
@@ -205,14 +206,16 @@ namespace OutlookAI.TaskPane
                 dlg.Show();
                 dlg.Activate();
                 _open = dlg;
+                return null;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("ShowSettings: " + ex.Message);
+                Debug.WriteLine("ShowSettings: " + ex);
                 // Never leave a half-shown zombie registered as "open".
                 if (ReferenceEquals(_open, dlg))
                     _open = null;
                 try { if (dlg != null) dlg.Dispose(); } catch { }
+                return "OutlookAI Settings could not be opened: " + ex.Message;
             }
         }
 
@@ -1866,6 +1869,10 @@ namespace OutlookAI.TaskPane
                 RefreshCachedModeGrid(snap);
 
                 lblRestart.Visible = snap.RestartNeeded;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Settings Outlook tab: " + ex.Message);
             }
             finally
             {
