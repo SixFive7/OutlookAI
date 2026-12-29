@@ -1570,6 +1570,9 @@ public sealed partial class LivePaneTests
         /// <summary>Whether a click on the button's middle goes to the button.</summary>
         public static bool IsOnTop(IntPtr button) => WindowFromPoint(MiddleOf(button)) == button;
 
+        /// <summary>The window of its own, a mail's or a hint's, that a point of the screen shows.</summary>
+        public static IntPtr TopLevelAt(int x, int y) => Q149Native.GetAncestor(WindowFromPoint(new() { X = x, Y = y }), TopLevel);
+
         /// <summary>The pane a control is in: the outermost window of Windows Forms around it.</summary>
         public static IntPtr PaneOf(IntPtr control)
         {
