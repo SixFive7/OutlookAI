@@ -30,6 +30,15 @@ internal static class InstallerScript
         return m.Value;
     }
 
+    /// <summary>The routines a step of an event procedure runs, in order, comments left out.</summary>
+    public static string[] StepsAt(string routine, string step)
+    {
+        string code = Regex.Replace(routine, @"//[^\r\n]*", "");
+        return Regex.Matches(code, @"if \w+ = " + step + @" then\s+(?:begin\s+(?<run>(?:\w+;\s+)+?)end;|(?<run>\w+;))")
+            .SelectMany(m => m.Groups["run"].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToArray();
+    }
+
     /// <summary>A section's lines, from its <c>[Name]</c> heading to the next heading, comments left out.</summary>
     public static string[] Section(string iss, string name)
     {

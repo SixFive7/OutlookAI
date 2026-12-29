@@ -147,8 +147,9 @@ published under the MIT License and stay under it.
   written. A contact that changed since it was read is not written over, one in somebody else's mailbox
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
   is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
-  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
-  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
+  uninstalled. `undo_contact_changes` puts one call back from them, leaves a contact that was changed
+  since as it is, and can itself be undone.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
   a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
@@ -741,11 +742,13 @@ published under the MIT License and stay under it.
   and install it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns
   Claude Code's switch off and on, has the pane write a mail with the live pane tests' stand-in for
   Claude Code, looks at the pane at 125 and 150 % scaling and reads its error from the screen,
-  uninstalls, and installs again. Four more cases follow on the restored guest: an uninstall broken
-  off halfway, the candidate on a PC that never had OutlookAI, and an update while Microsoft's .NET
-  runtime is refused or its download hangs. The guest has no network: a server inside it answers for
-  GitHub and Microsoft, with GitHub's own answer for the latest release and the candidate in its
-  place, under a certificate only that guest trusts, so the installed version is unchanged. Every
+  uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
+  off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use,
+  one that is cancelled and one that is ended by force, with an uninstall while Outlook is open; and
+  an update while Microsoft's .NET runtime is refused or its download hangs. The guest has no
+  network: a server inside it answers for GitHub and Microsoft, with GitHub's own answer for the
+  latest release and the candidate in its place, under a certificate only that guest trusts, so the
+  installed version is unchanged. Every
   step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
   Outlook ended about a second after its window was closed, setup started by itself 4 to 7 seconds
   later, asked nothing and took 14 to 36 seconds, and all 43 settings values were as before. It also
@@ -772,8 +775,11 @@ published under the MIT License and stay under it.
   with a window and in one without - and ending the server gave back none. The calls that leave
   them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
   write that leaves none does not. So nothing in OutlookAI changed, and it stays so (decided on the
-  maintainer's behalf, 2026-12-28). Runbook section 4.18 has the numbers, the runs and what else
-  could be done.
+  maintainer's behalf, 2026-12-28). The AI pane was measured on its own, with 200 drafts shown and
+  closed, because Windows allows a program 10,000 window objects of each kind. A draft with the pane
+  leaves about 2.2 of the one kind and 0.3 of the other; without the add-in Outlook gives them all
+  back. At that rate one run of Outlook reaches the limit after some 4,400 drafts, so that stays as it
+  is too. Runbook section 4.18 has the numbers, the runs and what else could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
@@ -3902,6 +3908,26 @@ published under the MIT License and stay under it.
   a mix of two versions. An uninstall also stops the servers that still run, and the download of the
   .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
   your AI apps. All of this comes from reading the code; nobody has reported it.
+
+- 🐛 **An update that stops half-way leaves the version you had, with its mail server.**
+  Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
+  use, ended with files of two versions. It now gives the installed version's folder another name
+  before it writes its first file, and that folder goes only when the new version is complete. A setup
+  that ends earlier puts it back; one that is ended by force, by a power cut for example, is made good
+  by the next setup. Windows refuses to rename the folder while a program has OutlookAI open, so setup
+  knows that before it has changed anything: an update that installs by itself then ends without a
+  message, and the next start of Outlook fetches it again; a setup you run yourself asks you to close
+  Outlook and click Retry. While setup writes, the disk holds both versions, about 18 MB each.
+  v3.1.0.325 has the same fault.
+
+- 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
+  While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
+  else, said that some elements could not be removed, and left them. It now looks before its first
+  step, says that Outlook is open, and waits: Retry goes on once Outlook is closed, Cancel ends the
+  uninstall with nothing changed. It never closes Outlook itself. An uninstall without windows
+  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds goes into a folder beside
+  OutlookAI's, and Windows deletes that the next time you sign in, without an administrator.
+  v3.1.0.325 has the same fault.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was
