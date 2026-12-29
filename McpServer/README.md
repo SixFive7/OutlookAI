@@ -1103,9 +1103,12 @@ An uninstall ends the servers too, and deletes their program before the other fi
 
 **What a session loses** is what its server had in memory. Hit ids (`h1`, `h2`) are gone, and the error says
 to search again; `discard_draft` no longer takes the drafts of that session. A confirm code of `send` still
-fits, because it is worked out from the draft (Q257). Whether the app starts a new server is its own matter:
-by Claude Code's documentation (read 2026-12-28, not tried here) `claude -p` and the Agent SDK do so at the
-next call, and an interactive session has the server as failed until the user picks **Reconnect** in `/mcp`.
+fits, because it is worked out from the draft (Q257). Whether the app starts a new server is its own matter.
+By Claude Code's documentation, and in the rehearsal of 2026-12-29, `claude -p` and the Agent SDK, which its
+VS Code extension runs on, do so at the next call. A session in a terminal has the server as failed until the
+user types `/mcp reconnect outlookai`: the calling AI gets "No such tool available ... Its MCP server
+'outlookai' has disconnected", which is the app's own text. Codex's app server never does: every call of that
+chat ends in "Transport closed".
 
 ### Registration follows OutlookAI Settings
 

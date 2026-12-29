@@ -68,6 +68,13 @@ namespace OutlookAI.Services
         private const string StatusDeveloperBuild = "developer build";
         private const string StatusChecking = "checking…";
 
+        /// <summary>
+        /// What a person does in an AI chat that an update found open: setup ends the mail servers, and whether the app
+        /// starts one again is its own doing. Seen in the release rehearsal of 2026-12-29 (runbook section 4.19).
+        /// </summary>
+        internal const string OpenChats = "AI chats that are open during an update: Claude Code in VS Code goes on by itself.\n"
+            + "In a terminal, type /mcp reconnect outlookai or start a new session.";
+
         private static readonly HttpClient _httpClient = CreateHttpClient();
 
         /// <summary>

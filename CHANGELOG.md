@@ -73,7 +73,8 @@ When the mail of a search result had been moved or deleted, and another with the
 come in exactly some hours earlier or later, as an hourly report does, it read or moved that one.
 
 The update installs itself after you close Outlook, takes about half a minute and keeps your
-settings. A Claude Code session that was open then needs Reconnect in `/mcp`, or a new session.
+settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. In a
+terminal, type `/mcp reconnect outlookai` or start a new session.
 
 Releases are now built and signed on the maintainer's own computer, so they no longer carry GitHub's
 build-provenance attestation. Many of the entries are about the test machines the project now runs
@@ -668,6 +669,21 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
+  Beside the version stands what an AI chat needs that is open during an update; in the sidebar it
+  shows when you point at the version.
+
+- ✅ **An update is practised with an AI chat open, a full disk, a busy Outlook and two setups at once.**
+  Four more cases of `Testbed/host/Invoke-ReleaseRehearsal.ps1`, run when they are named. The real
+  Claude Code and Codex stand open on the test guest while OutlookAI updates itself, never logged in
+  and with no network: `Testbed/guest/OpenChat.cs` answers them as their model would, with nothing
+  but "call the mail tool" and what the tool answered. Each is asked about mail before the update and
+  after it. The other cases update a candidate to a later one on an older .NET runtime and from the
+  installer a refused update left, start chats and mail servers while setup has the folder empty,
+  double-click the installer twice, fill the disk at three moments, and run setup over an Outlook
+  that has mails open, waits for an answer or runs as administrator, on a PC with .NET for every
+  user, and for a user whose folder has an apostrophe in it.
+  Runbook section 4.19 says what was seen; ARM64, a real power cut and Microsoft's own download
+  could not be practised, and `Docs/release-manual-checks.md` says so.
 
 - ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
   The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
