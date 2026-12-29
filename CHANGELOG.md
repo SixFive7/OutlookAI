@@ -3650,6 +3650,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **`after` and `before` go by this PC's time, and a date that can be read in two ways is refused.**
+  A `search` with `after` 2026-07-01 began at midnight UTC, which is two in the morning in Amsterdam
+  in summer, so mail of the first two hours of that day was missing without a word; west of
+  Greenwich mail of the evening before was in the answer. A value without an offset is now the time
+  on this PC, as a person means it, and the descriptions of both parameters say so. A value with an
+  offset, or with `Z` for UTC, stands for that moment as before. 01/07/2026 was taken for 7 January;
+  only the order of year, month and day is accepted now, and anything else is refused with the form
+  to use. `audit_log`, which is new, goes by the same rule.
+
 - 🐛 **A new mail that `update_draft` gives another title no longer carries its first one along.**
   Every mail also holds the name of its conversation. By Microsoft's description of the format it goes
   out in a header called `Thread-Topic`, which the reader's mail program can show and sort by. When `update_draft` changed the title of a
