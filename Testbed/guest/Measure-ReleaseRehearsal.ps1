@@ -1184,6 +1184,7 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     $left += @(Get-FoldersBeside)
     foreach ($f in @('dotnet', 'dotnet-setup.log', 'tmp', 'contacts', 'outlook-sessions.txt')) { if (Test-Path -LiteralPath (Join-Path $own $f)) { $left += $f } }
     if (Test-Path -LiteralPath $AddInKey) { $left += 'the add-in''s registration' }
+    # 15.0: only v3.1.0.325 and earlier wrote one there, and an uninstall after the update has to take that too.
     foreach ($v in @('15.0', '16.0', '17.0')) { if ($null -ne (Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Office\$v\Outlook\Resiliency\DoNotDisableAddinList" -ErrorAction SilentlyContinue).OutlookAI) { $left += "the 'do not disable' value of $v" } }
     if (@(Get-ChildItem Cert:\CurrentUser\TrustedPublisher -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*OutlookAI*' }).Count -gt 0) { $left += 'the certificate in TrustedPublisher' }
     $only = ''
