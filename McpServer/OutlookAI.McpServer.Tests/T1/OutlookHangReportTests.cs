@@ -71,7 +71,8 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void EveryReportOnAProcess_CarriesTheRisksOfEndingIt_AndThatOutlookAINeverDoes()
     {
-        foreach (OutlookStuckKind kind in new[] { OutlookStuckKind.Hung, OutlookStuckKind.NoWindows, OutlookStuckKind.ConnectStuck })
+        foreach (OutlookStuckKind kind in new[]
+            { OutlookStuckKind.Hung, OutlookStuckKind.NoWindows, OutlookStuckKind.ConnectStuck, OutlookStuckKind.NotClosed })
         {
             foreach (bool hasWindow in new[] { false, true })
             {
@@ -119,6 +120,21 @@ public sealed class OutlookHangReportTests
         Assert.StartsWith("Outlook has not finished starting: Outlook started 130 s ago", report, StringComparison.Ordinal);
         Assert.Contains("never shown a window", report, StringComparison.Ordinal);
         Assert.Contains("Task Manager", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOutlookThatWasClosedAndDidNotEnd_IsNamedWithItsProcess_AndNothingIsSaidOfAStart()
+    {
+        // Noted as not responding too, which is no word of Windows: this one has no window for Windows to judge.
+        string report = OutlookHangReport.Describe(Facts(
+            OutlookStuckKind.NotClosed, notRespondingSince: Now, reason: "it closed its windows at least 120 s ago and its process still runs"));
+
+        Assert.StartsWith("Outlook was closed and has not ended: it closed its windows at least 120 s ago", report, StringComparison.Ordinal);
+        Assert.Contains("OUTLOOK.EXE with PID 76888", report, StringComparison.Ordinal);
+        Assert.Contains("starting Outlook does nothing until it is ended", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("never shown a window", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("Windows has reported", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("starting: ", report, StringComparison.Ordinal);
     }
 
     [Fact]

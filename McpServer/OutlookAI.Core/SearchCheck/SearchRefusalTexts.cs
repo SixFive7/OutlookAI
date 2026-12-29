@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
@@ -406,13 +405,11 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static string? NextStepWithOutlook(Exception failure)
         {
-            const int ServerDidNotStart = unchecked((int)0x80080005); // CO_E_SERVER_EXEC_FAILURE
             return failure switch
             {
                 IOutlookAway away => away.NextStep,
                 OutlookBusyException => null,
                 TimeoutException => OutlookNextSteps.LookAtIt,
-                COMException { HResult: ServerDidNotStart } => OutlookNextSteps.NotAsAdministrator + " If Outlook is closed: " + OutlookNextSteps.StartIt,
                 _ => null,
             };
         }

@@ -24,11 +24,10 @@ internal sealed class DirectGateway : IComGateway
         _connected = connected;
     }
 
-    public event Action? OutlookGone
-    {
-        add { }
-        remove { }
-    }
+    public event Action? OutlookGone;
+
+    /// <summary>Says that Outlook has gone, as the gateway of a session does.</summary>
+    internal void SayOutlookIsGone() => OutlookGone?.Invoke();
 
     /// <summary>While true, Outlook reads as not connected and every operation throws <see cref="OutlookUnavailableException"/>.</summary>
     public bool Down { get; set; }
