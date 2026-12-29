@@ -61,8 +61,9 @@ namespace OutlookAI.Core.Mapi
 
     /// <summary>
     /// The folders of a mailbox with the number of items in each, in one table per mailbox. Outlook's object model has no such table: it
-    /// has to be asked folder by folder, from another process, and on a working PC with 180 mail folders in eight mailboxes that took
-    /// 24 to 42 seconds (measured 2026-12-29). Nothing here opens an item or can write.
+    /// has to be asked folder by folder, from another process, and every call waits for a processor on a busy PC. For 77 folders that took
+    /// 0.7 s, and 3.9 s with every processor at work; the tables took 31 and 238 ms at most (measured 2026-12-29). Nothing here opens an
+    /// item or can write.
     /// </summary>
     internal static class MailboxTables
     {
