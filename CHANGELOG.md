@@ -4020,8 +4020,8 @@ published under the MIT License and stay under it.
   When the mail's window is too low for the whole pane, the pane scrolled to the button you pressed
   while you held the mouse down. The button then no longer stood under the pointer when you let go, so
   nothing happened, and nothing said so. Measured on 2026-12-29: v3.1.0.325 loses a click on the middle
-  of "Edit current draft" where the pane is 290 to 305 pixels high, and the buttons above and below it
-  have heights of their own. The pane now stays as it is while you hold the mouse down, and no click is
+  of "Edit current draft" where the pane is 290 to 305 pixels high, which is a mail window of about 460
+  to 475 on a display at 100%, and the buttons above and below it have heights of their own. The pane now stays as it is while you hold the mouse down, and no click is
   lost at any height from 200 to 440 pixels. What the pane says stands under the buttons, which in such
   a window was out of sight as well; the pane now scrolls to it.
 
