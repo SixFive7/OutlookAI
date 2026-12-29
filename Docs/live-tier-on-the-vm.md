@@ -6896,7 +6896,7 @@ it is the same code under another signature.
 | `Update` | the released version installed, started, closed; it updates itself; then the new version, its uninstall and an install after that | the table below |
 | `BrokenUninstall` | after the update, an uninstall ended by force while the settings have their other name, then the candidate's setup | every setting is back under its own name |
 | `FreshInstall` | the candidate double-clicked on a PC that never had OutlookAI and has no AI app, and its uninstall | Settings and the pane say what is not on this PC; the uninstall keeps the settings and takes the rest |
-| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open; one cancelled and one ended by force while it writes, and the person signing out and in again after it, and once more with setup's copy gone; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, by hand and silent | every setup that does not finish leaves the version that was there, file for file, or Windows makes it good at the sign-in; the second refusal names what is in the way; the add-in that Outlook switched off is on again; the uninstaller asks before its first change, and nothing of the program is left after it |
+| `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open; one cancelled and one ended by force while it writes, then Outlook, and the setup run again by hand; an update that is refused twice with nobody at the PC; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, by hand and silent | a setup that does not finish leaves the version that was there, file for file, but one ended by force, after which the next setup makes OutlookAI whole; the second refusal names what is in the way, and its message ends by itself after five minutes, after which mail works again; the add-in that Outlook switched off is on again; the uninstaller asks before its first change, and nothing of the program is left after it |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
 
@@ -6977,6 +6977,11 @@ it could not put it there.
 * **Windows refuses to rename a folder that a program runs from**, when that is a .NET program: measured on 2026-12-29
   with a .NET 11 one, while its single files can be renamed. So a mail server that setup may not stop, because the app that
   started it runs as administrator, keeps every update out; the second one in a row says so.
+* **OutlookAI's folder is not whole for 0.6 to 2.3 seconds of an update**, by the clock in the logs of twelve setups on the two
+  guests: from the start of the copying to the registration in Outlook. The setups took 9 to 31 seconds in all, the one whose
+  download stalled 145. So a power cut has to fall in those seconds to leave Outlook without OutlookAI. Setup runs again by
+  hand then; on 2026-12-29 it had been made to run by itself at the next sign-in, and that was taken out the same day,
+  because it brought more ways to go wrong than it closed.
 * Outlook that waits at VSTO's question answers UI Automation never, so the guest script reads windows by Windows' own
   list and uses UI Automation for the ribbon alone.
 

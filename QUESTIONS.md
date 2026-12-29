@@ -332,9 +332,10 @@ repaired or is being repaired. These are the choices that came with it. Each can
 - **Outlook 2013 and a version 17 leave the code.** Every version still in use calls itself 16.0, and no later one comes (question 223).
 - **The list of Claude models in the settings is shorter.** A model somebody chose earlier keeps working, and the newest Opus at the highest effort
   stays the default.
-- **An update that a power cut broke off is finished at the next sign-in**, through one line in the person's own registry that setup takes away again.
-  When something still holds OutlookAI's files, the message names the program. Setup switches the add-in back on only when it was setup that had
-  switched it off.
+- **An update that a power cut breaks off while it copies its files is made good by running the installer again**, not by itself. The copying took
+  0.6 to 2.3 seconds on the test machines. Until then Outlook opens without OutlookAI and nothing says why; the README's troubleshooting does.
+- **When something still holds OutlookAI's files, the second update that is refused names the program**, and ends by itself after five minutes
+  without an answer. Setup switches the add-in back on only when it was setup that had switched it off.
 - **The server's helper process keeps the priority of the program that started it.**
 
 ### 2026-12-28, late evening - questions 267, 288 and 289: one rule for slow calls in both programs, the PC stays shared, setup deletes an old copy
