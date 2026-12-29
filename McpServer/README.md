@@ -1542,8 +1542,9 @@ settled, and the Outlook that locked up for good before that rule.
 
 Outlook is reported as stuck, `OutlookUnresponsive`, in four cases (`OutlookStartPolicy.Decide`):
 
-- Windows says that no window of it responds, however long it has run. It may only be busy, and the
-  answer says so;
+- Windows says that no window of it responds, and it started 120 s ago or more. It may only be busy, and
+  the answer says so. Before that it is starting, and a tool's call waits for it: its add-ins load on the
+  thread that answers for its windows;
 - 120 s after its start it has no windows and never had any. The user cannot see or close it, and every
   new start of Outlook is handed to it, so the answer never says that it clears by itself;
 - a connection of OutlookAI has stood in one step of its start-up for 120 s;

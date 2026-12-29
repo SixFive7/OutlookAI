@@ -5419,8 +5419,12 @@ namespace OutlookAI.Core.Services
                     Responding = liveness == OutlookLivenessState.NotRunning
                         ? (bool?)null
                         : liveness == OutlookLivenessState.Responsive && start.State != OutlookStartState.NotResponding,
-                    // An Outlook still without windows past the starting limit is stuck, not starting (Q176 (c)).
-                    State = OutlookLiveness.Describe(start.State == OutlookStartState.NotResponding ? OutlookLivenessState.Hung : liveness),
+                    // An Outlook still without windows past the starting limit is stuck, not starting (Q176 (c)), and one
+                    // whose windows do not answer before it is starting, not stuck.
+                    State = OutlookLiveness.Describe(
+                        start.State == OutlookStartState.NotResponding ? OutlookLivenessState.Hung
+                        : liveness == OutlookLivenessState.Hung ? OutlookLivenessState.Starting
+                        : liveness),
                     StoresReachable = storesReachable,
                     StoresNotOpened = storesNotOpened,
                     Stores = storeNames,

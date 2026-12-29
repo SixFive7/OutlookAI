@@ -433,7 +433,11 @@ published under the MIT License and stay under it.
   has created its windows is reported as stuck past 120 seconds, and so is a connection that has
   waited that long in one start-up step. An Outlook that had windows and closed them is shutting
   down, and is reported when its process still runs 120 seconds later (Q176 (c)): no new Outlook
-  opens before it has ended. OutlookAI lets go of a closing Outlook at the first call that finds it
+  opens before it has ended. In its first two minutes an Outlook whose windows do not answer is
+  waited for as one that is starting: loading its add-ins keeps it from answering for longer than the
+  five seconds after which Windows calls a window hung, and on 2026-12-29 the first question after an
+  update was answered with how to end an Outlook of seven seconds, which answered seventeen seconds
+  later. OutlookAI lets go of a closing Outlook at the first call that finds it
   so, because Outlook, told to quit by another program, waits for whoever still uses it; and it lets
   go of one that gave no answer as soon as it has said so. The two minutes hold on a PC whose clock
   is set back, too: they are also counted on a clock nobody can set. `outlook_health` gains an `outlook.start` block: the process
@@ -2515,8 +2519,8 @@ published under the MIT License and stay under it.
 
 - ⚡ **A stuck or starting Outlook is noticed at once, by asking Windows whether it responds.**
   The server asks Windows directly whether Outlook is responding - which costs nothing and cannot
-  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second,
-  by a search too, which refuses then. When Windows sees nothing wrong and two requests in a row
+  itself get stuck - before trying to use it. A stuck Outlook is reported in a fraction of a second
+  once it is two minutes old, by a search too, which refuses then; before that it counts as starting. When Windows sees nothing wrong and two requests in a row
   still got no answer from Outlook in their time, the server answers straight away too, instead of
   letting every request wait that long again. A search or a check for new mail that uses up the time
   it was given does not count as such a failure: that says the mailbox is large, not that Outlook is
