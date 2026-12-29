@@ -377,14 +377,13 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.TrySaveAttachment(entryIdHex, storeId, attachmentIndex, targetDirectory, out sizeBytes, out attemptedPath, out error);
 
     /// <inheritdoc/>
-    public ComOpenResult? TryResolveByPath(
-        string storeDisplayName,
-        IReadOnlyList<string> folderPath,
-        string itemSubject,
-        DateTime? indexReceivedUtc,
-        out string? error,
-        int toleranceSeconds = 120)
-        => _inner.TryResolveByPath(storeDisplayName, folderPath, itemSubject, indexReceivedUtc, out error, toleranceSeconds);
+    public ComOpenResult? TryOpenItem(string entryIdHex, string? storeId, out string? error)
+        => _inner.TryOpenItem(entryIdHex, storeId, out error);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ComMailCandidate> FindMails(
+        string storeDisplayName, string? storeEntryId, IReadOnlyList<string> folderPath, ComMailMarks asked, out string? error)
+        => _inner.FindMails(storeDisplayName, storeEntryId, folderPath, asked, out error);
 
     /// <inheritdoc/>
     public ComExplorerState? TryGotoFolder(string? folderEntryId, string? storeEntryId, out string? error)

@@ -627,13 +627,16 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ALocatedHitsStore_CrossesTheWire()
+    public void TheMailsAHitCanStandFor_CrossTheWireWhole()
     {
-        // Question 243 (c): the StoreID of the folder a hit was found in is what the hit is re-opened with.
-        ComOpenResult read = RoundTrip(new ComOpenResult("ENTRY", "subject", null, 43, storeId: "STOREID"));
+        // A size or a sender that gets lost here tells two mails apart no longer, and a store that does leaves a later open to search for it
+        // (question 243 (c)). A time without its kind is an hour or more off in whoever compares it.
+        ComMailMarks marks = new("subject", new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc), 1234, new[] { "Bob" }, new[] { "bob@example.com" });
+        ComMailCandidate read = Assert.Single(RoundTrip<IReadOnlyList<ComMailCandidate>>(new[] { new ComMailCandidate("ENTRY", "STOREID", marks) }));
 
-        Assert.Equal("STOREID", read.StoreId);
-        Assert.Equal("ENTRY", read.EntryId);
+        Assert.Equal(("ENTRY", "STOREID", "subject", 1234L), (read.EntryId, read.StoreId, read.Marks.Subject, read.Marks.SizeBytes));
+        Assert.Equal((marks.TimeUtc, DateTimeKind.Utc), (read.Marks.TimeUtc, read.Marks.TimeUtc!.Value.Kind));
+        Assert.Equal(("Bob", "bob@example.com"), (Assert.Single(read.Marks.SenderNames), Assert.Single(read.Marks.SenderAddresses)));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
@@ -18,7 +19,7 @@ public sealed class FreshMergeTests
         string subject = "Quarterly invoice",
         string store = "alice@example.com",
         string folder = "Inbox",
-        DateTime? receivedLocal = null,
+        DateTime? received = null,
         string? body = null,
         string? senderName = null,
         string? senderAddress = null,
@@ -33,7 +34,7 @@ public sealed class FreshMergeTests
             subject: subject,
             senderName: senderName,
             senderAddress: senderAddress,
-            receivedTime: receivedLocal ?? BaseUtc.ToLocalTime(),
+            receivedTime: received ?? BaseUtc,
             isRead: false,
             hasAttachments: false,
             sizeBytes: 1000,
@@ -228,7 +229,7 @@ public sealed class FreshMergeTests
     [Trait("TimeZone", "Machine")]
     public void IsDuplicate_SameStoreFolderSubjectAndTime_IsTrue()
     {
-        Assert.True(FreshMerge.IsDuplicate(Brief(), Hit(), toleranceSeconds: 15));
+        Assert.True(FreshMerge.IsDuplicate(Brief(), Hit()));
     }
 
     [Fact]
@@ -238,29 +239,35 @@ public sealed class FreshMergeTests
         // A self-send: identical subject + near-identical time, but Sent Items vs Inbox
         // must remain two distinct hits.
         ComMailBrief sentCopy = Brief(folder: "Sent Items");
-        Assert.False(FreshMerge.IsDuplicate(sentCopy, Hit(folder: "Inbox"), toleranceSeconds: 15));
+        Assert.False(FreshMerge.IsDuplicate(sentCopy, Hit(folder: "Inbox")));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void IsDuplicate_DifferentStore_IsFalse()
     {
-        Assert.False(FreshMerge.IsDuplicate(Brief(store: "bob@example.com"), Hit(store: "alice@example.com"), 15));
+        Assert.False(FreshMerge.IsDuplicate(Brief(store: "bob@example.com"), Hit(store: "alice@example.com")));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void IsDuplicate_DifferentSubject_IsFalse()
     {
-        Assert.False(FreshMerge.IsDuplicate(Brief(subject: "Other"), Hit(subject: "Quarterly invoice"), 15));
+        Assert.False(FreshMerge.IsDuplicate(Brief(subject: "Other"), Hit(subject: "Quarterly invoice")));
     }
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void IsDuplicate_TimeOutsideTolerance_IsFalse()
+    public void IsDuplicate_AnotherTime_IsFalse()
     {
-        ComMailBrief item = Brief(receivedLocal: BaseUtc.AddMinutes(10).ToLocalTime());
-        Assert.False(FreshMerge.IsDuplicate(item, Hit(receivedUtc: BaseUtc), toleranceSeconds: 15));
+        // An hourly report: the index has one, and those of the hours around it are other mails. Until 2026-12-29 a time was also read as
+        // the clock on the wall, and as many hours apart as the PC's zone is from UTC, two counted as one and the new one was left out.
+        foreach (double hours in new[] { -5, -4, -1, 1, 2, 1.0 / 60, 1.0 / 3600 })
+        {
+            Assert.False(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddHours(hours)), Hit(receivedUtc: BaseUtc)), hours.ToString(CultureInfo.InvariantCulture));
+        }
+
+        Assert.True(FreshMerge.IsDuplicate(Brief(received: BaseUtc.AddMilliseconds(-900)), Hit(receivedUtc: BaseUtc)));
     }
 
     // ---------------------------------------------------------------- SelectFreshOnly
@@ -276,7 +283,7 @@ public sealed class FreshMergeTests
         };
         var hits = new List<IndexHit> { Hit(subject: "Quarterly invoice") };
 
-        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(swept, hits, 15, out int duplicates);
+        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(swept, hits, out int duplicates);
 
         Assert.Single(fresh);
         Assert.Equal("Brand new mail", fresh[0].Subject);
@@ -290,7 +297,7 @@ public sealed class FreshMergeTests
         ComMailBrief item = Brief(subject: "Once");
         var swept = new List<ComMailBrief> { item, item };
 
-        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(swept, Array.Empty<IndexHit>(), 15, out int duplicates);
+        IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(swept, Array.Empty<IndexHit>(), out int duplicates);
 
         Assert.Single(fresh);
         Assert.Equal(1, duplicates);
@@ -305,14 +312,14 @@ public sealed class FreshMergeTests
         // The same mail sent twice within seconds, as programs do: the index has the first one, found by its own words and
         // by those of its attachment. The second used to be taken for it as well, and nothing said that it was there.
         ComMailBrief first = Brief();
-        ComMailBrief second = Brief(receivedLocal: BaseUtc.AddSeconds(5).ToLocalTime());
+        ComMailBrief second = Brief(received: BaseUtc.AddSeconds(5));
         IndexHit mail = Hit();
         IndexHit attachment = Hit();
         attachment.ParentItemUrl = mail.ItemUrl;
         attachment.ItemUrl = mail.ItemUrl + "/at=1";
 
         IReadOnlyList<ComMailBrief> fresh = FreshMerge.SelectFreshOnly(
-            newestFirst ? new[] { second, first } : new[] { first, second }, new[] { attachment, mail }, 15, out int duplicates);
+            newestFirst ? new[] { second, first } : new[] { first, second }, new[] { attachment, mail }, out int duplicates);
 
         Assert.Same(second, Assert.Single(fresh));
         Assert.Equal(1, duplicates);
@@ -320,7 +327,7 @@ public sealed class FreshMergeTests
         // And with both in the index neither is new.
         IndexHit other = Hit(receivedUtc: BaseUtc.AddSeconds(5));
         other.ItemUrl = mail.ItemUrl + "-second";
-        Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, 15, out _));
+        Assert.Empty(FreshMerge.SelectFreshOnly(new[] { second, first }, new[] { mail, other }, out _));
     }
 
     // ---------------------------------------------------------------- ResolveHitStore

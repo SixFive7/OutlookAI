@@ -30,6 +30,9 @@ internal static class ReadOnlyProductApi
         // Snapshots handed back by the COM layer, COM-free once returned.
         ["OutlookAI.Core.Com.ComFolderInfo"] = Data,
         ["OutlookAI.Core.Com.ComFolderTree"] = Data,
+        ["OutlookAI.Core.Com.ComMailCandidate"] = Data,
+        ["OutlookAI.Core.Com.ComMailMarks"] = Data,
+        ["OutlookAI.Core.Com.SameMail"] = Data,
         ["OutlookAI.Core.Com.ComOpenResult"] = Data,
         ["OutlookAI.Core.Com.ComStoreDetail"] = Data,
         ["OutlookAI.Core.Com.ComStoreInfo"] = Data,
@@ -149,6 +152,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.GetStores"] = "reads the profile's stores",
         ["OutlookAI.Core.Com.OutlookComSession.GetStoreDetails"] = "reads the profile's stores and their Exchange type",
         ["OutlookAI.Core.Com.OutlookComSession.CountOutboxItems"] = "counts the items in each Outbox",
+        ["OutlookAI.Core.Com.OutlookComSession.FindMails"] = "reads the rows of one folder's table; no mail is opened",
         ["OutlookAI.Core.Com.OutlookComSession.TryOpenItem"] = "opens an item by entry id (GetItemFromID) and reads it; never displays it",
         ["OutlookAI.Core.Com.OutlookComSession.TryGetAttachmentFileNames"] = "reads an item's attachment names",
         ["OutlookAI.Core.Com.OutlookComSession.WalkStoreMailItems"] = "walks a store's folders and reads their items",

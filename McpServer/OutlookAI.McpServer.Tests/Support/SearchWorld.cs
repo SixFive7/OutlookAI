@@ -35,6 +35,7 @@ internal sealed class SearchWorld
     /// <summary>The folders Outlook leaves out of a conversation, and the Outbox, whose mail the session does not open.</summary>
     private static readonly string[] OutsideAConversation = { "Deleted Items", "Drafts", "Outbox" };
 
+    private static readonly Regex Addresses = new("System\\.ItemUrl='([^']*)'", RegexOptions.CultureInvariant);
     private static readonly Regex Limits = new("System\\.Message\\.DateReceived (>=|<) '([^']*)'", RegexOptions.CultureInvariant);
 
     private readonly List<Mailbox> _mailboxes = new();
@@ -584,7 +585,8 @@ internal sealed class SearchWorld
                 args![4] = null;
                 return ReadAs!(_mailboxes.SelectMany(m => m.Folders).SelectMany(f => f.InOutlook).Single(m => m.EntryId == (string)args[0]!), (string?)args[1]);
             });
-            s.Answering(nameof(IOutlookSession.TryResolveByPath), args => Locate((string)args![0]!, (string)args[2]!, (DateTime?)args[3]));
+            s.Answering(nameof(IOutlookSession.TryOpenItem), args => OpenById((string)args![0]!, out args[2]));
+            s.Answering(nameof(IOutlookSession.FindMails), args => MailsIn((string)args![0]!, (IReadOnlyList<string>)args[2]!, (ComMailMarks)args[3]!, out args[4]));
             s.Answering(nameof(IOutlookSession.SweepFoldersNewerThan), args => Sweep(
                 (DateTime)args![0]!, (int)args[1]!, ((SweptStore?)args[3])?.EntryId, (bool)args[4]!, (IReadOnlyDictionary<string, DateTime>?)args[5],
                 (string?)args[7]));
@@ -731,13 +733,13 @@ internal sealed class SearchWorld
 
     private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
-        mail.CameInUtc == null ? null : DateTime.SpecifyKind(mail.ReceivedUtc.ToLocalTime(), DateTimeKind.Unspecified), isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
+        mail.CameInUtc, isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
         bodyTruncated: mail.Cut ? true : null, folder.EntryId, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
             othersComplete: true),
         conversationId: mail.Conversation,
-        createdTime: madeUtc == null ? null : DateTime.SpecifyKind(madeUtc.Value.ToLocalTime(), DateTimeKind.Unspecified));
+        createdTime: madeUtc);
 
     /// <summary>Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone.</summary>
     private ComConversation ConversationOf(string entryId, int most)
@@ -760,12 +762,30 @@ internal sealed class SearchWorld
             mailbox.Folders.Where(f => OutsideAConversation.Contains(f.Path)).Select(f => new ComDefaultFolderInfo(f.EntryId, f.Name)).ToList());
     }
 
-    /// <summary>The mail of an entry of the index, found by its subject and its time.</summary>
-    private ComOpenResult Locate(string store, string subject, DateTime? receivedUtc)
+    /// <summary>
+    /// Whether Outlook knows the ids of the index, as it does of a data file. An entry's own mail opens by one then, and one that was moved
+    /// or deleted is not there; a mailbox on Exchange refuses them all.
+    /// </summary>
+    internal bool TakesTheIdsOfTheIndex { get; set; }
+
+    private ComOpenResult? OpenById(string entryId, out object? error)
     {
-        Mail mail = _mailboxes.Where(m => m.Name == store).SelectMany(m => m.Folders).SelectMany(f => f.InOutlook)
-            .Single(m => m.Subject == subject && m.ReceivedUtc == receivedUtc);
-        return new ComOpenResult(mail.EntryId, null, null, 43, _mailboxes.Single(m => m.Name == store).StoreEntryId);
+        Mail? mail = !TakesTheIdsOfTheIndex ? null : _mailboxes.SelectMany(m => m.Folders).SelectMany(f => f.InOutlook)
+            .SingleOrDefault(m => string.Equals(m.EntryId, entryId, StringComparison.OrdinalIgnoreCase));
+        error = mail != null ? null : TakesTheIdsOfTheIndex ? "COMException 0x8004010F" : "COMException 0x80040107";
+        return mail == null ? null : new ComOpenResult(mail.EntryId, mail.Subject, mail.CameInUtc, 43);
+    }
+
+    /// <summary>The mails of a folder that can be the one asked for, as the session gives them.</summary>
+    private IReadOnlyList<ComMailCandidate> MailsIn(string store, IReadOnlyList<string> path, ComMailMarks asked, out object? error)
+    {
+        Folder? folder = _mailboxes.Where(m => m.Name == store).SelectMany(m => m.Folders).SingleOrDefault(f => f.Path == string.Join("/", path));
+        List<ComMailCandidate> found = (folder?.InOutlook ?? new List<Mail>())
+            .Select(m => new ComMailCandidate(m.EntryId, folder!.Mailbox.StoreEntryId, new ComMailMarks(m.Subject, m.CameInUtc, m.Size, new[] { "Bob" }, new[] { "bob@example.com" })))
+            .Where(m => SameMail.CanBe(asked, m.Marks))
+            .ToList();
+        error = found.Count > 0 ? null : folder == null ? "FolderNotFound" : HitLocator.NoSuchMail;
+        return found;
     }
 
     private static string ClassOf(Mail mail) => mail.NoMail ? "REPORT.IPM.Note.NDR" : "IPM.Note";
@@ -862,8 +882,13 @@ internal sealed class SearchWorld
                 return Held(scope, sql).Take(maxRows).Select(e => Row(("System.ItemUrl", UrlOf(e.Folder, e.Mail)))).ToList();
             }
 
-            _world.Searched.Add(sql);
-            _world.Step("search");
+            Match address = Addresses.Match(sql);
+            if (!address.Success)
+            {
+                _world.Searched.Add(sql);
+                _world.Step("search");
+            }
+
             bool everything = !sql.Contains(Word, StringComparison.OrdinalIgnoreCase);
             Match conversation = Conversations.Match(sql);
             return Held(scope, sql).Where(e => everything || (e.Mail.Subject + " " + e.Mail.Whole).Contains(Word, StringComparison.OrdinalIgnoreCase))
@@ -871,6 +896,7 @@ internal sealed class SearchWorld
                 .Select(e => (e.Mail.ReceivedUtc, Url: UrlOf(e.Folder, e.Mail), e.Mail, Kind: (string?)(e.Folder.ForMail ? "email" : "contact")))
                 .Concat(Folders(scope, sql).SelectMany(f => f.AttachmentsInIndex.Select(a => (
                     a.Of.ReceivedUtc, Url: UrlOf(f, a.Of) + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 1 }) + ":" + a.FileName, Mail: a.Of, a.Kind))))
+                .Where(r => !address.Success || r.Url == address.Groups[1].Value)
                 .OrderByDescending(r => r.ReceivedUtc)
                 .Take(maxRows)
                 .Select(r => Row(

@@ -724,7 +724,7 @@ public sealed class SearchCheckTests
         SearchCheckScope scope = new()
         {
             StoreEntryId = DataFileId(Mail),
-            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10), FromTwoHoursAhead),
+            NewMail = NewMailRead.Of(sweep, _ => Noon.AddMinutes(-10)),
         };
         using MailService service = Service(TwoDataFiles(inbox: 8), index, new FakeWindowsSearch(Idle()));
 
@@ -739,23 +739,20 @@ public sealed class SearchCheckTests
         Assert.Equal(("unreadableMails", 1L), (short1.Verdict, short1.Missing));
     }
 
-    /// <summary>A mail that arrived at this moment, as Outlook gives it: in the wall-clock time of a zone two hours ahead.</summary>
+    /// <summary>A mail that arrived at this moment.</summary>
     private static ComMailBrief Swept(string folder, DateTime receivedUtc) => new(
-        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, DateTime.SpecifyKind(receivedUtc.AddHours(2), DateTimeKind.Unspecified),
+        "AB", Mail, DataFileId(Mail), folder, "inbox", "Subject", null, null, receivedUtc,
         null, null, null, null,
         folderEntryId: TestFolders.FolderEntryId(Mail, folder), folderPath: folder);
-
-    private static DateTime? FromTwoHoursAhead(DateTime? wallClock)
-        => wallClock == null ? null : DateTime.SpecifyKind(wallClock.Value.AddHours(-2), DateTimeKind.Utc);
 
     [Fact]
     public void TheNewMailCheck_IsBelievedFromWhereItReadAFolderWhole()
     {
         string inbox = TestFolders.FolderEntryId(Mail, "Inbox"), sub = TestFolders.FolderEntryId(Mail, "Sub");
         DateTime from = Noon.AddMinutes(-10);
-        NewMailRead ReadAll(params ComMailBrief[] items) => NewMailRead.Of(new ComSweepResult(items, 1, 0), _ => from, FromTwoHoursAhead);
+        NewMailRead ReadAll(params ComMailBrief[] items) => NewMailRead.Of(new ComSweepResult(items, 1, 0), _ => from);
         NewMailRead ReadSome(params ComMailBrief[] items) => NewMailRead.Of(
-            new ComSweepResult(items, 1, 0, foldersStoppedEarly: new[] { inbox.ToLowerInvariant() }), _ => from, FromTwoHoursAhead);
+            new ComSweepResult(items, 1, 0, foldersStoppedEarly: new[] { inbox.ToLowerInvariant() }), _ => from);
 
         // From two seconds after the moment it looked back to: a mail of that very second can be on either side of it.
         NewMailRead two = ReadAll(Swept("Inbox", Noon), Swept("Inbox", Noon.AddMinutes(-1)));

@@ -46,7 +46,6 @@ public sealed class LocateFailureAdviceTests
     }
 
     [Theory]
-    [InlineData("url:FolderTooLargeForTimeOnlyProbe fallback:NoItemPathDisplay", "narrower folder")]
     [InlineData("url:RootFolderUnavailable fallback:RootFolderUnavailable", "outlook_health")]
     [InlineData("url:FoldersNotAllRead fallback:FolderNotFound", "is not known")]
     [InlineData("url:UrlNotParsable fallback:NoItemPathDisplay", "no usable location")]

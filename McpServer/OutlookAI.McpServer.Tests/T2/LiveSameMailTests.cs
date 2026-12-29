@@ -7,7 +7,11 @@ using Xunit.Abstractions;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>By what a search hit is known again in Outlook: what the index and Outlook both say of one mail.</summary>
+/// <summary>
+/// By what a search hit is known again in Outlook (<see cref="SameMail"/>): of real mails the index and the list of their folder say the same
+/// time, size and sender, so that a hit whose id Outlook does not take, as on Exchange, still finds its own mail and no other. Nothing is written, and only
+/// numbers are printed.
+/// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
 public sealed class LiveSameMailTests
@@ -21,93 +25,90 @@ public sealed class LiveSameMailTests
         _output = output;
     }
 
-    /// <summary>
-    /// Numbers only: how far the index's time, size and sender are from Outlook's for the same mail, whether a key of the
-    /// mail's row is the number in the index address, and how far an attachment's own time is from its mail's.
-    /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Writes", "Nothing")]
-    public void WhatTheIndexAndOutlookBothSayOfAMail()
+    public void WhatTheIndexSaysOfAMail_FindsThatMailInItsFolder_AndNoneAnHourAway()
     {
-        int mails = 0;
+        int compared = 0;
+        var wrong = new List<string>();
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
-            string scope = _fixture.GetScope(store).StorePrefix;
-            IReadOnlyList<IndexHit> rows = Rows(scope, KindFilter.MailKindOnly, 60);
-            IReadOnlyList<IndexHit> attachments = Rows(scope, KindFilter.AttachmentsOnly, 40);
-            _output.WriteLine($"== store {Array.IndexOf(_fixture.Settings.RequireIndexedStores().ToArray(), store)}: {rows.Count} mails, {attachments.Count} attachments");
             string storeId = _fixture.GetComStoreId(store);
-            mails += Compare(store, storeId, rows, "mail");
-            _ = Compare(store, storeId, attachments, "attachment");
-
-            IndexHit? any = rows.FirstOrDefault(h => h.EntryIdHex != null);
-            if (any != null)
+            foreach (IndexHit hit in Rows(store, KindFilter.MailKindOnly, 40))
             {
-                string unknown = any.EntryIdHex!.Substring(0, 40) + "E4FFFF7F";
-                _ = _fixture.Session.TryOpenItem(unknown, storeId, out string? error);
-                _output.WriteLine("an id of this store that no mail has: " + error);
+                // A data file takes the hit's own id: the mail it opens is the one the folder has to give.
+                ComOpenResult? itself = _fixture.Session.TryOpenItem(hit.EntryIdHex!, storeId, out string? refusedId);
+                var watch = Stopwatch.StartNew();
+                IReadOnlyList<ComMailCandidate> there = Mails(hit, storeId, 0, out string? error);
+                long took = watch.ElapsedMilliseconds;
+                ComMailCandidate? found = SameMail.Of(SameMail.MarksOf(hit), there);
+                bool beside = Mails(hit, storeId, 1, out _).Concat(Mails(hit, storeId, -2, out _)).Any(m => m.EntryId == found?.EntryId);
+                string says = string.Join(" | ",
+                    itself == null ? "id refused: " + refusedId : "opens by its id",
+                    there.Count + " in its folder in " + took + " ms, " + (found == null ? "none is certain" : "one is certain") + " " + error,
+                    string.Join("; ", there.Select(m => "apart " + SameMail.SecondsApart(hit.DateReceivedUtc, m.Marks.TimeUtc)?.ToString("F7", CultureInfo.InvariantCulture)
+                        + " s, size " + hit.SizeBytes + "/" + m.Marks.SizeBytes
+                        + ", name " + (hit.FromName == null ? "-" : m.Marks.SenderNames.Contains(hit.FromName, StringComparer.OrdinalIgnoreCase))
+                        + ", address " + (hit.FromAddress == null ? "-" : m.Marks.SenderAddresses.Contains(hit.FromAddress, StringComparer.OrdinalIgnoreCase)))));
+                _output.WriteLine(says);
+                compared++;
+                if (beside || (itself != null && !string.Equals(itself.EntryId, found?.EntryId, StringComparison.OrdinalIgnoreCase)) || (itself == null && found == null))
+                {
+                    wrong.Add(says);
+                }
+            }
+
+            string noMailHasIt = _fixture.GetComStoreId(store).Length > 0 && Rows(store, KindFilter.MailKindOnly, 1).FirstOrDefault()?.EntryIdHex is string id
+                ? id.Substring(0, 40) + "E4FFFF7F" : string.Empty;
+            if (noMailHasIt.Length > 0)
+            {
+                Assert.Null(_fixture.Session.TryOpenItem(noMailHasIt, storeId, out string? unknown));
+                _output.WriteLine("an id of this store that no mail has: " + unknown);
             }
         }
 
-        Assert.True(mails > 0, "the index gave no mail to compare");
+        // On Exchange the index can be a change behind, and a mail of that moment is refused then: one in ten at the most, as elsewhere here.
+        Assert.True(compared > 0, "the index gave no mail to compare");
+        Assert.True(wrong.Count <= compared / 10, wrong.Count + " of " + compared + " mails were not found again, or another was: " + string.Join(Environment.NewLine, wrong));
     }
 
-    private IReadOnlyList<IndexHit> Rows(string scope, KindFilter kinds, int top) =>
-        _fixture.Service.Search(new IndexQuery { Scope = scope, Kinds = kinds, Top = top }).Hits
-            .Where(h => h.EntryIdHex != null && h.StoreType != 1).ToList();
-
-    private int Compare(string store, string storeId, IReadOnlyList<IndexHit> rows, string what)
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "GeneratedPopulation")]
+    [Trait("Writes", "Nothing")]
+    public void AnAttachmentsMail_IsInTheIndexUnderItsOwnAddress()
     {
-        int found = 0;
-        var apart = new List<double>();
-        foreach (IndexHit hit in rows)
+        var took = new List<long>();
+        foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
-            ComOpenResult? opened = _fixture.Session.TryOpenItem(hit.EntryIdHex!, storeId, out string? error);
-            string way = "id";
-            var locating = Stopwatch.StartNew();
-            if (opened == null)
+            foreach (IndexHit attachment in Rows(store, KindFilter.AttachmentsOnly, 20).Where(h => h.IsAttachmentHit))
             {
-                opened = HitLocator.Locate(_fixture.Session, hit, hit.IsAttachmentHit ? 120 : 5).Located;
-                way = "probe " + locating.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms after " + error;
+                var watch = Stopwatch.StartNew();
+                IndexHit? mail = _fixture.Service.FindItem(attachment.StorePrefix!, attachment.ParentItemUrl!);
+                took.Add(watch.ElapsedMilliseconds);
+                Assert.NotNull(mail);
+                Assert.False(mail!.IsAttachmentHit);
+                Assert.Equal((attachment.ParentItemUrl, attachment.EntryIdHex), (mail.ItemUrl, mail.EntryIdHex));
+                _output.WriteLine("attachment to its mail: " + SameMail.SecondsApart(attachment.DateReceivedUtc, mail.DateReceivedUtc)?.ToString("F7", CultureInfo.InvariantCulture)
+                    + " s apart, " + took[^1] + " ms");
             }
-
-            if (opened == null)
-            {
-                _output.WriteLine(what + ": not found, " + way);
-                continue;
-            }
-
-            MailFacts mail = LiveOutlookTestMailer.ReadMailFacts(store, new[] { opened.EntryId })[0];
-            found++;
-            double? toDelivery = Seconds(hit.DateReceivedUtc, mail.DeliveredUtc);
-            if (toDelivery.HasValue)
-            {
-                apart.Add(Math.Abs(toDelivery.Value));
-            }
-
-            _output.WriteLine(string.Join(" | ",
-                what + " " + way,
-                "nid " + hit.EntryIdHex!.Substring(40),
-                "keys " + mail.ItemKeys,
-                "table " + mail.TableKeys,
-                "index-delivery s " + Text(toDelivery),
-                "index-received s " + Text(Seconds(hit.DateReceivedUtc, ComDateValue.FromItemValue(mail.ReceivedWall))),
-                "index-created s " + Text(Seconds(hit.DateReceivedUtc, ComDateValue.FromItemValue(mail.CreatedWall))),
-                "index fraction " + hit.DateReceivedUtc?.ToString("fffffff", CultureInfo.InvariantCulture),
-                "size " + hit.SizeBytes + " / " + mail.Size,
-                "same sender name " + string.Equals(hit.FromName, mail.SenderName, StringComparison.Ordinal),
-                "sender in index " + (hit.FromName != null) + "/" + (hit.FromAddress != null),
-                "accessor ms " + mail.AccessorMs.ToString("F2", CultureInfo.InvariantCulture)));
         }
 
-        _output.WriteLine($"-- {what}: {found} of {rows.Count} found; index to delivery time: "
-            + (apart.Count == 0 ? "none" : $"max {apart.Max():F7} s, within 0.001 s {apart.Count(a => a <= 0.001)}, within 1 s {apart.Count(a => a <= 1)}, of {apart.Count}"));
-        return found;
+        Assert.True(took.Count > 0, "the index gave no attachment");
+        _output.WriteLine($"{took.Count} looked up, {took.Average():F0} ms on average, {took.Max()} ms at most");
     }
 
-    private static double? Seconds(DateTime? index, DateTime? outlook) =>
-        index.HasValue && outlook.HasValue ? (index.Value - outlook.Value).TotalSeconds : null;
+    private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top) =>
+        _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Top = top }).Hits
+            .Where(h => h.EntryIdHex != null && h.StoreType != 1 && h.DateReceivedUtc != null && !LiveOutlookTestMailer.CarriesSubjectTag(h.Subject)).ToList();
 
-    private static string Text(double? seconds) => seconds?.ToString("F7", CultureInfo.InvariantCulture) ?? "-";
+    /// <summary>The mails in a hit's folder that can be its mail, or could if it had come in so many hours later.</summary>
+    private IReadOnlyList<ComMailCandidate> Mails(IndexHit hit, string storeId, int hours, out string? error)
+    {
+        ComMailMarks marks = SameMail.MarksOf(hit);
+        return _fixture.Session.FindMails(
+            hit.StoreDisplayName!, storeId, hit.FolderSegments,
+            new ComMailMarks(marks.Subject, marks.TimeUtc!.Value.AddHours(hours), marks.SizeBytes, marks.SenderNames, marks.SenderAddresses), out error);
+    }
 }

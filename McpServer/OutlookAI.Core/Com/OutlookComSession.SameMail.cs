@@ -10,7 +10,7 @@ namespace OutlookAI.Core.Com
     public sealed partial class OutlookComSession
     {
         /// <summary>What <see cref="ComMailMarks"/> are read from, in a folder's table.</summary>
-        private static readonly string[] MarkColumns =
+        internal static readonly string[] MarkColumns =
         {
             "EntryID", "Subject", DeliveryTimeColumn, CreationTimeColumn, MessageSizeColumn, FromNameColumn, SenderNameColumn, FromAddressColumn, SenderAddressColumn,
         };

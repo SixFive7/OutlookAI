@@ -216,9 +216,9 @@ public sealed class FolderWalkTests
                 return trees[walks++];
             }
 
-            IReadOnlyList<string> path = (IReadOnlyList<string>)args![1]!;
+            IReadOnlyList<string> path = (IReadOnlyList<string>)args![2]!;
             args[4] = path.Count > 1 ? null : "FolderNotFound";
-            return path.Count > 1 ? new ComOpenResult("AA01", "Offer", null, 43) : null;
+            return path.Count > 1 ? new[] { new ComMailCandidate("AA01", null, new ComMailMarks("Offer", null, null, null, null)) } : Array.Empty<ComMailCandidate>();
         });
         HitLocationResult located = HitLocator.Locate(session, new IndexHit
         {
@@ -228,6 +228,6 @@ public sealed class FolderWalkTests
             FolderSegments = new[] { "Shared Mailbox", "2024" },
             Subject = "Offer",
         });
-        return (located.Located?.EntryId, located.Error, walks);
+        return (located.EntryId, located.Error, walks);
     }
 }

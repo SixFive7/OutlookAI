@@ -92,12 +92,6 @@ public sealed class PayloadDisciplineTests
         // not ours; the rejection message quotes the constant rather than restating it.
         Assert.Equal(256, MailService.ShowSearchQueryCharsCap);
 
-        // The two COM locate-probe bounds. Neither said what it counted before it was named:
-        // the first is ITEMS IN A FOLDER (a subjectless hit can only be found by walking the
-        // folder), the second is TABLE ROWS READ in the GetTable fallback.
-        Assert.Equal(1000, OutlookComSession.TimeOnlyProbeMaxFolderItems);
-        Assert.Equal(500, OutlookComSession.GetTableProbeMaxRows);
-
         // How far back the check of new mail looks where the index holds nothing of a store: what is older shows in the
         // count, and the search is refused for it. Lowering it makes such a store refuse sooner after its first mail.
         Assert.Equal(TimeSpan.FromDays(7), MailService.EmptyIndexSweepWindow);

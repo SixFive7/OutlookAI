@@ -1005,6 +1005,48 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
+    /// <summary>
+    /// Gives one mail this run received another time at which it came in, so that two can be whole hours apart. The same S3 double-match
+    /// guard as <see cref="AppendToDraftBody"/>. Fails when Outlook does not keep the time.
+    /// </summary>
+    public static void SetTimeReceived(string storeDisplayName, string entryIdHex, string uniqueMarker, DateTime receivedUtc)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SetTimeReceived));
+        if (string.IsNullOrWhiteSpace(entryIdHex))
+        {
+            throw new ArgumentException("EntryID required.", nameof(entryIdHex));
+        }
+
+        if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
+        {
+            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+        }
+
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetTimeReceived));
+        ChangeTaggedItem(storeDisplayName, entryIdHex, uniqueMarker, item =>
+        {
+            const string DeliveryTime = "http://schemas.microsoft.com/mapi/proptag/0x0E060040"; // PR_MESSAGE_DELIVERY_TIME, in UTC
+            dynamic? accessor = null;
+            try
+            {
+                accessor = item.PropertyAccessor;
+                accessor.SetProperty(DeliveryTime, DateTime.SpecifyKind(receivedUtc, DateTimeKind.Utc));
+                item.Save();
+                DateTime? kept = ComDateValue.FromTableValue((object?)accessor.GetProperty(DeliveryTime));
+                if (!SameMail.AtOneTime(kept, receivedUtc))
+                {
+                    throw new InvalidOperationException("Outlook did not keep the time a mail was given as when it came in.");
+                }
+
+                return true;
+            }
+            finally
+            {
+                Release(accessor);
+            }
+        });
+    }
+
     private static void RefuseSentItem(dynamic item)
     {
         if ((bool)item.Sent)

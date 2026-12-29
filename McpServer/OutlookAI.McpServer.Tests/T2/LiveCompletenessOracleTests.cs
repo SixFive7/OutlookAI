@@ -43,7 +43,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class LiveCompletenessOracleTests
 {
     private const int MinTerms = 3;
-    private const int TimeToleranceSeconds = 5;
 
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -118,10 +117,10 @@ public sealed class LiveCompletenessOracleTests
         var locateFailures = new List<IndexHit>();
         foreach (IndexHit hit in hits.Where(h => h.DateReceivedUtc.HasValue))
         {
-            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit, TimeToleranceSeconds);
-            if (location.Located != null)
+            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit);
+            if (location.EntryId != null)
             {
-                located.Add(location.Located.EntryId.ToUpperInvariant());
+                located.Add(location.EntryId.ToUpperInvariant());
             }
             else
             {
@@ -194,7 +193,7 @@ public sealed class LiveCompletenessOracleTests
         {
             bool tagged = LiveOutlookTestMailer.MentionsSubjectTag(residue.Subject);
             _output.WriteLine($"  residual row: received={residue.DateReceivedUtc:O} taggedArtifact={tagged} "
-                + $"error={HitLocator.Locate(_fixture.Session, residue, TimeToleranceSeconds).Error}");
+                + $"error={HitLocator.Locate(_fixture.Session, residue).Error}");
         }
 
         // Tolerance: 10% of the term's hits, with a floor of ONE - a single
@@ -284,14 +283,7 @@ public sealed class LiveCompletenessOracleTests
     }
 
     /// <summary>
-    /// True when the item's ReceivedTime lies beyond the staleness frontier under either
-    /// clock interpretation (COM reports local wall time; the frontier is UTC).
+    /// True when the item came in after the staleness frontier.
     /// </summary>
-    private static bool ReceivedBeyondFrontier(DateTime receivedLocal, DateTime frontierUtc)
-    {
-        DateTime frontierWithSlack = frontierUtc.AddSeconds(-60);
-        DateTime asUtc = DateTime.SpecifyKind(receivedLocal, DateTimeKind.Local).ToUniversalTime();
-        DateTime asRaw = DateTime.SpecifyKind(receivedLocal, DateTimeKind.Utc);
-        return asUtc > frontierWithSlack || asRaw > frontierWithSlack;
-    }
+    private static bool ReceivedBeyondFrontier(DateTime receivedUtc, DateTime frontierUtc) => receivedUtc > frontierUtc.AddSeconds(-60);
 }

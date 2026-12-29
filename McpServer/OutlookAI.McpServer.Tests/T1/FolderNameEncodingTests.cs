@@ -196,9 +196,9 @@ public sealed class FolderNameEncodingTests
         ComMailBrief swept = new(
             entryId: "AA" + Guid.NewGuid().ToString("N"), storeDisplayName: "alice@example.com", storeId: null,
             folderName: "50% off", folderKind: null, subject: "Quarterly invoice", senderName: null, senderAddress: null,
-            receivedTime: received.ToLocalTime(), isRead: false, hasAttachments: false, sizeBytes: 1000, body: null);
+            receivedTime: received, isRead: false, hasAttachments: false, sizeBytes: 1000, body: null);
 
-        Assert.True(FreshMerge.IsDuplicate(swept, hit, toleranceSeconds: 15));
+        Assert.True(FreshMerge.IsDuplicate(swept, hit));
     }
 
     [Fact]
