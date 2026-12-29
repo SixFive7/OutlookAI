@@ -74,6 +74,21 @@ public sealed class AttachmentFileWriterDiskTests : IDisposable
         Assert.True(attachment.ClaimWasEmptyFile);
     }
 
+    /// <summary>
+    /// Outlook marks what it saves as a file from the internet, in a stream beside the content, and Office opens such a file
+    /// protected. That Outlook does so is measured in <c>T2.LiveSaveAttachmentFolderTests</c>.
+    /// </summary>
+    [Fact]
+    public void Save_KeepsTheMarkOfTheWeb_ThatOutlookGaveTheFile()
+    {
+        const string Mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+
+        (string path, long size) = Save(new FakeOutlookAttachment("report.docx", Bytes("report")) { MarkOfTheWeb = Mark }, null);
+
+        Assert.Equal(Mark, File.ReadAllText(path + ":Zone.Identifier"));
+        Assert.Equal("report".Length, size);
+    }
+
     [Fact]
     public void Save_MakesAFolderThatIsMissing_InsideTheDownloadFolder()
     {
@@ -422,6 +437,9 @@ public sealed class FakeOutlookAttachment
     /// <summary>Its size, for the tests that list a draft's attachments (<see cref="FakeOutlookItem"/>).</summary>
     public int Size => Content.Length;
 
+    /// <summary>What Outlook writes into the file's stream <c>Zone.Identifier</c>, when set.</summary>
+    public string? MarkOfTheWeb { get; set; }
+
     /// <summary>Thrown before anything is written, when set.</summary>
     public Exception? FailBeforeWriting { get; set; }
 
@@ -445,6 +463,11 @@ public sealed class FakeOutlookAttachment
         }
 
         File.WriteAllBytes(path, Content);
+        if (MarkOfTheWeb != null)
+        {
+            File.WriteAllText(path + ":Zone.Identifier", MarkOfTheWeb);
+        }
+
         if (FailAfterWriting != null)
         {
             throw FailAfterWriting;
