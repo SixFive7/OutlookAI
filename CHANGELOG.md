@@ -568,18 +568,22 @@ published under the MIT License and stay under it.
   mails that hold exactly what was typed, a query without a number goes by the user's regional format,
   and only the system's language found every mail that names no language. A mail is cut in the language
   its HTML names or its text is written in, so no single number finds the same version number in an
-  English, a Dutch and a German mail. The forms Outlook asks for beside a word found nothing: `invoices`
+  English, a Dutch and a German mail. After an apostrophe a word begins in a German, French or Italian
+  mail and not in an English or Dutch one, so `O'Brien` takes three questions to be found in all of
+  them. The forms Outlook asks for beside a word found nothing: `invoices`
   does not find `invoice`, in English nor in Dutch. A new, moved or deleted mail took 1 to 17
   seconds to reach the index, and for nearly all of that time Windows Search said it had nothing to do,
   so its word alone proves nothing. With one of its own processes hanging, the index stood still for at
   most 6.5 minutes, so one that has not moved for 8 is stuck. When one of them crashes or hangs, a mail,
   an attachment or an attachment's words stay out of the index for good while Windows says it is done,
   and in four rounds of twelve the numbers of mails were equal all the same; a power cut, a stopped
-  service and a closed Outlook left nothing out. Asking Windows to read the mail's own address again
-  brought back 3 of 3 without administrator rights, and moving the mail 4 of 4. An index that is built
-  again is never called done in its first 22 minutes, and most mailboxes are still empty then. The
-  index's mails a folder can be counted in a tenth of a second, but not through .NET's own
-  `System.Data.OleDb`, which cannot read that answer.
+  service and a closed Outlook left nothing out. Nine that were left alone for 75 seconds did
+  not come back by themselves. Asking Windows to read the address of the mail again, without
+  administrator rights, brought back 16 of 16 mails that were missing altogether, in 1.2 to 4.0
+  seconds, and 6 of 6 that lacked an attachment or its words; moving the mail brought back 5 of 5. An
+  index that is built again is never called done in its first 22 minutes, and most mailboxes are still
+  empty then. The index's mails a folder can be counted in a tenth of a second, but not through .NET's
+  own `System.Data.OleDb`, which cannot read that answer.
   `T2/LiveSearchTruthMeasurementTests` holds the measurements, and `Invoke-LiveTierOnGuest.ps1`
   serves their requests to Windows Search with `-SearchServiceRequests`; a run without it passes them by.
 
