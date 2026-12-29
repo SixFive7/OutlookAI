@@ -79,10 +79,15 @@ namespace OutlookAI.Core.Com
             return new ComMailMarks(HitLocator.SubjectOf(hit), hit.DateReceivedUtc, hit.SizeBytes, Given(hit.FromName), Given(hit.FromAddress));
         }
 
-        /// <summary>Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one.</summary>
+        /// <summary>
+        /// Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one. Outlook's time reaches .NET rounded
+        /// to the thousandth of a second, and Exchange stores finer parts (224 of 253 mails, measured 2026-12-29). So 59.9996 s comes as the next whole
+        /// second, and a whole second can be of the second before it.
+        /// </summary>
         public static bool CanBe(ComMailMarks asked, ComMailMarks there)
         {
-            return MissingMails.SameSubject(there.Subject, asked.Subject) && (asked.TimeUtc == null || AtOneTime(asked.TimeUtc, there.TimeUtc));
+            return MissingMails.SameSubject(there.Subject, asked.Subject)
+                && (asked.TimeUtc == null || AtOneTime(asked.TimeUtc, there.TimeUtc) || AtOneTime(asked.TimeUtc, there.TimeUtc?.AddMilliseconds(-1)));
         }
 
         /// <summary>

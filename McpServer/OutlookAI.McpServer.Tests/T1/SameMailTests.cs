@@ -63,7 +63,10 @@ public sealed class SameMailTests
     {
         // The index cuts a time off at its second, and Outlook does not.
         Assert.True(SameMail.CanBe(Marks(Ten), Marks(Ten.AddMilliseconds(999))));
-        foreach (double seconds in new[] { -7200, -3600, -120, -5, -1, -0.001, 1, 5, 120, 3600, 7200 })
+
+        // Stored as 0.9996 s, which .NET rounds up when it reads Outlook's date.
+        Assert.True(SameMail.CanBe(Marks(Ten), Marks(DateTime.SpecifyKind(DateTime.FromOADate(Ten.ToOADate() + 0.9996 / 86400), DateTimeKind.Utc))));
+        foreach (double seconds in new[] { -7200, -3600, -120, -5, -1, -0.001, 1.001, 2, 5, 120, 3600, 7200 })
         {
             Assert.False(SameMail.CanBe(Marks(Ten), Marks(Ten.AddSeconds(seconds))), seconds.ToString(CultureInfo.InvariantCulture));
         }
