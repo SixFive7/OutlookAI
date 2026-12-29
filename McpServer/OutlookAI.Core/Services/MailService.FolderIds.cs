@@ -655,8 +655,8 @@ namespace OutlookAI.Core.Services
                 if (rows.Count != 1)
                 {
                     miss = rows.Count == 0
-                        ? "the search index has no row for the folder itself"
-                        : rows.Count.ToString(CultureInfo.InvariantCulture) + " index rows carry the folder's node id";
+                        ? "the search index does not hold the folder itself"
+                        : rows.Count.ToString(CultureInfo.InvariantCulture) + " entries in the search index have the folder's number";
                     return null;
                 }
 
