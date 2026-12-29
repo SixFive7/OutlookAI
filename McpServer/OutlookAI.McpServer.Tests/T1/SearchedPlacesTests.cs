@@ -109,6 +109,32 @@ public sealed class SearchedPlacesTests
         Assert.False(Places(true, inTheIndex, Standing(sales)).Admits(Hit(Alice + "/0/Inbox")));
     }
 
+    /// <summary>
+    /// Windows Search keeps entries of kind mail at the very top of a shared mailbox that have no subject, no sender and no date (58 to
+    /// 60 of them in each of three, 2026-12-29). A search without words would end with that many hits nobody can open.
+    /// </summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("Sales", "/1/Sales")]
+    [InlineData(null, "/0")]
+    public void AtTheVeryTopOfAMailbox_AMailIsAHit_AndABlankEntryIsNot(string? filedAs, string top)
+    {
+        MailboxToJudge box = Box(Alice, Folder("Inbox"));
+        box.FiledAs = filedAs;
+        SearchedPlaces places = Places(true, new[] { "/alice@example.com/" + (filedAs == null ? string.Empty : filedAs + "/") + "Inbox" }, Standing(box));
+
+        Dictionary<string, object?> blank = Row(Alice + top);
+        blank.Remove("System.Message.DateReceived");
+        Assert.False(places.Admits(IndexRowMapper.Map(blank)));
+
+        Assert.True(places.Admits(Hit(Alice + top)));
+        foreach (string property in new[] { "System.Subject", "System.Message.FromName", "System.Message.FromAddress" })
+        {
+            Dictionary<string, object?> mail = new(blank, StringComparer.OrdinalIgnoreCase) { [property] = "something" };
+            Assert.True(places.Admits(IndexRowMapper.Map(mail)), property);
+        }
+    }
+
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void ASearchOverEverything_IsAboutMail_AndTakesEveryKindOfAttachmentInAMailFolder()
