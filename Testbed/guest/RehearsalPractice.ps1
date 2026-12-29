@@ -241,12 +241,13 @@ function Start-InTerminal($Chat, [string] $Exe, [string] $Arguments) {
 }
 
 # A chat as a person opens one, ready for its first question.
-function Start-Chat([string] $Kind, [string] $Name = $Kind, [string] $Arguments) {
+function Start-Chat([string] $Kind, [string] $Name = $Kind) {
     $chat = [pscustomobject]@{ Kind = $Kind; Name = $Name; Label = $ChatKinds[$Kind]; Process = $null; App = $null; Session = $null; Thread = ''; Asked = 0 }
     $script:chats += $chat
     $transcript = Join-Path $results "chat-$Name.txt"
     if ($Kind -eq 'terminal') { Start-InTerminal $chat $ClaudeExe '--allowedTools mcp__outlookai__*' }
-    if ($Kind -eq 'codex') { Start-InTerminal $chat $CodexExe $Arguments }
+    # Codex in a terminal keeps its chats in a background server of its own, which only an installed Codex has.
+    if ($Kind -eq 'codex') { Start-InTerminal $chat $CodexExe '--no-daemon' }
     if ($Kind -eq 'editor') { $chat.Session = Start-McpStdioServer -ServerExe $ClaudeExe -ArgumentList '-p --input-format stream-json --output-format stream-json --verbose --allowedTools mcp__outlookai__*' -TimeoutSeconds 120 -Transcript $transcript -NoInitialize }
     if ($Kind -eq 'codexapp') {
         $chat.Session = Start-McpStdioServer -ServerExe $CodexExe -ArgumentList 'app-server' -TimeoutSeconds 120 -Transcript $transcript -NoInitialize
@@ -347,15 +348,11 @@ function Get-MailBack($Chat) {
         $Chat.Thread = [string](Invoke-McpRequest -Session $Chat.Session -Method 'thread/start' -Params @{ cwd = $ChatDir }).result.thread.id
         $o = Invoke-QuestionUntilOk $Chat
         $steps += "$did`: $($o.Text)"
-        # And the chat that lost it: after its servers were read again, as the app's settings have it do, and in an app that was started again.
+        # And the chat that lost it, after its servers were read again, as the app's settings have it do.
         $Chat.Thread = $old
         $r = Invoke-McpRequest -Session $Chat.Session -Method 'config/mcpServer/reload'
         $x = Invoke-Question $Chat
         $steps += "the same chat, its servers read again ($(($r | ConvertTo-Json -Compress -Depth 5))): $($x.Text)"
-        $app = Start-Chat 'codexapp' 'codexappagain'
-        try { $app.Thread = [string](Invoke-McpRequest -Session $app.Session -Method 'thread/resume' -Params @{ threadId = $old }).result.thread.id } catch { $steps += "the chat cannot be opened again: $($_.Exception.Message)" }
-        $x = Invoke-Question $app
-        $steps += "the same chat, opened in an app that was started again: $($x.Text)"
     }
     return [pscustomobject]@{ Ok = [bool]($o -and $o.Ok); Did = $did; Text = ($steps -join '; ') }
 }
@@ -492,6 +489,8 @@ function Invoke-ChatUpdate {
     finally { Stop-Chats }
     $gone = Wait-Until 30 { @(Get-MailServers).Count -eq 0 }
     Add-Check 'no mail server stays behind when the chats are closed' ([bool]$gone) (Format-Servers @(Get-MailServers))
+    $startLog = Join-Path $env:LOCALAPPDATA 'OutlookAI\outlook-start.log'
+    if (Test-Path -LiteralPath $startLog) { Copy-Item -LiteralPath $startLog -Destination $results }
     Clear-Outlook
 }
 
@@ -983,12 +982,16 @@ function Invoke-MachineRuntime {
     $asked = Get-RuntimeRequests
     $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
     Add-Check 'setup ends by itself, and says nothing of a runtime' ($ran.Ok -and $ran.Windows.Count -eq 1) $ran.Text
+    # It brings its own runtime all the same, as README.md says, here from the package that stands beside the installer.
     $s = Get-InstalledState
-    Add-Check 'it asked Microsoft for no runtime and made none of its own' ((Get-RuntimeRequests) -eq $asked -and @($s.privateRuntimes).Count -eq 0) "requests: $((Get-RuntimeRequests) - $asked); its own: $(@($s.privateRuntimes) -join ', ')"
+    Add-Check 'it brings the mail server''s own runtime all the same' ((Get-RuntimeRequests) -eq $asked -and (@($s.privateRuntimes) -join ',') -eq $config.runtimeVersion) "requests: $((Get-RuntimeRequests) - $asked); its own: $(@($s.privateRuntimes) -join ', ')"
     $o = Start-OutlookAsAPerson -AnswerTrust
     Add-Check 'Outlook opens with it' ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+    $h = Get-ServerHealth 'own-runtime'
+    Add-Check 'the mail server runs' $h.Ok $h.Text
+    Move-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet') -Destination (Join-Path $state 'dotnet-aside-machine')
     $h = Get-ServerHealth 'machine-runtime'
-    Add-Check 'the mail server runs on the PC''s own .NET' $h.Ok $h.Text
+    Add-Check 'and without that runtime on the PC''s own .NET' $h.Ok $h.Text
     $c = Close-OutlookAsAPerson
     Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
     $p = Start-Uninstall 'machine-runtime'
