@@ -3506,6 +3506,10 @@ published under the MIT License and stay under it.
   `subject_and_body` still works. With `body` it looks in the text of attachments too, and with
   `subject` it gives mails alone.
 
+- 🐛 **OutlookAI Settings says why when it cannot open.**
+  The button did nothing then, and nobody was told the reason. It is in a message now, and a program
+  that opens the window through the add-in gets it as an error.
+
 - 🐛 **Two equal mails sent within seconds are both found, also when the index has only one yet.**
   A mail read from Outlook was dropped as a duplicate when the index had one with the same subject
   from the same 15 seconds, so an alert sent twice showed once. One mail in the index now stands for
