@@ -21,7 +21,7 @@
     is left out: dotnet cannot restore it.
 
     Until 2026-12-29 it was those files' blob ids and the staging script's text. A new line in
-    Tools/Build/RiskyCalls.targets or a comment in a project was then another key: nine keys in two days, all
+    Tools/Build/RiskyCalls.targets or a comment in a project was then another key: 18 keys in 15 hours, all
     of the same 45 packages, and each of them 2 to 13 minutes of staging on a full PC. Changed what
     Publish-LiveTierPayload.ps1 puts in NuGet.zip? Raise $PackageFeedSchema: the script is not in the key.
 

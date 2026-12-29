@@ -2517,7 +2517,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and the guest reads its zone afresh each time, as its session''s process keeps the first it read' 2 ([regex]::Matches($guestCallBlock, [regex]::Escape('[TimeZoneInfo]::ClearCachedData()'))).Count
     Assert-SelfTestEqual 'every guest call goes through these: the only other is the clock read before the suite' $true (([regex]::Matches($runCode, '(?m)^\s*\$o = Invoke-Guest ')).Count -ge 10 -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 3 -and ([regex]::Matches($runCode, 'Invoke-Command -Session \$session -ScriptBlock \$GuestCall ')).Count -eq 2)
     Assert-SelfTestEqual 'only the call beside others gives way to them on the guest' $true ($runBody['Start-GuestCall'].Contains('$TimeoutSeconds, $true, $true -AsJob') -and $runBody['Invoke-Guest'].Contains('([bool]$Session0), $false 2>&1') -and $guestCallBlock.Contains("if (`$belowNormal) { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' }"))
-    Assert-SelfTestEqual 'the scripts are packed before a guest is taken; the suite''s build starts after the swap, and the suite only once it is TEST-READY' 'in order' (& $inOrder $runCode @('New-FlatArchive $guestScripts', '# ---- LEASE:', "Invoke-Guest 'swap'", '$builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o', "if (`$builtBeside) { `$suiteBuild = Start-GuestCall 'sdk-execute' `$sdkCheck 1800 }", "else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' `$sdkCheck 1800 -Session0) }", "'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify", "Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'", 'Confirm-SuiteReady (Complete-GuestCall $call)', '$suiteStarted = $true', "Invoke-Guest 'live'", 'Restore-Guest $restOn', 'Stop-GuestCall $suiteBuild'))
+    Assert-SelfTestEqual 'the scripts are packed before a guest is taken; the suite''s build starts after the swap, which reads the add-in''s installer once, and the suite only once it is TEST-READY' 'in order' (& $inOrder $runCode @('New-FlatArchive $guestScripts', '# ---- LEASE:', '"INSTALLER-READ ', "Invoke-Guest 'swap'", '$builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o', "if (`$builtBeside) { `$suiteBuild = Start-GuestCall 'sdk-execute' `$sdkCheck 1800 }", "else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' `$sdkCheck 1800 -Session0) }", "'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify", "Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'", 'Confirm-SuiteReady (Complete-GuestCall $call)', '$suiteStarted = $true', "Invoke-Guest 'live'", 'Restore-Guest $restOn', 'Stop-GuestCall $suiteBuild'))
     $flatScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-flat-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         foreach ($name in 'a\one.ps1', 'b\two.cs') { New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $flatScratch $name)) | Out-Null; [System.IO.File]::WriteAllText((Join-Path $flatScratch $name), $name) }
@@ -3278,7 +3278,10 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\Tools.zip', '$GuestRoot\tools')
 [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\Source.zip', '$GuestRoot\src')
 [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\NuGet.zip', '$GuestRoot\nuget-offline')
-if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\AddIn.zip', '$GuestRoot\addin') }
+if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\AddIn.zip', '$GuestRoot\addin')
+    # The installer's first read, here where the guest does nothing else: beside the build of the suite it took 191 s
+    # (2026-12-29), and 3 to 19 s in the eight runs before that, which built the suite first. Later reads are quick.
+    `$read = [System.Diagnostics.Stopwatch]::StartNew(); Get-ChildItem -LiteralPath '$GuestRoot\addin' -Filter '*.exe' | Get-FileHash | Out-Null; "INSTALLER-READ `$([int]`$read.Elapsed.TotalSeconds) s" }
 if (Test-Path -LiteralPath '$GuestPayloadDir\ReleasedServer.zip') { if (Test-Path -LiteralPath '$GuestRoot\$ReleasedServerFolder') { Remove-Item -LiteralPath '$GuestRoot\$ReleasedServerFolder' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\ReleasedServer.zip', '$GuestRoot\$ReleasedServerFolder') }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$GuestSettingsPath') | Out-Null
 Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '$GuestSettingsPath' -Force
@@ -3287,6 +3290,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
 "@
         $o = Invoke-Guest 'swap' $swap 900 -Session0
         if ($o -notmatch 'SWAP-DONE') { throw 'the payload swap did not finish - guest\swap.log' }
+        if ($o -match 'INSTALLER-READ (\d+) s') { Say "add-in     its installer read for the first time, before the suite is built there: $($Matches[1]) s" }
         $builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o
         # Crash dumps: armed after the restore, on every run. A guest that cannot be armed is still
         # tested - the dump is evidence, not a verdict - and the summary says it was not armed.

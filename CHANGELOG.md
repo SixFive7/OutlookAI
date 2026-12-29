@@ -2220,7 +2220,10 @@ published under the MIT License and stay under it.
   janitor is started below normal. The price is time: on a full PC the test project took 98, 71 and 73 s
   to build with the compiler server and 140, 120 and 116 s without it. A runner itself goes to normal
   priority while it holds a test machine, and back once it lets it go: it builds nothing then, and
-  below normal its small steps waited 10 to 30 seconds each for a processor, with the machine idle.
+  below normal its small steps waited for a processor with the machine idle. Its own steps were 204 of
+  the 615 seconds a live run held its machine on the full PC of 2026-12-28. On 2026-12-29, with the PC
+  84 to 93 % busy, they were 62 to 76 in three runs without this and 49 in one with it, which copied
+  the add-in as well.
   Two lower settings were measured and left: at idle priority a build that took 28 s at normal took
   396 s, because every other low-priority program goes before it, and Windows' efficiency mode is not
   handed down to the programs a build starts. For the virtual machines nothing works and nothing is
@@ -2284,8 +2287,8 @@ published under the MIT License and stay under it.
   runs, of every checkout, that need the same ones, and the run adds to the machine's feed only what
   that lacks. Which ones a run needs is read from what its commit's project files say about packages,
   frameworks and SDKs, and from the SDK's version, so one set is staged once whatever else changes in
-  those files: the first way, their git ids, had staged the same 45 packages for nine commits in two
-  days, 2 to 13 minutes each. Every use checks the SHA-256 of the copy. The
+  those files: the first way, their git ids, had staged the same 45 packages 18 times in 15
+  hours, 2 to 13 minutes each. Every use checks the SHA-256 of the copy. The
   machine still restores offline and still names a package it misses, after which the run stages its own
   as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
   New is that a package the feed has only in another version than the commit asks for counts as missing:
