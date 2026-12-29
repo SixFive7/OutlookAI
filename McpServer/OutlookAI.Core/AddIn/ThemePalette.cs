@@ -34,6 +34,9 @@ namespace OutlookAI.Core.AddIn
         public Color ButtonFace { get; private set; }
         public Color ButtonText { get; private set; }
 
+        /// <summary>The caption of a button that is switched off: fainter than <see cref="ButtonText"/>, and still to be read.</summary>
+        public Color SwitchedOffText { get; private set; }
+
         /// <summary>
         /// A tab that is not selected: the button face pushed towards the border colour. In the light look the background
         /// is (250,249,248) and the button face (240,240,240), ten units apart, which is not enough on its own to say "this
@@ -56,7 +59,8 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = Color.DarkGreen,
             LinkError = Color.Firebrick,
             ButtonFace = SystemColors.ButtonFace,
-            ButtonText = SystemColors.ControlText
+            ButtonText = SystemColors.ControlText,
+            SwitchedOffText = SystemColors.GrayText
         };
 
         public static readonly ThemePalette Dark = new ThemePalette
@@ -73,7 +77,8 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = Color.FromArgb(120, 220, 120),
             LinkError = Color.FromArgb(255, 140, 140),
             ButtonFace = Color.FromArgb(55, 55, 60),
-            ButtonText = Color.FromArgb(230, 230, 230)
+            ButtonText = Color.FromArgb(230, 230, 230),
+            SwitchedOffText = Color.FromArgb(140, 140, 140)
         };
 
         /// <summary>
@@ -93,7 +98,8 @@ namespace OutlookAI.Core.AddIn
             StatusSuccess = SystemColors.WindowText,
             LinkError = SystemColors.HotTrack,
             ButtonFace = SystemColors.Window,
-            ButtonText = SystemColors.WindowText
+            ButtonText = SystemColors.WindowText,
+            SwitchedOffText = SystemColors.GrayText
         };
 
         /// <summary>A contrast theme of Windows comes before what Office or Windows says of light and dark.</summary>

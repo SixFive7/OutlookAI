@@ -38,6 +38,19 @@ public sealed class ThemePaletteTests
         Assert.Empty(tooLow);
     }
 
+    /// <summary>
+    /// A button that is switched off in the dark look, as nearly all of them are while Claude works, looks it and can still be
+    /// read: Windows Forms wrote its caption in a darker shade of the button, at about 1.6 to 1. WCAG 2.1 asks 3 to 1 of a
+    /// part that has to be seen, and nothing of one that is switched off.
+    /// </summary>
+    [Fact]
+    public void AButtonThatIsSwitchedOffCanBeReadInTheDarkLook()
+    {
+        double off = Contrast(ThemePalette.Dark.SwitchedOffText, ThemePalette.Dark.ButtonFace);
+        double on = Contrast(ThemePalette.Dark.ButtonText, ThemePalette.Dark.ButtonFace);
+        Assert.InRange(off, 3.0, on / 2);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -49,7 +62,7 @@ public sealed class ThemePaletteTests
         Color[] colours =
         [
             palette.Background, palette.TextBoxBackground, palette.Text, palette.SecondaryText, palette.Accent, palette.Border,
-            palette.StatusError, palette.StatusSuccess, palette.LinkError, palette.ButtonFace, palette.ButtonText,
+            palette.StatusError, palette.StatusSuccess, palette.LinkError, palette.ButtonFace, palette.ButtonText, palette.SwitchedOffText,
         ];
         Assert.All(colours, colour => Assert.True(colour.IsSystemColor, colour + " is not one of Windows' own"));
     }

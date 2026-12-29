@@ -3723,6 +3723,13 @@ published under the MIT License and stay under it.
   install v3.2.0.2100". The window behind "update error" says first that OutlookAI tries again by
   itself, and gives the bare message of the failure after that.
 
+- 🐛 **In the dark theme nothing of OutlookAI glares, and a button that is off can be read.**
+  The captions of buttons that are switched off, nearly all of them while Claude works, were almost
+  black on dark grey, 1.6 to 1. They are a readable grey now, 3.5 to 1, and in a contrast theme they
+  have that theme's own colour for it. The scroll bars, the frame around the instruction box and the
+  frames around the groups were white in the dark AI pane, because Windows draws those light unless a
+  window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
+
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
   background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons
