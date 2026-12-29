@@ -13,6 +13,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Services;
 using OutlookAI.TaskPane;
 
 namespace OutlookAI
@@ -97,7 +98,7 @@ namespace OutlookAI.AuditLogStress
                     say("tab: " + page.Text);
                 }
 
-                LoadTheStyleAnew(window, say);
+                LoadTheStyleAnew(say);
                 TurnTheWheelOverEveryList(window, tabs, say);
                 KeepWhatIsTyped(window, say);
             }
@@ -113,21 +114,14 @@ namespace OutlookAI.AuditLogStress
 
         /// <summary>
         /// Tells Windows Forms, and no window of ours, that Windows loaded its drawing style anew, as it does for another scale
-        /// of the screen: what was painted just before came out without edges, so all of it has to be painted again.
+        /// of the screen: what was painted just before came out without edges, so the window has to be painted again. Whether
+        /// it was asked to is all that shows here: no window is painted where nobody is signed in.
         /// </summary>
-        private static void LoadTheStyleAnew(Form window, Action<string> say)
+        private static void LoadTheStyleAnew(Action<string> say)
         {
-            HashSet<Control> painted = new HashSet<Control>();
-            Control[] drawn = Below(window).Where(c => c.Visible && (c is Button || c is GroupBox)).ToArray();
-            foreach (Control control in drawn)
-            {
-                control.Paint += (s, e) => painted.Add(control);
-            }
-
-            window.Invalidate(true);
-            Application.DoEvents();
-            int before = painted.Count;
-            painted.Clear();
+            int asked = 0;
+            EventHandler count = (s, e) => asked++;
+            ThemeService.ThemeChanged += count;
             NativeWindows.EnumWindows((h, l) =>
             {
                 StringBuilder name = new StringBuilder(256);
@@ -141,7 +135,8 @@ namespace OutlookAI.AuditLogStress
                 return true;
             }, IntPtr.Zero);
             Application.DoEvents();
-            say("buttons and frames: " + drawn.Length + ", painted when asked " + before + ", painted for a style loaded anew " + painted.Count);
+            ThemeService.ThemeChanged -= count;
+            say("the drawing style loaded anew: " + (asked == 0 ? "nobody was told to paint again" : "told to paint again"));
         }
 
         /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>

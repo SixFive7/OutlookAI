@@ -700,9 +700,9 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
-  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
-  catches and only tells a debugger.
+  without. It says that Windows loaded its drawing style anew, turns the mouse wheel over every list,
+  presses the arrow key in it, and closes the window as Outlook does with a prompt that was typed and
+  not applied. It also fails on what the window catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -4299,8 +4299,7 @@ published under the MIT License and stay under it.
   that moment came out as bare captions: no button faces, no frames around the groups, no line under
   the instruction box. That stayed until something else had the window painted again. It was seen on a
   test machine in the light look, from 100 to 150 %. Both windows are now painted again as soon as
-  Windows says that its style is loaded, and `T1/SettingsWindowOpensTests` tells OutlookAI Settings so
-  and counts the buttons and frames that are.
+  Windows says that its style is loaded.
 
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
