@@ -1144,8 +1144,8 @@ begin
   PreviousIsAside := DirExists(PreviousFolder);
   DeleteUnwanted;
 
-  // The uninstaller's list, to which this setup adds its own.
-  if PreviousIsAside and CreateDir(App) and FindFirst(PreviousFolder + '\unins*.dat', Found) then
+  // The uninstaller with its list, to which this setup adds its own.
+  if PreviousIsAside and CreateDir(App) and FindFirst(PreviousFolder + '\unins0*', Found) then
   try
     repeat
       CopyFile(PreviousFolder + '\' + Found.Name, App + '\' + Found.Name, False);
