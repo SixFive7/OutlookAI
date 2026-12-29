@@ -3438,6 +3438,16 @@ published under the MIT License and stay under it.
   nothing reads any more, go as well. An uninstall now also takes OutlookAI's own working files: the
   texts of drafts it had handed to Outlook, and its note of the Outlooks it uses.
 
+- 🗑️ **The copy of Claude Code's settings file that v3.1.0.325 kept is deleted.**
+  That version wrote its entry into Claude Code's `.claude.json` itself, and each time it did, it kept
+  the file it replaced beside it, in your user folder, as `.claude.json.outlookai-backup`. That is a
+  full copy, so it can hold keys that were set for other programs, and it stayed for good, also after
+  an uninstall. Nothing reads it. Decided by the maintainer on 2026-12-28 (question 289 (a)): the
+  update deletes that one file as soon as OutlookAI is registered in Claude Code the new way. If that
+  does not work yet, or you switched Claude Code off in OutlookAI Settings, the copy stays until it
+  does; one that cannot be deleted is tried again at the next Outlook start. It cannot be brought
+  back, so keep a copy of your own first if you want that file.
+
 - 🐛 **Setup stops the running mail servers when your Windows user folder has an apostrophe too.**
   With an apostrophe in the path, as in `O'Brien`, the line that stops them was no valid PowerShell. An
   update then met files in use. v3.1.0.325 has the same fault. Found by reading the code.
