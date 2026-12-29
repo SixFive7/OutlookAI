@@ -19,9 +19,8 @@ namespace OutlookAI.Core.Services
     /// one value per property, named by its tag (<c>01020ff8</c> for <c>PR_MAPPING_SIGNATURE</c>).
     /// That layout is how Outlook persists the documented sections, not a documented interface in
     /// itself, so a value this cannot read is simply not a candidate; nothing here ever writes.
-    /// NOT MEASURED: no test guest can have Exchange (Docs/live-tier-on-the-vm.md section 8
-    /// item 24); <c>outlook_health</c> reports which input matched each store, which is how a
-    /// first run on an Exchange machine says whether this one does.
+    /// Measured on the Exchange VM (Q113 (b)): the value read here is what the index's hash of both cached mailboxes there
+    /// is made of. <c>outlook_health</c> says for each store which input matched.
     /// </para>
     /// </summary>
     public static class OutlookProfileSections

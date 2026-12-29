@@ -50,6 +50,31 @@ public sealed class MissingMailsTests
         Assert.Equal(new[] { "a" }, Ids(MissingMails.Pair(new[] { first, second }, new[] { Entry("Report", 100, Noon, Noon.AddHours(2)) }).Missing));
     }
 
+    /// <summary>An entry with the address it is known by.</summary>
+    private static IndexFolderRow At(string url, string subject) => new(subject, 100, Noon, Noon, url);
+
+    [Fact]
+    public void WhatChangedWhileAFolderWasRead_IsNeitherMissingNorLeftOver()
+    {
+        ComFolderRow[] read = { Mail("a", "Stays", 100, Noon, Noon), Mail("b", "Went after it was read", 100, Noon, Noon), Mail("c", "Damaged", 100, Noon, Noon) };
+        IndexFolderRow stays = At("1", "Stays"), old = At("2", "Deleted long ago");
+        MissingMailsResult found = MissingMails.Pair(
+            read,
+            new[] { stays, old, At("3", "Went after it was read"), At("4", "Went before it was read") },
+            new[] { old, stays, At("5", "Came after it was read") });
+        Assert.Equal(new[] { "c" }, Ids(found.Missing));
+        Assert.Equal(new[] { "2" }, found.LeftoverEntries.Select(e => e.ItemUrl));
+    }
+
+    [Fact]
+    public void OfEntriesThatAreAlike_TheSameOneIsLeftOver_InWhateverOrderTheIndexGivesThem()
+    {
+        IndexFolderRow first = At("1", "Offer"), second = At("2", "Offer");
+        MissingMailsResult found = MissingMails.Pair(new[] { Mail("a", "Offer", 100, Noon, Noon) }, new[] { first, second }, new[] { second, first });
+        Assert.Empty(found.Missing);
+        Assert.Single(found.LeftoverEntries);
+    }
+
     [Theory]
     [InlineData(0.4)]
     [InlineData(-0.4)]
@@ -74,6 +99,32 @@ public sealed class MissingMailsTests
         Assert.Empty(found.Missing);
         Assert.Equal(new[] { "a" }, Ids(found.IndexedAsItWas));
         Assert.Equal(0, found.Leftovers);
+    }
+
+    /// <summary>The mails held as they are, with the addresses of their entries. The entries' addresses are 0, 1, 2 in their order.</summary>
+    private static (string, string)[] Unchanged(ComFolderRow[] mails, params (string Subject, long Size, DateTime? Changed)[] entries) => MissingMails
+        .Unchanged(mails, entries.Select((e, i) => new IndexFolderRow(e.Subject, e.Size, null, e.Changed, i.ToString())).ToList())
+        .Select(held => (held.Key, held.Value)).OrderBy(held => held.Key).ToArray();
+
+    [Fact]
+    public void AMailTheIndexHoldsAsItIs_HasTheSameSubjectSizeAndLastChange()
+    {
+        ComFolderRow[] draft = { Mail("a", "Offer", 100, null, Noon) };
+        Assert.Equal(new[] { ("a", "1") }, Unchanged(draft, ("Minutes", 100, Noon), ("Offer", 100, Noon)));
+        Assert.Equal(new[] { ("a", "0") }, Unchanged(draft, ("Offer", 100, Noon.AddSeconds(-0.4))));
+        Assert.Empty(Unchanged(draft, ("Offer", 100, Noon.AddSeconds(-2)), ("Offer", 101, Noon), ("Offers", 100, Noon), ("Offer", 100, null)));
+        Assert.Empty(Unchanged(new[] { Mail("a", "Offer", 100, null, null) }, ("Offer", 100, Noon), ("Offer", 100, null)));
+    }
+
+    [Fact]
+    public void OfMailsThatAreAlike_NoneCountsAsHeld_UnlessAllOfThemAre()
+    {
+        ComFolderRow[] two = { Mail("a", "Offer", 100, null, Noon), Mail("b", "Offer", 100, null, Noon) };
+        Assert.Empty(Unchanged(two, ("Offer", 100, Noon)));
+        Assert.Equal(new[] { ("a", "0"), ("b", "1") }, Unchanged(two, ("Offer", 100, Noon), ("Offer", 100, Noon)));
+
+        // One entry too many is of a mail that is gone, and which of the three that is cannot be told either.
+        Assert.Empty(Unchanged(two, ("Offer", 100, Noon), ("Offer", 100, Noon), ("Offer", 100, Noon)));
     }
 
     [Fact]

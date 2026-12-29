@@ -74,8 +74,8 @@ public static class LiveOutlookRestart
 
     /// <summary>What a stop for recent input means on a machine nobody uses during a run.</summary>
     internal const string RecentInputOnAnUnattendedMachine =
-        "Nothing in the suite synthesizes input, so on a test guest recent keyboard or mouse input means a person, or "
-        + "a console session left connected, was using the guest during the run - which the live tier assumes never "
+        "The input that the suite sends itself is left out, so on a test guest recent keyboard or mouse input means a person, "
+        + "or a console session left connected, was using the guest during the run - which the live tier assumes never "
         + "happens. Disconnect from the guest's console and re-run.";
 
     /// <summary>What a stop for an open Inspector means on a machine nobody uses during a run.</summary>
@@ -569,7 +569,7 @@ public static class LiveOutlookRestart
     /// </summary>
     private static bool NobodyAtTheKeyboard(LiveTestSettings settings, string observed, string scenario, Action<string> log)
     {
-        double idle = WindowProbe.UserIdleSeconds();
+        double idle = WindowProbe.PersonIdleSeconds();
         if (idle >= IdleSecondsBeforeClosing)
         {
             return true;
@@ -805,19 +805,23 @@ internal static class WindowProbe
         _ = TestWin32.PostMessageW(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
     }
 
-    /// <summary>Seconds since the interactive user's last keyboard/mouse input.</summary>
-    internal static double UserIdleSeconds()
+    /// <summary>Seconds since the desktop's last keyboard or mouse input, whoever sent it: what Windows' foreground lock counts.</summary>
+    internal static double UserIdleSeconds() => SecondsSince(LastInputTick());
+
+    /// <summary>Seconds since a person's last keyboard or mouse input: the run's own (<see cref="TestInput"/>) is left out.</summary>
+    internal static double PersonIdleSeconds() => SecondsSince(TestInput.Own.LastOfAPerson(LastInputTick()));
+
+    // Unknown counts as somebody who was active just now, the careful side.
+    private static double SecondsSince(int? tick) => tick is int at ? (Environment.TickCount - at) / 1000.0 : 0;
+
+    /// <summary>The tick of the desktop's last input, or null when Windows does not say.</summary>
+    internal static int? LastInputTick()
     {
         NativeMethods.LASTINPUTINFO info = new()
         {
             cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>(),
         };
-        if (!NativeMethods.GetLastInputInfo(ref info))
-        {
-            return 0; // Unknown - treat as "user just active" (the conservative direction).
-        }
-
-        return (Environment.TickCount - (int)info.dwTime) / 1000.0;
+        return NativeMethods.GetLastInputInfo(ref info) ? (int)info.dwTime : null;
     }
 
     private static class NativeMethods

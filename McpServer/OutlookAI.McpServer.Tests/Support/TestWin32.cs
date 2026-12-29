@@ -33,6 +33,42 @@ internal static class TestWin32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetCursorPos(int x, int y);
 
+    /// <summary>
+    /// Asks for the foreground for a window the way a program a person clicked would have it: attached to the input of
+    /// whatever has it now, so Windows' foreground lock lets the window have it. Whether it got it is
+    /// <see cref="GetForegroundWindow"/>'s to say.
+    /// </summary>
+    internal static void TakeForeground(IntPtr window)
+    {
+        IntPtr current = GetForegroundWindow();
+        uint mine = GetCurrentThreadId();
+        uint theirs = current == IntPtr.Zero ? 0 : NativeWindows.GetWindowThreadProcessId(current, out _);
+        bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        try
+        {
+            _ = BringWindowToTop(window);
+            _ = SetForegroundWindow(window);
+        }
+        finally
+        {
+            if (attached)
+            {
+                _ = AttachThreadInput(mine, theirs, false);
+            }
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool EnumChildWindows(IntPtr parent, NativeWindows.EnumWindowsProc callback, IntPtr lParam);

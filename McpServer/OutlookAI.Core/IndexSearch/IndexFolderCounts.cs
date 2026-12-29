@@ -25,13 +25,17 @@ namespace OutlookAI.Core.IndexSearch
     public sealed class IndexFolderRow
     {
         /// <summary>Creates a row.</summary>
-        public IndexFolderRow(string? subject, long? size, DateTime? receivedUtc, DateTime? modifiedUtc)
+        public IndexFolderRow(string? subject, long? size, DateTime? receivedUtc, DateTime? modifiedUtc, string? itemUrl = null)
         {
+            ItemUrl = itemUrl;
             Subject = subject;
             Size = size;
             ReceivedUtc = receivedUtc;
             ModifiedUtc = modifiedUtc;
         }
+
+        /// <summary>The index's own address of the item, by which a hit is known again.</summary>
+        public string? ItemUrl { get; }
 
         /// <summary>The subject.</summary>
         public string? Subject { get; }
@@ -198,6 +202,12 @@ namespace OutlookAI.Core.IndexSearch
             return _byStore.TryGetValue(store.StorePrefix, out Dictionary<string, long>? folders)
                 ? folders
                 : new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The items of one folder of an index store; none where the index has no such folder.</summary>
+        internal long CountOf(StoreScopeInfo store, string folderPath)
+        {
+            return Of(store).TryGetValue(folderPath, out long items) ? items : 0;
         }
 
         /// <summary>The stores that hold a folder below <paramref name="sharedMailbox"/>: the accounts a shared mailbox is filed under.</summary>

@@ -4,6 +4,14 @@
 > freshness sweep's, and that of the full scan (`exhaustive: true`), which searched a mailbox without
 > the index. The scan and its budget went together, and what this plan said about measuring it is out.
 >
+> **A SEARCH WITHOUT AN INDEX IS REFUSED, 2026-12-28 (question 260).** A `search` over a store the
+> index holds no mail of returns `SearchRefused` (`notInTheIndex`), so steps 3 and 4 can no longer read
+> the seven-day sweep off an answer: `sweep.elapsedMs`, `itemsSeen` and the rest exist only in an answer.
+> What a run on the unindexed guest still gives is the wall time of the refused call and
+> `comHost.largestFrameBytes`; the sweep alone is measured by `Testbed/guest/Measure-SweepCost.ps1`.
+> `sweep.folderCapReached`, `sweep.bodyBudgetExhausted`, `sweep.coverageGaps` and `freshness`, named
+> below, are gone from every answer.
+>
 > **SUPERSEDED IN PART, 2026-08-19.** The sweep's budget has since been measured and changed, so
 > everything below that reads as "what to decide" is now a record of how the question was
 > framed rather than an open one. What actually happened: **the sweep was measured** on this
@@ -187,7 +195,8 @@ aimed at the right question.**
 
 **The sweep's timeout is not a graceful stop.** When the sweep budget is exceeded the gateway
 raises a `TimeoutException`, the supervisor kills and replaces the COM host, and the search
-degrades to index-only. So "how long may the sweep take" is really "how long may a user wait
+is refused where the sweep missed mail (until 2026-12-28 it fell back to the index alone).
+So "how long may the sweep take" is really "how long may a user wait
 before the COM host is destroyed", and any number proposed for the sweep should be justified
 against that. (Since 2026-08-19 the walk has an inner budget as well, `SweepWorkBudgetMs`, and
 stops at a folder boundary before this happens.)
@@ -324,20 +333,20 @@ Now measure the thing itself. A `search` against the corpus store with no index 
 takes the fallback window, so the sweep selects the plan's `7d=` count.
 
 Record from the payload: `sweep.elapsedMs`, `sweep.performed`, `sweep.itemsSeen`,
-`sweep.folderCapReached`, `sweep.itemCappedFolders`, `sweep.itemsBodyCapped`,
-`sweep.bodyBudgetExhausted`, `sweep.coverageGaps`, and from `outlook_health`,
+`sweep.itemCappedFolders`, `sweep.itemsBodyCapped`, and from `outlook_health`,
 `comHost.largestFrameBytes`.
 
 Three traps to avoid, all of which will otherwise produce a wrong number that looks right:
 
-1. **`SweepCache` has a 10-second TTL.** Two identical searches inside 10 s give the second one
-   `sweep.cached: true` and `elapsedMs: 0`. Vary the query or wait.
+1. **A sweep of a build from before 2026-12-28 was used again for 10 s.** The second of two identical
+   searches inside 10 s then gave `sweep.cached: true` and `elapsedMs: 0`: vary the query or wait. Later
+   builds sweep for every search.
 2. **A cold COM host gets a connect floor of 90 s on top of the budget**
    (`allowConnectFloor: true`). The first sweep after a host start is not comparable to the
    rest. Discard it, or record it separately and label it.
 3. **The 200-items-per-folder cap may or may not bite.** With the default corpus the seven-day
    window holds roughly 8 % of the corpus, spread over four folders, so at 40 000 items each
-   folder is well past 200 and `folderCapReached` should be true. That is deliberate: it is
+   folder is well past 200 and `itemCappedFolders` should name all four. That is deliberate: it is
    the first measurement of what a capped sweep costs when the cap is actually reached, which
    the developer profile has never done (0 of 215 sweeps hit it).
 

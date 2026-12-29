@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net;
 using System.Text;
 
 namespace OutlookAI.Core.Text
@@ -464,6 +465,9 @@ namespace OutlookAI.Core.Text
 
         private static string? SanitizeAttribute(string element, string name, string value, AdjustmentLog notes)
         {
+            // What the attribute says, not how it is written: a link as HTML has it (?a=1&amp;b=2) went into the mail with that
+            // ampersand written twice, and an address or a style is checked by what a reader makes of it.
+            value = WebUtility.HtmlDecode(value);
             if (name.StartsWith("on", StringComparison.Ordinal))
             {
                 notes.Add("removed the event handler attribute " + name);

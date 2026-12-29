@@ -30,8 +30,16 @@ namespace OutlookAI.Core.AddIn
         /// Whether Outlook gave its count and, for each one it counted, a name or an address. An item that is
         /// no mail and has no recipients list at all, a contact or a delivery report, is complete with none.
         /// </param>
-        public static List<ComRecipientInfo> Read(object item, out bool complete)
+        public static List<ComRecipientInfo> Read(object item, out bool complete) => Read(item, int.MaxValue, out complete, out _);
+
+        /// <summary>
+        /// The same for the first <paramref name="most"/> recipients; a mail with more is not <paramref name="complete"/>.
+        /// <paramref name="addressesKnown"/>: each of those read has the address a person knows, or none at all. False where Outlook
+        /// gave no list to read that from, as of a bounce, which has none.
+        /// </summary>
+        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown)
         {
+            addressesKnown = true;
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
             int unread = 0;
             complete = false;
@@ -41,27 +49,16 @@ namespace OutlookAI.Core.AddIn
                 recipientsObject = ((dynamic)item).Recipients;
                 dynamic collection = (dynamic)recipientsObject!;
                 int count = collection.Count;
-                for (int i = 1; i <= count; i++)
+                for (int i = 1; i <= Math.Min(count, most); i++)
                 {
                     object? recipient = null;
                     try
                     {
                         recipient = collection[i];
-                        dynamic r = (dynamic)recipient!;
-                        int type = 1;
-                        try
-                        {
-                            type = (int)r.Type;
-                        }
-                        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                        {
-                        }
-
-                        string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
-                        string? name = TryGetString(() => (string?)r.Name);
-                        string? address = TryGetSmtpAddress(recipient!) ?? TryGetString(() => (string?)r.Address);
-                        recipients.Add(new ComRecipientInfo(kind, name, address));
-                        if (name == null && address == null)
+                        ComRecipientInfo read = ReadOne(recipient!, out bool known);
+                        addressesKnown &= known;
+                        recipients.Add(read);
+                        if (read.Name == null && read.Address == null)
                         {
                             unread++;
                         }
@@ -76,11 +73,12 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
-                complete = unread == 0;
+                complete = unread == 0 && count <= most;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 complete = recipientsObject == null && IsNoMail(item);
+                addressesKnown = false;
             }
             finally
             {
@@ -88,6 +86,28 @@ namespace OutlookAI.Core.AddIn
             }
 
             return recipients;
+        }
+
+        /// <summary>One recipient, which is also what Outlook gives for a member of a contact group; a name or an address that does not read is null.</summary>
+        internal static ComRecipientInfo ReadOne(object recipient) => ReadOne(recipient, out _);
+
+        /// <param name="addressKnown">Whether its address is the one a person knows, or none at all.</param>
+        private static ComRecipientInfo ReadOne(object recipient, out bool addressKnown)
+        {
+            dynamic r = recipient;
+            int type = 1;
+            try
+            {
+                type = (int)r.Type;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+            }
+
+            string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
+            string? name = TryGetString(() => (string?)r.Name);
+            string? address = AddressOf(recipient, out addressKnown);
+            return new ComRecipientInfo(kind, name, address);
         }
 
         /// <summary>
@@ -104,6 +124,36 @@ namespace OutlookAI.Core.AddIn
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Whether an address is one a person knows. Exchange's own form (<c>/o=...</c>) is not, and nobody searches for it.
+        /// </summary>
+        public static bool IsSmtpAddress(string? address)
+        {
+            return address != null && address.IndexOf('@') >= 0 && address[0] != '/';
+        }
+
+        /// <summary>
+        /// The SMTP address is asked for only where <c>Address</c> is none: every question to Outlook takes time.
+        /// <paramref name="known"/> is false for an Exchange address without it, and for one Outlook refused.
+        /// </summary>
+        private static string? AddressOf(object recipient, out bool known)
+        {
+            bool refused = false;
+            string? address = null;
+            try
+            {
+                address = (string?)((dynamic)recipient).Address;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                refused = true;
+            }
+
+            string? smtp = IsSmtpAddress(address) ? address : TryGetSmtpAddress(recipient);
+            known = IsSmtpAddress(smtp) || (!refused && string.IsNullOrEmpty(address));
+            return smtp ?? address;
         }
 
         private static string? TryGetSmtpAddress(object recipient)

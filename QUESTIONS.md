@@ -310,6 +310,19 @@ spelling".** See the decision log below.
 
 ## Decision log
 
+### 2026-12-28, late evening - questions 267, 288 and 289: one rule for slow calls in both programs, the PC stays shared, setup deletes an old copy
+
+**The maintainer's words:** *"267 coordinate that with the outlookai chat as well ofc."* (17:55, in the BrowserAI chat, after *"267\*"*) and,
+about 21:05 here, *"288 c / 289\*"*
+
+- **267, the recommended option, decided in BrowserAI's chat for both programs:** a repeated call joins one that still runs only after a `still_running` answer or when the
+  caller that started it has left; otherwise both run. `send` keeps its `confirm_token`, as a written rule. The text both programs share is in
+  `McpServer/README.md`.
+- **288 (c):** which chat's work goes first on this PC until the release: nothing changes, all go on side by side. Not chosen: OutlookAI first, or
+  equal shares.
+- **289 (a):** setup deletes `.claude.json.outlookai-backup`, the copy v3.1.0.325 kept of Claude Code's configuration, once OutlookAI is registered in
+  Claude Code. Not chosen: deleting it at an uninstall only, or a sentence in the README.
+
 ### 2026-12-28, evening - questions 284 to 287: each search held back once, Claude and the mail's title, IMAP mailboxes
 
 **The maintainer's words:** *"284 drop the minute. one refusal resetted imemdiately on any call directly after it other than the call the

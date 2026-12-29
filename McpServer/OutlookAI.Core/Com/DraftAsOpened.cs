@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -14,7 +17,7 @@ namespace OutlookAI.Core.Com
         internal DraftAsOpened(bool onScreen, string text, string? signature, string belowSignature, string? quote, string belowQuote = "")
         {
             OnScreen = onScreen;
-            Text = text;
+            Text = TextAsStored = text;
             Signature = signature;
             BelowSignature = belowSignature;
             Quote = quote;
@@ -26,6 +29,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The draft's own text, above its signature and its quoted mail.</summary>
         internal string Text { get; }
+
+        /// <summary><see cref="Text"/> without its equations, which a stored draft has as pictures.</summary>
+        internal string TextAsStored { get; private set; }
+
+        /// <summary>
+        /// <see cref="TextAsStored"/> as it was after an update that wrote a text or took something out; null before that, and
+        /// after one that did neither.
+        /// </summary>
+        internal string? TextAfter { get; set; }
 
         /// <summary>
         /// The text of the draft's own signature (<see cref="ComposeDocument.HasItsOwnSignature"/>) - one character when it is a
@@ -68,13 +80,48 @@ namespace OutlookAI.Core.Com
 
             int end = ComposeDocument.GetDocumentEnd(document);
             int quoteStart = quote?.Start ?? end;
+            int textEnd = signature?.Start ?? quoteStart;
+            string text = TextOf(document, 0, textEnd);
             return new DraftAsOpened(
                 onScreen,
-                TextOf(document, 0, signature?.Start ?? quoteStart),
+                text,
                 signature is (int start, int signatureEnd) ? TextOf(document, start, signatureEnd) : null,
                 signature is (int _, int from) && from < quoteStart ? TextOf(document, from, quoteStart) : string.Empty,
                 quote == null ? null : TextOf(document, quoteStart, quote.Value.End),
-                quote == null ? string.Empty : TextOf(document, quote.Value.End, end));
+                quote == null ? string.Empty : TextOf(document, quote.Value.End, end))
+            {
+                TextAsStored = WithoutEquations(document, textEnd, text),
+            };
+        }
+
+        private static string WithoutEquations(object document, int end, string text)
+        {
+            object? region = null;
+            IReadOnlyList<(int Start, int End)> equations;
+            try
+            {
+                region = ((dynamic)document).Range(0, end);
+                equations = DraftObjectScan.EquationsIn(region!);
+            }
+            finally
+            {
+                ComObjects.Release(region);
+            }
+
+            if (equations.Count == 0)
+            {
+                return text;
+            }
+
+            StringBuilder kept = new StringBuilder();
+            int at = 0;
+            foreach ((int start, int next) in equations.OrderBy(e => e.Start))
+            {
+                kept.Append(start > at ? TextOf(document, at, start) : string.Empty);
+                at = Math.Max(at, next);
+            }
+
+            return kept.Append(at < end ? TextOf(document, at, end) : string.Empty).ToString();
         }
 
         /// <summary>
@@ -93,6 +140,18 @@ namespace OutlookAI.Core.Com
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Whether what stood below the draft's text here still stands in <paramref name="document"/> after a write into the
+        /// text, each part under its own mark: the quoted mail, and the signature when <paramref name="signatureStays"/>. By
+        /// their letters, because Word may join or split the paragraphs where the text meets them.
+        /// </summary>
+        internal bool StandsBelowTheTextOf(object document, bool signatureStays)
+        {
+            DraftAsOpened now = Read(document, OnScreen);
+            return DraftCharacters.Of(now.Quote) == DraftCharacters.Of(Quote)
+                && (!signatureStays || DraftCharacters.Of(now.Signature) == DraftCharacters.Of(Signature));
         }
 
         private static string TextOf(object document, int start, int end)

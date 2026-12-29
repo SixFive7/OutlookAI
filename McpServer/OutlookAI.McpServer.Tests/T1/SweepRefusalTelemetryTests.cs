@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The freshness sweep's sort-refusal telemetry, pinned where CI can reach it.
 /// <para>
 /// <c>sweep.sortRefusedFolders</c> is the counter that answers, from an ordinary run against a
-/// real profile, whether <c>Table.Sort</c> works at all - the defect fixed in <c>bea7fc9</c>
+/// real profile, whether <c>Table.Sort</c> works at all - the defect fixed in <c>03a0857</c>
 /// had been live for the whole life of the feature and this number is how anyone would learn
 /// it had come back. It is read by comparing against zero, which is exactly the reading a
 /// counter nobody wired up also produces.
@@ -120,32 +120,57 @@ public sealed class SweepRefusalTelemetryTests
         Set(tally, "Failed", 3);
         Set(tally, "RowsUnreadable", 5);
         Set(tally, "SortRefused", 7);
-        Set(tally, "BodiesTruncated", 11);
         Capped(tally, "ItemCapped").Add("alice@example.com/Inbox");
-        Capped(tally, "ItemCappedUnsorted").Add("alice@example.com/Sent Items");
+        Capped(tally, "StoppedEarly").Add("0B");
+        Capped(tally, "ReadWhole").Add("0A");
+        Capped(tally, "StoresRead").Add("0C");
+        Capped(tally, "DraftsNotRead").Add("0D");
 
         ComSweepResult result = Build(
             tally,
             items: new[] { Brief("AAA"), Brief("BBB") },
             sweptFolders: new[] { "alice@example.com/Inbox", "alice@example.com/Sent Items" },
             foldersSkipped: 13,
-            foldersAbsent: 17,
-            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 2, 13, 3, 17, 5) },
-            storesUnnamed: 19,
-            storesUnopened: new[] { "(store 2, would not open): it answered COMException 0x80040111" });
+            foldersAbsent: 17);
 
         Assert.Equal(3, result.FoldersFailed);
         Assert.Equal(5, result.RowsUnreadable);
         Assert.Equal(7, result.SortRefusedFolders);
-        Assert.Equal(11, result.BodiesTruncated);
         Assert.Equal(13, result.FoldersSkipped);
         Assert.Equal(17, result.FoldersAbsent);
-        Assert.Equal(19, result.StoresUnnamed);
-        Assert.Equal("(store 2, would not open): it answered COMException 0x80040111", Assert.Single(result.StoresUnopened));
         Assert.Equal(2, result.Items.Count);
         Assert.Equal(new[] { "alice@example.com/Inbox" }, result.ItemCappedFolders);
-        Assert.Equal(new[] { "alice@example.com/Sent Items" }, result.ItemCappedFoldersUnsorted);
-        Assert.Equal("alice@example.com", Assert.Single(result.PerStore).StoreDisplayName);
+        Assert.Equal(new[] { "0B" }, result.FoldersStoppedEarly);
+        Assert.Equal(new[] { "0A" }, result.FoldersReadWhole);
+        Assert.Equal(new[] { "0C" }, result.StoresRead);
+        Assert.Equal(new[] { "0D" }, result.DraftsNotRead);
+    }
+
+    /// <summary>
+    /// A folder whose reading stopped before its end, at the cap or in time, is whole from its oldest mail read on, where Outlook sorted
+    /// it. Some mails of one it did not sort say nothing about which are missing: they are given back, and the folder was not read. It
+    /// says nothing of the folders beside it.
+    /// </summary>
+    [Fact]
+    public void AFolderThatStoppedEarly_WasReadOnlyWhereItWasSorted()
+    {
+        object tally = NewTally();
+        List<ComMailBrief> read = new() { Brief("AAA") };
+        Assert.Equal("ItemCapped", Stop("ItemCapped", readBefore: 1, sorted: true, "0A", "BBB"));
+        Assert.Equal("Failed", Stop("ItemCapped", readBefore: 2, sorted: false, "0B", "CCC"));
+        Assert.Equal("Failed", Stop("OutOfTime", readBefore: 2, sorted: false, "0C", "DDD"));
+        Assert.Equal("OutOfTime", Stop("OutOfTime", readBefore: 2, sorted: true, "0D", "EEE"));
+        Assert.Equal(new[] { "AAA", "BBB", "EEE" }, read.Select(m => m.EntryId));
+        Assert.Equal(new[] { "0A", "0D" }, Capped(tally, "StoppedEarly"));
+
+        string? Stop(string why, int readBefore, bool sorted, string folder, string mail)
+        {
+            read.Add(Brief(mail));
+            MethodInfo method = typeof(OutlookComSession).GetMethod("StopEarly", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new InvalidOperationException("OutlookComSession.StopEarly is gone or renamed; move this test with it.");
+            object outcome = Enum.Parse(method.GetParameters()[0].ParameterType, why);
+            return method.Invoke(null, new[] { outcome, read, readBefore, sorted, folder, tally })?.ToString();
+        }
     }
 
     /// <summary>
@@ -176,39 +201,6 @@ public sealed class SweepRefusalTelemetryTests
 
         Assert.Equal(3, result.FoldersSwept);
         Assert.Equal(3, result.SweptFolders.Count);
-    }
-
-    /// <summary>
-    /// The five latched bounds stay apart. One at a time, because five booleans set together
-    /// cannot tell a crossed pair from a correct one - and they lead to five different
-    /// remedies in the advice a caller is given.
-    /// </summary>
-    [Theory]
-    [InlineData("FolderCapReached")]
-    [InlineData("DepthLimitReached")]
-    [InlineData("TimeBudgetExceeded")]
-    [InlineData("BodyBudgetExhausted")]
-    [InlineData("SweepBudgetExpired")]
-    public void TheBuilder_KeepsTheLatchedBoundsApart(string latched)
-    {
-        object tally = NewTally();
-        Set(tally, latched, true);
-
-        ComSweepResult result = Build(tally);
-
-        Dictionary<string, bool> reported = new Dictionary<string, bool>(StringComparer.Ordinal)
-        {
-            ["FolderCapReached"] = result.FolderCapReached,
-            ["DepthLimitReached"] = result.DepthLimitReached,
-            ["TimeBudgetExceeded"] = result.TimeBudgetExceeded,
-            ["BodyBudgetExhausted"] = result.BodyBudgetExhausted,
-            ["SweepBudgetExpired"] = result.SweepBudgetExpired,
-        };
-
-        foreach (KeyValuePair<string, bool> entry in reported)
-        {
-            Assert.Equal(string.Equals(entry.Key, latched, StringComparison.Ordinal), entry.Value);
-        }
     }
 
     // ================================================================================ harness
@@ -258,31 +250,11 @@ public sealed class SweepRefusalTelemetryTests
                 + "and nothing else in this suite would have said so.");
     }
 
-    /// <summary>
-    /// Writes one counter. <c>SweepBudgetExpired</c> latches through a private setter, which
-    /// reflection can drive; the field fallback is there so that turning it into a plain field
-    /// fails the assertion rather than the harness.
-    /// </summary>
-    private static void Set(object tally, string name, object value)
+    private static void Set(object tally, string name, int value) => Property(tally, name).SetValue(tally, value);
+
+    private static ICollection<string> Capped(object tally, string name)
     {
-        PropertyInfo property = Property(tally, name);
-        if (property.GetSetMethod(nonPublic: true) != null)
-        {
-            property.SetValue(tally, value);
-            return;
-        }
-
-        FieldInfo field =
-            tally.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-                .FirstOrDefault(f => f.Name.Contains(name, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("SweepTally." + name + " has neither a setter nor a backing field.");
-
-        field.SetValue(tally, value);
-    }
-
-    private static List<string> Capped(object tally, string name)
-    {
-        return (List<string>?)Property(tally, name).GetValue(tally)
+        return (ICollection<string>?)Property(tally, name).GetValue(tally)
             ?? throw new InvalidOperationException("SweepTally." + name + " was null.");
     }
 
@@ -291,10 +263,7 @@ public sealed class SweepRefusalTelemetryTests
         IReadOnlyList<ComMailBrief>? items = null,
         IReadOnlyList<string>? sweptFolders = null,
         int foldersSkipped = 0,
-        int foldersAbsent = 0,
-        IReadOnlyList<ComStoreSweepCounters>? perStore = null,
-        int storesUnnamed = 0,
-        IReadOnlyList<string>? storesUnopened = null)
+        int foldersAbsent = 0)
     {
         MethodInfo method =
             typeof(OutlookComSession).GetMethod("BuildSweepResult", BindingFlags.NonPublic | BindingFlags.Static)
@@ -310,9 +279,6 @@ public sealed class SweepRefusalTelemetryTests
             sweptFolders ?? Array.Empty<string>(),
             foldersSkipped,
             foldersAbsent,
-            perStore ?? Array.Empty<ComStoreSweepCounters>(),
-            storesUnnamed,
-            storesUnopened,
         };
 
         return (ComSweepResult?)method.Invoke(null, args)

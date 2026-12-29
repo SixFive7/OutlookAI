@@ -63,6 +63,50 @@ public sealed class ComHostTurnTests
         Assert.Equal(0, supervisor.ConsecutiveTimeouts);
     }
 
+    /// <summary>An Outlook that is on its way out has no window any more either, and counts as starting.</summary>
+    [Theory]
+    [InlineData(OutlookLivenessState.NotRunning)]
+    [InlineData(OutlookLivenessState.Starting)]
+    public async Task AStepOfALookAtAFolder_WithNoOutlookToAsk_StartsNone(OutlookLivenessState outlook)
+    {
+        // It goes on beside the tools for a minute or more, and the user can close Outlook in that time.
+        using ComHostSupervisor supervisor = new(
+            allowStartingOutlook: true,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
+            outlook);
+        OutlookUnavailableException closed = await Assert.ThrowsAsync<OutlookUnavailableException>(
+            () => Ask(supervisor, nameof(IOutlookSession.ReadFolderRows), Ample));
+        Assert.Contains("closed", closed.Message, StringComparison.Ordinal);
+        Assert.Null(supervisor.ChildProcessId);
+
+        // Any other request is told that Outlook is being started, because it is.
+        await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+    }
+
+    [Fact]
+    public async Task AnOutlookThatCouldNotBeStarted_IsSaidWithTheReason_AndNotThatItIsStillStarting()
+    {
+        using ComHostSupervisor supervisor = new(
+            allowStartingOutlook: true,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = "throw:" + nameof(IOutlookSession.GetProfileName) },
+            OutlookLivenessState.NotRunning);
+        await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+
+        // The start goes on in the background, and a new one is made 20 s after this one at the earliest.
+        Stopwatch waited = Stopwatch.StartNew();
+        Exception? told;
+        do
+        {
+            await Task.Delay(100);
+            told = await Record.ExceptionAsync(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+        }
+        while (told is ComHostStartingException && waited.Elapsed < TimeSpan.FromSeconds(15));
+
+        OutlookUnavailableException failed = Assert.IsType<OutlookUnavailableException>(told);
+        Assert.Contains("Injected COM failure", failed.Message, StringComparison.Ordinal);
+        Assert.Equal((OutlookNextSteps.StartIt, null), (failed.NextStep, failed.RetryAfterSeconds));
+    }
+
     [Fact]
     public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
     {
@@ -335,7 +379,7 @@ public sealed class ComHostTurnTests
         string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
         Assert.Contains("could not: Injected COM failure", answer, StringComparison.Ordinal);
-        Assert.Contains("ask the user to start it", answer, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.StartIt, answer, StringComparison.Ordinal);
         Assert.Contains("\"outcome\":\"" + MutationOutcome.Unchanged + "\"", answer, StringComparison.Ordinal);
     }
 

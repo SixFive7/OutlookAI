@@ -82,6 +82,14 @@ public sealed class DraftAsOpenedTests
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: false)));
         Assert.Equal("quoted mail", Stored(quoted).NotShownIn(Opened("Mine\r\nQuoted\r\n", onScreen: true)));
 
+        // In plain text those programs put a ">" before each line, and one in the person's own line is none.
+        DraftBefore Plain(string text) => new(null, "S", html: null, text, format: 1, Signatures);
+        const string wrote = "Mine\r\n\r\nOn Monday, A. Sender wrote:\r\n> Could you say when?\r\n";
+        Assert.Equal("quoted mail", Plain(wrote).NotShownIn(Opened(wrote, onScreen: false)));
+        Assert.Equal("quoted mail", Plain(wrote).NotShownIn(Opened(wrote, onScreen: true)));
+        Assert.Null(Plain("Mine, if 5 > 3\r\n").NotShownIn(Opened("Mine, if 5 > 3\r\n", onScreen: false)));
+        Assert.Null(Plain("Mine\r\n> " + Quote).NotShownIn(Opened("Mine\r\n> " + Quote, onScreen: false)));
+
         // Inside a mail that Outlook quotes itself it is that mail's own.
         Assert.Null(Stored("<p><a name=\"_MailOriginal\">From</a></p>" + quoted).NotShownIn(Opened("Mine\r\n" + Quote, onScreen: false)));
     }
@@ -185,11 +193,126 @@ public sealed class DraftAsOpenedTests
         Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { PlainText = "New\r\nQuoted J\r\n" }));
     }
 
+    private const string SignatureInHtml = "<p><a name=\"_MailAutoSig\">J. Voorbeeld</a></p></body>";
+
+    private const string TableInHtml = "<table><tr><td>Item</td><td>Cost</td></tr><tr><td>Rent</td><td>100</td></tr></table>";
+
+    /// <summary>
+    /// A table that stays beside a new text is part of what the saved draft has to hold, so its words are asked for with the
+    /// text's, and what is gone or came too is still seen.
+    /// </summary>
+    [Fact]
+    public void ANewTextAroundATable_IsRight_WhenBothAreThere_ToTheLetter()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Old|{T Item;Cost/Rent;100}|Bye|{P}|", "J. Voorbeeld|");
+        (DraftExpectation asked, _) = Rewrite(document, "<body><p>Old</p>" + TableInHtml + "<p>Bye</p>" + SignatureInHtml, "New\n[[table:1]]\nLast");
+
+        Assert.False(asked.TextMayHaveMore);
+        Assert.Equal("NEWITEMCOSTRENT100LAST", asked.Text);
+        Assert.Empty(Html(asked, "<body><p>New</p>" + TableInHtml + "<p>Last</p>" + SignatureInHtml));
+        Assert.Equal(new[] { "text" }, Html(asked, "<body><p>New</p><p>Last</p>" + SignatureInHtml));
+        Assert.Equal(new[] { "text" }, Html(asked, "<body><p>New</p>" + TableInHtml + "<p>Last</p><p>Bye</p>" + SignatureInHtml));
+        Assert.Equal(new[] { "text" }, Html(asked, "<body>" + TableInHtml + SignatureInHtml));
+    }
+
+    /// <summary>
+    /// A text box has words in the stored draft that Word gives to nobody, and a window what was typed in it since the last
+    /// save: there only the new text is looked for.
+    /// </summary>
+    [Theory]
+    [InlineData("Old|{F}|{T a;b}|", "<div>in the box</div>")]
+    [InlineData("Old, and typed since|{T a;b}|", "")]
+    public void ANewTextBesideWordsNobodyKnowsToTheLetter_IsRight_WhenItIsThere(string draft, string box)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "J. Voorbeeld|");
+        const string table = "<table><tr><td>a</td><td>b</td></tr></table>";
+        (DraftExpectation asked, _) = Rewrite(document, "<body><p>Old</p>" + box + table + SignatureInHtml, "New", onScreen: draft.Contains("typed", StringComparison.Ordinal));
+
+        Assert.True(asked.TextMayHaveMore);
+        Assert.Empty(Html(asked, "<body><p>New</p>" + box + table + SignatureInHtml));
+        Assert.Equal(new[] { "text" }, Html(asked, "<body><p>Ne</p>" + box + table + SignatureInHtml));
+        Assert.Equal(new[] { "signature" }, Html(asked, "<body><p>New</p>" + box + table + "</body>"));
+    }
+
+    [Fact]
+    public void ATextThatStays_WhenATableIsTakenOut_HasToStay_WithoutTheTable()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Mine {E x=2}|{T Item;Cost/Rent;100}|Bye|", "J. Voorbeeld|");
+        (DraftExpectation asked, DraftWriteReport report) = Rewrite(
+            document, "<body><p>Mine</p>" + TableInHtml + "<p>Bye</p>" + SignatureInHtml, newText: null, remove: "table:2");
+
+        Assert.Equal(new[] { "[[table:2 holding: Item | Cost / Rent | 100]]" }, report.Removed);
+        Assert.Empty(Html(asked, "<body><p>Mine</p><p>Bye</p>" + SignatureInHtml));
+        Assert.Equal(new[] { "text" }, Html(asked, "<body><p>Mine</p>" + SignatureInHtml));
+        Assert.Equal(new[] { "text", "signature" }, Html(asked, "<body><p>Bye</p></body>"));
+    }
+
+    /// <summary>
+    /// An update writes at the places it read before, one call after the other, and a person who types in the draft's window
+    /// meanwhile moves them: the signature's mark came back a few letters off, and the next edit took those out of it. Such an
+    /// update is taken back, the keys that came in the middle of it too, so that the draft is what it was.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThePersonTypedInTheMiddleOf_IsTakenBack_AndNoneMovesTheSignaturesMark()
+    {
+        List<int> refused = new();
+        for (int change = 1; change <= 6; change++)
+        {
+            FakeWordDocument document = FakeWordDocument.Draft("Dear all,|Bye|", "J. Voorbeeld|Voorbeeld B.V.|", "From: A. Sender|The question|");
+            DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
+            string before = document.Everything;
+            document.CountFrom();
+            document.TypedMeanwhile = (change, 0, "typed");
+
+            (string? error, _, _, _) = OutlookComSession.AsOneStep(
+                document, opened, signatureStays: true,
+                () => (ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
+                out bool takenBack);
+
+            DraftAsOpened now = DraftAsOpened.Read(document, onScreen: true);
+            Assert.Equal((opened.Signature, opened.Quote), (now.Signature, now.Quote));
+            if (error != null)
+            {
+                Assert.Contains("the user typed", error, StringComparison.Ordinal);
+                Assert.True(takenBack);
+                Assert.Equal(before, document.Everything);
+                refused.Add(change);
+            }
+            else
+            {
+                Assert.Contains("New", now.Text, StringComparison.Ordinal);
+            }
+        }
+
+        Assert.Contains(1, refused);
+        Assert.True(refused.Count < 6, "an update nobody typed in was refused");
+    }
+
+    /// <summary>What <c>update_draft</c> does with a document, and what it then looks for in the saved draft.</summary>
+    private static (DraftExpectation Asked, DraftWriteReport Report) Rewrite(
+        FakeWordDocument document, string storedHtml, string? newText, bool onScreen = false, string? remove = null)
+    {
+        DraftBefore before = new(null, "S", storedHtml, plainText: null, format: 2, Signatures);
+        DraftAsOpened opened = DraftAsOpened.Read(document, onScreen);
+        DraftWriteOptions options = new(remove == null ? Array.Empty<string>() : new[] { remove }, Array.Empty<string>());
+        DraftWriteReport report;
+        (bool written, string? error) = newText == null
+            ? ComposeDocument.TakeOutOfDraft(document, options, out report)
+            : ComposeDocument.WriteDraftText(document, newText, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, options, out report);
+        Assert.True(written, error);
+        opened.TextAfter = DraftAsOpened.Read(document, onScreen).TextAsStored;
+        return (DraftExpectation.OfAnUpdate(
+            newText == null ? null : DraftCharacters.Of(ObjectTokens.Any.Replace(newText, string.Empty)),
+            signaturePutIn: false, signatureTakenOut: false, before, opened, report), report);
+    }
+
+    private static IReadOnlyList<string> Html(DraftExpectation asked, string html) => DraftReadBack.Differences(asked, new StoredDraft { Html = html });
+
     private static DraftAsOpened Opened(string text, bool onScreen)
     {
         FakeWordDocument document = FakeWordDocument.Draft(text[..^2].Replace("\r\n", "|", StringComparison.Ordinal)); // its last line end is Word's own
         _ = UnmarkedQuote.MarkFromItsHeader(document);
-        _ = UnmarkedSignature.Mark(document, Signatures);
+        _ = UnmarkedSignature.Mark(document, () => Signatures);
         return DraftAsOpened.Read(document, onScreen);
     }
 }

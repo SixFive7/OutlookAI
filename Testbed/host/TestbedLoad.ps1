@@ -414,6 +414,41 @@ function Format-TestbedWaitLine {
     return ("  still waiting, since {0:HH:mm:ss} ({1} min): {2}" -f $Since, [int][Math]::Floor(($Now - $Since).TotalMinutes), $Why)
 }
 
+# What a run says that gave up its place before a machine came free, so that nobody takes it for a red run.
+function Format-TestbedGaveUp([int] $Minutes, [string] $Why) {
+    return "NOT TESTED: gave up its place in the line after $Minutes minutes. No test ran and nothing is red: queue it again. It waited last because $Why"
+}
+
+# A line before everything a log says already.
+function Add-LogFirstLine([string] $Path, [string] $Line) {
+    $rest = ''
+    if (Test-Path -LiteralPath $Path) { $rest = [System.IO.File]::ReadAllText($Path) }
+    [System.IO.File]::WriteAllText($Path, $Line + "`r`n" + $rest)
+}
+
+# A runner's own process at normal priority while it holds a test machine, and at the one it was started with before
+# and after (2026-12-29, decided on the maintainer's behalf). What an agent starts runs below normal, and on a PC at
+# 99 % every small step between two calls to the machine then waited for a processor, 10 to 30 s at a time, with
+# the machine held and idle. What this raises is small steps and copying: a run builds nothing on this host while it
+# holds a machine, and lowers itself again for a staging of packages it has to do there all the same. A runner
+# started at normal priority or above is left as it is.
+$TestbedRunnerPriority = $null
+function Set-TestbedRunnerPriority([bool] $HoldsMachine) {
+    try {
+        $own = [System.Diagnostics.Process]::GetCurrentProcess()
+        if ($HoldsMachine) {
+            if (@('BelowNormal', 'Idle') -notcontains [string]$own.PriorityClass) { return }
+            $script:TestbedRunnerPriority = [string]$own.PriorityClass
+            $own.PriorityClass = 'Normal'
+        }
+        elseif ($null -ne $script:TestbedRunnerPriority) {
+            $own.PriorityClass = $script:TestbedRunnerPriority
+            $script:TestbedRunnerPriority = $null
+        }
+    }
+    catch { Say "priority: this run stays at its own ($($_.Exception.Message))" }
+}
+
 # =============================================================================================
 # THE SWITCH, THE STARTS AND THE WAITING RUNS: files in the gate's directory.
 # =============================================================================================

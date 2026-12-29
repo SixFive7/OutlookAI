@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 using OutlookAI.McpServer.Tests.T3;
@@ -333,8 +334,13 @@ public sealed class LiveOutlookHandleGrowthTests
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "handles warm-up reply_draft, " + leg);
         _ = await Draft(server, "reply_draft", new { id = source, body = "warm-up " + Run.Marker, display = false });
         _ = await server.CallToolAsync("thread", new { id = source });
-        JsonElement found = await server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, top = 50 });
-        List<string> hits = found.GetProperty("hits").EnumerateArray().Select(h => h.GetProperty("id").GetString()!).ToList();
+
+        // Without an index the search is refused and there is no hit to read; what a refused call costs is measured all the same.
+        var question = new { query = Run.Settings.ProbeTerm, top = 50 };
+        JsonElement found = LiveSearches.IndexHoldsTheHub(Run.Settings)
+            ? await server.CallWhenReadyAsync("search", question)
+            : await server.CallToolAsync("search", question);
+        List<string> hits = found.TryGetProperty("hits", out JsonElement list) ? list.EnumerateArray().Select(h => h.GetProperty("id").GetString()!).ToList() : new();
         Run.Log("handles, " + leg + ": the probe term gave " + hits.Count.ToString(CultureInfo.InvariantCulture) + " hit(s) to read");
         return hits;
     }
@@ -850,7 +856,7 @@ public sealed class LiveOutlookHandleGrowthTests
                     if (step == DraftStep.Show)
                     {
                         Thread.Sleep(ShownFor);
-                        if (LivePaneTests.PaneControls.Find(LiveComposeProbe.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
+                        if (LivePaneTests.PaneControls.Find(NativeWindows.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
                         {
                             _windowsWithThePane++;
                         }

@@ -10,10 +10,11 @@
     mechanism - the audit that produced Docs/magic-numbers.md found one such comment that had
     already become false. This script is the mechanism.
 
-    Two checks (#12, #13) are the opposite shape and belong here for the same reason: they hold a
+    One check (#12) is the opposite shape and belongs here for the same reason: it holds a
     value that USED to exist twice down to one copy. A mirror closed by sharing a file stays
     closed only while nobody types the literal again, and re-typing it compiles - so "this exists
-    exactly once, here" is as much a cross-file invariant as "these two agree". #14 is that shape
+    exactly once, here" is as much a cross-file invariant as "these two agree". (#13 is gone: the path
+    it read out of two files comes from one class of Core's, which the test suite reaches.) #14 is that shape
     for a build rule: the guard in OutlookAI.csproj that keeps a command-line build from
     registering the add-in, which no compilation can see and whose deletion breaks nothing. #15 is
     a boundary of the same kind: the one part of OutlookAI.Core the add-in may use, and what that
@@ -528,50 +529,6 @@ if ($searchValueName) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 13. The Outlook Search KEY PATH is built by the shared helper on BOTH sides.
-#     The add-in writes ...\Office\<major>\Outlook\Search and the server reads it. Sharing
-#     OfficeVersions (Core's AddIn/OfficeVersions.cs since stage S3) settled the <major> (check
-#     #4's neighbour); it did NOT settle
-#     the construction, and until 2026-08-24 the add-in concatenated the whole path by hand while
-#     the server went through OfficeVersions.OutlookKeyPath. One address, two spellings, across a
-#     boundary no compiler crosses - and the add-in half is unreachable from every test in this
-#     repository, because it is net48/VSTO and builds only under MSBuild.
-#
-#     So the invariant is textual and it is the only thing that can hold it: neither file may
-#     concatenate an Office hive root of its own, and both must call the shared builder. A prose
-#     mention of the path is not a build (the diagnostic sentence in HealthReporting contains
-#     one) - the pattern matches a hive-root literal being CONCATENATED, which is what a
-#     hand-built path looks like and what a sentence never does.
-#
-#     A deliberate rename of the shared member means updating the member name below; that is the
-#     check demanding to be told, not a false alarm.
-# ---------------------------------------------------------------------------------------------
-$script:Checks++
-$sharedSearchBuilder = 'OfficeVersions.OutlookSearchKeyPath'
-$handBuiltHiveRoot = '@"Software\\(?:Policies\\Microsoft|Microsoft)\\Office\\"\s*\+'
-$searchPathSides = @{
-    'Services/OutlookTuningService.cs'                       = 'the add-in, which WRITES the value'
-    'McpServer/OutlookAI.Core/Services/HealthReporting.cs'   = 'the server, which READS it back as uiSearchBackend'
-}
-$searchPathProblems = @()
-foreach ($side in @($searchPathSides.Keys | Sort-Object)) {
-    $text = Read-Source $side
-    if ($null -eq $text) { continue }
-    if ($text -cnotmatch [regex]::Escape($sharedSearchBuilder + '(')) {
-        $searchPathProblems += "$side ($($searchPathSides[$side])) no longer calls $sharedSearchBuilder"
-    }
-    $handBuilt = [regex]::Matches($text, $handBuiltHiveRoot)
-    if ($handBuilt.Count -gt 0) {
-        $searchPathProblems += "$side ($($searchPathSides[$side])) concatenates an Office hive root of its own, $($handBuilt.Count) time$(if ($handBuilt.Count -ne 1) { 's' })"
-    }
-}
-if ($searchPathProblems.Count -gt 0) {
-    Fail "Outlook Search key path is built by one expression" "$($searchPathProblems -join '; '). Both sides must build that key through $sharedSearchBuilder (and any Policies-hive path through OfficeVersions.PolicyOutlookKeyPath), because the add-in's half is net48/VSTO and no test in this repository can reach it - a mistyped path there writes into a key Outlook never reads while everything still compiles and outlook_health still answers."
-} else {
-    Pass "Outlook Search key path is built by one expression" "$sharedSearchBuilder, both sides"
-}
-
-# ---------------------------------------------------------------------------------------------
 # 14. A build of the add-in outside Visual Studio does not register it (Q81, 2026-09-27).
 #     The VSTO build targets write the BUILD MACHINE's registry on every build: RegisterOfficeAddin
 #     runs SetOffice2007AddInRegistration, which points HKCU\...\Outlook\Addins\OutlookAI - the key
@@ -581,7 +538,7 @@ if ($searchPathProblems.Count -gt 0) {
 #     silently repointed the maintainer's own Outlook at whatever it had just built (AGENTS.md,
 #     "The add-in on the maintainer's workstation").
 #
-#     This is the opposite shape again (like #12 and #13): a guard that exists ONCE, and that no
+#     This is the opposite shape again (like #12): a guard that exists ONCE, and that no
 #     compilation, test or build can see. Deleting it breaks nothing - the build simply starts
 #     registering again. So its shape is pinned here, as the csproj's own comment explains it and
 #     as Tools/Switch-AddInBuild.ps1 -SelfTest already reads it locally:
@@ -672,7 +629,7 @@ if ($null -ne $projText) {
 #     probes - where a hang or a crash takes Outlook down with it. So the add-in may use one part of
 #     Core, the namespace OutlookAI.Core.AddIn in McpServer/OutlookAI.Core/AddIn/, and that part
 #     uses nothing else of Core. No compiler holds either half - the rest of Core is public, because
-#     the server uses it - so the rule is text, as #12 to #14 are:
+#     the server uses it - so the rule is text, as #12 and #14 are:
 #       (a) every reference to OutlookAI.Core in what the add-in compiles (OutlookAI.csproj's Compile
 #           items) names OutlookAI.Core.AddIn: a using directive, an alias, a qualified or global::
 #           name, and a type or assembly name in a string, which is how reflection would get round

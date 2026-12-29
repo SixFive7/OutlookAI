@@ -61,10 +61,10 @@ public sealed class UnmarkedQuoteTests
         ComposeDocument.WriteDraftText(reply, "On Tuesday.", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted;
 
     [Theory]
-    [InlineData("||")]                     // the empty lines Outlook leaves above the quoted mail
-    [InlineData("On Monday, I think.||")]
-    [InlineData("On Monday, I think.|")]   // typed right above it
-    public void TheAnswer_TakesThePlaceOfTheDraft_AndNotOfTheQuotedMail(string draft)
+    [InlineData("||", "On Tuesday.\r\r")]                     // the empty lines Outlook leaves above the quoted mail
+    [InlineData("On Monday, I think.||", "On Tuesday.\r\r")]
+    [InlineData("On Monday, I think.|", "On Tuesday.\r")]     // typed right above it, where an edit puts no empty line in
+    public void TheAnswer_TakesThePlaceOfTheDraft_AndNotOfTheQuotedMail(string draft, string written)
     {
         FakeWordDocument reply = FakeWordDocument.Draft(draft + Quoted);
         string quote = Quoted.Replace('|', '\r');
@@ -74,7 +74,7 @@ public sealed class UnmarkedQuoteTests
         Assert.Equal(quote.TrimEnd('\r'), ComposeDocument.ReadThreadText(reply));
         Assert.True(WriteAnswer(reply));
 
-        Assert.Equal("On Tuesday.\r\r" + quote + "\r", reply.Content.Text);
+        Assert.Equal(written + quote + "\r", reply.Content.Text);
         Assert.Equal("On Tuesday.", ComposeDocument.ReadDraftText(reply));
     }
 
@@ -97,7 +97,7 @@ public sealed class UnmarkedQuoteTests
         Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
 
         Assert.StartsWith("-----Original Message-----\rFrom: A. Sender", ComposeDocument.ReadThreadText(reply), StringComparison.Ordinal);
-        Assert.Equal("See the page.", ComposeDocument.ReadDraftText(reply));
+        Assert.Equal("See [the page](https://www.example.com/).", ComposeDocument.ReadDraftText(reply));
     }
 
     [Fact]

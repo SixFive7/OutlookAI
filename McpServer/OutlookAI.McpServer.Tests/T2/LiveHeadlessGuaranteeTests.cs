@@ -33,9 +33,9 @@ public sealed class LiveHeadlessGuaranteeTests
 
     /// <summary>What a reader of a PROVED NOTHING line about it is to do about it.</summary>
     internal const string OpenableHubHitRemedy =
-        "The read and thread window-delta checks open one hit of a hub-scoped search. The hub is where every test "
-        + "writes, so an index row can outlive the item it names, and a hub with no hit at all holds no mail the search "
-        + "can see. On a test guest the hub is the population Testbed/guest/Reset-HubPopulation.ps1 rebuilds at the start "
+        "The read and thread window-delta checks open one hit of a hub-scoped search. On a guest whose index does not hold "
+        + "the hub that search is refused: run it on the indexed one (OutlookAI-Indexed). The hub is where every test "
+        + "writes, so an index row can outlive the item it names. On a test guest the hub is the population Testbed/guest/Reset-HubPopulation.ps1 rebuilds at the start "
         + "of the run; on a working profile it is real mail.";
 
     /// <summary>What the thread check needs on top, named as the Production refusal wraps it.</summary>
@@ -81,19 +81,24 @@ public sealed class LiveHeadlessGuaranteeTests
         AssertNoNewWindow(baseline, "outlook_health", () => service.Health());
         AssertNoNewWindow(baseline, "list_signatures", () => service.ListSignatures());
 
-        SearchOutcome search = AssertNoNewWindow(baseline, "search (hub-scoped, always-fresh)", () => service.Search(new SearchRequest
+        SearchRequest newest = new() { StoreId = LiveIds.StoreId(service, hub), Top = 3, SnippetChars = 0 };
+        IReadOnlyList<HitSummary> hits = AssertNoNewWindow(baseline, "search (hub-scoped, always-fresh)", () =>
         {
-            StoreId = LiveIds.StoreId(service, hub),
-            Top = 3,
-            SnippetChars = 0,
-        }));
+            if (LiveSearches.IndexHoldsTheHub(_fixture.Settings))
+            {
+                return service.SearchWhenReady(newest).Hits;
+            }
+
+            LiveSearches.AssertRefusedWithoutAnIndex(() => service.Search(newest), hub);
+            return Array.Empty<HitSummary>();
+        });
 
         // Any hub hit will do - but an index row can outlive the item it names (the
         // documented test-tier interference rule: rows of deleted test artifacts survive
         // the delete, and the hub is where every test writes). That is a locate failure,
         // not a window-delta failure, so walk the hits until one opens.
         ReadOutcome? read = null;
-        foreach (HitSummary candidate in search.Hits)
+        foreach (HitSummary candidate in hits)
         {
             try
             {
@@ -112,7 +117,7 @@ public sealed class LiveHeadlessGuaranteeTests
         // when the item carried no conversation id - in nothing at all, and the test then passed on
         // the draft check below. Now a refusal on a Production profile and a PROVED NOTHING line on a
         // Portable one; the draft check still runs on Portable either way.
-        _output.WriteLine($"hub search: {search.Hits.Count} hit(s), {(read == null ? "none" : "one")} opened as a live item.");
+        _output.WriteLine($"hub search: {hits.Count} hit(s), {(read == null ? "none" : "one")} opened as a live item.");
         IReadOnlyList<ReadOutcome> opened = LivePopulationCoverage.Require(
             _fixture.Settings,
             read == null ? Array.Empty<ReadOutcome>() : new[] { read },
@@ -131,7 +136,8 @@ public sealed class LiveHeadlessGuaranteeTests
                 _output.WriteLine);
             if (conversations.Count > 0)
             {
-                AssertNoNewWindow(baseline, "thread", () => service.Thread(conversations[0], id: null, storeId: LiveIds.StoreId(service, hub), top: 5));
+                AssertNoNewWindow(baseline, "thread", () => LiveSearches.WhenReady(
+                    () => service.Thread(conversations[0], id: null, storeId: LiveIds.StoreId(service, hub), top: 5), Thread.Sleep));
             }
         }
 
@@ -144,6 +150,9 @@ public sealed class LiveHeadlessGuaranteeTests
         Assert.False(draft.Displayed);
         try
         {
+            // The one read that needs no search, so that read is checked on every guest.
+            AssertNoNewWindow(baseline, "read (the draft)", () => service.Read(draft.EntryId, maxBodyChars: 500, includeHeaders: false));
+
             // Deterministic since the SnapshotDraft store fallback (this batch): the
             // Parent.Store probe can transiently null on a fresh Outlook.
             Assert.Equal(hub, draft.Store, ignoreCase: true);

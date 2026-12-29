@@ -12,9 +12,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <c>index.perStore[].matchedBy / matchedInput / indexStore / matchNote</c> and
 /// <c>index.storesNotInProfile</c>. Built from the real matcher over one profile holding every
 /// kind of store the rule tells apart, so each wire value is pinned against the case that
-/// produces it - and against the neighbouring case that must not. <c>nameAndHash</c>, <c>none</c>
-/// and <c>ambiguous</c> are the rule (Q113 (a)); <c>storeHash</c> and <c>displayName</c> are the
-/// one open exception, Exchange (Q113 (b)).
+/// produces it - and against the neighbouring case that must not.
 /// </summary>
 public sealed class StoreIndexHealthRowTests
 {
@@ -28,13 +26,13 @@ public sealed class StoreIndexHealthRowTests
         => StoreScopeInfo.FromStorePrefix(Root + ownName + "($" + hash.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")")!;
 
     // One profile: a PST indexed under its own (different) name, a PST the index lacks, an
-    // Exchange store tied by its signature hash, an Exchange store the hash does not decide, a
+    // Exchange mailbox tied by its name and its signature's hash, one whose hash is not in the index, a
     // delegate - and, in the index, another profile's store of the missing PST's name.
     private static readonly StoreIndexIdentity IdentityPst = PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File");
     private static readonly StoreIndexIdentity MissingPst = PstStore("archive", @"C:\OutlookAI-Tier\archive.pst", "archive");
-    private static readonly StoreIndexIdentity HashedExchange = new("alice@example.com", 0,
+    private static readonly StoreIndexIdentity TiedExchange = new("alice@example.com", 0,
         StoreHash.Candidates("00112233", true, false, "0A0B0C0D", null, null), filePath: @"C:\Users\a\alice.ost");
-    private static readonly StoreIndexIdentity UndecidedExchange = new("bob@example.com", 4,
+    private static readonly StoreIndexIdentity UntiedExchange = new("bob@example.com", 4,
         StoreHash.Candidates("44556677", true, false, "0E0F1011", null, null), filePath: @"C:\Users\a\bob.ost");
     private static readonly StoreIndexIdentity Delegate = new("Ann", 1, Array.Empty<StoreHashCandidate>());
 
@@ -44,7 +42,7 @@ public sealed class StoreIndexHealthRowTests
     private static readonly StoreScopeInfo OtherProfiles = IndexRoot("archive", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Other\archive.pst")));
 
     private static StoreIndexMap Map() => StoreIndexMatcher.Match(
-        new[] { IdentityPst, MissingPst, HashedExchange, UndecidedExchange, Delegate },
+        new[] { IdentityPst, MissingPst, TiedExchange, UntiedExchange, Delegate },
         new[] { IdentityRoot, AliceRoot, BobRoot, OtherProfiles });
 
     [Fact]
@@ -53,45 +51,28 @@ public sealed class StoreIndexHealthRowTests
         StoreIndexMap map = Map();
 
         // The rule: name and hash, both the store's own.
-        StoreStaleness identity = MailService.DescribeStoreMatch(map.Stores[0], null);
+        StoreStaleness identity = MailService.DescribeStoreMatch(map.Stores[0]);
         Assert.Equal(("identity@vm.invalid", "nameAndHash", "entryId", "Outlook Data File($b25ac20a)"),
             (identity.Store, identity.MatchedBy, identity.MatchedInput, identity.IndexStore));
         Assert.Null(identity.MatchNote);
 
-        // The PST the index lacks says so - not "displayName", although a store of its name is
-        // indexed - and its note names the near miss, so nobody has to wonder why.
-        StoreStaleness missing = MailService.DescribeStoreMatch(map.Stores[1], null);
+        // The PST the index lacks says so, although a store of its name is indexed, and its note names the near miss, so
+        // nobody has to wonder why.
+        StoreStaleness missing = MailService.DescribeStoreMatch(map.Stores[1]);
         Assert.Equal(("none", (string?)null, (string?)null), (missing.MatchedBy, missing.MatchedInput, missing.IndexStore));
         Assert.Contains(OtherProfiles.StoreSegment, missing.MatchNote, StringComparison.Ordinal);
         Assert.Contains("carries another hash", missing.MatchNote, StringComparison.Ordinal);
 
-        // The open exception: an Exchange store by its hash alone.
-        StoreStaleness alice = MailService.DescribeStoreMatch(map.Stores[2], null);
-        Assert.Equal(("storeHash", "mappingSignature", "alice@example.com($" + AliceRoot.StoreHash!.Value.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")"),
-            (alice.MatchedBy, alice.MatchedInput, alice.IndexStore));
+        // An Exchange mailbox by the same rule (Q113 (b); by its hash alone until 2026-12-28), and one whose hash the index
+        // does not carry by nothing: a place of its name used to be reported as its own, matchedBy displayName.
+        StoreStaleness alice = MailService.DescribeStoreMatch(map.Stores[2]);
+        Assert.Equal(("nameAndHash", "mappingSignature", AliceRoot.StoreSegment), (alice.MatchedBy, alice.MatchedInput, alice.IndexStore));
+        StoreStaleness bob = MailService.DescribeStoreMatch(map.Stores[3]);
+        Assert.Equal(("none", (string?)null, (string?)null), (bob.MatchedBy, bob.MatchedInput, bob.IndexStore));
+        Assert.Contains("the index store of its name (bob@example.com($13579bdf)) carries another hash", bob.MatchNote, StringComparison.Ordinal);
 
-        StoreStaleness jan = MailService.DescribeStoreMatch(map.Stores[4], null);
-        Assert.Equal(("delegateFolder", (string?)null), (jan.MatchedBy, jan.IndexStore));
-    }
-
-    [Fact]
-    public void AnExchangeStoreTheHashDidNotDecide_SaysWhatTheNameRuleFound()
-    {
-        StoreIndexMatch bob = Map().Stores[3];
-        Assert.Equal(StoreIndexMatchKind.NameRule, bob.Kind);
-
-        StoreStaleness found = MailService.DescribeStoreMatch(bob, BobRoot);
-        Assert.Equal(("displayName", (string?)null, "bob@example.com($13579bdf)"), (found.MatchedBy, found.MatchedInput, found.IndexStore));
-
-        // Control: nothing found by name either.
-        StoreStaleness notFound = MailService.DescribeStoreMatch(bob, null);
-        Assert.Equal(("none", (string?)null), (notFound.MatchedBy, notFound.IndexStore));
-
-        // And a name-rule root is never reported for a store the rule DID decide.
-        StoreStaleness identity = MailService.DescribeStoreMatch(Map().Stores[0], BobRoot);
-        Assert.Equal("Outlook Data File($b25ac20a)", identity.IndexStore);
-        StoreStaleness missing = MailService.DescribeStoreMatch(Map().Stores[1], OtherProfiles);
-        Assert.Equal(("none", (string?)null), (missing.MatchedBy, missing.IndexStore));
+        StoreStaleness ann = MailService.DescribeStoreMatch(map.Stores[4]);
+        Assert.Equal(("delegateFolder", (string?)null), (ann.MatchedBy, ann.IndexStore));
     }
 
     [Fact]
@@ -104,22 +85,22 @@ public sealed class StoreIndexHealthRowTests
         StoreIndexMap map = StoreIndexMatcher.Match(
             new[] { PstStore("Archive A", path, "Archive"), PstStore("Archive B", path, "Archive") }, new[] { shared });
 
-        StoreStaleness a = MailService.DescribeStoreMatch(map.Stores[0], null);
+        StoreStaleness a = MailService.DescribeStoreMatch(map.Stores[0]);
         Assert.Equal(("ambiguous", (string?)null, shared.StoreSegment), (a.MatchedBy, a.MatchedInput, a.IndexStore));
         Assert.Contains("'Archive B'", a.MatchNote, StringComparison.Ordinal);
 
-        StoreStaleness b = MailService.DescribeStoreMatch(map.Stores[1], null);
+        StoreStaleness b = MailService.DescribeStoreMatch(map.Stores[1]);
         Assert.Equal("ambiguous", b.MatchedBy);
         Assert.Contains("'Archive A'", b.MatchNote, StringComparison.Ordinal);
 
         // Not "not in this profile": the index store is this profile's, only not attributable.
-        Assert.Empty(MailService.DescribeStoresNotInProfile(map, Array.Empty<string>()));
+        Assert.Empty(map.Unclaimed);
 
         // The problem outlook_health raises names both, and says what happens to searches.
         string problem = MailService.DescribeUnmatchableStores(new[] { "Archive A", "Archive B" });
         Assert.Contains("Archive A, Archive B", problem, StringComparison.Ordinal);
-        Assert.Contains("refused", problem, StringComparison.Ordinal);
-        Assert.Contains("leave that index store's mail out", problem, StringComparison.Ordinal);
+        Assert.Contains("a search that covers one is refused while it holds mail", problem, StringComparison.Ordinal);
+        Assert.Contains("Rename one store of each pair in Outlook", problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,30 +111,26 @@ public sealed class StoreIndexHealthRowTests
         StoreScopeInfo leftover = IndexRoot("old name", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(new[] { IdentityPst }, new[] { leftover }).Stores);
 
-        StoreStaleness row = MailService.DescribeStoreMatch(match, null);
+        StoreStaleness row = MailService.DescribeStoreMatch(match);
 
         Assert.Equal("none", row.MatchedBy);
         Assert.Contains("hash only under another name (old name($b25ac20a))", row.MatchNote, StringComparison.Ordinal);
 
         // Control: with its current root listed too, it is tied there and nothing is noted.
         StoreIndexMatch tied = Assert.Single(StoreIndexMatcher.Match(new[] { IdentityPst }, new[] { leftover, IdentityRoot }).Stores);
-        StoreStaleness tiedRow = MailService.DescribeStoreMatch(tied, null);
+        StoreStaleness tiedRow = MailService.DescribeStoreMatch(tied);
         Assert.Equal(("nameAndHash", "Outlook Data File($b25ac20a)"), (tiedRow.MatchedBy, tiedRow.IndexStore));
         Assert.Null(tiedRow.MatchNote);
     }
 
     [Fact]
-    public void StoresNotInProfile_AreTheUnclaimedOnes_LessWhatTheNameRuleTied()
+    public void ThePlacesOfNoMailboxHere_AreTheUnclaimedOnes_AlsoWhereOneHasTheNameOfAnOpenMailbox()
     {
+        // index.storesNotInProfile, and the ground no search gives a hit from: the other profile's 'archive', and the one of
+        // bob's name that is not bob's as he is now.
         StoreIndexMap map = Map();
-
-        // Unclaimed: bob's root (his hash did not decide) and the other profile's 'archive'.
-        Assert.Equal(new[] { "bob@example.com($13579bdf)", OtherProfiles.StoreSegment },
-            MailService.DescribeStoresNotInProfile(map, Array.Empty<string>()));
-
-        // Bob was found under his root by name, so it is his - only the other profile's remains.
-        Assert.Equal(new[] { OtherProfiles.StoreSegment },
-            MailService.DescribeStoresNotInProfile(map, new[] { BobRoot.StorePrefix }));
+        Assert.Equal(new[] { BobRoot, OtherProfiles }, map.Unclaimed);
+        Assert.Equal(new[] { IdentityRoot, AliceRoot }, map.Tied);
     }
 
     [Fact]
@@ -164,7 +141,7 @@ public sealed class StoreIndexHealthRowTests
         {
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         };
-        StoreStaleness row = MailService.DescribeStoreMatch(Map().Stores[0], null);
+        StoreStaleness row = MailService.DescribeStoreMatch(Map().Stores[0]);
         string json = JsonSerializer.Serialize(row, options);
 
         Assert.Contains("\"matchedBy\":\"nameAndHash\"", json, StringComparison.Ordinal);

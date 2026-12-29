@@ -33,11 +33,13 @@
     WHAT IT MEASURES, against the corpus whose parameters are in Testbed/testbed.json
     (vm2 / 7777 / 2026-08-19 / 20000):
 
-      * four freshness sweeps - one with a term, one filter-only, one immediate repeat to see the
-        10 s cache, one with a term that matches nothing. The unindexed store has no index
+      * four freshness sweeps - one with a term, one filter-only, one immediate repeat of that,
+        one with a term that matches nothing. The unindexed store has no index
         frontier, so the sweep takes the seven-day fallback window, which this corpus fills with
-        1,612 items across four folders - enough that the 200-per-folder cap engages and
-        `item_cap_unsorted` is raised. That is the shape a sweep budget has to survive.
+        1,612 items across four folders - enough that the 200-per-folder cap engages. That is
+        the shape a sweep budget has to survive. Since question 260 (2026-12-28) a search over a
+        store the index does not hold is refused after its sweep: the reply then has no `sweep`
+        block, the SWEEP line reads empty, and WALL and the frame high-water are the measurement.
       * the COM host's frame high-water, before and after, off outlook_health.
 
     WHAT IT PRODUCED, 2026-08-19, so a re-run can be compared rather than merely read:
@@ -77,9 +79,9 @@ function NoteSweep { param($Reply, [int]$Id)
     try {
         $d = $Reply.result.content[0].text | ConvertFrom-Json
         $s = $d.sweep
-        Add-Content -Path $OutFile -Value ("### SWEEP {0} : performed={1} elapsedMs={2} foldersSwept={3} itemsSeen={4} cached={5} gaps={6} bodiesCapped={7} err={8}" -f `
-            $Id, $s.performed, $s.elapsedMs, $s.foldersSwept, $s.itemsSeen, $s.cached, ($s.coverageGaps -join ','), $s.itemsBodyCapped, ($s.error -replace '\s+',' '))
-        Add-Content -Path $OutFile -Value ("### TOP   {0} : degraded={1} freshness={2} hits={3}" -f $Id, $d.degraded, $d.freshness, $d.hits.Count)
+        Add-Content -Path $OutFile -Value ("### SWEEP {0} : performed={1} elapsedMs={2} foldersSwept={3} itemsSeen={4} bodiesCapped={5} err={6}" -f `
+            $Id, $s.performed, $s.elapsedMs, $s.foldersSwept, $s.itemsSeen, $s.itemsBodyCapped, ($s.error -replace '\s+',' '))
+        Add-Content -Path $OutFile -Value ("### TOP   {0} : error={1} reason={2} hits={3}" -f $Id, $d.error, $d.reason, $d.hits.Count)
     } catch { Add-Content -Path $OutFile -Value "### SWEEP $Id : unreadable" }
 }
 function NoteHealth { param($Reply, [string]$When)
@@ -125,13 +127,11 @@ try {
         } catch { Add-Content -Path $OutFile -Value '### FOLDER : unreadable' }
     }
 
-    # The sweep. A term-bearing search, then a filter-only one, then a repeat to see the cache.
-    # Waits between runs so the 10 s sweep cache cannot serve a stale answer as a fast one.
+    # The sweep. A term-bearing search, then a filter-only one, then its repeat: every search sweeps
+    # anew (since 2026-12-28; a sweep was used again for 10 s before).
     NoteSweep (Call -Id 20 -Tool 'search' -CallArgs @{ query = 'corpus'; top = 20 } -Label 'sweep, term') 20
-    Start-Sleep -Seconds 12
     NoteSweep (Call -Id 21 -Tool 'search' -CallArgs @{ top = 20 } -Label 'sweep, filter-only') 21
-    NoteSweep (Call -Id 22 -Tool 'search' -CallArgs @{ top = 20 } -Label 'sweep, immediate repeat (expect cached)') 22
-    Start-Sleep -Seconds 12
+    NoteSweep (Call -Id 22 -Tool 'search' -CallArgs @{ top = 20 } -Label 'sweep, immediate repeat') 22
     NoteSweep (Call -Id 23 -Tool 'search' -CallArgs @{ query = 'zzzznomatch'; top = 20 } -Label 'sweep, term matching nothing') 23
 
     NoteHealth (Call -Id 30 -Tool 'outlook_health' -CallArgs @{} -Label 'after sweeps') 'after-sweeps'

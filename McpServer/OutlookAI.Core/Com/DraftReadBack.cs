@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -9,6 +10,12 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>The characters of the text the draft was to get (<see cref="DraftCharacters.Of"/>), or null.</summary>
         internal string? Text { get; set; }
+
+        /// <summary>
+        /// Whether more may stand where <see cref="Text"/> does, in any place: a table or drawing that stayed in the draft, whose
+        /// text is not known to the letter.
+        /// </summary>
+        internal bool TextMayHaveMore { get; set; }
 
         /// <summary>The draft's own text from before, when it got no other; null when it did.</summary>
         internal string? KeptText { get; set; }
@@ -43,8 +50,8 @@ namespace OutlookAI.Core.Com
         /// <summary>The least number of attachments: the draft may have others, a forwarded mail's or a signature's picture.</summary>
         internal int Attachments { get; set; }
 
-        /// <summary>True when Outlook refused a file that was asked for, which the number may not show.</summary>
-        internal bool AttachmentRefused { get; set; }
+        /// <summary>The names of the files that were asked for and Outlook refused, which the number may not show.</summary>
+        internal IReadOnlyList<string> RefusedFiles { get; set; } = Array.Empty<string>();
 
         /// <summary>
         /// What an updated draft's body has to hold: the new text, or the one it had, and every part the update did not
@@ -55,16 +62,30 @@ namespace OutlookAI.Core.Com
         /// <param name="signatureTakenOut">Whether the one there was had to go.</param>
         /// <param name="before">The stored draft before the update.</param>
         /// <param name="opened">The open document before the update.</param>
+        /// <param name="objects">What became of the pictures, tables and other objects the draft held.</param>
         internal static DraftExpectation OfAnUpdate(
-            string? newText, bool signaturePutIn, bool signatureTakenOut, DraftBefore before, DraftAsOpened opened)
+            string? newText, bool signaturePutIn, bool signatureTakenOut, DraftBefore before, DraftAsOpened opened,
+            DraftWriteReport? objects = null)
         {
             bool keepsSignature = !signaturePutIn && !signatureTakenOut && HoldsSomething(opened.Signature);
             string? own = null;
-            if (newText == null)
+            bool ownMayHaveMore = opened.OnScreen || before.OwnText == null;
+            bool textMayHaveMore = false;
+            if (newText != null)
+            {
+                newText = WithWhatStayed(newText, before, opened, objects ?? DraftWriteReport.Nothing, out textMayHaveMore);
+            }
+            else if (opened.TextAfter != null)
+            {
+                // Something was taken out of the text, which only the document can say how it reads since.
+                own = opened.TextAfter;
+                ownMayHaveMore = true;
+            }
+            else
             {
                 // A hidden draft's own text is compared with what was stored, like with like. In a window of the person's the
                 // draft held what he typed there and did not save yet, which only the document knew.
-                own = opened.OnScreen || before.OwnText == null ? opened.Text : before.OwnText;
+                own = opened.OnScreen || before.OwnText == null ? opened.TextAsStored : before.OwnText;
                 if (signatureTakenOut && HoldsSomething(opened.BelowSignature))
                 {
                     own += "\n" + opened.BelowSignature;
@@ -74,14 +95,35 @@ namespace OutlookAI.Core.Com
             return new DraftExpectation
             {
                 Text = newText,
+                TextMayHaveMore = textMayHaveMore,
                 KeptText = own,
-                KeptTextMayHaveMore = opened.OnScreen || before.OwnText == null,
+                KeptTextMayHaveMore = ownMayHaveMore,
                 Signature = signaturePutIn || (keepsSignature && before.Html != null),
                 SignatureText = keepsSignature ? opened.Signature : null,
                 BelowSignature = !signatureTakenOut && HoldsSomething(opened.BelowSignature) ? opened.BelowSignature : null,
                 Quote = opened.Quote,
                 MoreBelowQuote = HoldsSomething(opened.BelowQuote),
             };
+        }
+
+        /// <summary>
+        /// The new text with that of the tables that stayed beside it, in the order the document has them. It is known to the
+        /// letter when the stored draft and its open document had the same letters before; where they had not - what the person
+        /// typed and did not save, the text of a text box, which Word gives to nobody - only the new text is looked for.
+        /// </summary>
+        private static string WithWhatStayed(
+            string newText, DraftBefore before, DraftAsOpened opened, DraftWriteReport objects, out bool mayHaveMore)
+        {
+            mayHaveMore = objects.Kept.Count > 0 && (objects.KeptText == null || opened.OnScreen || before.OwnText == null
+                || !DraftReadBack.SameText(DraftCharacters.Of(before.OwnText), DraftCharacters.Of(opened.TextAsStored)));
+            if (mayHaveMore || objects.Kept.Count == 0)
+            {
+                return newText;
+            }
+
+            string all = newText + DraftCharacters.Of(objects.KeptText);
+            string written = DraftCharacters.Of(opened.TextAfter);
+            return DraftReadBack.SameText(all, written) ? written : all;
         }
 
         /// <summary>A picture is one character of no letter; a bookmark over nothing, or over an empty line, holds nothing.</summary>
@@ -131,6 +173,20 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private const int QuoteCharactersCompared = 80;
 
+        /// <summary>
+        /// The parts that differ as one text, with the names of refused files behind them, each after a character no file name
+        /// can have. <see cref="NamesOf"/> takes them apart again.
+        /// </summary>
+        internal static string Write(IReadOnlyList<string> parts, IReadOnlyList<string> refusedFiles) =>
+            string.Join("|", new[] { string.Join(", ", parts) }.Concat(refusedFiles));
+
+        /// <summary>The two halves of what <see cref="Write"/> wrote.</summary>
+        internal static (string Parts, IReadOnlyList<string> RefusedFiles) NamesOf(string written)
+        {
+            string[] names = written.Split('|');
+            return (names[0], names.Skip(1).ToArray());
+        }
+
         /// <summary>The parts (<see cref="DraftPart"/>) in which <paramref name="stored"/> is not what was asked; empty when it is.</summary>
         internal static IReadOnlyList<string> Differences(DraftExpectation asked, StoredDraft stored)
         {
@@ -146,7 +202,7 @@ namespace OutlookAI.Core.Com
                 different.Add(DraftPart.Recipients);
             }
 
-            if (asked.AttachmentRefused || (stored.Attachments != null && stored.Attachments < asked.Attachments))
+            if (asked.RefusedFiles.Count > 0 || (stored.Attachments != null && stored.Attachments < asked.Attachments))
             {
                 different.Add(DraftPart.Attachments);
             }
@@ -201,7 +257,7 @@ namespace OutlookAI.Core.Com
             // Where the text can end; nowhere when it is not what the body starts with, or is not all there is when nothing
             // was to come below it.
             IReadOnlyCollection<int> ends = new[] { 0 };
-            bool endKnown = asked.Text != null || (asked.KeptText != null && !asked.KeptTextMayHaveMore);
+            bool endKnown = (asked.Text != null && !asked.TextMayHaveMore) || (asked.KeptText != null && !asked.KeptTextMayHaveMore);
             if (endKnown)
             {
                 IReadOnlyList<string> wanted = asked.Text != null ? new[] { asked.Text } : OutlookText.WordsOf(asked.KeptText);
@@ -252,7 +308,7 @@ namespace OutlookAI.Core.Com
         {
             if (asked.Text != null)
             {
-                return SameText(asked.Text, stored);
+                return asked.TextMayHaveMore ? HoldsLetters(stored, asked.Text) : SameText(asked.Text, stored);
             }
 
             return asked.KeptText == null
@@ -274,8 +330,15 @@ namespace OutlookAI.Core.Com
             return found == part.Length;
         }
 
+        /// <summary>Whether <paramref name="text"/> has every character of <paramref name="part"/>, as many of each and in any order.</summary>
+        private static bool HoldsLetters(string text, string part)
+        {
+            Dictionary<char, int> left = text.GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
+            return part.GroupBy(c => c).All(g => left.TryGetValue(g.Key, out int count) && count >= g.Count());
+        }
+
         /// <summary>The same letters and digits in the same order, or the same number of each in another.</summary>
-        private static bool SameText(string asked, string stored)
+        internal static bool SameText(string asked, string stored)
         {
             if (asked.Length != stored.Length)
             {

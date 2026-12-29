@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using System.Text;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// A stand-in for the Claude Code CLI, put where the add-in runs it, for the live tests that drive the
 /// task pane (Q168 (b), decided 2026-11-18): the pane's AI requests reach it instead of Claude, it answers
 /// what the test told it to - a signature's name to a signature request, the body to any other, or it says
-/// nothing, waits for the test's word or fails (<see cref="Behave"/>) - and it keeps every prompt and every argument it was given, for the test
-/// to read. The product has no automation entry point; this
+/// nothing, waits for the test's word or fails (<see cref="Behave"/>) - and it keeps every message, with the pictures
+/// and files in it byte for byte, and every argument it was given, for the test to read. The product has no automation entry point; this
 /// is the one thing the tests put on the machine.
 /// <para>
 /// Only on a test machine, and only for the test that installs it: <see cref="LiveTestSettings.Load"/>
@@ -25,22 +27,25 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
     private const string SignatureAnswerFileName = "outlookai-claude-standin-signature.txt";
     private const string BodyAnswerFileName = "outlookai-claude-standin-body.txt";
-    private const string PromptLogFileName = "outlookai-claude-standin-prompts.log";
     private const string CallLogFileName = "outlookai-claude-standin-calls.log";
     private const string BehaviourFileName = "outlookai-claude-standin-behaviour.txt";
 
-    /// <summary>With the number of a held call behind it: the file that lets that call go on.</summary>
+    /// <summary>With the number of a message behind it: the process that was given it, and the message as it came.</summary>
+    private const string MessageFilePrefix = "outlookai-claude-standin-message-";
+
+    /// <summary>A message on its way into such a file.</summary>
+    private const string WritingFileName = "outlookai-claude-standin-writing.tmp";
+
+    /// <summary>With the number of a held message behind it: the file that lets its answer come.</summary>
     private const string ReleaseFilePrefix = "outlookai-claude-standin-release-";
 
     /// <summary>What Claude Code itself says of a request the API was too busy for, and what the pane has to show of it.</summary>
     public const string FailureText = "API Error: Repeated 529 Overloaded errors.";
 
-    /// <summary>The line the stand-in writes before every prompt it logs.</summary>
-    private const string PromptSeparator = "===== OUTLOOKAI CLAUDE STAND-IN PROMPT =====";
-
     /// <summary>
-    /// The stand-in, in C# 5 for the .NET Framework's compiler: the prompt from stdin, the answer from the
-    /// file the test wrote, and the CLI's JSON shape on stdout - what <c>ClaudeService.ParseResult</c> reads.
+    /// The stand-in, in C# 5 for the .NET Framework's compiler: one message after another from stdin, the answer from the
+    /// file the test wrote, and Claude Code's JSON on stdout. As Claude Code does, it stays until its stdin is closed, also
+    /// after a request that failed or was stopped.
     /// </summary>
     private const string Source = """
         using System;
@@ -51,61 +56,73 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
         internal static class Program
         {
+            private static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
+
             private static int Main(string[] args)
             {
-                string dir = AppDomain.CurrentDomain.BaseDirectory;
                 if (args.Length == 1 && args[0] == "wait")
                 {
                     Thread.Sleep(TimeSpan.FromMinutes(20));
                     return 0;
                 }
-                string prompt;
-                using (StreamReader reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8))
-                {
-                    prompt = reader.ReadToEnd();
-                }
 
-                bool signature = prompt.IndexOf("## Available Signatures", StringComparison.Ordinal) >= 0;
-                string answer = File.ReadAllText(Path.Combine(dir, signature ? "%SIGNATURE%" : "%BODY%"), Encoding.UTF8);
                 StringBuilder call = new StringBuilder(Encode(Environment.CurrentDirectory));
                 foreach (string arg in args) { call.Append(' ').Append(Encode(arg)); }
-                string calls = Path.Combine(dir, "%CALLS%");
-                File.AppendAllText(calls, call.Append("\r\n").ToString());
-                string release = Path.Combine(dir, "%RELEASE%" + File.ReadAllLines(calls).Length);
-                File.AppendAllText(Path.Combine(dir, "%LOG%"), "%SEPARATOR%\r\n" + prompt + "\r\n", Encoding.UTF8);
+                File.AppendAllText(In("%CALLS%"), call.Append("\r\n").ToString());
 
-                StreamWriter stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
-                string behaviourFile = Path.Combine(dir, "%BEHAVIOUR%");
-                string behaviour = signature || !File.Exists(behaviourFile) ? "" : File.ReadAllText(behaviourFile);
+                Talk.Start(null);
+                string line;
+                while ((line = Talk.Next()) != null)
+                {
+                    // One that comes before there is anything to stop does nothing.
+                    if (!Talk.IsInterrupt(line)) Answer(line);
+                }
+
+                return 0;
+            }
+
+            private static void Answer(string line)
+            {
+                int number = Directory.GetFiles(Here, "%MESSAGE%*").Length + 1;
+                File.WriteAllText(In("%WRITING%"), Process.GetCurrentProcess().Id + "\n" + line, new UTF8Encoding(false));
+                File.Move(In("%WRITING%"), In("%MESSAGE%" + number.ToString("D4")));
+
+                bool signature = line.IndexOf("## Available Signatures", StringComparison.Ordinal) >= 0;
+                string behaviour = signature || !File.Exists(In("%BEHAVIOUR%")) ? "" : File.ReadAllText(In("%BEHAVIOUR%"));
                 if (behaviour == "%SILENT%")
                 {
-                    stdout.WriteLine("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"thinking\"}}}");
-                    stdout.Flush();
+                    Talk.Say("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"thinking\"}}}");
                     ProcessStartInfo child = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "wait");
                     child.UseShellExecute = false;
                     child.CreateNoWindow = true;
                     Process.Start(child);
                     Thread.Sleep(TimeSpan.FromMinutes(20));
-                    return 0;
+                    return;
                 }
 
                 if (behaviour == "%HOLDING%")
                 {
-                    for (int look = 0; look < 12000 && !File.Exists(release); look++) { Thread.Sleep(100); }
-                    answer = File.ReadAllText(Path.Combine(dir, "%BODY%"), Encoding.UTF8);
+                    string release = In("%RELEASE%" + number);
+                    for (int look = 0; look < 12000 && !File.Exists(release); look++)
+                    {
+                        string next;
+                        if (!Talk.Next(100, out next)) continue;
+                        if (next == null) Environment.Exit(0);
+                        if (Talk.IsInterrupt(next)) { Talk.SayStopped(); return; }
+                    }
                 }
 
                 if (behaviour == "%FAILING%")
                 {
-                    stdout.Write("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"%FAILURE%\"}");
-                    stdout.Flush();
-                    return 1;
+                    Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"%FAILURE%\"}");
+                    return;
                 }
 
-                stdout.Write("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"" + Escape(answer) + "\"}");
-                stdout.Flush();
-                return 0;
+                string answer = File.ReadAllText(In(signature ? "%SIGNATURE%" : "%BODY%"), Encoding.UTF8);
+                Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"" + Escape(answer) + "\"}");
             }
+
+            private static string In(string name) { return Path.Combine(Here, name); }
 
             private static string Encode(string text)
             {
@@ -145,6 +162,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
     private readonly string _directory;
     private readonly bool _createdDirectory;
+    private readonly List<StandInMessage> _messages = new List<StandInMessage>();
 
     private ClaudeCliStandIn(string directory, bool createdDirectory)
     {
@@ -180,16 +198,13 @@ internal sealed class ClaudeCliStandIn : IDisposable
             File.WriteAllText(Path.Combine(directory, MarkerFileName), "made by OutlookAI's live tests; removed when they end", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(directory, SignatureAnswerFileName), signatureAnswer, new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(directory, BodyAnswerFileName), bodyAnswer, new UTF8Encoding(false));
-            File.Delete(Path.Combine(directory, PromptLogFileName));
-            File.Delete(Path.Combine(directory, CallLogFileName));
-            File.Delete(Path.Combine(directory, BehaviourFileName));
-            standIn.ForgetReleases();
+            standIn.Forget();
 
-            string source = Source
+            string source = (Source + T1.StubProgram.Talk)
                 .Replace("%SIGNATURE%", SignatureAnswerFileName, StringComparison.Ordinal)
                 .Replace("%BODY%", BodyAnswerFileName, StringComparison.Ordinal)
-                .Replace("%LOG%", PromptLogFileName, StringComparison.Ordinal)
-                .Replace("%SEPARATOR%", PromptSeparator, StringComparison.Ordinal)
+                .Replace("%MESSAGE%", MessageFilePrefix, StringComparison.Ordinal)
+                .Replace("%WRITING%", WritingFileName, StringComparison.Ordinal)
                 .Replace("%CALLS%", CallLogFileName, StringComparison.Ordinal)
                 .Replace("%BEHAVIOUR%", BehaviourFileName, StringComparison.Ordinal)
                 .Replace("%RELEASE%", ReleaseFilePrefix, StringComparison.Ordinal)
@@ -201,7 +216,8 @@ internal sealed class ClaudeCliStandIn : IDisposable
             File.WriteAllText(sourcePath, source, new UTF8Encoding(false));
             Compile(sourcePath, CliPath);
             File.Delete(sourcePath);
-            SelfCheck(directory);
+            SelfCheck();
+            standIn.Forget();
             return standIn;
         }
         catch
@@ -223,28 +239,33 @@ internal sealed class ClaudeCliStandIn : IDisposable
         File.WriteAllText(Path.Combine(_directory, BodyAnswerFileName), body, new UTF8Encoding(false));
 
     /// <summary>
-    /// Lets the call that is held now (<see cref="StandInBehaviour.Holding"/>) answer with <paramref name="body"/>. Asked
-    /// for once its prompt is in <see cref="Prompts"/>: by then the call has its number.
+    /// Lets the answer to the last message come, which is held now (<see cref="StandInBehaviour.Holding"/>):
+    /// <paramref name="body"/>. Asked for once that message is in <see cref="Messages"/>: by then it has its number.
     /// </summary>
     public void Release(string body)
     {
         AnswerBodiesWith(body);
-        File.WriteAllText(Path.Combine(_directory, ReleaseFilePrefix + Calls().Count), "", new UTF8Encoding(false));
+        File.WriteAllText(
+            Path.Combine(_directory, ReleaseFilePrefix + Messages().Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), "", new UTF8Encoding(false));
     }
 
-    private void ForgetReleases()
+    /// <summary>Forgets what it was given and told by a test, or by its own check, but for its answers.</summary>
+    private void Forget()
     {
-        foreach (string file in Directory.GetFiles(_directory, ReleaseFilePrefix + "*"))
+        foreach (string file in new[] { CallLogFileName + "*", BehaviourFileName + "*", WritingFileName + "*", MessageFilePrefix + "*", ReleaseFilePrefix + "*" }
+            .SelectMany(pattern => Directory.GetFiles(_directory, pattern)))
         {
             File.Delete(file);
         }
+
+        _messages.Clear();
     }
 
     /// <summary>What the stand-in does with every request from now on but one for a signature.</summary>
     public void Behave(StandInBehaviour behaviour) =>
         File.WriteAllText(Path.Combine(_directory, BehaviourFileName), behaviour.ToString(), new UTF8Encoding(false));
 
-    /// <summary>The folder and the arguments of every request, oldest first, as the stand-in itself was given them.</summary>
+    /// <summary>The folder and the arguments of every Claude Code the pane started, oldest first, as the stand-in itself was given them.</summary>
     public IReadOnlyList<(string Folder, IReadOnlyList<string> Arguments)> Calls()
     {
         string log = Path.Combine(_directory, CallLogFileName);
@@ -259,33 +280,27 @@ internal sealed class ClaudeCliStandIn : IDisposable
             .ToList();
     }
 
-    /// <summary>Every prompt the stand-in was sent, oldest first.</summary>
-    public IReadOnlyList<string> Prompts()
+    /// <summary>Every message the stand-in was sent, oldest first, those to another process of it included.</summary>
+    public IReadOnlyList<StandInMessage> Messages()
     {
-        string log = Path.Combine(_directory, PromptLogFileName);
-        if (!File.Exists(log))
+        // A message is under its name once it is whole, and never changes after that.
+        while (Path.Combine(_directory, MessageFilePrefix + (_messages.Count + 1).ToString("D4", System.Globalization.CultureInfo.InvariantCulture)) is string next
+            && File.Exists(next))
         {
-            return Array.Empty<string>();
+            string[] lines = File.ReadAllLines(next);
+            _messages.Add(new StandInMessage(int.Parse(lines[0], System.Globalization.CultureInfo.InvariantCulture), T1.SentMessage.Of(lines[1])));
         }
 
-        string text;
-        using (FileStream stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-        {
-            text = reader.ReadToEnd();
-        }
-
-        return text.Split(PromptSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(p => p.Trim())
-            .Where(p => p.Length > 0)
-            .ToList();
+        return _messages.ToList();
     }
 
+    /// <summary>The words of every message the stand-in was sent, oldest first.</summary>
+    public IReadOnlyList<string> Prompts() => Messages().Select(message => message.Sent.Words).ToList();
+
     /// <summary>
-    /// How many stand-in processes are running now - each a Claude Code process the add-in started. Each
-    /// ends once it has answered, so with no request in flight it is 0 (224 (a): until 2026-11-30 the add-in
-    /// started one more after every request, ahead of the next, and the stand-in, which waits on stdin for
-    /// good where Claude Code sends the bare prompt after a few seconds, kept it running).
+    /// How many stand-in processes are running now - each a Claude Code process the add-in started. One stays for each
+    /// open draft that had an answer (2026-12-28), and ends with it; the one that is asked for a signature ends once it has
+    /// answered. No process waits ahead of a request, as one did until 2026-11-30 (224 (a)).
     /// </summary>
     public int RunningCount()
     {
@@ -310,14 +325,13 @@ internal sealed class ClaudeCliStandIn : IDisposable
 
             try
             {
-                foreach (string name in new[] { "claude.exe", SignatureAnswerFileName, BodyAnswerFileName, PromptLogFileName, CallLogFileName, BehaviourFileName, "outlookai-claude-standin.cs", MarkerFileName })
-                {
-                    File.Delete(Path.Combine(_directory, name));
-                }
-
                 if (Directory.Exists(_directory))
                 {
-                    ForgetReleases();
+                    Forget();
+                    foreach (string name in new[] { "claude.exe", SignatureAnswerFileName, BodyAnswerFileName, "outlookai-claude-standin.cs", MarkerFileName })
+                    {
+                        File.Delete(Path.Combine(_directory, name));
+                    }
                 }
 
                 if (_createdDirectory && Directory.Exists(_directory) && !Directory.EnumerateFileSystemEntries(_directory).Any())
@@ -335,12 +349,11 @@ internal sealed class ClaudeCliStandIn : IDisposable
     }
 
     /// <summary>
-    /// Runs the stand-in once, the way the add-in does - a prompt on stdin, the CLI's JSON on stdout - and
+    /// Runs the stand-in once, the way the add-in does - a message on stdin, the CLI's JSON on stdout - and
     /// throws unless it answered: a stand-in that does not start, or that something on the machine removed,
-    /// would otherwise show only as the pane's "not found" two minutes later. Its prompt is taken out of the
-    /// log again, so the test reads only the pane's.
+    /// would otherwise show only as the pane's "not found" two minutes later.
     /// </summary>
-    private static void SelfCheck(string directory)
+    private static void SelfCheck()
     {
         ProcessStartInfo start = new ProcessStartInfo(CliPath)
         {
@@ -353,7 +366,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
         string output;
         using (Process process = Process.Start(start)!)
         {
-            process.StandardInput.Write("stand-in self-check");
+            ClaudeBlock.WriteMessage(process.StandardInput.BaseStream, new[] { ClaudeBlock.Text("stand-in self-check") });
             process.StandardInput.Close();
             output = process.StandardOutput.ReadToEnd();
             if (!process.WaitForExit(30000) || process.ExitCode != 0)
@@ -368,9 +381,6 @@ internal sealed class ClaudeCliStandIn : IDisposable
         {
             throw new InvalidOperationException("The Claude CLI stand-in answered something the add-in cannot read: " + output);
         }
-
-        File.Delete(Path.Combine(directory, PromptLogFileName));
-        File.Delete(Path.Combine(directory, CallLogFileName));
     }
 
     /// <summary>Whether the stand-in is still where the add-in runs it.</summary>
@@ -426,18 +436,25 @@ internal sealed class ClaudeCliStandIn : IDisposable
     }
 }
 
+/// <summary>A message that reached the <see cref="ClaudeCliStandIn"/>.</summary>
+/// <param name="Process">The process it was sent to: the same one for the same conversation.</param>
+/// <param name="Sent">What it is made of.</param>
+internal sealed record StandInMessage(int Process, T1.SentMessage Sent);
+
 /// <summary>What the <see cref="ClaudeCliStandIn"/> does with a request.</summary>
 internal enum StandInBehaviour
 {
     /// <summary>Answers it.</summary>
     Answering,
 
-    /// <summary>Says once that it is thinking, starts a second process and then says nothing more for 20 minutes.</summary>
+    /// <summary>
+    /// Says once that it is thinking, starts a second process and then does nothing more for 20 minutes, whatever it is sent.
+    /// </summary>
     Silent,
 
-    /// <summary>Says that it failed, as Claude Code does, and exits with 1.</summary>
+    /// <summary>Says that it failed, as Claude Code does.</summary>
     Failing,
 
-    /// <summary>Answers it when the test says so (<see cref="ClaudeCliStandIn.Release"/>), or after 20 minutes.</summary>
+    /// <summary>Answers it when the test says so (<see cref="ClaudeCliStandIn.Release"/>), or after 20 minutes. An interrupt stops it.</summary>
     Holding,
 }

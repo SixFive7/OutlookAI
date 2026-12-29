@@ -24,7 +24,7 @@ public static class LiveCollections
     /// <summary>Index-search discovery, decode-verify, recall and the completeness oracle.</summary>
     public const string Phase1 = "LivePhase1";
 
-    /// <summary>Search/read round trips, health, freshness and the sweep cache.</summary>
+    /// <summary>Search/read round trips, health and freshness.</summary>
     public const string Phase2 = "LivePhase2";
 
     /// <summary>Search scope on subject and body, show-me, the UI search backend, the sort probe.</summary>
@@ -63,6 +63,19 @@ public static class LiveCollections
     public const string ComposeSurface = "LiveComposeSurface";
 
     /// <summary>
+    /// The repairs of a refused search (question 260), each shown to work on a Windows Search that was broken on purpose.
+    /// They stop, freeze and restart it, so they run only in a run that selects them alone
+    /// (<see cref="LiveTierRunPlan.SelectsOnly"/>) and in any other run report themselves NOT RUN.
+    /// </summary>
+    public const string SearchRepairs = "LiveSearchRepairs";
+
+    /// <summary>
+    /// Contacts: what Outlook does with them by itself (measured only in a run that selects this collection alone), and the
+    /// contact tools.
+    /// </summary>
+    public const string Contacts = "LiveContacts";
+
+    /// <summary>
     /// Every guarded collection. Order is irrelevant here - the RUN's order is what decides
     /// which one verifies, and that comes from the collection orderer.
     /// </summary>
@@ -78,6 +91,8 @@ public static class LiveCollections
         McpToolShape,
         Lifecycle,
         ComposeSurface,
+        SearchRepairs,
+        Contacts,
     };
 
     /// <summary>True when <paramref name="collectionName"/> names a guarded live collection.</summary>

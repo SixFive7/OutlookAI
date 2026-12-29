@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {

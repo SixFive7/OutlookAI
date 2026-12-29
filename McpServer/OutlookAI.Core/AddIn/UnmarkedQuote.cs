@@ -59,6 +59,24 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether a line of <paramref name="text"/> has the "&gt;" that mail programs put before each line of a mail they quote
+        /// in plain text. Asked of a text <see cref="FindHeader"/> finds nothing in: the words above such a quote differ from
+        /// program to program and from language to language, so that there is one can be told, and not where it begins.
+        /// </summary>
+        internal static bool HasQuotedLines(string? text)
+        {
+            for (int at = 0; at < (text?.Length ?? 0); at = EndOfLine(text!, at) + 1)
+            {
+                if (text![at] == '>')
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// For a draft Outlook has just made with <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>, before anything is written
         /// in it: what it holds is the quoted mail, whatever stands above that and in whatever language, so the bookmark goes
         /// over all of it from the first paragraph with text on. Never for a new mail, whose template is no quote. A signature

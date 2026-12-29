@@ -24,15 +24,6 @@ public sealed class InstallerKeepsSettingsTests
         return m.Groups[1].Value;
     }
 
-    /// <summary>The routines a step of an event procedure runs, in order, comments left out.</summary>
-    private static string[] StepsAt(string routine, string step)
-    {
-        string code = Regex.Replace(routine, @"//[^\r\n]*", "");
-        return Regex.Matches(code, @"if \w+ = " + step + @" then\s+(?:begin\s+(?<run>(?:\w+;\s+)+)end;|(?<run>\w+;))")
-            .SelectMany(m => m.Groups["run"].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            .ToArray();
-    }
-
     [Fact]
     public void TheSettingsAreOutOfReachExactlyWhileTheUninstallListIsCarriedOut()
     {
@@ -42,9 +33,9 @@ public sealed class InstallerKeepsSettingsTests
         // Inno Setup carries the list out between usUninstall and usPostUninstall. Everything that reads or
         // writes the settings, the AI apps' step among it, comes before they are set aside.
         Assert.Equal(
-            new[] { "PutSettingsBack", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside", "StopRunningMcpServers" },
-            StepsAt(uninstall, "usUninstall"));
-        Assert.Equal(new[] { "PutSettingsBack" }, StepsAt(uninstall, "usPostUninstall"));
+            new[] { "PutSettingsBack", "RemoveCompromisedTrustEntries", "RemoveCompromisedCertificate", "UnregisterFromClients", "SetSettingsAside", "TakeMailServerAway" },
+            InstallerScript.StepsAt(uninstall, "usUninstall"));
+        Assert.Equal(new[] { "PutSettingsBack", "ClearUpAfterUninstall" }, InstallerScript.StepsAt(uninstall, "usPostUninstall"));
 
         // An uninstall that ends in an error skips usPostUninstall, and never DeinitializeUninstall.
         Assert.Contains("PutSettingsBack;", InstallerScript.Routine(iss, "procedure", "DeinitializeUninstall"), StringComparison.Ordinal);
@@ -55,7 +46,7 @@ public sealed class InstallerKeepsSettingsTests
     {
         string steps = InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurStepChanged");
 
-        Assert.Equal(new[] { "PutSettingsBack", "StopRunningMcpServers" }, StepsAt(steps, "ssInstall"));
+        Assert.Equal(new[] { "PutSettingsBack", "StopRunningMcpServers" }, InstallerScript.StepsAt(steps, "ssInstall"));
         Assert.True(
             steps.IndexOf("PutSettingsBack;", StringComparison.Ordinal) < steps.IndexOf("ssPostInstall", StringComparison.Ordinal),
             "the settings come back after a step of setup's that uses them");

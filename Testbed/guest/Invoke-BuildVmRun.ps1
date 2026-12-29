@@ -994,7 +994,10 @@ if (-not $request['skipSuite']) {
 
     if ($restoreState -eq 'ok') {
         Write-RunLog "build: $($request['configuration']), no restore"
-        $build = Invoke-LoggedStep -FilePath $dotnetExe -Arguments @('build', $projectFull, '-c', $request['configuration'], '--no-restore', '-nodeReuse:false') -LogName 'build' -TimeoutSeconds ($request['buildTimeoutMinutes'] * 60) -WorkingDirectory $SourceRoot
+        # With the compiler server, unlike every build elsewhere (McpServer/Directory.Build.props, which says why): on
+        # this machine nobody else's program waits for a processor. It ends here, so that the tests have its memory.
+        $build = Invoke-LoggedStep -FilePath $dotnetExe -Arguments @('build', $projectFull, '-c', $request['configuration'], '--no-restore', '-nodeReuse:false', '-p:UseSharedCompilation=true') -LogName 'build' -TimeoutSeconds ($request['buildTimeoutMinutes'] * 60) -WorkingDirectory $SourceRoot
+        Get-Process -Name 'VBCSCompiler' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         $record['phases']['build'] = [ordered]@{ seconds = $build.Seconds; exitCode = $build.ExitCode; timedOut = $build.TimedOut }
         if ($build.ExitCode -eq 0 -and -not $build.TimedOut) {
             $buildState = 'ok'

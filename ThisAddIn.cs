@@ -48,6 +48,26 @@ namespace OutlookAI
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("ReleaseCom: " + ex.Message); }
         }
 
+        /// <summary>The name of the profile this Outlook runs with; null when it does not say. On Outlook's UI thread.</summary>
+        internal static string RunningProfile()
+        {
+            Outlook.NameSpace session = null;
+            try
+            {
+                session = Globals.ThisAddIn.Application.Session;
+                return session.CurrentProfileName;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("RunningProfile: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                ReleaseCom(session);
+            }
+        }
+
         internal CustomTaskPane FindPaneForWindow(object window)
         {
             foreach (CustomTaskPane pane in this.CustomTaskPanes)
@@ -417,7 +437,7 @@ namespace OutlookAI
                 if (mailItem.Sent)
                     return false;
 
-                var taskPaneControl = new AITaskPane(inspector: inspector);
+                var taskPaneControl = new AITaskPane(mailItem, inspector: inspector);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -470,7 +490,7 @@ namespace OutlookAI
                     if (existingPane.Control is AITaskPane ctrl)
                     {
                         EndRequestOf(ctrl);
-                        ctrl.ResetForNewEmail();
+                        ctrl.ResetForNewEmail(item);
                         if (_requestLeft.ReplyIsBack(ctrl))
                             ctrl.SayTheRequestLeft();
                     }
@@ -478,7 +498,7 @@ namespace OutlookAI
                     return;
                 }
 
-                var taskPaneControl = new AITaskPane(explorer: explorer);
+                var taskPaneControl = new AITaskPane(item, explorer: explorer);
                 var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", explorer);
                 customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                 customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -543,7 +563,7 @@ namespace OutlookAI
                         }
                         else if (!mailItem.Sent)
                         {
-                            var taskPaneControl = new AITaskPane(inspector: asInspector);
+                            var taskPaneControl = new AITaskPane(mailItem, inspector: asInspector);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asInspector);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -568,7 +588,7 @@ namespace OutlookAI
                         }
                         else
                         {
-                            var taskPaneControl = new AITaskPane(explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
+                            var taskPaneControl = new AITaskPane(inlineItem, explorer: FindHooked(asExplorer)?.Explorer ?? asExplorer);
                             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", asExplorer);
                             customTaskPane.Width = taskPaneControl.PreferredHostWidth;
                             customTaskPane.VisibleChanged += TaskPane_VisibleChanged;

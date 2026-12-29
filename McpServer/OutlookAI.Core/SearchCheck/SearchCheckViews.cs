@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 
+using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Services;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>outlook_health's searchCheck block: whether a search can find every mail (question 260). It only reports.</summary>
@@ -12,17 +15,14 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What that means, in a sentence.</summary>
         public string Message { get; set; } = string.Empty;
 
-        /// <summary>
-        /// Seconds after which to look again, while Windows Search is idle and may not have heard of the latest changes yet:
-        /// first when it has as a rule, then when a difference that still stands is final. Absent when nothing is waited for.
-        /// </summary>
-        public int? AskAgainInSeconds { get; set; }
-
         /// <summary>What Windows Search is doing.</summary>
         public WindowsSearchView? WindowsSearch { get; set; }
 
-        /// <summary>One entry per mailbox and data file.</summary>
+        /// <summary>One entry per mailbox and data file that searches cover.</summary>
         public IReadOnlyList<MailboxCheckView>? Mailboxes { get; set; }
+
+        /// <summary>The mailboxes the user left out of searches, as a search's answer names them. Absent when there are none.</summary>
+        public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
         /// <summary>How long the whole check took.</summary>
         public long ElapsedMs { get; set; }
@@ -138,6 +138,17 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Index entries with no mail.</summary>
         public int Leftovers { get; set; }
+
+        /// <summary>Those entries. Not part of an answer: a search leaves them out of its hits.</summary>
+        internal IReadOnlyList<IndexFolderRow> LeftoverEntries { get; set; } = Array.Empty<IndexFolderRow>();
+
+        /// <summary>The same look with other mails named as missing.</summary>
+        internal MissingMailsView With(IReadOnlyList<MissingMailView> missing)
+        {
+            MissingMailsView copy = (MissingMailsView)MemberwiseClone();
+            copy.Missing = missing;
+            return copy;
+        }
     }
 
     /// <summary>One mail the index misses.</summary>
@@ -154,5 +165,20 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Its size in bytes.</summary>
         public long? SizeBytes { get; set; }
+
+        /// <summary>
+        /// The path of the folder it stands in: the index files folders of one name in a shared mailbox as one, and then this is
+        /// the one of them that holds it.
+        /// </summary>
+        public string? Folder { get; set; }
+
+        /// <summary>That folder's ID.</summary>
+        public string? FolderId { get; set; }
+
+        /// <summary>
+        /// Where Windows Search files it, by which it is asked to read it (<see cref="MissingMails.AddressesIn"/>); null when that is
+        /// not known. Not part of an answer.
+        /// </summary>
+        internal string? IndexUrl { get; set; }
     }
 }

@@ -9,8 +9,8 @@ namespace OutlookAI.Core.Com
     /// <para>
     /// Here and not beside the COM host's own two kinds, because <see cref="Services.MailService"/> has to tell this from
     /// a deadline that passed while Outlook had the call. Derives from <see cref="TimeoutException"/>, so every layer that
-    /// degrades on a deadline - the check of recent mail falls back to index-only results - degrades on this too, with
-    /// the message as its reason.
+    /// handles a deadline - a search that is refused because Outlook did not answer - handles this too, with the message
+    /// as its reason.
     /// </para>
     /// </summary>
     public abstract class OutlookNotReadyException : TimeoutException

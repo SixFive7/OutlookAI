@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Services
 {
@@ -137,8 +138,8 @@ namespace OutlookAI.Core.Services
             if (total > MaxTotalBytes)
             {
                 throw new ArgumentException(
-                    "The attachment set is " + FormatBytes(total) + ", over the "
-                    + FormatBytes(MaxTotalBytes) + " limit for one call. Attach fewer or smaller files.",
+                    "The attachment set is " + ByteSize.Text(total) + ", over the "
+                    + ByteSize.Text(MaxTotalBytes) + " limit for one call. Attach fewer or smaller files.",
                     parameterName);
             }
 
@@ -191,23 +192,8 @@ namespace OutlookAI.Core.Services
             return files == null ? 0 : files.Sum(f => f.SizeBytes);
         }
 
-        /// <summary>Human-readable byte size used in refusal messages and outcomes.</summary>
-        public static string FormatBytes(long bytes)
-        {
-            if (bytes < 1024)
-            {
-                return bytes.ToString(CultureInfo.InvariantCulture) + " B";
-            }
-
-            if (bytes < 1024 * 1024)
-            {
-                return (bytes / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + " KB";
-            }
-
-            return (bytes / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture) + " MB";
-        }
-
-        private static string? Describe(string path, out string fullPath, out string fileName, out long size)
+        /// <summary>Why Outlook cannot be given this file, as words that follow its path; null when it can.</summary>
+        internal static string? Describe(string path, out string fullPath, out string fileName, out long size)
         {
             fullPath = string.Empty;
             fileName = string.Empty;

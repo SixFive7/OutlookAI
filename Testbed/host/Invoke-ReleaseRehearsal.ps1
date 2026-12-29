@@ -21,7 +21,8 @@
                  runtime package, held to the length and SHA-512 the product pins - each kept in
                  .work\media, so fetched once; GitHub's own "latest release" answer, with the candidate in
                  the place of the release; and the stand-in for Claude Code, taken from the live pane
-                 tests' own class (T2/ClaudeCliStandIn.cs) of the checkout the candidate was built in.
+                 tests' own classes (T2/ClaudeCliStandIn.cs, T1/ClaudeRequestTests.cs) of the checkout the
+                 candidate was built in.
       3. WAIT    its turn, as the runners do: the pause switch, the host's load, the testbed's queue, a
                  lease. Holds nothing while it waits.
       4. RUN     the guest's frozen checkpoint, the files, then Testbed/guest/Measure-ReleaseRehearsal.ps1
@@ -62,9 +63,14 @@
                        and an install after that
       BrokenUninstall  an uninstall ended half-way, made good by the next setup
       FreshInstall     the candidate on a PC that never had OutlookAI and has no AI app, and its uninstall
+      AbortedUpdate    an update that finds a file in use and is taken up again at the next start of Outlook, a
+                       setup that is cancelled and one that is ended by force while it writes its files, and an
+                       uninstall while Outlook is open
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
       PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes
+      NoCertificate    only when it is named here: what Outlook does with an OutlookAI whose certificate could not
+                       be installed
 
 .PARAMETER Execute
     Without it the script checks and gathers, says what it would do and touches no guest.
@@ -80,7 +86,7 @@ param(
     [string] $AiApps,
     [switch] $ClaudeCodeOff,
     [string[]] $Cases,
-    [int]    $QueueTimeoutMinutes = 360,
+    [int]    $QueueTimeoutMinutes = 480,
     [string] $CredentialRepoRoot,
     [switch] $Execute,
     [switch] $SelfTest
@@ -102,10 +108,13 @@ $AllCases = [ordered]@{
     Update          = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain'); Runtime = 'served'; Apps = $true }
     BrokenUninstall = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'BrokenUninstall'); Runtime = 'served'; Apps = $true }
     FreshInstall    = @{ Phases = @('Prepare', 'FreshInstall'); Runtime = 'served'; Apps = $false }
+    AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
     # Runs only when -Cases names it: the pane alone, for a repair of it. The case Update has all of it.
     PaneOnly        = @{ Phases = @('Prepare', 'InstallCandidate', 'Scaled'); Runtime = 'served'; Apps = $true; Extra = $true }
+    # The same: what setup's message about a certificate it cannot install says of Outlook.
+    NoCertificate   = @{ Phases = @('Prepare', 'NoCertificate'); Runtime = 'served'; Apps = $false; Extra = $true }
 }
 $PhaseTimeoutSeconds = 1500
 $InstallerCapBytes = 50MB
@@ -158,13 +167,16 @@ function ConvertTo-CandidateRelease {
     return ($r | ConvertTo-Json -Depth 20 -Compress)
 }
 
-# The stand-in for Claude Code out of the class the live pane tests compile it from: the raw string, with each
-# %NAME% that class fills in as the file or word standin-name.
-function Get-ClaudeStandInSource([string] $ClassText) {
-    $m = [regex]::Match($ClassText, '(?s)private const string Source = """\r?\n(.*?)\r?\n\s*""";')
-    if (-not $m.Success) { throw 'T2/ClaudeCliStandIn.cs holds its source in another way than this script knows.' }
-    $source = $m.Groups[1].Value
-    foreach ($name in @('SIGNATURE', 'BODY', 'LOG')) { if (-not $source.Contains("%$name%")) { throw "the stand-in's source no longer has %$name%." } }
+# The stand-in for Claude Code out of the classes the live pane tests compile it from: the two raw strings, with each
+# %NAME% that is filled in there as the file or word standin-name.
+function Get-ClaudeStandInSource([string] $Tests) {
+    $source = ''
+    foreach ($s in @(@('T2\ClaudeCliStandIn.cs', 'Source'), @('T1\ClaudeRequestTests.cs', 'Talk'))) {
+        $m = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Tests $s[0])), "(?s) const string $($s[1]) = `"`"`"\r?\n(.*?)\r?\n\s*`"`"`";")
+        if (-not $m.Success) { throw "$($s[0]) holds the stand-in's source in another way than this script knows." }
+        $source += $m.Groups[1].Value + "`r`n"
+    }
+    foreach ($name in @('SIGNATURE', 'BODY', 'MESSAGE')) { if (-not $source.Contains("%$name%")) { throw "the stand-in's source no longer has %$name%." } }
     return [regex]::Replace($source, '%([A-Z]+)%', { param($x) 'standin-' + $x.Groups[1].Value.ToLowerInvariant() })
 }
 
@@ -199,10 +211,10 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'its one installer is the candidate, everything else GitHub''s' (@($r.assets).Count -eq 1 -and $r.assets[0].name -eq 'OutlookAI-v3.2.0.9.exe' -and $r.assets[0].size -eq 7 -and $r.assets[0].digest -eq 'sha256:ab' -and $r.assets[0].browser_download_url -eq 'https://github.com/SixFive7/OutlookAI/releases/download/v3.2.0.9/OutlookAI-v3.2.0.9.exe' -and $r.assets[0].content_type -eq 'application/x-msdownload' -and $r.draft -eq $false)
 
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $source = Get-ClaudeStandInSource ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.McpServer.Tests\T2\ClaudeCliStandIn.cs')))
-    Assert-SelfTestTrue 'the pane tests'' stand-in is found, every place filled in' ($source.Contains('static int Main') -and $source.Contains('"standin-body"') -and $source.Contains('"standin-log"') -and -not [regex]::IsMatch($source, '%[A-Z]+%'))
+    $source = Get-ClaudeStandInSource (Join-Path $repoRoot 'McpServer\OutlookAI.McpServer.Tests')
+    Assert-SelfTestTrue 'the pane tests'' stand-in is found, every place filled in' ($source.Contains('static int Main') -and $source.Contains('class Talk') -and $source.Contains('"standin-body"') -and $source.Contains('"standin-message"') -and -not [regex]::IsMatch($source, '%[A-Z]+%'))
     $guest = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\Measure-ReleaseRehearsal.ps1'))
-    foreach ($f in @('standin-body', 'standin-signature', 'standin-log')) { Assert-SelfTestTrue "the guest script names $f too" $guest.Contains("'$f'") }
+    foreach ($f in @('standin-body', 'standin-signature', 'standin-message*')) { Assert-SelfTestTrue "the guest script names $f too" $guest.Contains("'$f'") }
     foreach ($p in @($AllCases.Values | ForEach-Object { $_.Phases } | Select-Object -Unique)) { Assert-SelfTestTrue "the guest script has the phase $p" $guest.Contains("`$Phase -eq '$p'") }
     foreach ($c in $AllCases.Keys) { Assert-SelfTestTrue "the case $c prepares the guest first, and names an answer the stand-in knows" ($AllCases[$c].Phases[0] -eq 'Prepare' -and @('served', 'refused', 'stalls') -contains $AllCases[$c].Runtime) }
     $pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
@@ -302,7 +314,7 @@ $stage = Join-Path $runDir 'stage'
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $stage 'latest.json'), (ConvertTo-CandidateRelease -Json $json -Version $version -Notes $notes -Length $length -Sha256 $candidateSha.ToLowerInvariant() -NowUtc ([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))), $utf8)
-[System.IO.File]::WriteAllText((Join-Path $stage 'claude-stand-in.cs'), (Get-ClaudeStandInSource ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.McpServer.Tests\T2\ClaudeCliStandIn.cs')))), $utf8)
+[System.IO.File]::WriteAllText((Join-Path $stage 'claude-stand-in.cs'), (Get-ClaudeStandInSource (Join-Path $tree 'McpServer\OutlookAI.McpServer.Tests')), $utf8)
 $settings = [ordered]@{
     candidateFile = (Split-Path -Leaf $Candidate); candidateVersion = $version; candidateTag = "v$version"; candidateSha256 = $candidateSha
     releasedFile = $releasedFile; releasedVersion = $released
@@ -364,7 +376,7 @@ try {
             }
             if ($guest) { break }
             if ($null -eq $since) { $since = Get-Date }
-            if ((Get-Date) -ge $deadline) { throw "no guest in $QueueTimeoutMinutes minutes - $($wait -join '; ')" }
+            if ((Get-Date) -ge $deadline) { throw (Format-TestbedGaveUp $QueueTimeoutMinutes ($wait -join '; ')) }
             if (((Get-Date) - $said).TotalSeconds -ge 60) {
                 Say (Format-TestbedWaitLine -Since $since -Why ($wait -join '; ') -First ($said -eq [DateTime]::MinValue))
                 Set-TestbedWaiting -What $what -Why ($wait -join '; ') -Since $since

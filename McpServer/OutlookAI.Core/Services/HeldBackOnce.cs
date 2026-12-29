@@ -89,7 +89,7 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class HeldBackException : OperationOutcomeException
     {
-        /// <summary>The <c>error.type</c> of every answer that holds a call back once.</summary>
+        /// <summary>The <c>error.type</c> of an answer that holds a call back once. Only a search keeps the type of its other refusals.</summary>
         public const string ErrorType = "HeldBack";
 
         /// <summary>How every such answer opens.</summary>

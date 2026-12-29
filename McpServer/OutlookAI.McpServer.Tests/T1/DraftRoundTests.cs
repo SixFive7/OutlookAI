@@ -436,6 +436,11 @@ public sealed class DraftRoundTests
     [InlineData("Old one here.\rOld two here.", "Old one X here.\rOld two Y here.", "X\nY")]
     [InlineData("Old one.\rOld two.", "Old two.", "")]
     [InlineData("Old one.\rOld two.", "Old one.\r\nOld two.", "")]
+    [InlineData("[[picture:1 9x9]]\rOld.", "[[picture:1 90x90]]\r[[picture:2 9x9]]\rOld.", "[[picture:1 90x90]]")]
+    [InlineData("See [[picture:1 9x9]] here.", "See [[picture:1 90x90]][[picture:2 9x9]] here.", "[[picture:1 90x90]]")]
+    [InlineData("[[picture:1 9x9]]\r[[picture:2 90x90]]", "[[picture:1 90x90]]", "")]
+    [InlineData("[[table:1 holding: a b | c]]", "[[table:1 holding: a new b | c]]", "[[table:1 holding: a new b | c]]")]
+    [InlineData("Old.", "Old.[[picture:1 9x9]]", "[[picture:1 9x9]]")]
     public void WhatWasTyped_IsToldFromWhatStoodThere(string before, string now, string typed)
     {
         Assert.Equal(typed, DraftChange.Typed(before, now));
@@ -470,16 +475,74 @@ public sealed class DraftRoundTests
     }
 
     [Theory]
-    [InlineData("at three", false)]
-    [InlineData("Dear Anna,\r\nat", false)]
-    [InlineData("at two", true)]
-    [InlineData(null, false)]
-    public void ALaterCall_IsToldWhenTheSelectedTextIsNoLongerInTheDraft(string? selected, bool told)
+    [InlineData("at two.", "at three.", true)]
+    [InlineData("Dear Anna,", "Dear Anna,", false)]
+    [InlineData("[[picture:1 9x9]]\rat", "[[picture:2 9x9]]\r\nat", false)]
+    [InlineData(null, null, false)]
+    public void ALaterCall_IsToldWhenTheSelectedTextChangedToo(string? selected, string? now, bool told)
     {
         DraftRound first = DraftRound.First(new DraftVersion("Dear Anna,\rat two.", "", "", selected), startsOver: false);
-        DraftRound? next = first.After("answer 1", new DraftVersion("Dear Anna,\rat three.", "", "", selected));
+        DraftRound? next = first.After("answer 1", new DraftVersion("Dear Anna,\rat three.", "", "", now));
 
         Assert.NotNull(next);
         Assert.Equal(told, next.Request.Contains("the text they had selected", StringComparison.Ordinal));
+    }
+
+    /// <summary>A picture put in above another gives that one a new number, which is nothing anybody did to it.</summary>
+    [Fact]
+    public void APictureThatCameIn_IsTheOnlyChange()
+    {
+        DraftRound first = DraftRound.First(new DraftVersion("[[picture:1 9x9]]\rat two.", "", ""), startsOver: false);
+        DraftRound? next = first.After("answer 1", new DraftVersion("[[picture:1 90x90]]\r[[picture:2 9x9]]\rat two.", "", ""));
+
+        DraftChange change = Assert.Single(next!.Changes);
+        Assert.Equal(("", "[[picture:1 90x90]]"), (change.Was, change.Now));
+    }
+
+    private static DraftSource File(string name, byte content) => DraftSource.Attachment(name, ContentSource.Of(new[] { content }));
+
+    private static DraftSource Picture(string name, byte content, double cropped = 0) =>
+        DraftSource.Object(name, "picture", ContentSource.Of(new[] { content }), new PictureView(cropped, 0, 0, 0));
+
+    private static DraftVersion With(params DraftSource[]? files) => new(Press, "Kind regards", "", files: files);
+
+    public static TheoryData<string, DraftVersion, DraftVersion> SameFiles() => new()
+    {
+        { "read again", With(File("a.pdf", 1), Picture("picture:1", 2)), With(File("a.pdf", 1), Picture("picture:1", 2)) },
+        { "in another order", With(File("a.pdf", 1), File("b.pdf", 2)), With(File("b.pdf", 2), File("a.pdf", 1)) },
+        { "a picture with another number", With(Picture("picture:1", 2)), With(Picture("picture:2", 2)) },
+        { "not asked about", With(File("a.pdf", 1)), With(null) },
+        { "a mail by its name", With(DraftSource.ByName("a.msg", false, 9, "mail", "an attached mail")), With(DraftSource.ByName("a.msg", false, 9, "mail", "an attached mail")) },
+    };
+
+    [Theory]
+    [MemberData(nameof(SameFiles))]
+    public void FilesThatAreTheSame_AreNoChange(string what, DraftVersion given, DraftVersion now)
+    {
+        Assert.True(DraftRound.First(given, startsOver: false).After("answer", now) == null, what);
+    }
+
+    public static TheoryData<string, DraftVersion, DraftVersion> OtherFiles() => new()
+    {
+        { "one came", With(File("a.pdf", 1)), With(File("a.pdf", 1), File("b.pdf", 2)) },
+        { "one went", With(File("a.pdf", 1), File("b.pdf", 2)), With(File("b.pdf", 2)) },
+        { "another one by the same name", With(File("a.pdf", 1)), With(File("a.pdf", 2)) },
+        { "the same one by another name", With(File("a.pdf", 1)), With(File("b.pdf", 1)) },
+        { "one of two that are the same", With(File("a.pdf", 1), File("a.pdf", 1)), With(File("a.pdf", 1)) },
+        { "another picture of the same size", With(Picture("picture:1", 1)), With(Picture("picture:1", 2)) },
+        { "more of a picture cut off", With(Picture("picture:1", 1)), With(Picture("picture:1", 1, 0.5)) },
+    };
+
+    /// <summary>The text says nothing of these, so the AI is told that they changed and its message says which there are now.</summary>
+    [Theory]
+    [MemberData(nameof(OtherFiles))]
+    public void AFileThatCameWentOrBecameAnother_IsAChange(string what, DraftVersion given, DraftVersion now)
+    {
+        DraftRound? next = DraftRound.First(given, startsOver: false).After("answer", now);
+        Assert.True(next != null, what);
+        Assert.Empty(next.Changes);
+        string told = WhatChanged(next);
+        Assert.Contains("The user changed the pictures or attachments of the email;", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("Only spaces or blank lines changed.", told, StringComparison.Ordinal);
     }
 }
