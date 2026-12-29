@@ -94,13 +94,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         private static IReadOnlyList<DraftLine> Read(string answer, IReadOnlyList<DraftLine> draft) =>
-            DraftMarkdown.Read(answer.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n'), draft);
+            DraftMarkdown.Read(WithoutEmptyEnds(answer.Replace("\r\n", "\n").Replace('\r', '\n')), draft);
 
         /// <summary>Whether two texts are the same to whoever reads them, the empty lines at both ends aside.</summary>
         private static bool AreTheSame(IReadOnlyList<DraftLine> lines, IReadOnlyList<DraftLine> others)
         {
-            IEnumerable<string> Of(IReadOnlyList<DraftLine> all) => all.SkipWhile(l => l.Text.Length == 0).Reverse()
-                .SkipWhile(l => l.Text.Length == 0).Select(l => (int)l.List + "." + l.Level + ":" + string.Concat(l.Runs.Select(OfRun)));
+            IEnumerable<string> Of(IReadOnlyList<DraftLine> all) => all.SkipWhile(l => IsEmpty(l.Text)).Reverse()
+                .SkipWhile(l => IsEmpty(l.Text)).Select(l => (int)l.List + "." + l.Level + ":" + string.Concat(l.Runs.Select(OfRun)));
             string OfRun(DraftRun run) => (run.Bold ? "\u0001b" : "\u0001 ") + (run.Italic ? 'i' : ' ') + run.Link + "\u0002"
                 + (run.IsObject && ObjectTokens.Any.Match(run.Text) is { Success: true } token
                     ? "\u0003" + token.Groups["kind"].Value + token.Groups["n"].Value
@@ -113,9 +113,46 @@ namespace OutlookAI.Core.AddIn
             ComposeDocument.ReadWithTokens(document, start, end, objects).Split('\r', '\v', '\n')
                 .Select(l => new DraftLine(new[] { DraftRun.Plain(l) })).ToList();
 
+        private static readonly char[] LineEnds = { '\r', '\v', '\n' };
+
         /// <summary>
-        /// Leaves the paragraph marks at both ends out of the region, but never one in an object: the empty lines there are not
-        /// read and not written. The last one above a table stays in it, because without it no text could go above the table.
+        /// Whether a line shows nothing. Outlook writes an empty line in a mail as one with a hard space in it, so one with
+        /// nothing but spaces is empty too.
+        /// </summary>
+        private static bool IsEmpty(string text) => text.All(ShowsNothing);
+
+        private static bool ShowsNothing(char c) => c == ' ' || c == '\u00A0' || LineEnds.Contains(c);
+
+        /// <summary>The text without the empty lines at both ends.</summary>
+        internal static string WithoutEmptyEnds(string text)
+        {
+            int start = EmptyAtTheStart(text);
+            return text.Substring(start, text.Length - start - EmptyAtTheEnd(text.Substring(start)));
+        }
+
+        /// <summary>How much of the text is empty lines at its start, each with the break behind it.</summary>
+        private static int EmptyAtTheStart(string text)
+        {
+            int first = text.TakeWhile(ShowsNothing).Count();
+            return first == 0 ? 0 : text.LastIndexOfAny(LineEnds, first - 1) + 1;
+        }
+
+        /// <summary>How much of the text is empty lines at its end, each with the break in front of it.</summary>
+        private static int EmptyAtTheEnd(string text)
+        {
+            int last = text.Length;
+            while (last > 0 && ShowsNothing(text[last - 1]))
+            {
+                last--;
+            }
+
+            int end = text.IndexOfAny(LineEnds, last);
+            return end < 0 ? 0 : text.Length - end;
+        }
+
+        /// <summary>
+        /// Leaves the empty lines at both ends out of the region, but never one in an object: they are not read and not
+        /// written. The last one above a table stays in it, because without it no text could go above the table.
         /// </summary>
         internal static void Narrow(
             object document, IReadOnlyList<DraftObject> objects, ref int start, ref int end, out bool followedByAMark)
@@ -123,29 +160,33 @@ namespace OutlookAI.Core.AddIn
             int first = objects.Count > 0 ? objects[0].Start : end;
             int last = objects.Count > 0 ? objects[objects.Count - 1].End : start;
             string head = ComposeDocument.RangeText(document, start, first);
-            int blank = head.Length - head.TrimStart('\r', '\v').Length;
-            if (objects.Count == 0 && blank == head.Length)
+            if (objects.Count == 0 && IsEmpty(head))
             {
                 // Nothing there but empty lines: the text goes on the first, and the others stay below it.
-                followedByAMark = blank > 0;
-                end = start;
+                int mark = head.IndexOfAny(LineEnds);
+                followedByAMark = mark >= 0;
+                int firstEnds = start + (mark >= 0 ? mark : head.Length);
+                end = IsEmpty(document, start, firstEnds) ? firstEnds : start;
                 return;
             }
 
-            blank -= blank > 0 && blank == head.Length && objects[0].Kind == DraftObjectKind.Table ? 1 : 0;
+            int empty = EmptyAtTheStart(head);
+            if (empty > 0 && empty == head.Length && objects[0].Kind == DraftObjectKind.Table)
+            {
+                empty = empty == 1 ? 0 : head.LastIndexOfAny(LineEnds, empty - 2) + 1;
+            }
 
             // Text and positions need not run together, so what is left out is looked at where it stands.
-            start = IsMarks(document, start, start + blank) ? start + blank : start;
-            string tail = ComposeDocument.RangeText(document, Math.Max(last, start), end);
-            int blankEnd = tail.Length - tail.TrimEnd('\r', '\v').Length;
-            int narrowed = end - blankEnd;
-            bool cut = blankEnd > 0 && narrowed >= Math.Max(last, start) && IsMarks(document, narrowed, end);
+            start = IsEmpty(document, start, start + empty) ? start + empty : start;
+            int emptyEnd = EmptyAtTheEnd(ComposeDocument.RangeText(document, Math.Max(last, start), end));
+            int narrowed = end - emptyEnd;
+            bool cut = emptyEnd > 0 && narrowed >= Math.Max(last, start) && IsEmpty(document, narrowed, end);
             followedByAMark = cut;
             end = cut ? narrowed : end;
         }
 
-        private static bool IsMarks(object document, int start, int end) =>
-            ComposeDocument.RangeText(document, start, end) is string text && text.Length == end - start && text.All(c => c == '\r' || c == '\v');
+        private static bool IsEmpty(object document, int start, int end) =>
+            ComposeDocument.RangeText(document, start, end) is string text && text.Length == end - start && IsEmpty(text);
 
         /// <summary>One change of the document: what stands in <c>[Start, End)</c> becomes <c>Text</c>.</summary>
         private readonly struct Change

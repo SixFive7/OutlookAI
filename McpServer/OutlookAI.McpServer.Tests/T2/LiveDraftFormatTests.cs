@@ -22,7 +22,7 @@ public sealed class LiveDraftFormatTests
         "<p>Dear <b>all</b>,</p><p><span style=\"color:#C00000\">Red</span> <span style=\"color:#00B050\">green</span> words stay</p>"
         + "<ul><li>First</li><li>Second</li></ul><ol><li>One</li><li>Two</li></ol>"
         + "<p>See <a href=\"https://example.com/a?b=1&amp;c=2\">our page</a>.</p>"
-        + "<p>Open <a href=\"file:///C:/x/plan.docx\">the plan here</a> first</p><p style=\"text-align:center\">Last line</p>";
+        + "<p>Open the plan here first</p><p style=\"text-align:center\">Last line</p>";
 
     private const string AsRead =
         "Dear **all**,\nRed green words stay\n- First\n- Second\n1. One\n2. Two\nSee [our page](https://example.com/a?b=1&c=2).\n"
@@ -56,6 +56,9 @@ public sealed class LiveDraftFormatTests
         {
             In(draft, document =>
             {
+                // By hand, because body_html takes a link to a file out. The AI is not shown one either.
+                (int start, int end) = OpenDraftDocument.Find(document, "the plan here");
+                Say("a link to a file: " + On(document, start, end, range => _ = range.Hyperlinks.Add(range, "file:///C:/x/plan.docx")));
                 Reads(document, AsRead, "the draft");
                 string before = OpenDraftDocument.Whole(document);
                 string look = Look(document);
@@ -363,8 +366,8 @@ public sealed class LiveDraftFormatTests
         Say(Look(document));
 
         // An empty line of a draft that came as HTML holds a hard space, and a new one gets what the draft's own have.
-        string shown = string.Join("\n", read.Split('\n').Select(l => l == "\u00A0" ? string.Empty : l)).TrimEnd('\n');
-        Check(shown == expected, what + " reads as\n" + expected + "\nnot as\n" + read);
+        static string Shown(string text) => string.Join("\n", text.Split('\n').Select(l => l == "\u00A0" ? string.Empty : l)).TrimEnd('\n');
+        Check(Shown(read) == Shown(expected), what + " reads as\n" + expected + "\nnot as\n" + read);
     }
 
     /// <summary>What the AI is not shown, a word or paragraph a line: colours, fonts, spacing and indents.</summary>
