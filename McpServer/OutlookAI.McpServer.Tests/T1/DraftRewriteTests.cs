@@ -40,6 +40,7 @@ public sealed class DraftRewriteTests
             "Look: **a [[picture:1]] b**\n[[table:2 holding: c]]\n- d",
             ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Look: {B a }{P}{B  b}|{T c}{o1}d||", "Name|")));
         Assert.Equal("Up\n[[table:1 holding: a]]", ComposeDocument.ReadDraftText(FakeWordDocument.Draft("|Up|{T a}|", "Name|")));
+        Assert.Equal(string.Empty, ComposeDocument.ReadDraftText(FakeWordDocument.Draft("\u00A0| |", "Name|")));
     }
 
     /// <summary>
@@ -227,7 +228,30 @@ public sealed class DraftRewriteTests
     [InlineData("||{T a}|", "**Above**\n[[table:1]]\nBelow", "\n<b>Above</b>\na;;Below\nName\n\n")]
     [InlineData("||{T a}Old|", "[[table:1]]\nNew", "\n\na;;New\nName\n\n")]
     [InlineData("Old", "New", "New\nName\n\n")]
+    [InlineData("\u00A0|Dear all,|Bye|\u00A0|", "Hello all,\nBye", "\u00A0\nHello all,\nBye\n\u00A0\nName\n\n")]
+    [InlineData("Dear all,|Bye|\u00A0|", "Hello all,\nBye\n\u00A0", "Hello all,\nBye\n\u00A0\nName\n\n")]
+    [InlineData("|\u00A0|", "Hello\nBye", "Hello\nBye\n\u00A0\nName\n\n")]
+    [InlineData("\u00A0|\u00A0|", "Hello", "Hello\n\u00A0\nName\n\n")]
+    [InlineData("Up| ||{P}|\u00A0||", "Down\n[[picture:1]]", "Down\n/\n\u00A0\n\nName\n\n")]
+    [InlineData("|\u00A0|{T a}Old|\u00A0|", "**Above**\n[[table:1]]\nNew", "\n<b>Above</b>\na;;New\n\u00A0\nName\n\n")]
     public void TheEmptyLinesAroundTheText_StayAsTheyWere(string draft, string answer, string expected) => Assert.Equal(expected, After(draft, answer));
+
+    /// <summary>Outlook writes an empty line as one with a hard space in it, as the one above a signature: the AI is not shown it.</summary>
+    [Theory]
+    [InlineData("\u00A0|Dear all,|\u00A0|Bye|\u00A0|", "Dear all,\n\u00A0\nBye")]
+    [InlineData("\u00A0|{T a}Bye|\u00A0|", "[[table:1 holding: a]]\nBye")]
+    [InlineData("\u00A0|{o1}two|{T a}\u00A0|", "- two\n[[table:1 holding: a]]")]
+    public void ALineWithAHardSpace_IsAnEmptyOne(string draft, string read)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
+        Assert.Equal(read, ComposeDocument.ReadDraftText(document));
+        string before = document.Everything;
+        document.CountFrom();
+
+        Assert.Equal((true, null), Write(document, read));
+
+        Assert.Equal((before, 0), (document.Everything, document.Changes));
+    }
 
     [Fact]
     public void WithoutASignature_TheTextEndsWhereItDid()

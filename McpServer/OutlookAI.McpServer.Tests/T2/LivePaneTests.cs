@@ -979,8 +979,8 @@ public sealed partial class LivePaneTests
             });
             standIn.Release("Answer without it");
             string again = WaitForCall(standIn, before + 2);
-            AssertHolds(again, "Answer without it", "[[picture:1 80x40]]Look at this", DraftRound.TypedIntoANewEmail);
-            foreach (string left in new[] { "Old end", "milk", "Item | Cost" })
+            AssertHolds(again, "your last answer was not used", "[[picture:1 80x40]]Look at this", DraftRound.TypedIntoANewEmail);
+            foreach (string left in new[] { "Old end", "milk", "Item | Cost", "Answer without it" })
             {
                 Assert.DoesNotContain(left, again, StringComparison.Ordinal);
             }
@@ -1056,7 +1056,8 @@ public sealed partial class LivePaneTests
             });
             standIn.Release("an answer to the old words");
             string again = WaitForCall(standIn, 2);
-            AssertHolds(again, "two or three of", "an answer to the old words", changed);
+            AssertHolds(again, "two or three of", "your last answer was not used", changed);
+            Assert.DoesNotContain("an answer to the old words", again, StringComparison.Ordinal);
             Assert.Contains("Line two or three of it", AssertDraft(draft, holds: new[] { "Line one" }, not: new[] { "an answer" }), StringComparison.Ordinal);
             standIn.Release("four of");
             WaitForThePanesWord(opened.Window, standIn, "Done!");

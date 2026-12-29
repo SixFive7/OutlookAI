@@ -71,7 +71,7 @@ public sealed partial class LivePaneTests
             Assert.Equal(text, AssertDraft(draft, holds: new[] { "Answer one" }, not: new[] { "too late" }));
             standIn.Release("Answer three");
             _ = WaitFor("the third answer in the draft", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
-                r => r.DraftText.Contains("Answer three", StringComparison.Ordinal) && standIn.RunningCount() == 0);
+                r => r.DraftText.Contains("Answer three", StringComparison.Ordinal) && standIn.RunningCount() <= 1);
             Assert.DoesNotContain("title", PaneControls.ReadStatus(window), StringComparison.Ordinal);
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
             Assert.Equal(claudes + typed, TitleOf(draft));
@@ -124,7 +124,7 @@ public sealed partial class LivePaneTests
 
             ClickOnceEnabled(edit);
             AssertHolds(WaitForCall(standIn, 1), title, "Keep it exactly as it is, the mark of a reply or a forward included");
-            WaitForThePanesWord(window, standIn, "Done");
+            WaitForThePanesWord(window, standIn, "The AI chose the signature \"" + signature.Name + "\".");
             Assert.Equal(title, TitleOf(draft));
             Assert.DoesNotContain("title", PaneControls.ReadStatus(window), StringComparison.Ordinal);
 

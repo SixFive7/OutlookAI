@@ -26,6 +26,8 @@ public sealed class DraftStartOverTests
     [InlineData("{c}{B Dear} all,|{o1}milk|{P}|{T a;b}Bye||", "Name|", null, "**New**\n- one\n- two", "<b>New</b>\no1 one\no1 two\n\nName\n\n", 2)]
     [InlineData("{o1}milk|", "Name|", "From: x|", "New\nBye", "New\nBye\nName\nFrom: x\n\n", 0)]
     [InlineData("||", "Name|", null, "New", "New\n\nName\n\n", 0)]
+    [InlineData("{o1}milk|\u00A0|", "Name|", null, "New", "New\n\u00A0\nName\n\n", 0)]
+    [InlineData("|\u00A0|", "Name|", "From: x|", "New", "New\n\u00A0\nName\nFrom: x\n\n", 0)]
     [InlineData("", "Name|", null, "New", "New\nName\n\n", 0)]
     [InlineData("Same|", "Name|", null, "Same", "Same\nName\n\n", 0)]
     [InlineData("{o1}milk|", null, null, "New", "New\n", 0)]

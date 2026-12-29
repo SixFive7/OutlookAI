@@ -346,6 +346,7 @@ public sealed class LiveDraftEditTests
     {
         WithDraft("floating", "none", "<p>Line one</p><p>Line two</p><p>Line three</p>", draft =>
         {
+            string first = string.Empty;
             In(draft, document =>
             {
                 OpenDraftDocument.Insert(document, 3, "floating", (shapes, at) => shapes.AddTextbox(1, 10, 10, 80, 30, at));
@@ -357,6 +358,7 @@ public sealed class LiveDraftEditTests
                 string read = ComposeDocument.ReadDraftText(document);
                 Say("before: " + before + " read as " + OpenDraftDocument.Escaped(read));
                 Check(Regex.IsMatch(read, @"^Line one\s+\[\[drawing:1 \d+x\d+\]\]Line two\s+\[\[drawing:2 \d+x\d+\]\]Line three\s*$"), "each is read at the start of its line");
+                first = Regex.Match(read, @"\[\[drawing:1[^\]]*\]\]").Value;
 
                 DraftWriteReport report = Write(document, "New one\nAnd another\n[[drawing:1]]Line two, longer\n[[drawing:2]]New three");
                 Say("after:  " + OpenDraftDocument.Whole(document));
@@ -370,7 +372,7 @@ public sealed class LiveDraftEditTests
 
                 (bool inserted, string? error) = ComposeDocument.WriteDraftText(
                     document, "New one\nNew two\n[[drawing:2]]Line three", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
-                    new DraftWriteOptions(new[] { "[[drawing:1]]" }, Array.Empty<string>()), out report);
+                    new DraftWriteOptions(new[] { first }, Array.Empty<string>()), out report);
                 Say("after:  " + OpenDraftDocument.Whole(document));
                 Check(inserted && report.Removed.Count == 1 && Beside(document).SequenceEqual(new[] { "Line three" }), "the one named goes: " + (error ?? "no error"));
                 Undo(document, before, "one taken out");
@@ -378,11 +380,34 @@ public sealed class LiveDraftEditTests
 
             In(draft, _ => { }, saveAndClose: true);
             string id = draft.EntryId;
-            UpdateDraftOutcome first = Update(ref id, "a plain body", text: "New body");
-            Check(Kept(first, "[[drawing:1", "[[drawing:2"), "both are kept in the saved mail");
-            UpdateDraftOutcome second = Update(ref id, "a new body and one of them named", text: "Newer body", remove: new[] { first.ObjectsKept![0] });
+            SayFloating(id, "as saved");
+            UpdateDraftOutcome plain = Update(ref id, "a plain body", text: "New body");
+            Check(Kept(plain, "[[drawing:1", "[[drawing:2"), "both are kept in the saved mail");
+            SayFloating(id, "after the update");
+            if (plain.ObjectsKept is not { Count: > 0 })
+            {
+                return;
+            }
+
+            UpdateDraftOutcome second = Update(ref id, "a new body and one of them named", text: "Newer body", remove: new[] { plain.ObjectsKept[0] });
             Check(second.ObjectsRemoved?.Count == 1 && Kept(second, "[[drawing:"), "the one named goes from the saved mail and the other stays");
         });
+    }
+
+    /// <summary>
+    /// What the saved mail's HTML holds of its drawings, and what Outlook makes of them in a window that opens it again.
+    /// </summary>
+    private void SayFloating(string id, string when)
+    {
+        string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id);
+        Say(when + ", in the HTML: " + string.Join(" ", Regex.Matches(html, @"<(v:|img|w:wrap|!--\[if|!\[if|!\[endif|o:p|p|span)[^>]*>").Select(m => OpenDraftDocument.Escaped(m.Value))));
+        DraftOutcome opened = new() { EntryId = Service.OpenInOutlook(id).EntryId };
+        In(opened, document =>
+        {
+            Say(when + ", opened again: " + OpenDraftDocument.Whole(document) + " read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document)));
+            Say(when + ", the lines beside its drawings: " + string.Join(" / ", Beside(document)));
+        });
+        LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, opened.EntryId, Marker);
     }
 
     /// <summary>The lines that the floating drawings are anchored in, from the top.</summary>

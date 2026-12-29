@@ -128,8 +128,8 @@ namespace OutlookAI.Core.AddIn
         internal static string ReadShown(object document, int start, int end, IReadOnlyList<DraftObject> objects)
         {
             DraftRewrite.Narrow(document, objects, ref start, ref end, out _);
-            return DraftRegion.Read(document, start, end, objects)?.Markdown.Trim('\n')
-                ?? ReadWithTokens(document, start, end, objects).Trim('\r', '\n');
+            return DraftRewrite.WithoutEmptyEnds(
+                DraftRegion.Read(document, start, end, objects)?.Markdown ?? ReadWithTokens(document, start, end, objects));
         }
 
         /// <summary>The text of <c>[start, end)</c> with a token for each of <paramref name="objects"/>.</summary>
@@ -1070,8 +1070,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// How many empty lines stand below the draft's last text or object, above the signature: they keep the two apart, and
-        /// stay when a new draft takes the old one's place.
+        /// How many positions the empty lines take that stand below the draft's last text or object, above the signature: they
+        /// keep the two apart, and stay when a new draft takes the old one's place.
         /// </summary>
         private static int EmptyLinesAtTheEnd(object document, int regionEnd, IReadOnlyList<DraftObject> objects)
         {
