@@ -27,6 +27,124 @@ namespace OutlookAI.Services
         public static Color ButtonText { get { return _palette.ButtonText; } }
         public static Color RestingTab { get { return _palette.RestingTab; } }
 
+        /// <summary>
+        /// Gives a control, and all that stands in it, the look in force: one place for the pane and OutlookAI Settings. What
+        /// the colour of a label means is known to whoever made it, so labels are left alone.
+        /// </summary>
+        public static void Paint(Control control)
+        {
+            switch (control)
+            {
+                case Button button:
+                    PaintButton(button);
+                    break;
+                case TextBox box:
+                    PaintField(box);
+                    box.BorderStyle = IsDarkMode ? BorderStyle.FixedSingle : BorderStyle.Fixed3D;
+                    break;
+                case ListBox list:
+                    PaintField(list);
+                    list.BorderStyle = IsDarkMode ? BorderStyle.FixedSingle : BorderStyle.Fixed3D;
+                    break;
+                case ComboBox combo:
+                    PaintField(combo);
+                    break;
+                case TabPage page:
+                    // The one control that does not take its surroundings' colour: it reads its own, and only like this.
+                    page.UseVisualStyleBackColor = false;
+                    page.BackColor = Background;
+                    page.ForeColor = Text;
+                    break;
+                case GroupBox group:
+                    group.ForeColor = Text;
+                    group.Paint -= DrawFrame;
+                    group.Paint += DrawFrame;
+                    break;
+                case CheckBox check:
+                    check.ForeColor = Text;
+                    break;
+                case ScrollableControl area when area.AutoScroll:
+                    PaintWindowsParts(area);
+                    break;
+            }
+
+            foreach (Control child in control.Controls)
+                Paint(child);
+        }
+
+        /// <summary>Windows' own button in the light look, and elsewhere one in our colours.</summary>
+        private static void PaintButton(Button button)
+        {
+            button.ForeColor = ButtonText;
+            button.Paint -= DrawSwitchedOff;
+            button.Paint += DrawSwitchedOff;
+            if (_palette.PlainButtons)
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = Border;
+                button.BackColor = ButtonFace;
+            }
+            else
+            {
+                button.FlatStyle = FlatStyle.Standard;
+                button.UseVisualStyleBackColor = true;
+            }
+        }
+
+        private static void PaintField(Control field)
+        {
+            field.BackColor = TextBoxBackground;
+            field.ForeColor = Text;
+            PaintWindowsParts(field);
+        }
+
+        /// <summary>
+        /// Windows draws scroll bars and lists light whatever colour the control has, unless its window asks for the dark
+        /// parts. A window forgets that when it is made anew, as it is for another border. A Windows that does not know the
+        /// dark parts, before Windows 10 1809, keeps the light ones.
+        /// </summary>
+        private static void PaintWindowsParts(Control control)
+        {
+            control.HandleCreated -= AskForWindowsParts;
+            control.HandleCreated += AskForWindowsParts;
+            if (control.IsHandleCreated)
+                AskForWindowsParts(control, EventArgs.Empty);
+        }
+
+        private static void AskForWindowsParts(object sender, EventArgs e)
+        {
+            NativeWindows.SetWindowTheme(((Control)sender).Handle, !IsDarkMode ? null : sender is ComboBox ? "DarkMode_CFD" : "DarkMode_Explorer", null);
+        }
+
+        /// <summary>Windows draws the frame of a group in a light grey, which glares in the dark look: drawn over with ours.</summary>
+        private static void DrawFrame(object sender, PaintEventArgs e)
+        {
+            if (!IsDarkMode)
+                return;
+            var group = (GroupBox)sender;
+            int top = group.Font.Height / 2;
+            e.Graphics.Clear(group.BackColor);
+            using (var pen = new Pen(Border))
+                e.Graphics.DrawRectangle(pen, 0, top, group.Width - 1, group.Height - top - 1);
+            TextRenderer.DrawText(e.Graphics, group.Text, group.Font, new Point(8, 0), group.ForeColor, group.BackColor);
+        }
+
+        /// <summary>A button in our colours that is switched off: Windows Forms writes its caption in a darker shade of the button, which cannot be read.</summary>
+        private static void DrawSwitchedOff(object sender, PaintEventArgs e)
+        {
+            var button = (Button)sender;
+            if (button.Enabled || !_palette.PlainButtons)
+                return;
+            Rectangle inside = Rectangle.Inflate(button.ClientRectangle, -1, -1);
+            using (var brush = new SolidBrush(button.BackColor))
+                e.Graphics.FillRectangle(brush, inside);
+            TextFormatFlags look = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            inside.Inflate(-2, -2);
+            int height = Math.Min(inside.Height, TextRenderer.MeasureText(e.Graphics, button.Text, button.Font, inside.Size, look).Height);
+            inside = new Rectangle(inside.X, inside.Y + (inside.Height - height) / 2, inside.Width, height);
+            TextRenderer.DrawText(e.Graphics, button.Text, button.Font, inside, _palette.SwitchedOffText, look);
+        }
+
         static ThemeService()
         {
             try { Detect(); } catch { }

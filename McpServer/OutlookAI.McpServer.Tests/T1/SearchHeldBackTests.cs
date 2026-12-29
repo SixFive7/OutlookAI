@@ -490,7 +490,7 @@ public sealed class SearchHeldBackTests
         SearchWorld world = One(out Folder inbox);
         switch (wrong)
         {
-            case "kept in part": world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileSection>(), 12, 0, false); break;
+            case "kept in part": world.Periods = new MailboxOfflinePeriods(Array.Empty<ProfileRegistryEntry>(), 12, 0, false); break;
             case "left out of Windows Search": world.InWindowsSearchScope = _ => false; break;
             case "without a mail": inbox.InOutlook.Clear(); break;
             case "only headers come": world.Connect(500); break;

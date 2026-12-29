@@ -80,7 +80,7 @@ public sealed class LiveSearchRepairTests
         Say("the product's way: " + string.Join("; ", windows.Did));
         Assert.Equal("done", done.Status);
         Assert.Equal(new[] { nameof(IWindowsSearchService.StartByAsking) }, windows.Did);
-        Assert.Equal("running", CatalogAsks.Read(askCatalog: false).Service);
+        Assert.Equal("running", OnceStarted());
 
         // As an agent asks: the search waits for what comes by itself, and is asked again only where it says "Search again later.".
         SearchOutcome after = service.SearchWhenReady(question);
@@ -122,7 +122,7 @@ public sealed class LiveSearchRepairTests
         JsonElement done = await client.CallToolAsync(tool, repair.GetProperty("arguments"));
         Say("fix_search, the same call again: " + done.GetProperty("message").GetString());
         Assert.Equal("done", done.GetProperty("status").GetString());
-        Assert.Equal("running", CatalogAsks.Read(askCatalog: false).Service);
+        Assert.Equal("running", OnceStarted());
 
         Assert.Equal(before, (await client.CallWhenReadyAsync("search", question)).GetProperty("hits").GetArrayLength());
     }
@@ -309,8 +309,8 @@ public sealed class LiveSearchRepairTests
         Assert.True(Healthy(service, everywhere).NotSearched is not { Count: > 0 }, "a mailbox was left out of searches before this test" + NothingShown);
         try
         {
-            CrawlScope.SetUserRule(scope, false, false, 0);
-            Assert.True(CrawlScope.IncludedInCrawlScope(scope)[0] == 0, "Windows Search was told to leave the hub out and still says it takes it in" + NothingShown);
+            CrawlScope.SetUserRule(scope + "/", false, false, 0);
+            Assert.True(CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0, "Windows Search was told to leave the hub out and still says it takes it in" + NothingShown);
             AskedSearch refused = Ask(service, everywhere);
             Assert.True(refused.Reason == "leftOutOfWindowsSearch", refused.Describe());
             Assert.Equal(Hub, refused.Refused!.Refusal.Store, ignoreCase: true);
@@ -369,13 +369,13 @@ public sealed class LiveSearchRepairTests
     /// <summary>Takes the rule away that left the hub out; where Windows Search still leaves it out then, a rule takes it in.</summary>
     private void TakeIn(string scope)
     {
-        string removed = CatalogAsks.Code(CrawlScope.RemoveUserRule(scope));
-        if (CrawlScope.IncludedInCrawlScope(scope)[0] == 0)
+        string removed = CatalogAsks.Code(CrawlScope.RemoveUserRule(scope + "/"));
+        if (CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0)
         {
-            CrawlScope.SetUserRule(scope, true, true, 0);
+            CrawlScope.SetUserRule(scope + "/", true, true, 0);
         }
 
-        Say("the hub in Windows Search again: rule removed " + removed + ", taken in " + CrawlScope.IncludedInCrawlScope(scope)[0]);
+        Say("the hub in Windows Search again: rule removed " + removed + ", taken in " + CrawlScope.IncludedInCrawlScope(scope + "/")[0]);
     }
 
     /// <summary>
@@ -596,6 +596,19 @@ public sealed class LiveSearchRepairTests
         Say(SearchGuest.Do("stop"));
         string now = CatalogAsks.Read(askCatalog: false).Service;
         Assert.True(now == "stopped", "Windows Search was stopped and is " + now + " again" + NothingShown);
+    }
+
+    /// <summary>What the service manager says once the service is past "starting", or after half a minute. Its program runs from the first moment of a start.</summary>
+    private static string OnceStarted()
+    {
+        LiveWaitBudget budget = LiveWaitBudget.OfSeconds(30);
+        string now;
+        while ((now = CatalogAsks.Read(askCatalog: false).Service) == "starting" && budget.HasTimeLeft)
+        {
+            Thread.Sleep(250);
+        }
+
+        return now;
     }
 
     private SearchRequest InTheHub(MailService service, string words) => new() { Query = words, StoreId = LiveIds.StoreId(service, Hub), Top = 50 };

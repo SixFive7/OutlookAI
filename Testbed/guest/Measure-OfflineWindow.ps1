@@ -19,8 +19,9 @@
       -Step Diff -From <a> -To <b> Which values differ between two exports: section, value name and
                                    property tag, the old and new value - in full when 8 bytes or fewer.
       -Step Read                   Opens Account Settings > the test account > Change, reads the slider's
-                                   position and label, and closes the dialog unchanged (WM_CLOSE, the
-                                   dialog's Cancel) and Account Settings with its Close button.
+                                   position and label and, under More Settings > Advanced, the box
+                                   "Download shared folders", and closes each dialog unchanged (WM_CLOSE,
+                                   its Cancel) and Account Settings with its Close button.
       -Step Set -Position <1..11>  The same, but sets the slider to that position through UI Automation,
                                    reads the label Outlook shows for it, and confirms with Next and the
                                    finish page's own button. Every page's texts are printed.
@@ -178,8 +179,9 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue ('whose only callers are the two write steps: ' + ($callers -join ', ')) ((@($callers | Sort-Object) -join ',') -eq 'Invoke-WriteMonths,Invoke-WritePair')
     Assert-SelfTestTrue 'each takes its sections from Get-HubSections, which keeps only the hub''s' ($fns['Invoke-WriteMonths'].Contains('Get-HubSections') -and $fns['Invoke-WritePair'].Contains('Get-HubSections') -and $fns['Get-HubSections'].Contains('Test-SectionIsTheHubs'))
     Assert-SelfTestTrue 'and each checks whether Outlook runs before it writes' ($fns['Invoke-WriteMonths'].Contains('Get-Process -Name OUTLOOK') -and $fns['Invoke-WritePair'].Contains('Get-Process -Name OUTLOOK'))
-    $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default|More Settings)$' }, $true))
-    Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s and Close is ever looked for' ($strings.Count -eq 0)
+    $strings = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $x.Value -match '^(Remove|Repair\.\.\.|New\.\.\.|Set as Default)$' }, $true))
+    Assert-SelfTestTrue 'no button but Change..., Next, the finish page''s, Close and More Settings is ever looked for' ($strings.Count -eq 0)
+    Assert-SelfTestTrue 'and More Settings only to read the box, never to set it' ($fns['Read-SharedFoldersBox'].Contains("'More Settings'") -and -not $fns['Read-SharedFoldersBox'].Contains('Toggle()') -and -not $fns['Read-SharedFoldersBox'].Contains('Invoke()'))
     $opener = $fns['Open-ChangeDialog']
     Assert-SelfTestTrue 'the process that opens Account Settings attaches through the shared Connect-RunningOutlook, handed to it as text' ($opener.Contains('(Get-RunningOutlookAttachText) + @') -and $opener.Contains('$attach = Connect-RunningOutlook') -and -not $opener.Contains('GetActiveObject') -and -not $opener.Contains('StartWithNoWindow'))
     exit (Complete-SelfTest)
@@ -280,9 +282,12 @@ public static class OaiQ145 {
         IAccessible a = Client(hwnd); int x, y, w, h;
         a.accLocation(out x, out y, out w, out h, child);
         if (w <= 0 || h <= 0) return false;
-        SetCursorPos(x + w / 2, y + h / 2);
-        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        Click(x + w / 2, y + h / 2);
         return true;
+    }
+    public static void Click(int x, int y) {
+        SetCursorPos(x, y);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
     }
 }
 '@
@@ -315,10 +320,12 @@ function Get-ById($Parent, [string] $Id) {
     return $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::AutomationIdProperty, $Id)))
 }
 
-function Get-Texts($Element) {
+function Get-Names($Element, $Type) {
     $ae = [System.Windows.Automation.AutomationElement]
-    return @($Element.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ })
+    return @($Element.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, $Type))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ })
 }
+
+function Get-Texts($Element) { return @(Get-Names $Element ([System.Windows.Automation.ControlType]::Text)) }
 
 function Close-Window($Element, [string] $What) { Close-Handle ([IntPtr]$Element.Current.NativeWindowHandle) $What }
 
@@ -387,11 +394,36 @@ function Read-Slider($Dialog) {
     return [pscustomobject]@{ Slider = $slider; Range = $range; Value = [int]$range.Current.Value; Min = [int]$range.Current.Minimum; Max = [int]$range.Current.Maximum; Label = $label }
 }
 
+# The account's box "Download shared folders", under More Settings > Advanced: 'On', 'Off', or what was there instead. The
+# button is clicked where it is on screen, because a UI Automation Invoke does not come back while the sheet it opens is up.
+function Read-SharedFoldersBox($Open) {
+    $types = [System.Windows.Automation.ControlType]
+    $more = Find-In $Open.Dialog $types::Button 'More Settings'
+    if (-not $more) { return "no 'More Settings' button on the Change dialog" }
+    [void][OaiQ145]::SetForegroundWindow($Open.DialogHandle)
+    $r = $more.Current.BoundingRectangle
+    [OaiQ145]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+    $sheet = Find-Window 'Microsoft Exchange' '#32770' $DialogWaitSeconds
+    if (-not $sheet) { return "More Settings opened no 'Microsoft Exchange' window" }
+    $handle = [IntPtr]$sheet.Current.NativeWindowHandle
+    try {
+        $tab = Find-In $sheet $types::TabItem 'Advanced'
+        if (-not $tab) { return "no 'Advanced' tab: " + ((Get-Names $sheet $types::TabItem) -join ' | ') }
+        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Seconds 1
+        $box = Find-In $sheet $types::CheckBox 'Download shared folders'
+        if (-not $box) { return "no such box: " + ((Get-Names $sheet $types::CheckBox) -join ' | ') }
+        return [string]$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    }
+    finally { if ([OaiQ145]::IsWindow($handle)) { Close-Handle $handle 'More Settings' } }
+}
+
 function Invoke-Read {
     $open = Open-ChangeDialog
     try {
         $s = Read-Slider $open.Dialog
         Write-ReportLine ("READ: slider position {0} of {1}..{2}, label '{3}'" -f $s.Value, $s.Min, $s.Max, $s.Label)
+        Write-ReportLine ("READ: 'Download shared folders' is '{0}'" -f (Read-SharedFoldersBox $open))
     }
     finally {
         if ([OaiQ145]::IsWindow($open.DialogHandle)) { Close-Handle $open.DialogHandle 'the Change dialog' }

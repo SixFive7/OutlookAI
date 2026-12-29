@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Text;
 using OutlookAI.Core.AddIn;
 using Xunit;
@@ -57,6 +58,97 @@ public sealed class HtmlToTextTests
         string text = HtmlToText.Convert("AT&T &unknownentity; &#xZZ; end");
         Assert.Contains("AT&T", text, StringComparison.Ordinal);
         Assert.Contains("&unknownentity;", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Until 2026-12-29 this reader knew eleven names, so <c>caf&amp;eacute;</c> stayed code in what <c>read</c> gave of an
+    /// HTML mail, in the first lines of a signature and in tables (Q154). It gives the letters that the comparison of a
+    /// saved draft reads (<see cref="DraftCharacters"/>).
+    /// </summary>
+    [Theory]
+    [InlineData("caf&eacute;", "caf\u00E9")]
+    [InlineData("na&iuml;ve", "na\u00EFve")]
+    [InlineData("se&ntilde;or", "se\u00F1or")]
+    [InlineData("Stra&szlig;e", "Stra\u00DFe")]
+    [InlineData("&Uuml;ber", "\u00DCber")]
+    [InlineData("&OElig;uvre", "\u0152uvre")]
+    [InlineData("&Scaron;koda", "\u0160koda")]
+    [InlineData("&alpha;&Omega;", "\u03B1\u03A9")]
+    [InlineData("it&rsquo;s", "it\u2019s")]
+    [InlineData("&ldquo;so&rdquo;", "\u201Cso\u201D")]
+    [InlineData("&laquo;so&raquo;", "\u00ABso\u00BB")]
+    [InlineData("&bull; one", "\u2022 one")]
+    [InlineData("a &middot; b", "a \u00B7 b")]
+    [InlineData("call &rarr; me", "call \u2192 me")]
+    [InlineData("Word&trade; &reg;", "Word\u2122 \u00AE")]
+    [InlineData("20 &deg;C &plusmn; 1", "20 \u00B0C \u00B1 1")]
+    [InlineData("2 &times; 3 &frac12;", "2 \u00D7 3 \u00BD")]
+    [InlineData("&pound;5 &euro;6", "\u00A35 \u20AC6")]
+    [InlineData("it&apos;s", "it's")]
+    [InlineData("&hearts;", "\u2665")]
+    [InlineData("&#128512;", "\U0001F600")]
+    public void EveryLetterThatHtmlCanName_IsThatLetter(string html, string letters)
+    {
+        Assert.Equal(letters, HtmlToText.Convert("<p>" + html + "</p>"));
+        Assert.Equal(DraftCharacters.OfHtml(html), DraftCharacters.Of(HtmlToText.Convert(html)));
+    }
+
+    [Theory]
+    [InlineData("a&nbsp;b")]
+    [InlineData("a&#160;b")]
+    [InlineData("a&#xA0;b")]
+    [InlineData("a\u00A0b")]
+    [InlineData("a &nbsp; b")]
+    public void ANoBreakSpace_IsAPlainOne(string html)
+    {
+        Assert.Equal("a b", HtmlToText.Convert(html));
+    }
+
+    [Theory]
+    [InlineData("&unknown;")]
+    [InlineData("&EACUTE;")] // a name counts as it is written: &Eacute; and &eacute; are two letters
+    [InlineData("&NBSP;")]
+    [InlineData("&Amp;")]
+    [InlineData("caf&eacute")] // and with its semicolon
+    [InlineData("&;")]
+    [InlineData("&#;")]
+    [InlineData("&#0;")]
+    [InlineData("&#xD800;")] // half an emoji
+    public void WhatNamesNoLetter_StaysAsItIsWritten(string html)
+    {
+        Assert.Equal(html, HtmlToText.Convert(html));
+    }
+
+    [Theory]
+    [InlineData("&#128;", "\u20AC")]
+    [InlineData("it&#146;s &#147;so&#148;", "it\u2019s \u201Cso\u201D")]
+    [InlineData("a &#150; b &#151; c&#133;", "a \u2013 b \u2014 c\u2026")]
+    [InlineData("&#149; one", "\u2022 one")]
+    [InlineData("&#x8A;koda &#X9c;uvre", "\u0160koda \u0153uvre")]
+    [InlineData("&#153; &#0159;", "\u2122 \u0178")]
+    [InlineData("&#129;&#141;&#143;&#144;&#157;", "\u0081\u008D\u008F\u0090\u009D")] // the five that windows-1252 leaves empty
+    [InlineData("&#127;&#161;", "\u007F\u00A1")] // the numbers around them are HTML's own
+    public void ANumberOfWindows1252_IsTheLetterABrowserShows(string html, string letters)
+    {
+        Assert.Equal(letters, HtmlToText.Convert(html));
+    }
+
+    [Theory]
+    [InlineData("Jan &AMP; Co", "Jan & Co")]
+    [InlineData("&LT;Jan&GT;", "<Jan>")]
+    [InlineData("&QUOT;Co&QUOT;", "\"Co\"")]
+    [InlineData("&COPY; 2026 &REG;", "\u00A9 2026 \u00AE")]
+    public void TheSixNamesThatHtmlHasInCapitalsToo_AreRead(string html, string letters)
+    {
+        Assert.Equal(letters, HtmlToText.Convert(html));
+    }
+
+    [Fact]
+    public void ATableInADraft_IsTheOneWordShows_AlsoWithLettersWrittenAsNames()
+    {
+        const string table = "<table><tr><td>Caf&eacute;</td><td>&bull;&nbsp;&euro;&nbsp;5&frac12;</td></tr></table>";
+
+        Assert.Equal(TableContent.Of("Caf\u00E9\r\a\u2022\u00A0\u20AC\u00A05\u00BD\r\a\r\a"), Assert.Single(TableContent.InHtml(table)));
     }
 
     [Theory]

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using OutlookAI.ComHost.Protocol;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -808,7 +809,7 @@ public sealed class SearchCheckTests
         Folders = { ["/" + Mail + "/Inbox"] = 3, ["/" + Mail + "/Sales/Inbox"] = 4, ["/" + Mail + "/Sales/2026"] = 2 },
     };
 
-    private static MailboxOfflinePeriods Policy(int months, bool sharedKeptWhole = false) => new(Array.Empty<ProfileSection>(), months, 0, sharedKeptWhole);
+    private static MailboxOfflinePeriods Policy(int months, bool sharedKeptWhole = false) => new(Array.Empty<ProfileRegistryEntry>(), months, 0, sharedKeptWhole);
 
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -1092,17 +1093,17 @@ public sealed class SearchCheckTests
             " Outlook is not connected for '" + Mail + "' and 'Sales', so mail that came in later is not here and is not counted.", check.Message, StringComparison.Ordinal);
     }
 
-    private static ProfileSection Section(string key, string address, int months, int days) => new(key, new Dictionary<string, object?>
+    private static ProfileRegistryEntry Section(string key, string address, int months, int days) => new(key, new Dictionary<string, object?>
     {
-        [AccountOfflinePeriodWriter.UnicodeValuePrefix + "6641"] = Encoding.Unicode.GetBytes(address + "\0"),
-        [AccountOfflinePeriodWriter.MonthsValueName] = AccountOfflinePeriodWriter.EncodeLong(months),
-        [AccountOfflinePeriodWriter.DaysValueName] = AccountOfflinePeriodWriter.EncodeLong(days),
+        ["001f6641"] = Encoding.Unicode.GetBytes(address + "\0"),
+        [AccountCachedMode.MonthsValueName] = AccountCachedMode.EncodeLong(months),
+        [AccountCachedMode.DaysValueName] = AccountCachedMode.EncodeLong(days),
     });
 
     [Fact]
     public void TheOfflinePeriod_IsTheAccountsOwn_UnlessAPolicySetsOne_AndASharedMailboxFollowsEveryAccount()
     {
-        ProfileSection[] sections = { Section("a", Mail, 0, 0), Section("b", "bob@example.com", 12, 0) };
+        ProfileRegistryEntry[] sections = { Section("a", Mail, 0, 0), Section("b", "bob@example.com", 12, 0) };
         MailboxOfflinePeriods own = new(sections, null, null, sharedKeptWhole: false);
         Assert.True(own.KeepsAllMail(Mail));
         Assert.False(own.KeepsAllMail("bob@example.com"));
@@ -1118,6 +1119,32 @@ public sealed class SearchCheckTests
 
         // Two sections claim the address: neither is believed.
         Assert.Null(new MailboxOfflinePeriods(new[] { sections[0], Section("c", Mail, 12, 0) }, null, null, false).KeepsAllMail(Mail));
+    }
+
+    /// <summary>An account that keeps a year of its mail: a cloud policy comes before a group policy, and the user's own setting is for accounts added later.</summary>
+    [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData(null, null, 0, false)]
+    [InlineData(0, null, null, true)]
+    [InlineData(null, 0, null, true)]
+    [InlineData(0, 6, null, true)]
+    [InlineData(6, 0, null, false)]
+    public void TheOfflinePeriod_IsTheStrongestPolicys(int? cloud, int? group, int? user, bool all)
+    {
+        OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+        FakeTuningStore store = new();
+        foreach ((string key, int? months) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
+        {
+            if (months.HasValue)
+            {
+                store.Set(key, CachedModeSettings.SyncWindowSetting, months.Value);
+            }
+        }
+
+        MailboxOfflinePeriods periods = MailboxOfflinePeriods.From(new[] { Section("a", Mail, 12, 0) }, store.ReadDword);
+
+        Assert.Equal(all, periods.KeepsAllMail(Mail));
+        Assert.Equal(cloud.HasValue || group.HasValue, periods.SetByPolicy);
     }
 
     // ================================================================ the lookup, and what crosses to the Outlook helper

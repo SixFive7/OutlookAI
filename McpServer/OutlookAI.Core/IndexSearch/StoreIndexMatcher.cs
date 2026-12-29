@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using OutlookAI.Core.Com;
@@ -129,6 +130,19 @@ namespace OutlookAI.Core.IndexSearch
 
                 return names;
             }
+        }
+
+        /// <summary>
+        /// Where the index can file the store below <paramref name="userRoot"/>, by its names and hashes: what is asked about a store the
+        /// index holds nothing of. Eight digits is all that was seen, and Microsoft documents them without leading zeros.
+        /// </summary>
+        internal IReadOnlyList<string> PlacesBelow(string userRoot)
+        {
+            return NamesInIndex
+                .SelectMany(name => Candidates.SelectMany(c => new[] { "x8", "x" }.Select(
+                    digits => userRoot + MapiUrlSegment.Encode(name) + "($" + c.Hash.ToString(digits, CultureInfo.InvariantCulture) + ")")))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
         }
 
         /// <summary>

@@ -61,6 +61,9 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string Fallback = "16.0";
 
+        /// <summary>Where Office keeps a user's own settings under HKEY_CURRENT_USER, a key per major below it.</summary>
+        internal const string OfficeRootKeyPath = @"Software\Microsoft\Office\";
+
         /// <summary>
         /// HKCU path of Outlook's own key for one Office major. One spelling of that hive root,
         /// shared by the probe below and by every path the server builds from the detected
@@ -68,7 +71,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string OutlookKeyPath(string version)
         {
-            return @"Software\Microsoft\Office\" + version + @"\Outlook";
+            return OfficeRootKeyPath + version + @"\Outlook";
         }
 
         /// <summary>
@@ -91,71 +94,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string CommonKeyPath(string version)
         {
-            return @"Software\Microsoft\Office\" + version + @"\Common";
-        }
-
-        /// <summary>
-        /// HKCU path of the GROUP POLICY mirror of <see cref="OutlookKeyPath"/> for one Office
-        /// major. A different root, the same shape, and both trees read paths under it: the
-        /// add-in reads D25's Cached Mode values under <c>...\Outlook\Cached Mode</c> here, to
-        /// show a value an organization sets as theirs (it writes nothing here since Q145 (a)),
-        /// and the server reads <c>...\Outlook\Search</c> here because a policy value outranks
-        /// the user hive and a health report that ignored it would call a policy-disabled machine
-        /// tuned. Two hand-built copies of this prefix is the same drift
-        /// <see cref="OutlookKeyPath"/> exists to prevent, one hive over.
-        /// </summary>
-        public static string PolicyOutlookKeyPath(string version)
-        {
-            return @"Software\Policies\Microsoft\Office\" + version + @"\Outlook";
-        }
-
-        /// <summary>
-        /// HKCU path of the MICROSOFT 365 CLOUD POLICY mirror of <see cref="OutlookKeyPath"/> for one
-        /// Office major: <c>Software\Policies\Microsoft\Cloud\Office\&lt;major&gt;\Outlook</c>. Cloud
-        /// Policy writes only under this root and outranks Group Policy and the user's own settings
-        /// alike, so a reader that consulted <see cref="PolicyOutlookKeyPath"/> alone would call a
-        /// value the organization's cloud policy sets the user's. Read by the add-in only, for the
-        /// Cached Mode values (Q145 (a)); nothing in this product writes here.
-        /// </summary>
-        public static string CloudPolicyOutlookKeyPath(string version)
-        {
-            return @"Software\Policies\Microsoft\Cloud\Office\" + version + @"\Outlook";
-        }
-
-        /// <summary>
-        /// Outlook's own Search subkey, under either hive. Spelled once because the user-hive and
-        /// policy-hive paths below MUST name the same subkey: the policy read is what makes the
-        /// user-hive value non-authoritative, so a typo in one of them does not fail, it silently
-        /// reports the other hive's answer.
-        /// </summary>
-        public const string SearchSubKeyName = "Search";
-
-        /// <summary>
-        /// HKCU path of Outlook's Search key for one Office major - the key carrying
-        /// <c>DisableServerAssistedSearch</c> (<c>AddInServerContract</c> holds that value name).
-        /// <para>
-        /// Built here because BOTH trees build it: the add-in's <c>OutlookTuningService</c>
-        /// writes the value and the server's <c>HealthReporting</c> reads it back as
-        /// <c>uiSearchBackend</c>. The add-in used to concatenate the whole path by hand while
-        /// the server went through <see cref="OutlookKeyPath"/>, so sharing this file fixed the
-        /// VERSION in that path and left its CONSTRUCTION duplicated - two spellings of one
-        /// address, either of which could be mistyped into a key Outlook never touches, with
-        /// both halves still compiling and the health report still answering.
-        /// </para>
-        /// </summary>
-        public static string OutlookSearchKeyPath(string version)
-        {
-            return OutlookKeyPath(version) + @"\" + SearchSubKeyName;
-        }
-
-        /// <summary>
-        /// The POLICIES-hive mirror of <see cref="OutlookSearchKeyPath"/> - authoritative over the
-        /// user hive when its value exists (ADMX-managed). Read by the server only: the add-in
-        /// sets a user preference, not search policy, and that asymmetry is deliberate.
-        /// </summary>
-        public static string PolicyOutlookSearchKeyPath(string version)
-        {
-            return PolicyOutlookKeyPath(version) + @"\" + SearchSubKeyName;
+            return OfficeRootKeyPath + version + @"\Common";
         }
 
         /// <summary>

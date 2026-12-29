@@ -113,20 +113,20 @@ published under the MIT License and stay under it.
   moved out of the Outbox or Drafts, because a mail that waits there to be sent would never be sent.
   The Windows Search service is started when it is off, as a rule without a question from Windows,
   and stopped and started again when it is stuck, for which Windows may ask you for administrator
-  rights. An account that keeps only the last months of mail on the PC is set to keep all of it.
-  Searches of it then refuse until you have restarted Outlook, and after that say how many of its
-  mails are still on the server only; the same goes when you change that setting yourself. And a
-  mailbox that nothing helps can be left out of searches. The first call of a repair changes
-  nothing: it is held back, and the assistant gets what would happen, to how many mails and where
-  they go, to tell you and to ask. The same call sent again carries it out, without a code. If what
-  it would change is no longer the same by then, it is held back anew. When you told the assistant
-  in your own words to repair without asking, it does so at once. Such words cover only mails you
-  were told of one by one: a refusal names 10 at most, and a move of more is held back once all the
-  same, with the number, because so many can also mean that the index lost a part of the folder. A
-  repair is not offered where it cannot help, such as for a Windows Search that somebody disabled or
-  a period that a policy sets. Every repair is in the audit log. None of them promises a cure: the
-  next search shows it. Whether Outlook downloads the older mail of an account that was set to keep
-  all of it was not measured (question 260).
+  rights. When it does not stop, its program is ended. An account that keeps only the last months of
+  mail on the PC is set to keep all of it. Searches of it then refuse until you have restarted
+  Outlook, and after that say how many of its mails are still on the server only; the same goes when
+  you change that setting yourself. And a mailbox that nothing helps can be left out of searches.
+  The first call of a repair changes nothing: it is held back, and the assistant gets what would
+  happen, to how many mails and where they go, to tell you and to ask. The same call sent again
+  carries it out, without a code. If what it would change is no longer the same by then, it is held
+  back anew. When you told the assistant in your own words to repair without asking, it does so at
+  once. Such words cover only mails you were told of one by one: a refusal names 10 at most, and a
+  move of more is held back once all the same, with the number, because so many can also mean that
+  the index lost a part of the folder. A repair is not offered where it cannot help, such as for a
+  Windows Search that somebody disabled or a period that a policy sets. Every repair is in the audit
+  log. None of them promises a cure: the next search shows it. Whether Outlook downloads the older
+  mail of an account that was set to keep all of it was not measured (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -147,8 +147,9 @@ published under the MIT License and stay under it.
   written. A contact that changed since it was read is not written over, one in somebody else's mailbox
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
   is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
-  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days. `undo_contact_changes` puts one
-  call back from them, leaves a contact that was changed since as it is, and can itself be undone.
+  `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
+  uninstalled. `undo_contact_changes` puts one call back from them, leaves a contact that was changed
+  since as it is, and can itself be undone.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
   a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
@@ -511,6 +512,20 @@ published under the MIT License and stay under it.
   Outlook has said whose draft it is, and before anything is saved. A name that no signature has is
   refused before Outlook is asked, with a list of them all, those kept in a mailbox included.
 
+- ✨ **OutlookAI Settings also sets how much mail the accounts you already have keep on your PC.**
+  Outlook goes by its offline period only for an account you add; one that exists has its own, and
+  you had to change that in Outlook. A period you now pick on the Outlook tab goes to every Exchange
+  account of the profile Outlook runs with, and a choice about shared folders sets each account's own
+  box "Download shared folders". The window lists what each account is set to. Where that differs
+  from the settings above, a button gives the accounts the same: that is how an account that keeps
+  one year gets all its mail. A shorter period takes older mail off your PC, so OutlookAI first says
+  what goes and for which account, and that it cannot search such a mailbox; without your yes
+  nothing changes. Outlook takes it over when you restart it, which OutlookAI does not do for you.
+  A policy still comes first, and the window says so. The period was measured on the Exchange test
+  machine on 2026-11-17: Outlook goes by what is written while it runs, from its next start on. For
+  the box that is still to be measured, with the live class `LiveAccountCachedModeTests`
+  (Q145 (a)).
+
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
   folders and other people's mail in new profiles, and keeping shared mailboxes fully cached. Each
@@ -518,8 +533,7 @@ published under the MIT License and stay under it.
   period offers the eleven periods Microsoft documents, 3 days to All, 3 and 5 years among them, and
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
-  changed. An account you already have keeps its own offline period, and the window says how to set
-  it in Outlook's Account Settings. None of it needs administrator rights (Q145 (a)).
+  changed. None of it needs administrator rights (Q145 (a)).
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -610,6 +624,14 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
+
+- ✅ **Every live test that changes mail in Outlook itself first asks whether it may write there.**
+  The live tests write in the test mailbox alone, and one check in code refuses every other mailbox.
+  Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
+  nor four classes of tests that save, send or copy an item with Outlook's own calls. All of them
+  wrote in the test mailbox only. A test that needs no Outlook now reads every live test's source and
+  fails on a save, a send, a move or a delete that comes before that question. The clean-up at the end
+  of a run looks in Junk Email on every test machine, where it did on the Exchange one alone.
 
 - ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
   The tests on that window read its source, so none of them saw a control that was used before it was
@@ -720,11 +742,13 @@ published under the MIT License and stay under it.
   and install it once Outlook is closed; then it opens OutlookAI Settings from the Home tab, turns
   Claude Code's switch off and on, has the pane write a mail with the live pane tests' stand-in for
   Claude Code, looks at the pane at 125 and 150 % scaling and reads its error from the screen,
-  uninstalls, and installs again. Four more cases follow on the restored guest: an uninstall broken
-  off halfway, the candidate on a PC that never had OutlookAI, and an update while Microsoft's .NET
-  runtime is refused or its download hangs. The guest has no network: a server inside it answers for
-  GitHub and Microsoft, with GitHub's own answer for the latest release and the candidate in its
-  place, under a certificate only that guest trusts, so the installed version is unchanged. Every
+  uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
+  off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use,
+  one that is cancelled and one that is ended by force, with an uninstall while Outlook is open; and
+  an update while Microsoft's .NET runtime is refused or its download hangs. The guest has no
+  network: a server inside it answers for GitHub and Microsoft, with GitHub's own answer for the
+  latest release and the candidate in its place, under a certificate only that guest trusts, so the
+  installed version is unchanged. Every
   step has its checks and a picture. On 2026-12-28 v3.1.0.325 updated itself to five candidates:
   Outlook ended about a second after its window was closed, setup started by itself 4 to 7 seconds
   later, asked nothing and took 14 to 36 seconds, and all 43 settings values were as before. It also
@@ -751,8 +775,11 @@ published under the MIT License and stay under it.
   with a window and in one without - and ending the server gave back none. The calls that leave
   them get slower as they grow, a saved reply from about 40 to about 80 ms over 10,000 more, and a
   write that leaves none does not. So nothing in OutlookAI changed, and it stays so (decided on the
-  maintainer's behalf, 2026-12-28). Runbook section 4.18 has the numbers, the runs and what else
-  could be done.
+  maintainer's behalf, 2026-12-28). The AI pane was measured on its own, with 200 drafts shown and
+  closed, because Windows allows a program 10,000 window objects of each kind. A draft with the pane
+  leaves about 2.2 of the one kind and 0.3 of the other; without the add-in Outlook gives them all
+  back. At that rate one run of Outlook reaches the limit after some 4,400 drafts, so that stays as it
+  is too. Runbook section 4.18 has the numbers, the runs and what else could be done.
 
 - ✅ **A live measurement shows where Outlook opens the windows of OutlookAI's drafts.**
   `T2/LiveWindowPlaceMeasurementTests` drives a mail server over stdio through the calls an agent
@@ -2222,6 +2249,15 @@ published under the MIT License and stay under it.
   changes when the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every
   time.
 
+- 🔧 **A policy on Outlook's own search or its data file is shown as your organization's, and kept.**
+  OutlookAI looked for a policy only on the Cached Mode settings. On the two other groups of the
+  Outlook tab, Outlook's own search and the size of its data file, it wrote your setting under the
+  policy, where Outlook does not read it, and called that in order. All three groups now go by the
+  same order: Microsoft 365 Cloud Policy, then Group Policy, then your own setting. `outlook_health`
+  uses it as well for `uiSearchBackend`, which passed over Cloud Policy, and so does the switch for
+  signatures that roam. Whether Outlook itself follows a cloud policy for its search is not known:
+  Microsoft's policy templates of August 2026 hold no such setting.
+
 - 🔧 **OutlookAI writes Outlook's Cached Mode settings as your own settings, never as policy.**
   Versions 3.0.0.319 to 3.1.0.325 wrote five of them under Windows' policy key for Outlook, which on
   most computers only an administrator may change. Where Windows refused, the tuning stopped; where
@@ -2353,7 +2389,13 @@ published under the MIT License and stay under it.
   tall fixed dialog that ran out of room: the explanation under the Claude Code registration switch
   lost its last words, and on a display scaled above 100% several other lines were cut off too.
   Every wrapped line is now measured against the font actually in use, and a tab taller than the
-  window scrolls, so nothing is cut off at any display scale.
+  window scrolls, so nothing is cut off at any display scale. The Outlook tab says in words what
+  OutlookAI keeps for you and whether it is in place, where it listed names from the registry, and
+  it no longer claims that switching off the search settings brings back Outlook's online search:
+  what you switch off stays as it is. A screen reader hears what each list is for, and Tab goes to
+  "Apply now" before "Close". With Windows in dark mode the title bar is dark too, and the line you
+  are on in the list of models shows white on Windows' own selection colour, where it was white on a
+  light blue that was hard to read.
 
 - 🔧 **A draft with an over-long subject explains itself well enough for the assistant to fix it.**
   The draft tools refuse a subject over 255 characters. The refusal now says that limit, how long
@@ -2623,6 +2665,15 @@ published under the MIT License and stay under it.
   reads before its edit and the send-token test's edit between the token and the send. The Q149
   measurements, which never run in a whole-tier run, keep their other reads. The coordinator's
   decision of 2026-12-16 (stream K2, question 8 (b)).
+
+- ♻️ **An Outlook profile is read by one piece of code, and settings by one order of policies.**
+  The signatures and the offline periods each walked through the registry keys of a profile, and
+  each had its own reader for the text there; one of the two took half a name when the bytes did not
+  add up. There is one walk now, told which profile Outlook runs with, and one strict reader. The
+  order of the policies stood in five places, and two left Cloud Policy out; it is one small class.
+  The rows of the Outlook tab moved from the add-in into OutlookAI.Core, so the tests check the rows
+  themselves and not a copy, and check 13, which compared two copies that are now one, is gone.
+  Piece D of the decision to keep one copy of code (Q154).
 
 - ♻️ **One class makes every claim that one OutlookAI process at a time may have.**
   Q154, piece C. The registration in the AI apps, the reading of it and the set-up of the .NET
@@ -3188,9 +3239,13 @@ published under the MIT License and stay under it.
   `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
   profile's account registry serves both files that had one, the two tests of the compromised
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
-  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
-  build machine ran the same tests, by name, before and after each step, and the 164 live test
-  methods are the same 164.
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
+  mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
+  helpers each wrote that out. Five tests that clear away the mail they sent, two of them with the
+  same loop of three tries, do it through `LiveDraftCleanup`, and the live tests find the window of
+  an Outlook object through `NativeWindows.WindowOf`, as the product does, where two files declared
+  the interface for it once more. No test changed what it checks: the build machine ran the same
+  tests, by name, before and after each step, and the 164 live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
@@ -3873,6 +3928,26 @@ published under the MIT License and stay under it.
   .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
   your AI apps. All of this comes from reading the code; nobody has reported it.
 
+- 🐛 **An update that stops half-way leaves the version you had, with its mail server.**
+  Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
+  use, ended with files of two versions. It now gives the installed version's folder another name
+  before it writes its first file, and that folder goes only when the new version is complete. A setup
+  that ends earlier puts it back; one that is ended by force, by a power cut for example, is made good
+  by the next setup. Windows refuses to rename the folder while a program has OutlookAI open, so setup
+  knows that before it has changed anything: an update that installs by itself then ends without a
+  message, and the next start of Outlook fetches it again; a setup you run yourself asks you to close
+  Outlook and click Retry. While setup writes, the disk holds both versions, about 18 MB each.
+  v3.1.0.325 has the same fault.
+
+- 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
+  While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything
+  else, said that some elements could not be removed, and left them. It now looks before its first
+  step, says that Outlook is open, and waits: Retry goes on once Outlook is closed, Cancel ends the
+  uninstall with nothing changed. It never closes Outlook itself. An uninstall without windows
+  (`/SILENT`, `/VERYSILENT`) asks nothing; what Outlook still holds goes into a folder beside
+  OutlookAI's, and Windows deletes that the next time you sign in, without an administrator.
+  v3.1.0.325 has the same fault.
+
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was
   shut down before Outlook had been closed. The file is now deleted once the update is installed, and
@@ -3913,20 +3988,47 @@ published under the MIT License and stay under it.
   install v3.2.0.2100". The window behind "update error" says first that OutlookAI tries again by
   itself, and gives the bare message of the failure after that.
 
+- 🐛 **In the dark theme nothing of OutlookAI glares, and a button that is off can be read.**
+  The captions of buttons that are switched off, nearly all of them while Claude works, were almost
+  black on dark grey, 1.6 to 1. They are a readable grey now, 3.5 to 1, and in a contrast theme they
+  have that theme's own colour for it. The scroll bars, the frame around the instruction box and the
+  frames around the groups were white in the dark AI pane, because Windows draws those light unless a
+  window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
+
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
-  background of OutlookAI's. In such a theme every colour is now the theme's own. In the light look
-  the grey of all explanations stood out from its background by 3.76 to 1 and the links by 4.31 and
-  3.78, where WCAG 2.1, the standard for readable text, asks for 4.5. They are darker now, and
-  `T1/ThemePaletteTests` holds every text to that number, the tabs of OutlookAI Settings too. The
-  tabs that are not selected are written in the colour of any other text: in grey they looked
-  switched off.
+  background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons
+  are plain areas in those colours: on Windows' own, the one with the keyboard showed white text on
+  light blue. In the light look the grey of all explanations stood out from its background by 3.76
+  to 1 and the links by 4.31 and 3.78, where WCAG 2.1, the standard for readable text, asks for 4.5.
+  They are darker now, and `T1/ThemePaletteTests` holds every text to that number, the tabs of
+  OutlookAI Settings too. The tabs that are not selected are written in the colour of any other
+  text: in grey they looked switched off.
 
 - 🐛 **The AI pane no longer asks for Node.js when Claude Code fails.**
   Only a Claude Code installed with npm needs Node.js, and OutlookAI starts the native program and no
   other, so installing Node.js could never help. The message is gone, with its section in README.md.
   The one about signing in now begins with "You are not signed in to Claude Code" and no longer with
   "not authenticated".
+
+- 🐛 **Letters that a mail or a signature writes as names are read as letters.**
+  HTML can write an accent, a quote or a bullet as a name: `caf&eacute;`, `it&rsquo;s`, `&bull;`.
+  OutlookAI knew eleven of those names, so the others stayed as they were written: in what `read`
+  gives of a mail for which Outlook has no plain text, in the first lines of a signature that has only
+  an HTML file, and in the plain-text file made of a signature that an assistant writes in HTML. It now
+  reads every name that .NET knows, as the rest of OutlookAI did, and a no-break space is a plain one. A
+  name that does not exist stays as it is written. Older mails write a quote, a dash or a euro sign as a
+  number from 128 to 159, such as `it&#146;s`. OutlookAI gave a control character for it, which does not
+  show, and now gives the letter a browser shows. `manage_signature` finds the text it has to change by
+  each of those names and numbers too, where a list of 108 names decided, and also an emoji that the
+  file writes as a number.
+
+- 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
+  An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box
+  or a question mark. The AI pane could do so with an error of Claude Code, and the tools with the first
+  lines of a signature and with a signature too long to give whole. One piece of code now makes every
+  such cut and leaves that emoji out, as the name of a saved attachment and the user's words in the
+  audit log already did.
 
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is

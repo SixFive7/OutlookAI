@@ -112,7 +112,7 @@ namespace OutlookAI.Core.AddIn
         public string? ReplyForwardSignature { get; }
     }
 
-    /// <summary>One raw entry as read: its key and the values the classification needs.</summary>
+    /// <summary>One raw entry of a profile as read - an account, or a section: its key and the values that were asked for.</summary>
     public sealed class ProfileRegistryEntry
     {
         /// <summary>
@@ -134,6 +134,15 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Value name to raw value (REG_SZ string or REG_BINARY bytes, as stored).</summary>
         public IReadOnlyDictionary<string, object?> Values { get; }
+
+        /// <summary>The raw value with this name; null when there is none.</summary>
+        internal object? Value(string name) => ValueIn(Values, name);
+
+        /// <summary>Names compare as the registry compares them, whatever comparer the dictionary was built with.</summary>
+        internal static object? ValueIn(IReadOnlyDictionary<string, object?> values, string name)
+        {
+            return values.FirstOrDefault(value => string.Equals(value.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        }
     }
 
     /// <summary>The Outlook profiles of the Windows user, and the one recorded as the default.</summary>
@@ -216,62 +225,17 @@ namespace OutlookAI.Core.AddIn
         /// <inheritdoc />
         public IReadOnlyList<ProfileRegistryEntry> ReadEntries()
         {
-            List<ProfileRegistryEntry> entries = new List<ProfileRegistryEntry>();
-            string outlookRoot = OutlookProfileRegistry.OutlookRootKeyPath;
-            using RegistryKey? profiles = Registry.CurrentUser.OpenSubKey(
-                outlookRoot + "\\" + OutlookProfileRegistry.ProfilesSubKeyName);
-            if (profiles == null)
-            {
-                return entries;
-            }
-
-            foreach (string profileName in profiles.GetSubKeyNames())
-            {
-                string accountsPath = profileName + "\\" + OutlookProfileRegistry.AccountsSubKeyName;
-                using RegistryKey? accounts = profiles.OpenSubKey(accountsPath);
-                if (accounts == null)
-                {
-                    continue;
-                }
-
-                foreach (string subKeyName in accounts.GetSubKeyNames())
-                {
-                    using RegistryKey? entry = accounts.OpenSubKey(subKeyName);
-                    if (entry == null)
-                    {
-                        continue;
-                    }
-
-                    Dictionary<string, object?> values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-                    foreach (string valueName in ProfileAccountEntries.ValueNamesRead)
-                    {
-                        object? value = entry.GetValue(valueName);
-                        if (value != null)
-                        {
-                            values[valueName] = value;
-                        }
-                    }
-
-                    entries.Add(new ProfileRegistryEntry(
-                        outlookRoot + "\\" + OutlookProfileRegistry.ProfilesSubKeyName + "\\" + accountsPath + "\\" + subKeyName,
-                        values,
-                        profileName));
-                }
-            }
-
-            return entries;
+            return ReadProfiles().Names
+                .SelectMany(profile => OutlookProfileRegistry.ReadSubKeys(
+                    OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName,
+                    name => ProfileAccountEntries.ValueNamesRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                .ToList();
         }
 
         /// <inheritdoc />
         public void SetString(string key, string valueName, string value)
         {
-            using RegistryKey? entry = Registry.CurrentUser.OpenSubKey(key, writable: true);
-            if (entry == null)
-            {
-                throw new InvalidOperationException("The account's profile registry key no longer exists: " + key);
-            }
-
-            entry.SetValue(valueName, value, RegistryValueKind.String);
+            OutlookProfileRegistry.SetValue(key, valueName, value, RegistryValueKind.String);
         }
 
         /// <inheritdoc />
@@ -585,20 +549,7 @@ namespace OutlookAI.Core.AddIn
 
         private static string? Text(IReadOnlyDictionary<string, object?> values, string name)
         {
-            if (values.TryGetValue(name, out object? value))
-            {
-                return SignatureCatalog.DecodeRegistryString(value);
-            }
-
-            foreach (KeyValuePair<string, object?> pair in values)
-            {
-                if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return SignatureCatalog.DecodeRegistryString(pair.Value);
-                }
-            }
-
-            return null;
+            return OutlookProfileRegistry.Text(ProfileRegistryEntry.ValueIn(values, name));
         }
     }
 }
