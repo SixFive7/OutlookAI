@@ -86,14 +86,6 @@
   for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
   asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
 
-- [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
-  refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or
-  Codex chat that is open across the update, and its next mail call; a server or chat that starts while setup copies;
-  setup by double-click over an Outlook with a dialog, several windows or administrator rights; a full disk, two
-  setups at once, a real power cut (a setup that was killed and then run again was practised on 2026-12-29);
-  the next update, from 3.2 on, also made from the installer that a refused one left, with the runtime already there or
-  an older one being replaced; a PC with .NET 11 for the whole machine, an ARM64 PC, a user folder with an apostrophe.
-
 - [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
   changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
   - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
