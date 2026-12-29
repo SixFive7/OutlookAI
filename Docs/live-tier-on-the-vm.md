@@ -7253,7 +7253,7 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange <c
    stand before that start ends as not tested; so a search that refuses all the same is a fault in the advice. The real
    mailbox keeps its own 12 months. The settings are `machineProfile` `ExchangeGuest`: every write is
    refused in both mailboxes, and both are counted before and after.
-   The run takes the six `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
+   The run takes the seven `Requires=DelegateStore` tests, one of which drives the MCP server, and the measurement: a new
    mail, a reply and a forward there, HTML and plain text, each window closed unsaved within seconds - Outlook saves an
    open one by itself after three minutes. Its control is a new mail of the real mailbox's account, which must hold that account's own default.
    The VM rests on the second profile, so that the same run can be repeated after a change.

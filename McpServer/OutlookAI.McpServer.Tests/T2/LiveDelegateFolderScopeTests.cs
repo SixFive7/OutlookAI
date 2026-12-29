@@ -1,3 +1,4 @@
+using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
@@ -80,6 +81,38 @@ public sealed class LiveDelegateFolderScopeTests
             _output.WriteLine);
     }
 
+    /// <summary>
+    /// The three ways to a mailbox's folders give the same ones, those inside others included: Outlook's own tree walked folder by
+    /// folder, list_folders, and the mailbox's table, by which a search counts.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "DelegateStore")]
+    [Trait("Writes", "Nothing")]
+    public void EveryFolderOutlookHasOfTheMailbox_IsInTheList_AndInItsTable()
+    {
+        foreach (string delegateStore in DelegateStores("the comparison of its folders"))
+        {
+            LiveSharedMailboxArrival.WaitUntilHere(_output, delegateStore);
+            string[] tree = InOrder(OutlookAsks.FolderCounts(delegateStore).Keys.Select(path => path[1..]));
+            string[] listed = InOrder(LiveFolderProbe.FolderTree(Service, delegateStore).Select(f => f.Path));
+            ComFolderCounts? table = null;
+            LiveHelperProcess.Run(_output, outlook =>
+            {
+                ComStoreDetail store = Assert.Single(outlook.Run(s => s.GetStoreDetails()), s => string.Equals(s.DisplayName, delegateStore, StringComparison.OrdinalIgnoreCase));
+                table = outlook.Run(s => s.CountMailboxes(
+                    new[] { new ComMailboxToCount(store.StoreId, store.RootFolderEntryId) }, MailService.FolderWalkAbsoluteCap, MapiQuestions.TimeLimitMs))[0];
+            });
+            _output.WriteLine($"{tree.Length} folders in Outlook's tree, {tree.Count(p => p.Contains('/'))} of them inside another; {listed.Length} in the list; "
+                + (table == null ? "no table" : $"{table.Folders.Count} in the table"));
+
+            Assert.Contains(tree, path => path.Contains('/'));
+            Assert.Equal(tree, listed);
+            Assert.Equal(tree, InOrder(table!.Folders.Select(f => f.Path)));
+        }
+
+        static string[] InOrder(IEnumerable<string> paths) => paths.Order(StringComparer.Ordinal).ToArray();
+    }
+
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "DelegateStore")]
@@ -98,6 +131,8 @@ public sealed class LiveDelegateFolderScopeTests
 
         foreach (string delegateStore in delegates)
         {
+            LiveSharedMailboxArrival.WaitUntilHere(_output, delegateStore);
+
             // COM ground truth: a NESTED folder (depth >= 2) of this delegate mailbox
             // that actually holds mail. Discovered at runtime - no mailbox identifier
             // is ever committed to this public repo (S6).
@@ -200,6 +235,7 @@ public sealed class LiveDelegateFolderScopeTests
     {
         foreach (string delegateStore in DelegateStores("the delegate first-level folder probe"))
         {
+            LiveSharedMailboxArrival.WaitUntilHere(_output, delegateStore);
             IReadOnlyList<FolderView> tree = LiveFolderProbe.FolderTree(Service, delegateStore);
             FolderView? topLevel = tree
                 .Where(f => !f.Path.Contains('/') && (f.Items ?? 0) >= 1)
