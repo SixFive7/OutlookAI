@@ -289,7 +289,7 @@ function Get-PackageFeed {
         # guest by hand, and only the lines about the packages are shown here.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & $script -RepoRoot $RepoRoot -Ref $Sha -OutDir $OutDir *> $log
-        foreach ($line in @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'package\(s\)|NuGet\.zip  |The feed restores|FAIL' })) { Write-Host "  host| $($line.Trim())" }
+        foreach ($line in @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'package\(s\)|NuGet\.zip  .* MB  |The feed restores|FAIL' })) { Write-Host "  host| $($line.Trim())" }
         if (-not (Test-Path -LiteralPath $archive)) { throw "Publish-LiveTierPayload.ps1 left no $archive - its transcript is $log" }
         foreach ($bulky in @('Source.zip', 'source', 'package-cache', 'nuget-offline')) {
             $p = Join-Path $OutDir $bulky
