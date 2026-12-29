@@ -437,7 +437,8 @@ A mark of a signature below the start of the quoted mail is its sender's, never 
 window the user has open he may have taken it out himself, and there the update goes on. A reply that was
 begun on a phone, in a browser or in another mail program is refused there too: it carries that program's
 mark, which Word does not show (`StoredBody` knows three; a plain-text draft counts when a line of it
-begins with ">"). The pane refuses it as well, before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`), and
+begins with ">"). Word drops two of the three when it writes the draft and keeps the `<blockquote>`, so that
+counts too, under a title like "Re:" or "Fwd:". The pane refuses it as well, before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`), and
 still changes a selection.
 
 ### A draft the user has open
