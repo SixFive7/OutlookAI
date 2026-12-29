@@ -247,7 +247,7 @@ $script:Catalogue = @(
     # ------------------------------------------------------------------ tripwire census ----
     # 6.4(2): "the census elapsed per store and folders fell back to counting".
     (New-Metric -Id 'census.elapsedMs.total' -Unit 'ms' -Group 'tripwire census' `
-        -Description 'whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / 160 folders / 2,000 items; before it, one store alone exceeded the 3-minute STA budget.'),
+        -Description 'whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / about 160 folders / about 2,000 items; before it, one store alone exceeded the 3-minute STA budget.'),
     (New-Metric -Id 'census.elapsedMs.maxStore' -Unit 'ms' -Group 'tripwire census' `
         -Description 'slowest single store. This is what the 3-minute STA join in LiveOutlookTestMailer actually bounds, and the number a live run refuses to start on.'),
     (New-Metric -Id 'census.storesWalked' -Unit 'stores' -Group 'tripwire census' -Direction 'coverage' `

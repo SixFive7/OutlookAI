@@ -8725,7 +8725,7 @@ namespace OutlookAI.Core.Com
             // over 215 sweeps (Docs/magic-numbers.md), so one read out of nine is ~1.7 ms
             // per item. In steady state a whole 20-folder sweep opens 0-5 items, which puts
             // the entire addition under 10 ms against a 30 s budget; the empty-index path's
-            // 380 capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that
+            // 380 or so capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that
             // budget either way, because the eight reads already here blow it first: the
             // 200 x 4 x N worst case is ~60 s at eight reads before this one is counted. So
             // it is plainly fine and needs no measurement of its own.

@@ -496,7 +496,7 @@ namespace OutlookAI.Core.SearchCheck
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
         /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
-        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: 110 where Outlook held 87). While
+        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: about 110 where Outlook held 87). While
         /// Windows Search stands still, or does not say what it does, no two numbers say anything.
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)

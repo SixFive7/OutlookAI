@@ -872,7 +872,7 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - One mail missing and one entry too many in the same folder cancel out.
 - Mails are counted, not their words. When Windows' text reader crashes on an attachment, its words can be missing
   beside equal numbers (4 of 12 tries on a test guest where it was made to), for Outlook's own box too. On a
-  working PC 180 mails had an entry and no words, all but two of them delivery notices. No cheap sign of it is known.
+  working PC some 180 mails had an entry and no words, all but two of them delivery notices. No cheap sign of it is known.
 - Outside Drafts, a mail that was changed in place is found by its old text for some seconds.
 
 ### Time and cost
@@ -1427,7 +1427,7 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
     already unknown.
     [The audit log](#the-audit-log) has how a line is written; the remark on `MailService.Send` how a send
     is approved and what protects it, and `SendHistory` what a repeated call reads in the log (Q257).
-12. **The index can hold entries of mail that was deleted**, for weeks (110 entries where Outlook held 87
+12. **The index can hold entries of mail that was deleted**, for weeks (about 110 entries where Outlook held 87
     mails, measured 2026-12-29). A search leaves out those it knows of (`SearchCheck/SearchedPlaces`). A
     statement of your own gets them all, so a live test that takes samples from the index leaves out the
     test tag. A mail that was deleted a moment ago can still be a hit; opening it is refused, and

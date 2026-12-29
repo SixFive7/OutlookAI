@@ -3685,7 +3685,7 @@ of the worktree that built it.
    scratch helpers, then as the committed `host/Invoke-ExchangeSignIn.ps1` from `CP-02` again: 2 min
    51 s, `SIGNED-IN` - profile `Outlook`, account type Exchange, `ExchangeConnectionMode` 700, the
    store `IsCachedExchange` and `IsInstantSearchEnabled`. `dsregcmd`: AzureAdJoined NO, WorkplaceJoined NO.
-5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
+5. `Set-OutlookIndexingDisabled.ps1 -Verify`: `INDEXED`, about 180 rows under `bystander@exchange-vm.invalid($65e0d53e)`.
    The mailbox is small: 25 mail folders, 5 mail items (Inbox 1, Sent Items 2, Deleted Items 2).
    `CP-03-EXCHANGE-SIGNED-IN`.
 6. The suite staged from the branch's commit (`Install-DotnetSdk.ps1 -Execute`: `TEST-READY`), the

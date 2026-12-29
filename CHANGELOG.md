@@ -3568,7 +3568,9 @@ published under the MIT License and stay under it.
   Exchange VM's mailbox". The Exchange VM's runbook section, `Testbed/README.md` and
   `Testbed/testbed.json` call its real mailbox `bystander@exchange-vm.invalid`, the name its live
   tests use for it. `Testbed/MEDIA.md` and the runbook call the Office configuration the workstation
-  was built from `Workstation.xml`.
+  was built from `Workstation.xml`. On 2026-12-29 the counts that were still exact were rounded to
+  two digits as well: in the documents, in remarks in the code, and in what four test classes of the
+  mailbox count check put into a folder.
 
 - ✅ **Tests use placeholder stores, names and addresses instead of real ones.**
   Twelve tests named their example stores (Q189) after the maintainer's own Outlook profile: his
@@ -5153,7 +5155,7 @@ published under the MIT License and stay under it.
   every folder as looked in, and nothing said that new mail could be missing. When the day is lower
   than the month it read months too far back and kept any 200 mails of a folder, so the newest could
   be missing there too. The full scan (`exhaustive`), which is gone now, returned mail of other
-  dates: asked for 1-5 August it gave 160 mails received between January and June and not one from
+  dates: asked for 1-5 August it gave some 160 mails received between January and June and not one from
   August, while 13-15 August was right. Dates are now written year first, which no regional setting
   can misread, and the same limits return exactly the mail inside them.
 

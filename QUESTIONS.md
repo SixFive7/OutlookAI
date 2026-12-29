@@ -262,7 +262,7 @@ since a dated meeting request is not `kind='email'`).
    model is ~19 ms per folder plus ~15 ms per item opened (215 sweeps, `Docs/magic-numbers.md`), so
    one read out of nine is ~1.7 ms per item. Steady state opens 0-5 items across all 20 arrival-path
    folders, so the whole addition is under 10 ms against a 30 s budget; the empty-index path's 380
-   capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that budget either way,
+   or so capped items add ~0.6 s to a predicted 6.0 s sweep. It cannot decide that budget either way,
    because the eight reads already there blow it first - the 200 x 4 x N worst case is ~60 s at eight
    reads before this one is counted. On the exhaustive tier it is not an addition at all: that loop
    used to read `item.Class` on every item in order to drop non-mail, so an admitted item paid nine
