@@ -3808,6 +3808,14 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **`goto_folder` says that a folder is shown only when Outlook's window shows it.**
+  The answer was `displayed: true` as soon as Outlook had taken the request, and which folder its
+  window then showed was not compared with the one asked for. It is now, for up to a second and a
+  half while the window gets there. When it is another folder, or Outlook does not say, the call
+  fails and names what the window shows. `show_search_results` waits for the folder it was given in
+  the same way before it searches, because a search of one folder goes over the folder that is
+  shown. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a
