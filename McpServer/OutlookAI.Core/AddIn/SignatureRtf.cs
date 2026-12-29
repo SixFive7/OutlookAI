@@ -95,9 +95,7 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class SignatureRtf
     {
-        private static readonly Regex PictureToken = new Regex(
-            @"\[\[picture:(?<n>\d+)(?:[^\]]*)\]\]",
-            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        private static readonly Regex PictureToken = ObjectTokens.For(ObjectTokens.PictureWord);
 
         private static readonly Regex PictureFileToken = new Regex(
             @"\[\[picture-file:(?<file>[^\]\|]+?)(?:\|(?<w>\d+)x(?<h>\d+))?\]\]",
@@ -194,7 +192,7 @@ namespace OutlookAI.Core.AddIn
             foreach (RtfPicture picture in pictures)
             {
                 result.Append(rtf, at, picture.Start - at);
-                result.Append("[[picture:").Append(picture.Number.ToString(CultureInfo.InvariantCulture)).Append("]]");
+                result.Append(ObjectTokens.Write(DraftObjectKind.Picture, picture.Number));
                 at = picture.Start + picture.Length;
             }
 

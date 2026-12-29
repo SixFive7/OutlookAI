@@ -71,6 +71,12 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Store display name parsed from the item URL.</summary>
         public string? StoreDisplayName { get; internal set; }
 
+        /// <summary>
+        /// The entry id of the Outlook store the hit's <see cref="StorePrefix"/> belongs to; null when nothing ties the two, as
+        /// for a shared mailbox. Two stores can have one name, and never one id.
+        /// </summary>
+        public string? StoreEntryId { get; internal set; }
+
         /// <summary>Whole-store scope prefix parsed from the item URL.</summary>
         public string? StorePrefix { get; internal set; }
 

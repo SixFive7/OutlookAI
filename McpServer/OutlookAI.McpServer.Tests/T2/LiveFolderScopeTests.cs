@@ -1,6 +1,6 @@
-using System.Globalization;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -14,9 +14,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <see cref="LiveDelegateFolderScopeTests"/> on 2026-10-03 (Q74 B1): those two tests can only run
 /// on the read-only workstation, and this class's collection fixture writes.</item>
 /// <item><b>include_subfolders (hub writes).</b> Recursion and narrowing hold in the
-/// freshness sweep, and the sweep cache keeps the two apart.</item>
-/// <item><b>Escaping + the non-silent zero guard.</b> An apostrophe in a folder name is
-/// searchable instead of throwing; a folder path that resolves to nothing says so.</item>
+/// freshness sweep.</item>
+/// <item><b>Escaping, and never a silent nothing.</b> An apostrophe in a folder name is
+/// searchable instead of throwing; an ID no folder has is refused; and a mailbox the index does
+/// not hold is refused with the reason (question 260).</item>
 /// </list>
 /// SAFETY: every write targets the hub (S2), carries the run tag + marker (S3) and is removed
 /// through the TESTED allowlist helpers.
@@ -27,13 +28,6 @@ public sealed class LiveFolderScopeTests
 {
     private readonly LiveMoveArchiveFixture _fixture;
     private readonly ITestOutputHelper _output;
-
-    /// <summary>
-    /// How long the index may take to list the item <see cref="AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult"/>
-    /// seeds into the hub's Inbox. On the Exchange VM it listed the Inbox copy of a mail the hub sent itself 15.6 s after
-    /// the send (LiveFreshModeTests, run 20261216-112655-exchange).
-    /// </summary>
-    private static readonly TimeSpan IndexListsTheSeedBudget = TimeSpan.FromSeconds(180);
 
     public LiveFolderScopeTests(LiveMoveArchiveFixture fixture, ITestOutputHelper output)
     {
@@ -149,6 +143,7 @@ public sealed class LiveFolderScopeTests
     // ================================== 3. include_subfolders end to end (hub writes only)
 
     [Fact]
+    [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "MailAccount")]
     public void HubSubtree_TheSweepHonorsIncludeSubfolders_AndTheCacheKeepsThemApart()
     {
@@ -163,8 +158,8 @@ public sealed class LiveFolderScopeTests
         string? entryId = null;
         try
         {
-            // A DRAFT seed keeps this test independent of mail delivery AND of index
-            // latency: the sweep reads Outlook directly.
+            // A DRAFT seed keeps this test independent of mail delivery, and of index
+            // latency where the sweep reads the folder it is in: Outlook is asked directly.
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
                 body: "Folder-scope subtree probe " + probeTerm + " (soak fix 15).", display: false);
@@ -179,11 +174,7 @@ public sealed class LiveFolderScopeTests
             Assert.Equal(childFolderId, movedItem.ToFolderId);
             _output.WriteLine($"seed filed into '{childFolder}' (made with create_folder, moved by its ID)");
 
-            // --- FRESHNESS SWEEP tier, and the cache key (constraint C6). Order matters:
-            // the SHALLOW sweep runs FIRST and populates the cache, so if the flag were
-            // missing from the key the recursive search below would be served the shallow
-            // entry - and would not find the seed.
-            Service.ClearSweepCache();
+            // --- FRESHNESS SWEEP tier: the flag decides what it walks.
             SearchOutcome shallowSweep = FolderSearch(parentFolder, includeSubfolders: false, probeTerm);
             Assert.Equal("folder (no subfolders)", shallowSweep.Sweep!.Scope);
             Assert.Equal(1, shallowSweep.Sweep.FoldersSwept);
@@ -192,10 +183,7 @@ public sealed class LiveFolderScopeTests
             SearchOutcome recursiveSweep = FolderSearch(parentFolder, includeSubfolders: true, probeTerm);
             Assert.Equal("folder", recursiveSweep.Sweep!.Scope);
             Assert.True(recursiveSweep.Sweep.FoldersSwept >= 2,
-                $"the recursive sweep did not walk the subtree (swept {recursiveSweep.Sweep.FoldersSwept}) - "
-                + "a shallow cache entry may have answered a recursive query (C6)");
-            Assert.False(recursiveSweep.Sweep.Cached == true,
-                "a shallow sweep was served to a recursive query - include_subfolders is missing from the cache key");
+                $"the recursive sweep did not walk the subtree (swept {recursiveSweep.Sweep.FoldersSwept})");
             HitSummary live = Assert.Single(recursiveSweep.Hits, h => h.Subject == seedSubject);
 
             // The contract under test is the SCOPE (C6): the recursive query walks the
@@ -231,9 +219,10 @@ public sealed class LiveFolderScopeTests
         AssertHubClean();
     }
 
-    // ==================================== 4. escaping + the non-silent zero-row guard
+    // ==================================== 4. escaping, and never a silent nothing
 
     [Fact]
+    [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "MailAccount")]
     public void ApostropheInAFolderName_IsSearchable_InsteadOfThrowing()
     {
@@ -256,9 +245,7 @@ public sealed class LiveFolderScopeTests
             MoveItemView movedItem = Assert.Single(moved.Items);
             Assert.True(movedItem.Ok, movedItem.Error);
             entryId = movedItem.NewEntryId!;
-
-            Service.ClearSweepCache();
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 Query = probeTerm,
                 StoreId = LiveIds.StoreId(Service, Hub),
@@ -273,31 +260,8 @@ public sealed class LiveFolderScopeTests
             Assert.True(outcome.Sweep!.Performed);
             Assert.Contains(outcome.Hits, h => h.Subject == seedSubject);
 
-            // And the zero-row guard says exactly what the index tier saw. It judges the INDEX
-            // tier's own rows, not the merged answer - gap G5, decided in the product and pinned
-            // by T1 SearchCoverageClaimTests: a swept item comes from COM and says nothing about
-            // whether the index can address the folder. This assertion used to demand the guard
-            // stay quiet whenever the merged answer was not empty, the contract G5 replaced; no
-            // indexed hub ran it until OutlookAI-Indexed (2026-10-03), where the folder was new to
-            // the index and the guard said so. So: its flag and its sentence agree - the sentence found
-            // as the product's own words for this scope, never by a phrase of it (ZeroRowGuard,
-            // question 11 (b)); an index row for the item means it stays quiet; and a hub that is not
-            // indexed has no folder bound to fail at all.
-            bool guardSpoke = ZeroRowGuard.Spoke(outcome);
-            bool indexServedIt = outcome.Hits.Any(h => h.Subject == seedSubject && h.Source == "index");
-            Assert.Equal(outcome.Index?.FolderNotIndexed == true, guardSpoke);
-            Assert.False(indexServedIt && guardSpoke, "the index served the item, yet the guard says the folder matched nothing in it");
-            if (!_fixture.Settings.IndexedStores.Contains(Hub, StringComparer.OrdinalIgnoreCase))
-            {
-                Assert.False(guardSpoke, "the hub is not indexed here, so no folder bound can have failed to resolve");
-            }
-
             _output.WriteLine($"apostrophe folder searched without throwing: hits={outcome.Hits.Count}, "
-                + $"served by the index={indexServedIt}, zero-row guard={(guardSpoke ? "spoke (the folder is new to the index)" : "quiet")}");
-            if (guardSpoke)
-            {
-                _output.WriteLine("the zero-row guard's sentence: " + ZeroRowGuard.Sentence(outcome));
-            }
+                + $"source={outcome.Hits.First(h => h.Subject == seedSubject).Source}");
         }
         finally
         {
@@ -308,45 +272,54 @@ public sealed class LiveFolderScopeTests
     }
 
     /// <summary>
-    /// What a search of the hub says about the index, on a guest that indexes the hub and on one that does not.
-    /// An unindexed mailbox cannot be searched in full since the full scan went (question 260): its answer holds
-    /// recent mail alone, and must say so before anything else, name the mailbox, and never read as "no such
-    /// mail" - also when it is empty. On an indexed hub the same search says none of it.
+    /// The rule of question 260 on both guests: a search finds a mail that was filed a moment ago, or it is refused with the
+    /// reason. A mailbox the index does not hold is refused for whatever is searched in it, also for a word no mail has:
+    /// "nothing found" would claim what nobody looked at. <c>read</c> and Outlook's own conversation work there all the same.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
-    public void ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail()
+    public void ASearchFindsWhatWasJustFiled_OrIsRefusedWhereTheIndexDoesNotHoldTheMailbox()
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
-        bool indexed = _fixture.Settings.IndexedStores.Contains(Hub, StringComparer.OrdinalIgnoreCase);
         string folder = _fixture.TestFolderName;
         string probeTerm = "sfxnoindex" + Marker;
-        string seedSubject = _fixture.TaggedSubject("not indexed seed " + probeTerm);
+        string seedSubject = _fixture.TaggedSubject("just filed " + probeTerm);
         string? entryId = null;
         try
         {
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
-                body: "Unindexed mailbox probe " + probeTerm + ".", display: false);
+                body: "Probe of a mail just filed " + probeTerm + ".", display: false);
             entryId = draft.EntryId;
             MoveItemView moved = Assert.Single(Service.MoveMail(new[] { entryId }, LiveIds.EnsureTestFolder(Service, Hub, folder)).Items);
             Assert.True(moved.Ok, moved.Error);
             entryId = moved.NewEntryId!;
 
-            Service.ClearSweepCache();
-            SearchOutcome found = FolderSearch(folder, includeSubfolders: false, probeTerm);
-            Assert.Contains(found.Hits, h => h.Subject == seedSubject);
-            AssertSaysWhetherIndexed(found, indexed, "the search that finds its mail");
-
-            SearchOutcome empty = Service.Search(new SearchRequest
+            string storeId = LiveIds.StoreId(Service, Hub);
+            SearchRequest inTheFolder = FolderRequest(folder, includeSubfolders: false, probeTerm);
+            SearchRequest nothing = new() { Query = "sfxnosuchword" + Marker, StoreId = storeId, Top = 10, SnippetChars = 0 };
+            if (LiveSearches.IndexHoldsTheHub(_fixture.Settings))
             {
-                Query = "sfxnosuchword" + Marker,
-                StoreId = LiveIds.StoreId(Service, Hub),
-                Top = 10,
-                SnippetChars = 0,
-            });
-            Assert.Empty(empty.Hits);
-            AssertSaysWhetherIndexed(empty, indexed, "the search that finds nothing");
+                Assert.Contains(Service.SearchWhenReady(inTheFolder).Hits, h => h.Subject == seedSubject);
+                Assert.Empty(Service.SearchWhenReady(nothing).Hits);
+                _output.WriteLine("the hub is indexed: the mail is found where it was filed, and a word no mail has finds nothing");
+            }
+            else
+            {
+                SearchRequest indexOnly = FolderRequest(folder, includeSubfolders: false, probeTerm);
+                indexOnly.IndexOnly = true;
+                foreach (SearchRequest request in new[] { inTheFolder, nothing, indexOnly })
+                {
+                    _output.WriteLine("refused: " + LiveSearches.AssertRefusedWithoutAnIndex(() => Service.Search(request), Hub).Reason);
+                }
+
+                Assert.Throws<SearchRefusedException>(() => Service.Search(new SearchRequest { Query = probeTerm, Top = 10, SnippetChars = 0 }));
+                Assert.Equal(seedSubject, Service.Read(entryId, maxBodyChars: 0).Subject);
+
+                ThreadOutcome thread = Service.Thread(null, entryId, storeId);
+                Assert.Equal("com", thread.Source);
+                Assert.Contains(thread.Hits, h => h.Subject == seedSubject);
+            }
         }
         finally
         {
@@ -354,25 +327,6 @@ public sealed class LiveFolderScopeTests
         }
 
         AssertHubClean();
-    }
-
-    private void AssertSaysWhetherIndexed(SearchOutcome outcome, bool indexed, string which)
-    {
-        bool saysFirst = outcome.Advice?.FirstOrDefault()?.StartsWith("NOT IN THE SEARCH INDEX", StringComparison.Ordinal) == true;
-        bool flagged = outcome.Index?.StoreNotIndexed == true;
-        bool coded = outcome.Sweep?.CoverageGaps?.Contains(FreshMerge.GapNoIndexFrontier) == true;
-        _output.WriteLine($"{which}: hub indexed here={indexed}; says it first={saysFirst}, index.storeNotIndexed={flagged}, "
-            + $"no_index_frontier={coded}, degraded={outcome.Degraded}, freshness={outcome.Freshness}, hits={outcome.Hits.Count}");
-
-        Assert.Equal(!indexed, flagged);
-        Assert.Equal(!indexed, coded);
-        Assert.Equal(!indexed, saysFirst);
-        if (!indexed)
-        {
-            Assert.True(outcome.Degraded);
-            Assert.Contains(outcome.Sweep!.StoresWithoutIndex!, s => string.Equals(s, Hub, StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(MailService.IndexTheStoreRemedy, outcome.Advice![0], StringComparison.Ordinal);
-        }
     }
 
     [Fact]
@@ -383,7 +337,6 @@ public sealed class LiveFolderScopeTests
         // Q131-Q136: a folder is named by its ID, so "a path that resolves to nothing" cannot be asked
         // any more; the nearest question is an ID no folder has, and it must be refused, never answered
         // as an empty folder - nor may a NAME be taken for one.
-        Service.ClearSweepCache();
         ArgumentException unknown = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxabsent" + Marker,
@@ -406,99 +359,25 @@ public sealed class LiveFolderScopeTests
         Assert.Contains("find_folder", byName.Message, StringComparison.Ordinal);
         _output.WriteLine("an unknown folder ID and a folder name are both refused, each with the pointer to find_folder");
 
-        // A REAL folder that simply holds no match must stay quiet - the guard must not
-        // cry wolf on every empty result. "Holds no match" is not "holds nothing": a folder with no
-        // row in the index at all is what the guard is there to name, whether the index does not
-        // cover it yet or it holds no mail (FolderScopeResolver.DescribeUnresolvedFolder names both). The
-        // guests' hubs keep mail in their Inbox; the Exchange VM's test account keeps none
-        // (Testbed/README.md section 4e), and on an index rebuilt over fresh data files its Inbox has
-        // no row (run 20261216-112655-exchange). So when the index lists no row there, the Inbox is
-        // given one first - a tagged item of this test's own - and the index has to list it.
-        string storeId = LiveIds.StoreId(Service, Hub);
-        string inboxId = LiveIds.FolderId(Service, Hub, "Inbox");
-        string? entryId = null;
-        try
+        // A REAL folder that holds no match answers, and is empty.
+        SearchOutcome realFolder = Service.SearchWhenReady(new SearchRequest
         {
-            if (IndexListsMailIn(storeId, inboxId))
-            {
-                _output.WriteLine("the hub's Inbox: the index lists its mail already, so nothing was seeded");
-            }
-            else
-            {
-                string seedTerm = "sfxinboxrow" + Marker;
-                string seedSubject = _fixture.TaggedSubject("inbox row " + seedTerm);
-                DraftOutcome draft = Service.NewDraft(
-                    LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
-                    body: "Folder-scope probe: one row for the hub's Inbox, " + seedTerm + ".", display: false);
-                entryId = draft.EntryId;
-                LiveArtifactLedger.Record(Hub, entryId, Marker, nameof(AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult));
-
-                MoveMailOutcome moved = Service.MoveMail(new[] { entryId }, inboxId);
-                MoveItemView movedItem = Assert.Single(moved.Items);
-                Assert.True(movedItem.Ok, movedItem.Error);
-                entryId = movedItem.NewEntryId!;
-                LiveArtifactLedger.Record(Hub, entryId, Marker, nameof(AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult));
-
-                // The INDEX must list it - asked index-only, so the freshness sweep cannot be what
-                // found it: an item only the sweep returns leaves the folder without a row.
-                LiveWaitBudget wait = LiveWaitBudget.Of(IndexListsTheSeedBudget);
-                bool listed = false;
-                while (!listed && wait.HasTimeLeft)
-                {
-                    listed = Service.Search(new SearchRequest
-                    {
-                        Query = seedTerm,
-                        StoreId = storeId,
-                        FolderId = inboxId,
-                        Top = 5,
-                        SnippetChars = 0,
-                        IndexOnly = true,
-                    }).Hits.Any(h => h.Subject == seedSubject && h.Source == "index");
-                    if (!listed)
-                    {
-                        Thread.Sleep(2000);
-                    }
-                }
-
-                Assert.True(
-                    listed,
-                    "the index did not list the item seeded into the hub's Inbox within "
-                    + IndexListsTheSeedBudget.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)
-                    + " s, so whether the guard stays quiet on a folder that has rows could not be judged");
-                _output.WriteLine("the hub's Inbox: the index listed no row in it, so one tagged item was seeded there; the index listed it after "
-                    + wait.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
-            }
-
-            SearchOutcome realFolder = Service.Search(new SearchRequest
-            {
-                Query = "sfxabsent" + Marker,
-                StoreId = storeId,
-                FolderId = inboxId,
-                Top = 5,
-                SnippetChars = 0,
-                IndexOnly = true,
-            });
-            Assert.Empty(realFolder.Hits);
-            Assert.Null(realFolder.Index?.FolderNotIndexed);
-            Assert.False(ZeroRowGuard.Spoke(realFolder), "the Inbox has rows in the index, yet the advice holds the zero-row guard's sentence");
-            _output.WriteLine("a valid folder that has rows but no match produces no resolution advice");
-        }
-        finally
-        {
-            CleanUp(entryId);
-        }
-
-        if (entryId != null)
-        {
-            AssertHubClean();
-        }
+            Query = "sfxabsent" + Marker,
+            StoreId = LiveIds.StoreId(Service, Hub),
+            FolderId = LiveIds.FolderId(Service, Hub, "Inbox"),
+            Top = 5,
+            SnippetChars = 0,
+            IndexOnly = true,
+        });
+        Assert.Empty(realFolder.Hits);
+        _output.WriteLine("a valid folder without a match is answered, and empty");
     }
 
     [Fact]
-    [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "SearchIndex")]
     public void TopAboveTheCap_IsReportedAsAClamp()
     {
-        SearchOutcome outcome = Service.Search(new SearchRequest
+        SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
         {
             StoreId = LiveIds.StoreId(Service, Hub),
             Top = 500,
@@ -515,7 +394,12 @@ public sealed class LiveFolderScopeTests
 
     private SearchOutcome FolderSearch(string folder, bool includeSubfolders, string probeTerm)
     {
-        return Service.Search(new SearchRequest
+        return Service.SearchWhenReady(FolderRequest(folder, includeSubfolders, probeTerm));
+    }
+
+    private SearchRequest FolderRequest(string folder, bool includeSubfolders, string probeTerm)
+    {
+        return new SearchRequest
         {
             Query = probeTerm,
             StoreId = LiveIds.StoreId(Service, Hub),
@@ -523,24 +407,7 @@ public sealed class LiveFolderScopeTests
             IncludeSubfolders = includeSubfolders,
             Top = MailService.SearchTopCap,
             SnippetChars = 0,
-        });
-    }
-
-    /// <summary>
-    /// Whether the index lists any mail in <paramref name="folderId"/>: an index-only search with no term, which returns the
-    /// folder's own rows and nothing the freshness sweep found.
-    /// </summary>
-    private bool IndexListsMailIn(string storeId, string folderId)
-    {
-        Service.ClearSweepCache();
-        return Service.Search(new SearchRequest
-        {
-            StoreId = storeId,
-            FolderId = folderId,
-            Top = 1,
-            SnippetChars = 0,
-            IndexOnly = true,
-        }).Hits.Any(h => h.Source == "index");
+        };
     }
 
     /// <summary>Flattened folder tree of one store (list_folders, all pages).</summary>

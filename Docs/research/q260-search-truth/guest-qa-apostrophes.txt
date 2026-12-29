@@ -1,0 +1,56 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.0 Windows build 26200.8037 25H2
+000.0   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.0   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.0   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.0   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssphtb.dll absent
+000.1   NaturalLanguage6.dll 10.0.26100.7309
+000.1   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   Outlook 16.0.0.17932
+000.1   store 'tier@vm.invalid' type 3 data file True instant search True
+000.1   store 'identity@vm.invalid' type 3 data file True instant search True
+000.1   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.1   store 'Corpus A' type 3 data file True instant search True
+000.1   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.1   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+001.9 handed 26 raw mails to the sink
+001.9 mails by subject in the index: 0 of 26
+044.0 mails by subject in the index: 26 of 26
+059.1 QA mails indexed 26 of 26
+059.1 QA [école*] with no number, 0, 1033, 1043, 1031, 1036 | markde markfr markit textde textfr textit
+059.2 QA [hôpital*] with no number, 0, 1033, 1043, 1031, 1036 | markde markfr markit textde textfr textit
+059.2 QA [brien*] with no number, 0, 1033, 1043, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+059.2 QA [connor*] with no number, 0, 1033, 1043, 1031, 1036 | markde markfr markit textde textfr textit
+059.3 QA [geht] with no number, 0, 1033, 1043, 1031, 1036 | markde markfr markit textde textfr textit
+059.3 QA [gibt] with no number, 0, 1033, 1043, 1031, 1036 | markde markfr markit textde textfr textit
+059.3 QA [geht*] with no number, 0, 1033, 1043, 1031, 1036 | markde marken markfr markit marknl plain textde texten textfr textit textnl
+059.3 QA [s] with no number, 0, 1033, 1043, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namesde namesfr namesit textde textfr textit
+059.4 QA [s*] with no number, 0, 1033, 1043, 1031, 1036 | OTHER curlyde curlyfr curlyit markde markfr markit namesde namesfr namesit textde textfr textit
+059.5 QA [l'école*] with no number, 1033, 1043 | marken marknl plain texten textnl
+059.5 QA [l'école*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.5 QA [l’école*] with no number, 1033, 1043 | NOTHING
+059.5 QA [l’école*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.5 QA [l'hôpital*] with no number, 1033, 1043 | NOTHING
+059.5 QA [l'hôpital*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.6 QA [l’hôpital*] with no number, 1033, 1043 | marken marknl plain texten textnl
+059.6 QA [l’hôpital*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.6 QA [geht's*] with no number, 1033, 1043 | marken marknl plain texten textnl
+059.6 QA [geht's*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.7 QA [gibt's*] with no number, 1033, 1043 | marken marknl plain texten textnl
+059.7 QA [gibt's*] with 0, 1031, 1036 | markde markfr markit textde textfr textit
+059.7 QA [O'Brien] with no number, 1033, 1043 | marken marknl nameen namenl plain texten textnl
+059.7 QA [O'Brien] with 0, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+059.8 QA [O’Brien] with no number, 1033, 1043 | NOTHING
+059.8 QA [O’Brien] with 0, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+059.9 QA [O'Brien*] with no number, 1033, 1043 | marken marknl nameen namenl namesen namesnl plain texten textnl
+059.9 QA [O'Brien*] with 0, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+060.0 QA [O’Brien*] with no number, 1033, 1043 | curlyen curlynl
+060.0 QA [O’Brien*] with 0, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+060.1 QA [O'Brien's] with no number, 1033, 1043 | namesen namesnl
+060.1 QA [O'Brien's] with 0, 1031, 1036 | curlyde curlyfr curlyit namesde namesfr namesit
+060.1 QA [O Brien] with no number, 0, 1033, 1043, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+060.3 QA [O Brien*] with no number, 0, 1033, 1043, 1031, 1036 | curlyde curlyfr curlyit markde markfr markit namede namefr nameit namesde namesfr namesit textde textfr textit
+072.4 removed 52 tagged items

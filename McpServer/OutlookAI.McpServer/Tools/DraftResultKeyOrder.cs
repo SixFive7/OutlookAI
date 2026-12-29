@@ -98,6 +98,7 @@ internal static class DraftResultKeyOrder
         nameof(UpdateDraftOutcome.AttachmentsRemoved),
         nameof(UpdateDraftOutcome.AttachmentsNotFound),
         nameof(UpdateDraftOutcome.AttachmentsFailed),
+        nameof(UpdateDraftOutcome.AttachmentsKept),
         nameof(UpdateDraftOutcome.InlineImagesDropped),
         nameof(UpdateDraftOutcome.InlineImagesAdvice),
     };

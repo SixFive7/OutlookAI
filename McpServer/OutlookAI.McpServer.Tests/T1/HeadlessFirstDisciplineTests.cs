@@ -32,7 +32,10 @@ public sealed class HeadlessFirstDisciplineTests
          // Q93: a file read that never reaches Outlook at all, so it cannot open a window either.
          "audit_log",
          // 265: it waits for a call made before, and opens nothing itself.
-         "wait_for_result"];
+         "wait_for_result",
+         "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
+         // 260: the prompt restart_windows_search raises is Windows' own, and no Outlook window.
+         "fix_search"];
 
     private static Dictionary<string, MethodInfo> DiscoverAdvertisedTools()
     {

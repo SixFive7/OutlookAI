@@ -16,7 +16,6 @@ namespace OutlookAI.Core.Services
         private readonly IReadOnlyList<ProfileSection> _sections;
         private readonly int? _policyMonths;
         private readonly int? _policyDays;
-        private readonly bool _sharedKeptWhole;
 
         /// <summary>
         /// Creates a reading. <paramref name="sharedKeptWhole"/> is Outlook's setting that a shared mailbox keeps all its
@@ -27,18 +26,32 @@ namespace OutlookAI.Core.Services
             _sections = sections ?? throw new ArgumentNullException(nameof(sections));
             _policyMonths = policyMonths;
             _policyDays = policyDays;
-            _sharedKeptWhole = sharedKeptWhole;
+            SharedKeptWhole = sharedKeptWhole;
         }
 
-        /// <summary>Reads this PC's profile and policies. Null when the registry would not answer.</summary>
-        public static MailboxOfflinePeriods? TryRead()
+        /// <summary>Whether shared mailboxes keep all their mail whatever the periods say.</summary>
+        internal bool SharedKeptWhole { get; }
+
+        /// <summary>Whether a policy sets the period for every account, so that an account's own does nothing.</summary>
+        public bool SetByPolicy => _policyMonths.HasValue || _policyDays.HasValue;
+
+        /// <summary>
+        /// Reads the policies of this PC and one Outlook profile, which has to be the one Outlook runs with: a PC can have several,
+        /// with other periods. Null when that is not known or the registry would not answer.
+        /// </summary>
+        public static MailboxOfflinePeriods? TryRead(string? profile)
         {
             try
             {
+                if (string.IsNullOrWhiteSpace(profile))
+                {
+                    return null;
+                }
+
                 string version = OutlookProfileRegistry.OfficeVersion;
                 string[] policies = { CachedModeSettings.CloudPolicyKeyPath(version), CachedModeSettings.GroupPolicyKeyPath(version) };
                 return new MailboxOfflinePeriods(
-                    new LiveProfileSectionRegistry().ReadSections(),
+                    new LiveProfileSectionRegistry(profile!).ReadSections(),
                     FirstDword(policies, CachedModeSettings.SyncWindowSetting),
                     FirstDword(policies, CachedModeSettings.SyncWindowSettingDays),
                     FirstDword(policies.Concat(new[] { CachedModeSettings.UserKeyPath(version) }), CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
@@ -50,23 +63,31 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// For the account with this address: true when its period is All, false when it is shorter, null when it would
-        /// not read or more than one section claims it.
+        /// For the account with this address: true when its period is All, false when it is shorter, null when it would not read or
+        /// more than one section claims it. Whether Outlook has taken it over is <see cref="OfflinePeriodHistory"/>'s.
         /// </summary>
         public bool? KeepsAllMail(string? accountAddress)
         {
-            if (_policyMonths.HasValue || _policyDays.HasValue)
+            (int? months, int? days) = SetByPolicy ? (_policyMonths, _policyDays) : PeriodOf(accountAddress);
+            return months == null && days == null
+                ? (bool?)null
+                : (months ?? 0) == OfflinePeriods.All.Months && (days ?? 0) == OfflinePeriods.All.Days;
+        }
+
+        /// <summary>The account's own period as the profile holds it, in months and days; two nulls when it would not read.</summary>
+        internal (int? Months, int? Days) PeriodOf(string? accountAddress)
+        {
+            IReadOnlyList<ProfileSection> own = string.IsNullOrWhiteSpace(accountAddress)
+                ? Array.Empty<ProfileSection>()
+                : AccountOfflinePeriodWriter.SectionsOf(_sections, accountAddress!);
+            if (own.Count != 1)
             {
-                return IsAll(_policyMonths, _policyDays);
+                return (null, null);
             }
 
-            if (string.IsNullOrWhiteSpace(accountAddress))
-            {
-                return null;
-            }
-
-            IReadOnlyList<ProfileSection> own = AccountOfflinePeriodWriter.SectionsOf(_sections, accountAddress!);
-            return own.Count == 1 ? PeriodOf(own[0]) : null;
+            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.MonthsValueName, out object? months);
+            own[0].Values.TryGetValue(AccountOfflinePeriodWriter.DaysValueName, out object? days);
+            return (AccountOfflinePeriodWriter.DecodeLong(months), AccountOfflinePeriodWriter.DecodeLong(days));
         }
 
         /// <summary>
@@ -80,27 +101,13 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(accountAddresses));
             }
 
-            if (_sharedKeptWhole)
+            if (SharedKeptWhole)
             {
                 return true;
             }
 
             List<bool?> periods = accountAddresses.Select(KeepsAllMail).ToList();
             return periods.Contains(false) ? false : periods.Count > 0 && periods.All(p => p == true) ? true : (bool?)null;
-        }
-
-        private static bool? PeriodOf(ProfileSection section)
-        {
-            section.Values.TryGetValue(AccountOfflinePeriodWriter.MonthsValueName, out object? months);
-            section.Values.TryGetValue(AccountOfflinePeriodWriter.DaysValueName, out object? days);
-            return IsAll(AccountOfflinePeriodWriter.DecodeLong(months), AccountOfflinePeriodWriter.DecodeLong(days));
-        }
-
-        private static bool? IsAll(int? months, int? days)
-        {
-            return months == null && days == null
-                ? (bool?)null
-                : (months ?? 0) == OfflinePeriods.All.Months && (days ?? 0) == OfflinePeriods.All.Days;
         }
 
         private static int? FirstDword(IEnumerable<string> keyPaths, string valueName)

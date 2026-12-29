@@ -95,7 +95,7 @@ public sealed class LiveTierInventoryTests
 
         // Signatures written on the machine stay on it - nothing there roams them into a mailbox. Declared by
         // every test that writes a signature or sets or reads an account's default one; the Exchange VM lacks
-        // it until its Office's signature roaming is measured (Q147 R1, decided 2026-11-17).
+        // it, because its Office can roam them (T2/LiveRunFilters.cs, LocalSignatures).
         "LocalSignatures",
 
         // A populated Windows Search index.
@@ -443,6 +443,38 @@ public sealed class LiveTierInventoryTests
         }
 
         Assert.Empty(problems);
+    }
+
+    [Fact]
+    public void EveryTestThatMakesASignature_DeclaresLocalSignatures()
+    {
+        // TestSignature writes files into the signature folder, and on a machine whose Office roams signatures they would
+        // reach the mailbox. Thirteen tests in seven classes made one without saying so until 2026-12-28.
+        List<string> problems = new();
+        int makers = 0;
+        foreach (Type type in LiveTestClasses())
+        {
+            string path = Path.Combine(RepoPaths.TestProjectDir(), "T2", type.Name + ".cs");
+            string[] lines = File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+            foreach (MethodInfo method in TestMethodsOf(type))
+            {
+                int declaration = Array.FindIndex(lines, l => l.StartsWith("    public ", StringComparison.Ordinal) && l.Contains(" " + method.Name + "(", StringComparison.Ordinal));
+                if (declaration < 0
+                    || !SourceText.CodeOnly(string.Join("\n", SourceText.BodyAfter(lines, declaration, "    ", path, method.Name))).Contains("TestSignature.Create(", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                makers++;
+                if (!MethodTraitValues(method, "Requires").Contains(LiveRunFilters.LocalSignatures))
+                {
+                    problems.Add(Name(method) + " makes a signature and does not declare Requires=" + LiveRunFilters.LocalSignatures);
+                }
+            }
+        }
+
+        Assert.Empty(problems);
+        Assert.True(makers >= 15, "found only " + makers + " tests that make a signature - this pin has stopped proving anything");
     }
 
     [Fact]

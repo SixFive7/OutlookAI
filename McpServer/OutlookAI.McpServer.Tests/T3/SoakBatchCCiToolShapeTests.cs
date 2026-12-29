@@ -154,13 +154,14 @@ public sealed class SoakBatchCCiToolShapeTests
         foreach (string name in new[]
                  {
                      "body", "body_html", "subject", "to", "cc", "bcc", "importance",
-                     "request_read_receipt", "signature", "attachments", "remove_attachments", "display",
+                     "request_read_receipt", "signature", "attachments", "remove_attachments", "remove_objects", "display",
                  })
         {
             Assert.True(properties.TryGetProperty(name, out _), $"update_draft must expose {name}");
         }
 
         Assert.Equal("array", TypeOf(properties.GetProperty("remove_attachments")));
+        Assert.Equal("array", TypeOf(properties.GetProperty("remove_objects")));
     }
 
     [Fact]

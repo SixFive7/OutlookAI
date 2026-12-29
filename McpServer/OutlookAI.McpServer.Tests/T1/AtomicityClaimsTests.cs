@@ -62,6 +62,7 @@ public sealed class AtomicityClaimsTests
     [InlineData("not_an_unsent_draft")]
     [InlineData("not_in_drafts_folder")]
     [InlineData("drafts_folder_unreadable")]
+    [InlineData("item_folder_unreadable")]
     [InlineData("compose_surface_unavailable")]
     [InlineData("edit_not_kept")]
     [InlineData("signature_file_missing")]
@@ -293,6 +294,23 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(0, session.MoveCalls);
     }
 
+    /// <summary>A folder above the target did not read, so it could stand in Deleted Items: no mail goes there on a guess.</summary>
+    [Fact]
+    public void AMoveIntoAFolderWhosePlaceIsNotKnown_IsRefusedForTheWholeCall_AndSaysWhyOnce()
+    {
+        RecordingSession session = new RecordingSession { DescribedRefusal = SpecialFolderGuards.TargetPathUnreadable };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(
+            () => service.MoveMail(new[] { ItemId }, TestFolders.FolderId("Work", "Projects/Invoices")));
+
+        Assert.Equal(MutationOutcome.Unchanged, failure.Outcome);
+        Assert.StartsWith(
+            "Refused: whether 'Projects/Invoices' stands in Deleted Items could not be checked - Outlook did not give every folder above it", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(2, failure.Message.Split("Nothing was moved.").Length);
+        Assert.Equal(0, session.MoveCalls);
+    }
+
     [Fact]
     public void AMoveRefusedPerItem_SaysWhy_AndThatNothingMoved()
     {
@@ -322,13 +340,15 @@ public sealed class AtomicityClaimsTests
         Assert.Equal(MutationOutcome.Unchanged, item.Outcome);
     }
 
-    [Fact]
-    public void AMoveWhoseFolderCheckCouldNotBeMade_IsRefused_AndProvablyMovedNothing()
+    [Theory]
+    [InlineData(SpecialFolderGuards.TargetGuardUnreadable)]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable)]
+    public void AMoveWhoseFolderCheckCouldNotBeMade_IsRefused_AndProvablyMovedNothing(string code)
     {
         // Decision A's fail-closed rule: the guard could not establish where Deleted Items or
         // the Outbox is, so it refused - before Move() - and the reply must say so rather than
         // send the caller looking for a move that cannot have happened.
-        RecordingSession session = new RecordingSession { MoveRefusal = SpecialFolderGuards.TargetGuardUnreadable };
+        RecordingSession session = new RecordingSession { MoveRefusal = code };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
         MoveItemView item = Assert.Single(service.MoveMail(new[] { ItemId }, TestFolders.FolderId("Work", "Projects")).Items);
@@ -339,19 +359,22 @@ public sealed class AtomicityClaimsTests
         Assert.DoesNotContain("UNKNOWN", item.Error!, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ADraftWhoseDraftsFolderCouldNotBeFound_IsANamedRefusal_ThatClaimsNothingItDidNotCheck()
+    [Theory]
+    [InlineData(SpecialFolderGuards.DraftsFolderUnreadable, "drafts_folder_unreadable", "Outlook would not say which folder that is")]
+    [InlineData(SpecialFolderGuards.ItemFolderUnreadable, "item_folder_unreadable", "Outlook did not give the folder it stands in, or one above that")]
+    public void ADraftWhoseDraftsFolderCouldNotBeFound_IsANamedRefusal_ThatClaimsNothingItDidNotCheck(string code, string reason, string why)
     {
         // The Drafts gate's own unreadable answer. Unnamed, it would fall into the catch-all and
         // tell the caller the draft MAY have been deleted; named as not_in_drafts_folder, it
         // would claim something the gate never established.
-        RecordingSession session = new RecordingSession { DiscardRefusal = SpecialFolderGuards.DraftsFolderUnreadable };
+        RecordingSession session = new RecordingSession { DiscardRefusal = code };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
         service.DraftRegistry.Register(DraftId);
         DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(() => service.DiscardDraft(DraftId));
 
-        Assert.Equal("drafts_folder_unreadable", refusal.Reason);
+        Assert.Equal(reason, refusal.Reason);
+        Assert.Contains(why, refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", refusal.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("does not live in a Drafts folder", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Unchanged, OutlookTools.DraftRefusalOutcome(refusal.Reason));
@@ -927,7 +950,10 @@ public sealed class AtomicityClaimsTests
         JsonElement error = parsed.RootElement.GetProperty("error");
         Assert.Equal("OutlookBusy", error.GetProperty("type").GetString());
         Assert.Equal(MutationOutcome.Unchanged, error.GetProperty("outcome").GetString());
-        Assert.Contains("repeat this call", error.GetProperty("advice").GetString()!, StringComparison.Ordinal);
+        string advice = error.GetProperty("advice").GetString()!;
+        Assert.StartsWith("Nothing was changed.", advice, StringComparison.Ordinal);
+        Assert.Contains("those have to finish first", advice, StringComparison.Ordinal);
+        Assert.Contains("outlook_health", advice, StringComparison.Ordinal);
     }
 
     private static OutlookBusyException Busy(string operation)
@@ -1068,7 +1094,7 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- the descriptions that teach it
 
     /// <summary>
-    /// The thirteen tools that can change something. Named rather than derived, deliberately:
+    /// The tools that can change something. Named rather than derived, deliberately:
     /// deriving the list from the same classification the code uses would make this test
     /// agree with any mistake that classification makes.
     /// </summary>
@@ -1076,7 +1102,7 @@ public sealed class AtomicityClaimsTests
     {
         "save_attachment", "move_mail", "archive_mail", "open_in_outlook", "goto_folder",
         "show_search_results", "new_draft", "reply_draft", "replyall_draft", "forward_draft",
-        "update_draft", "discard_draft", "send",
+        "update_draft", "discard_draft", "send", "fix_search", "change_contacts", "undo_contact_changes",
     };
 
     [Fact]

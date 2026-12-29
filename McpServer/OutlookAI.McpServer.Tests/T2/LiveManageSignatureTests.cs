@@ -255,6 +255,7 @@ public sealed class LiveManageSignatureTests
 
     [Fact]
     [Trait("Requires", "OutlookInstance")]
+    [Trait("Requires", "LocalSignatures")]
     public void Update_EditsInPlace_PicturesAndUntouchedRenditionsSurviveByteForByte()
     {
         // Q159 on the real folder: a signature with a logo in its picture folder AND embedded in its

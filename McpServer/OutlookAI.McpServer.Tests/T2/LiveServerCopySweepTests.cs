@@ -53,7 +53,9 @@ public sealed class LiveServerCopySweepTests
             // What Outlook made a moment ago takes its time to reach the server.
             Assert.Equal((2, 1, 2), Until(There, there => there == (2, 1, 2)));
 
-            string? refusal = LiveArtifactSweep.SweepThroughMapi(hub, onServer, recorded, Array.Empty<string>(), TimeSpan.Zero, _output.WriteLine);
+            // Not in the shape of a run's last sweep, which the runner counts: here one mail stays on purpose.
+            string? refusal = LiveArtifactSweep.SweepThroughMapi(
+                hub, onServer, recorded, Array.Empty<string>(), TimeSpan.Zero, line => _output.WriteLine("this test's own sweep: " + line));
 
             Assert.StartsWith(ServerCopySweep.Left, refusal, StringComparison.Ordinal); // the item of the run nobody recorded
             Assert.Equal((0, 1, 0), There());

@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The holes a mutation pass through the freshness-sweep sort fix (commit <c>bea7fc9</c>)
+/// The holes a mutation pass through the freshness-sweep sort fix (commit <c>03a0857</c>)
 /// found in the suite that shipped with it.
 /// <para>
 /// <see cref="SweepSortPropertyTests"/> pins the LADDER - which spellings, in which order -
@@ -184,7 +184,7 @@ public sealed class SweepSortMutationTests
     {
         SweepInfo info = new SweepInfo();
 
-        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 3), null);
+        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 3));
 
         Assert.Equal(3, info.SortRefusedFolders);
     }
@@ -198,7 +198,7 @@ public sealed class SweepSortMutationTests
     {
         SweepInfo info = new SweepInfo();
 
-        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 0), null);
+        MailService.ApplySweepCounters(info, SweepResult(sortRefusedFolders: 0));
 
         Assert.Null(info.SortRefusedFolders);
     }
@@ -286,7 +286,6 @@ public sealed class SweepSortMutationTests
             foldersSwept: 4,
             foldersSkipped: 0,
             sweptFolders: new[] { "alice@example.com/Inbox" },
-            perStore: new[] { new ComStoreSweepCounters("alice@example.com", 4, 0, 0, 0) },
             sortRefusedFolders: sortRefusedFolders);
     }
 

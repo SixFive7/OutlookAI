@@ -94,15 +94,59 @@ public sealed class MoveBatchFailureTests
         });
     }
 
+    [Fact]
+    public void ArchivingAMail_GivesEachCallWhatTheOnesBeforeItLeft()
+    {
+        DirectGateway gateway = Gateway(_ => true, readsTakeMs: 200);
+        using MailService service = new MailService(gateway);
+
+        Assert.True(Assert.Single(service.ArchiveMail(new[] { Mails[0] }).Items).Ok);
+
+        Assert.Equal(3, gateway.Budgets.Count);
+        Assert.InRange(gateway.Budgets[1], 1, gateway.Budgets[0] - 150);
+        Assert.InRange(gateway.Budgets[2], 1, gateway.Budgets[1] - 150);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArchivingAMail_WhoseTimeRunsOutBeforeTheMove_IsReportedAsNotAttempted(bool folderKnown)
+    {
+        int moves = 0;
+        DirectGateway gateway = Gateway(call => (moves = call) > 0, readsTakeMs: 200);
+        using MailService service = new MailService(gateway);
+        Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> known = new();
+        if (folderKnown)
+        {
+            known["Work"] = (ArchiveFolder, null, null);
+        }
+
+        // Private: through archive_mail a mail gets this little time only after minutes of others.
+        object?[] args = { Mails[0], known, MailService.MinimumItemBudgetMs + 100, null };
+        MoveItemView item = (MoveItemView)typeof(MailService)
+            .GetMethod("ArchiveOne", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(service, args)!;
+
+        Assert.Equal(MailService.BatchBudgetExhaustedMessage, item.Error);
+        Assert.Equal(MutationOutcome.Unchanged, item.Outcome);
+        Assert.Single(gateway.Budgets);
+        Assert.Equal(0, moves);
+    }
+
+    private static readonly ComArchiveFolderInfo ArchiveFolder =
+        new ComArchiveFolderInfo("Work", "store-work", "folder-archive", "Archive", "Archive", "designated");
+
     private static IReadOnlyList<MoveItemView> Move(MailService service, bool archive) => archive
         ? service.ArchiveMail(Mails).Items
         : service.MoveMail(Mails, TestFolders.FolderId("Work", "Projects")).Items;
 
     /// <summary>A service over a session whose moves ask <paramref name="onMove"/> first, with the move's number from 1.</summary>
-    private static MailService Service(Func<int, bool> onMove)
+    private static MailService Service(Func<int, bool> onMove) => new MailService(Gateway(onMove));
+
+    private static DirectGateway Gateway(Func<int, bool> onMove, int readsTakeMs = 0)
     {
         int moves = 0;
-        return new MailService(new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true)));
+        return new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true));
 
         object? Answer(MethodInfo method, object?[]? args)
         {
@@ -113,11 +157,13 @@ public sealed class MoveBatchFailureTests
                 case nameof(IOutlookSession.TryDescribeFolder):
                     return TestFolders.Describe(args);
                 case nameof(IOutlookSession.TryGetMailInfo):
+                    Thread.Sleep(readsTakeMs);
                     return new ComDraftInfo(
                         (string)args![0]!, "Work", "store-work", "Inbox", "folder-inbox", "A subject", null, null, null,
                         Array.Empty<ComRecipientInfo>());
                 case nameof(IOutlookSession.TryResolveOrCreateArchiveFolder):
-                    return new ComArchiveFolderInfo("Work", "store-work", "folder-archive", "Archive", "Archive", "designated");
+                    Thread.Sleep(readsTakeMs);
+                    return ArchiveFolder;
                 case nameof(IOutlookSession.TryMoveItemToFolder):
                 case nameof(IOutlookSession.TryMoveItemToFolderId):
                     _ = onMove(++moves);

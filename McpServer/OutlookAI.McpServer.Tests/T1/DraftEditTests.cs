@@ -5,9 +5,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How a draft's edit is kept without a window and without a page of Outlook's: the open mail is changed and put back
-/// before the close, and the saved draft is read again (<see cref="DraftEdit"/>). The stand-ins answer as Outlook was
-/// measured to (<c>T2/LiveDraftOnTheWireTests</c>, 2026-12-28); that a draft made this way leaves as normal mail is the
+/// How a draft's edit is kept without a window and without a page of Outlook's in the draft: the open mail is changed and
+/// put back before the close, and the saved draft is read again (<see cref="DraftEdit"/>); and how Outlook comes to load
+/// Word with nothing shown (<see cref="ComposeSurface.LoadWordUnseen"/>). The stand-ins answer as Outlook was measured to (<c>T2/LiveDraftOnTheWireTests</c>, 2026-12-28); that a draft made this way leaves as normal mail is the
 /// live tier's to show (<c>T2/LiveDraftsLeaveAsNormalMailTests</c>).
 /// </summary>
 public sealed class DraftEditTests
@@ -60,7 +60,80 @@ public sealed class DraftEditTests
 
         Assert.Null(error);
         Assert.Equal(0, inspector.Activations);
-        Assert.Equal(0, inspector.PagesAsked);
+        Assert.Empty(inspector.Pages);
+    }
+
+    [Fact]
+    public void Save_SavesTheMailInTheWindow()
+    {
+        StandInMail mail = new(1);
+
+        Assert.Null(DraftEdit.Save(new StandInInspector { CurrentItem = mail }));
+
+        Assert.Equal(1, mail.Saves);
+        Assert.Equal("NoCurrentItem", DraftEdit.Save(new StandInInspector()));
+    }
+
+    /// <summary>
+    /// The page is on the first draft for as long as that takes and is never saved with it: a mail that has it leaves
+    /// Outlook with a winmail.dat. The drafts after it, and the same one opened again, are read without it.
+    /// </summary>
+    [Fact]
+    public void InAnOutlookWithNoWindow_WordIsLoadedOnce_ByThePageOnADraftThatIsClosedUnsaved()
+    {
+        ProcessStamp outlook = new(4100, 638_000_000_000_000_000);
+        using OutlookSessionRegistryTests.TempRegistry temp = new();
+        OutlookSessionRegistry registry = temp.Registry(_ => true);
+        DraftEditorGate gate = new(registry, outlook);
+        StandInInspector first = new() { Editor = new object(), RefusesUntilLoaded = true };
+        int opened = 0;
+        object? Open()
+        {
+            opened++;
+            return new StandInDraft { GetInspector = first };
+        }
+
+        Assert.True(ComposeSurface.LoadWordUnseen(gate, Open));
+
+        Assert.Equal(new[] { "Message" }, first.Pages);
+        Assert.Equal(new[] { ComposeSurface.OlDiscard }, first.Closes);
+        Assert.Equal(0, first.Activations);
+        Assert.Equal(DraftEditorRoute.Direct, NextRoute(registry, outlook));
+
+        Assert.False(ComposeSurface.LoadWordUnseen(gate, Open));
+        Assert.False(ComposeSurface.LoadWordUnseen(new DraftEditorGate(registry, null), Open));
+        Assert.Equal(1, opened);
+    }
+
+    /// <summary>Without an editor nothing is recorded, so the draft's own window is activated, as before there was a page.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APageThatGivesNoEditor_LeavesThePromotion(bool opens)
+    {
+        ProcessStamp outlook = new(4100, 638_000_000_000_000_000);
+        using OutlookSessionRegistryTests.TempRegistry temp = new();
+        OutlookSessionRegistry registry = temp.Registry(_ => true);
+        StandInInspector refuses = new() { RefusesAlways = true };
+
+        Assert.True(ComposeSurface.LoadWordUnseen(
+            new DraftEditorGate(registry, outlook),
+            () => opens ? new StandInDraft { GetInspector = refuses } : throw new COMException("gone", RefusedByOutlook)));
+
+        Assert.Equal(opens ? new[] { ComposeSurface.OlDiscard } : Array.Empty<int>(), refuses.Closes);
+        Assert.Equal(DraftEditorRoute.Promote, NextRoute(registry, outlook));
+    }
+
+    /// <summary>A direct read that Outlook refused, or did not keep, is for the promotion: the page would only lead to the next direct read.</summary>
+    [Fact]
+    public void AfterARefusedDirectRead_ThePageIsNotTriedAgain()
+    {
+        ProcessStamp outlook = new(4100, 638_000_000_000_000_000);
+        using OutlookSessionRegistryTests.TempRegistry temp = new();
+        DraftEditorGate gate = new(temp.Registry(_ => true), outlook);
+        ComposeSurface.DirectEditNotKept(gate);
+
+        Assert.False(ComposeSurface.LoadWordUnseen(gate, () => throw new InvalidOperationException("the draft was opened")));
     }
 
     [Fact]
@@ -87,7 +160,7 @@ public sealed class DraftEditTests
         Assert.Same(editor, document);
         Assert.Null(error);
         Assert.Equal(1, inspector.Activations);
-        Assert.Equal(0, inspector.PagesAsked);
+        Assert.Empty(inspector.Pages);
 
         // The route decides the commit, so it is the one that gave the editor; and the next draft reads directly again.
         Assert.Equal(DraftEditorRoute.Promote, route);
@@ -131,10 +204,11 @@ public sealed class DraftEditTests
 
     /// <summary>
     /// Outlook's "Message" page stays in a saved draft as a custom form, and such a mail leaves Outlook as plain text with a
-    /// winmail.dat (72 of 72, 2026-12-28). So no program of OutlookAI's names the pages, whatever for.
+    /// winmail.dat (72 of 72, 2026-12-28). So one place in all programs of OutlookAI's names the pages, on a draft it closes
+    /// without saving.
     /// </summary>
     [Fact]
-    public void NoProductCode_NamesOutlooksFormPages()
+    public void ProductCode_NamesOutlooksFormPagesOnce_OnADraftThatIsClosedUnsaved()
     {
         string root = RepoPaths.RepoRoot();
         string[] places =
@@ -159,12 +233,22 @@ public sealed class DraftEditTests
             {
                 if (lines[i].Contains("ModifiedFormPages", StringComparison.Ordinal) && !lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
                 {
-                    found.Add(Path.GetRelativePath(root, file) + " line " + (i + 1));
+                    found.Add(Path.GetFileName(file));
                 }
             }
         }
 
-        Assert.Empty(found);
+        Assert.Equal(new[] { "ComposeSurface.cs" }, found);
+        string surface = Path.Combine(root, "McpServer", "OutlookAI.Core", "Com", "ComposeSurface.cs");
+        string[] code = SourceText.Lines(File.ReadAllText(surface));
+        string adds = SourceText.CodeOnly(SourceText.MemberBody(code, "private static void AddTheMessagePage(object inspector)", "        ", surface));
+        Assert.Contains("ModifiedFormPages", adds, StringComparison.Ordinal);
+        string uses = SourceText.CodeOnly(SourceText.MemberBody(code, "private static bool ThePageGivesAnEditor(Func<object?> openDraft)", "        ", surface));
+        Assert.Contains("AddTheMessagePage(inspector!);", uses, StringComparison.Ordinal);
+        Assert.Contains(".Close(OlDiscard)", uses, StringComparison.Ordinal);
+        Assert.DoesNotContain("OlSave", uses, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Save(", uses, StringComparison.Ordinal);
+        Assert.Equal(2, code.Count(l => l.Contains("AddTheMessagePage(", StringComparison.Ordinal)));
     }
 
     private static bool IsSource(string path)
@@ -187,8 +271,11 @@ public sealed class DraftEditTests
         /// <summary>Word's document, once Outlook gives it.</summary>
         public object? Editor { get; init; }
 
-        /// <summary>As a window-less Outlook does that has not loaded Word.</summary>
+        /// <summary>As a window-less Outlook does whose direct read fails.</summary>
         public bool RefusesUntilActivated { get; init; }
+
+        /// <summary>As a window-less Outlook does that has not loaded Word: the page loads it.</summary>
+        public bool RefusesUntilLoaded { get; init; }
 
         /// <summary>Whatever is done.</summary>
         public bool RefusesAlways { get; init; }
@@ -196,26 +283,48 @@ public sealed class DraftEditTests
         /// <summary>How often the window was activated.</summary>
         public int Activations { get; private set; }
 
-        /// <summary>How often a page was asked for.</summary>
-        public int PagesAsked { get; private set; }
+        /// <summary>The names of the pages that were added.</summary>
+        public List<string> Pages { get; } = new();
+
+        /// <summary>How the window was closed, each time.</summary>
+        public List<int> Closes { get; } = new();
 
         /// <summary>The editor, or Outlook's refusal.</summary>
-        public object? WordEditor => RefusesAlways || (RefusesUntilActivated && Activations == 0)
+        public object? WordEditor => RefusesAlways || (RefusesUntilActivated && Activations == 0) || (RefusesUntilLoaded && Pages.Count == 0)
             ? throw new COMException("The operation failed.", RefusedByOutlook)
             : Editor;
 
-        /// <summary>Outlook's form pages: nothing of the product's may ask for them.</summary>
-        public object? ModifiedFormPages
-        {
-            get
-            {
-                PagesAsked++;
-                return null;
-            }
-        }
+        /// <summary>Outlook's form pages.</summary>
+        public object ModifiedFormPages => new StandInPages(Pages);
 
         /// <summary>Activates the window.</summary>
         public void Activate() => Activations++;
+
+        /// <summary>Closes the window.</summary>
+        public void Close(int how) => Closes.Add(how);
+    }
+
+    /// <summary>The pages of a draft's window; public, because the product adds one late-bound.</summary>
+    public sealed class StandInPages
+    {
+        private readonly List<string> _added;
+
+        /// <param name="added">Where the names go.</param>
+        public StandInPages(List<string> added) => _added = added;
+
+        /// <summary>Adds the page of that name.</summary>
+        public object Add(string name)
+        {
+            _added.Add(name);
+            return new object();
+        }
+    }
+
+    /// <summary>A stored draft opened by its id; public, because the product reads it late-bound.</summary>
+    public sealed class StandInDraft
+    {
+        /// <summary>Its window, never shown.</summary>
+        public object? GetInspector { get; init; }
     }
 
     /// <summary>The mail in a draft's window; public, because the product writes it late-bound.</summary>
@@ -228,6 +337,12 @@ public sealed class DraftEditTests
 
         /// <summary>Whether every value after the first is taken without effect.</summary>
         public bool KeepsTheFirstValueWritten { get; init; }
+
+        /// <summary>How often the mail was saved.</summary>
+        public int Saves { get; private set; }
+
+        /// <summary>Saves the mail.</summary>
+        public void Save() => Saves++;
 
         /// <summary>Every value written, in order.</summary>
         public List<int> Written { get; } = new();

@@ -203,7 +203,7 @@ public sealed class LiveAttachmentNameEncodingTests
     private void ProveTheChain(
         string label, int i, string realName, long size, string tokenRoot, string saveFolder, List<string> problems)
     {
-        SearchOutcome outcome = Service.Search(new SearchRequest
+        SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
         {
             Query = tokenRoot + i.ToString(CultureInfo.InvariantCulture),
             StoreId = LiveIds.StoreId(Service, Hub),

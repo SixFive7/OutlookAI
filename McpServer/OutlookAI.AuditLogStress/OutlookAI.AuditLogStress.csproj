@@ -13,6 +13,8 @@
     <RootNamespace>OutlookAI.AuditLogStress</RootNamespace>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- The add-in's files below know no nullable references: their annotations compile, and warn of nothing. -->
+    <Nullable Condition="'$(TargetFramework)' == 'net48'">annotations</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +25,24 @@
   <ItemGroup>
     <!-- Core opens its internals to this assembly (the lock-disabled run and the torn write need them). -->
     <ProjectReference Include="..\OutlookAI.Core\OutlookAI.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!--
+      OutlookAI Settings, from the add-in's own files, for SettingsWindow.cs. The add-in itself cannot be built or loaded
+      without Visual Studio and Outlook; its window needs neither.
+    -->
+    <Compile Include="..\..\TaskPane\SettingsDialog*.cs;..\..\TaskPane\ThemedTabControl.cs;..\..\TaskPane\UiThread.cs;..\..\Services\*.cs;..\..\Properties\LanguageFeatureStandIns.cs"
+             Link="AddIn\%(Filename)%(Extension)" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
+    <Compile Remove="SettingsWindow.cs" />
   </ItemGroup>
 
 </Project>
