@@ -46,19 +46,6 @@
   and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
   does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
 
-- [ ] **One copy of code, piece B: letters and cuts in the text of a mail or a signature (Q154).** `HtmlToText` knows
-  11 names for letters and .NET's decoder, which the rest uses, knows all, so `caf&eacute;`, `&rsquo;` and `&bull;`
-  stay code in what `read` makes of an HTML mail, in signature excerpts and in tables. Eight places can cut an emoji
-  in half (`MailService.cs` has four of them, which piece A takes along), where `SendConfirmation.cs` and
-  `AttachmentFileWriter.cs` never do. A signature that exists only as `.rtf` is read by `SignatureCatalog` and not
-  recognised in a draft by `UnmarkedSignature`. Wanted: .NET's decoder everywhere, with a no-break space made a plain
-  one as now; one cut, in a new `TextCut.cs`; and the `.rtf` recognised.
-  Files: `HtmlToText.cs`, `SignatureRtf.cs`, `SignatureCatalog.cs`, `ClaudeStream.cs`, `RegisterAiDocument.cs`,
-  `DraftReadBack.cs`, `SendConfirmation.cs`, `AttachmentFileWriter.cs`, `UnmarkedSignature.cs`, `SignatureHtml.cs`,
-  `SignatureManager.cs`, `AITaskPane.cs`. After: `stream/w-word-message-page` and `stream/e-embedded-objects`. Held
-  by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
-  letter and per cut.
-
 - [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
   reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
   profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.

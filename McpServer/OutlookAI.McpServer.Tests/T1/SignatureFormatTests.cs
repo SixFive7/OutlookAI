@@ -204,6 +204,28 @@ public sealed class SignatureFormatTests
         Assert.Equal("<p>A &amp; B</p>", replaced.Content);
     }
 
+    /// <summary>
+    /// Any name HTML has for a letter, and the number of an emoji. Until 2026-12-29 a list of names knew some of them, and
+    /// text with one of the others counted as not there.
+    /// </summary>
+    [Theory]
+    [InlineData("&rarr; Tel", "\u2192 Tel")]
+    [InlineData("&OElig;uvre &hearts;", "\u0152uvre \u2665")]
+    [InlineData("Jan &amp; Co", "Jan & Co")]
+    [InlineData("&lt;Jan&gt; &quot;Co&quot;", "<Jan> \"Co\"")]
+    [InlineData("Jan&apos;s", "Jan's")]
+    [InlineData("Jan&rsquo;s", "Jan\u2019s")]
+    [InlineData("Hi &#128512;!", "Hi \U0001F600!")]
+    [InlineData("Hi &#x1F600;!", "Hi \U0001F600!")]
+    [InlineData("Hi \U0001F600!", "Hi \U0001F600!")]
+    public void HtmlReplace_KnowsEveryNameAndNumberOfALetter(string spelled, string find)
+    {
+        SignatureTextReplacement replaced = SignatureHtml.ReplaceText("<p>" + spelled + "</p>", find, "X");
+
+        Assert.Equal(1, replaced.Replaced);
+        Assert.Equal("<p>X</p>", replaced.Content);
+    }
+
     [Fact]
     public void HtmlReplace_NeverInMarkupCommentsOrStyles_AndSplitByMarkupIsReported()
     {

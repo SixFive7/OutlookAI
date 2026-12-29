@@ -268,8 +268,7 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            string excerpt = string.Join(" / ", lines);
-            return excerpt.Length > ExcerptMaxChars ? excerpt.Substring(0, ExcerptMaxChars) : excerpt;
+            return TextCut.Start(string.Join(" / ", lines), ExcerptMaxChars);
         }
 
         /// <summary>

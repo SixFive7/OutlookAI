@@ -192,6 +192,17 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Null(off.ManagedInMailbox);
     }
 
+    [Fact]
+    public void ASignatureTooLongToGive_IsNotCutInTheMiddleOfAnEmoji()
+    {
+        _folder.Write("Long.txt", new string('a', MailService.BodyCharsCap - 1) + "\U0001F600 and more", Encoding.UTF8);
+
+        SignatureDetailView detail = SignatureListing.Build(Environment(new FakeProfileAccountRegistry()), null, null, "Long").Signature!;
+
+        Assert.Equal(new[] { SignatureFormats.Text }, detail.Truncated);
+        Assert.Equal(new string('a', MailService.BodyCharsCap - 1), detail.Text);
+    }
+
     private SignatureEnvironment Environment(FakeProfileAccountRegistry accounts, FakeSignatureSettings? settings = null)
     {
         return SignatureEnvironment.Read(settings ?? new FakeSignatureSettings(), accounts, "16.0", _folder.Root, _folder.Directory);

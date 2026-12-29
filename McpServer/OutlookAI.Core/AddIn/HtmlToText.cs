@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -41,7 +42,7 @@ namespace OutlookAI.Core.AddIn
             RegexTimeout);
 
         private static readonly Regex SpaceRuns = new Regex(
-            @"[ \t ]{2,}",
+            @"[ \t]{2,}",
             RegexOptions.Compiled,
             RegexTimeout);
 
@@ -106,6 +107,7 @@ namespace OutlookAI.Core.AddIn
             return string.Join("\n", lines);
         }
 
+        /// <summary>The text with every letter HTML spells by a name or a number as that letter, and a no-break space as a plain one.</summary>
         private static string DecodeEntities(string text)
         {
             StringBuilder sb = new StringBuilder(text.Length);
@@ -141,37 +143,16 @@ namespace OutlookAI.Core.AddIn
                 i = semicolon + 1;
             }
 
-            return sb.ToString();
+            return sb.ToString().Replace('\u00A0', ' ');
         }
 
+        /// <summary>
+        /// The letter HTML spells by this name or number, or null when it spells none. The names are .NET's, as wherever else
+        /// OutlookAI reads HTML. A number is read here: .NET lets a space and a sign through, and the .NET Framework, on
+        /// which the add-in runs, leaves the number of an emoji as it is written.
+        /// </summary>
         private static string? DecodeEntity(string entity)
         {
-            switch (entity.ToLowerInvariant())
-            {
-                case "nbsp":
-                    return " ";
-                case "amp":
-                    return "&";
-                case "lt":
-                    return "<";
-                case "gt":
-                    return ">";
-                case "quot":
-                    return "\"";
-                case "apos":
-                    return "'";
-                case "ndash":
-                    return "–";
-                case "mdash":
-                    return "—";
-                case "hellip":
-                    return "…";
-                case "copy":
-                    return "©";
-                case "euro":
-                    return "€";
-            }
-
             if (entity.Length > 1 && entity[0] == '#')
             {
                 string number = entity.Substring(1);
@@ -187,9 +168,12 @@ namespace OutlookAI.Core.AddIn
                 {
                     return char.ConvertFromUtf32(codePoint);
                 }
+
+                return null;
             }
 
-            return null;
+            string letter = WebUtility.HtmlDecode("&" + entity + ";");
+            return letter.Length == 1 ? letter : null;
         }
 
         /// <summary>

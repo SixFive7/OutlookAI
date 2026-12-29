@@ -1,3 +1,4 @@
+using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -95,6 +96,29 @@ public sealed class UnmarkedSignatureTests
         string marked = draft.Everything;
         Assert.False(UnmarkedSignature.Mark(draft, Signatures));
         Assert.Equal(marked, draft.Everything);
+    }
+
+    /// <summary>
+    /// A signature with an RTF file and no other, which Outlook puts in a mail as any other: until 2026-12-29 nothing in a
+    /// draft was known by it. One with nothing to read, a picture alone, is left out.
+    /// </summary>
+    [Fact]
+    public void ASignatureThatIsOnlyAnRtf_IsKnownToo()
+    {
+        using var folder = new TempSignatureFolder();
+        folder.Write("Rtf.rtf", @"{\rtf1\ansi{\fonttbl{\f0 Calibri;}}\f0 Met vriendelijke groet,\par Jos\'e9 Voorbeeld\par "
+            + @"{\field{\*\fldinst HYPERLINK ""http://www.example.com/""}{\fldrslt www.example.com}}\par}", Encoding.ASCII);
+        folder.Write("Text.txt", "Kind regards\r\nwww.example.com <http://www.example.com/>\r\n", Encoding.UTF8);
+        folder.Write("Page.htm", "<p>Caf&eacute;</p>", Encoding.ASCII);
+        folder.Write("Picture.rtf", @"{\rtf1\ansi{\pict\pngblip 89504e47}\par}", Encoding.ASCII);
+
+        IReadOnlyCollection<string> known = UnmarkedSignature.CharactersOf(SignatureCatalog.ListSignatures(folder.Directory));
+
+        Assert.Equal(
+            new[] { "CAF\u00C9", "KINDREGARDSWWWEXAMPLECOM", "METVRIENDELIJKEGROETJOS\u00C9VOORBEELDWWWEXAMPLECOM" },
+            known.Order(StringComparer.Ordinal));
+        const string draft = "On Monday.\r\rMet vriendelijke groet,\rJos\u00E9 Voorbeeld\rwww.example.com\r";
+        Assert.Equal((12, draft.Length - 1), UnmarkedSignature.Find(draft, draft.Length, known));
     }
 
     private static void Write(FakeWordDocument draft, string text) =>

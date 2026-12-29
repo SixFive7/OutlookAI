@@ -139,6 +139,14 @@ public sealed class SignatureCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Excerpt_FromAnHtmlThatWritesItsLettersAsNames()
+    {
+        File.WriteAllText(Path.Combine(_dir, "Names.htm"), "<p>Caf&eacute; Jane&rsquo;s</p><p>&bull;&nbsp;Example</p>");
+
+        Assert.Equal("Caf\u00e9 Jane\u2019s / \u2022 Example", Assert.Single(SignatureCatalog.ListSignatures(_dir)).Excerpt);
+    }
+
+    [Fact]
     public void Excerpt_FromTheRtf_WhenItIsTheOnlyRendition()
     {
         File.WriteAllText(Path.Combine(_dir, "RtfOnly.rtf"), @"{\rtf1\ansi{\fonttbl{\f0 Calibri;}}\f0 Caf\'e9\par Team}");

@@ -104,7 +104,7 @@ namespace OutlookAI.Core.AddIn
         private static string? CleanTitle(string title)
         {
             string clean = Regex.Replace(title, @"[\s\p{Cc}]+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Trim();
-            return clean.Length == 0 ? null : clean.Length <= DraftTitle.LongestTitle ? clean : clean.Substring(0, DraftTitle.LongestTitle).Trim();
+            return clean.Length == 0 ? null : TextCut.Start(clean, DraftTitle.LongestTitle).Trim();
         }
 
         /// <summary>What a removal names the object of <paramref name="token"/> by: <c>picture:1</c>.</summary>
