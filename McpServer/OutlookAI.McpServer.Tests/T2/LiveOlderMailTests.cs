@@ -22,8 +22,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// profile, which has no copy on the PC (<see cref="LiveMailboxIdentity"/>).
 /// </para>
 /// <para>
-/// At its end the account keeps one year again, as this machine has it. A run that is cut off can leave the shortest period, and
-/// its mails on the server alone; <see cref="PutRight"/> says what to do then.
+/// At its end the account keeps what it kept before, and after each step every other account's settings are what they were. A run
+/// that is cut off can leave the shortest period, and its mails on the server alone; <see cref="PutRight"/> says what to do then.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.SearchRepairs)]
@@ -50,9 +50,6 @@ public sealed class LiveOlderMailTests
 
     private const int Mails = 12;
 
-    /// <summary>What this machine's accounts keep (Docs/live-tier-on-the-vm.md, Q145).</summary>
-    private static readonly OfflinePeriod Usual = OfflinePeriods.At(OfflinePeriods.IndexOf(12, 0));
-
     private static readonly OfflinePeriod Shortest = OfflinePeriods.At(0);
 
     private readonly LiveSearchRepairFixture _fixture;
@@ -69,7 +66,7 @@ public sealed class LiveOlderMailTests
 
     [Fact]
     [Trait("Requires", "CachedExchange")]
-    public void OlderMail_ComesAfterTheChangeAndARestart()
+    public async Task OlderMail_ComesAfterTheChangeAndARestart()
     {
         if (!_fixture.Begin(_output, NotRunLine))
         {
@@ -79,10 +76,27 @@ public sealed class LiveOlderMailTests
         Assert.True(_fixture.Settings.MachineProfile == LiveMachineProfile.ExchangeTestAccount, "this changes an account's period, and only the test account's may be changed");
         string? server = LiveMailboxIdentity.Current?.HubAliases.FirstOrDefault(a => a.IsCachedExchange != true)?.DisplayName;
         Assert.True(server != null, "the test account has no second entry that reads from the server" + NothingShown);
+        LiveProfileSectionRegistry profile = Profile();
+        AccountCaching found = AccountCachedMode.Read(profile.ReadSections(), Hub) ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
+        OfflinePeriod before = found.Period ?? throw new InvalidOperationException("the test account's offline period is not one of Outlook's eleven");
+        Assert.True(before == OfflinePeriods.All || before.Months >= 12, "the test account keeps '" + before.Label + "', and the mails of this test go back three hundred days" + NothingShown);
+        string others = LiveAccountSettings.OfTheOthers(profile, Hub);
+        Say("the test account keeps '" + before.Label + "' before anything is changed");
+
+        void Set(OfflinePeriod period)
+        {
+            Write(period);
+            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Profile(), Hub));
+        }
+
+        void Restart()
+        {
+            RestartOutlook();
+            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Profile(), Hub));
+        }
 
         try
         {
-            Set(Usual);
             MakeOlderMails();
             Assert.True(
                 Until(TimeSpan.FromMinutes(10), () => Listed(server!).Count(m => Age(server!, m.Id) is > 5) == Mails), "the server does not have the " + Mails + " older mails yet" + NothingShown);
@@ -109,6 +123,9 @@ public sealed class LiveOlderMailTests
 
             Restart();
             Stopwatch since = Stopwatch.StartNew();
+
+            // Beside the count, because a search waits inside for what comes by itself.
+            Task meanwhile = Task.Run(() => Using(NoSilentAnswerWhileMailIsMissing));
             string last = string.Empty;
             bool came = Until(TimeSpan.FromMinutes(45), () =>
             {
@@ -124,33 +141,63 @@ public sealed class LiveOlderMailTests
             Say(came
                 ? "all " + Mails + " older mails are listed " + Seconds(since) + " s after the restart"
                 : InboxOf(Hub) + " of " + Mails + " older mails are listed 45 minutes after the restart");
-            Assert.True(came, "after the change and a restart Outlook did not fetch the older mail in 45 minutes");
+            await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
+            if (!came)
+            {
+                // The product says that Outlook fetches it by itself and that this can take hours, so this is a result and no fault.
+                Say("NOT SHOWN: that the older mail comes back. It did not within the 45 minutes given.");
+                return;
+            }
 
-            // An answer goes on saying it, because Outlook does not say when it is done.
+            // The server says how much it holds, so the answer has nothing more to say once all of it is here.
             Using(service =>
             {
-                AskedSearch asked = Ask(service, a => a.Answer != null);
-                Assert.True(asked.Answer != null, "a search does not answer once the older mail is here: " + asked.Describe());
-                Assert.Contains(asked.Answer!.Advice ?? Array.Empty<string>(), a => a.Contains(SearchRefusalTexts.OlderMailStillComing(Hub), StringComparison.Ordinal));
+                AskedSearch asked = Ask(service, a => a.Answer != null && !SaysMailIsMissing(a));
+                Assert.True(asked.Answer != null && !SaysMailIsMissing(asked), "a search still says that mail is missing once the older mail is here: " + asked.Describe());
+                Assert.Equal(Mails, asked.Answer!.Hits.Count);
             });
         }
         finally
         {
-            Undo(server!);
+            Undo(server!, before);
+            Assert.Equal(others, LiveAccountSettings.OfTheOthers(Profile(), Hub));
         }
     }
+
+    /// <summary>
+    /// While older mail is on the server alone, a search says so: it is held back once with the number of mails, and the same one again
+    /// answers beside that number. Asked until the mail is here; an answer without a word counts only when mail was missing after it too.
+    /// </summary>
+    private void NoSilentAnswerWhileMailIsMissing(MailService service)
+    {
+        int seen = 0;
+        while (InboxOf(Hub) < Mails && seen < 4)
+        {
+            AskedSearch asked = Ask(service, _ => true);
+            int here = InboxOf(Hub);
+            Say("with " + here + " of " + Mails + " older mails here: " + (asked.Answer?.NotOnThisPc ?? asked.Reason ?? "answered without a word about the server"));
+            Assert.True(here == Mails || SaysMailIsMissing(asked), "a search answered as if all mail were here: " + asked.Describe());
+            seen++;
+        }
+
+        Say(seen == 0 ? "NOT SHOWN: a search while older mail was still on the server alone. It was here before the first one." : seen + " search(es) while older mail was on the server alone");
+    }
+
+    /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
+    private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null
+        || asked.Answer.Advice?.Any(a => a.Contains(SearchRefusalTexts.OlderMailStillComing(Hub), StringComparison.Ordinal)) == true;
 
     /// <summary>
     /// The period of before, and no mail of the run left. Outlook deletes only what it has here, so what is on the server alone would
     /// pass every sweep unseen: that is said in the words the runner reads as artifacts that are left.
     /// </summary>
-    private void Undo(string server)
+    private void Undo(string server, OfflinePeriod before)
     {
         int? left = null;
         try
         {
-            Set(Usual);
-            Restart();
+            Write(before);
+            RestartOutlook();
             Until(TimeSpan.FromMinutes(20), () => InboxOf(Hub) == InboxOf(server));
             _fixture.CleanUpHub();
             Until(TimeSpan.FromMinutes(10), () => (left = InboxOf(server)) == 0);
@@ -167,16 +214,17 @@ public sealed class LiveOlderMailTests
     }
 
     /// <summary>Writes the test account's period, as the repair does and by the same writer.</summary>
-    private void Set(OfflinePeriod period)
+    private void Write(OfflinePeriod period)
     {
         LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Folder, Scenario);
-        AccountCachedModeResult written = AccountCachedMode.Write(
-            new LiveProfileSectionRegistry(LiveOutlookRestart.DefaultProfileName()!), Hub, period, sharedFolders: null);
+        AccountCachedModeResult written = AccountCachedMode.Write(Profile(), Hub, period, sharedFolders: null);
         Say("the test account keeps '" + period.Label + "': " + written.Outcome + ", it was (" + written.Before?.Months + ", " + written.Before?.Days + ")");
         Assert.True(written.Succeeded, "the period of the test account was not written (" + written.Outcome + ")" + NothingShown);
     }
 
-    private void Restart()
+    private static LiveProfileSectionRegistry Profile() => new(LiveOutlookRestart.DefaultProfileName() ?? throw new InvalidOperationException("no default Outlook profile"));
+
+    private void RestartOutlook()
     {
         Assert.True(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, Say) != null, "Outlook was not restarted" + NothingShown);
         (int? months, int? days) = MailboxOfflinePeriods.TryRead(LiveOutlookRestart.DefaultProfileName())?.PeriodOf(Hub) ?? (null, null);

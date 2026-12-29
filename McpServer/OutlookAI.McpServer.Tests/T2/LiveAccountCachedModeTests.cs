@@ -53,7 +53,7 @@ public sealed class LiveAccountCachedModeTests
         Assert.True(before.IsCached, "the test account is not in Cached Exchange Mode, so there is nothing to measure");
         OfflinePeriod period = before.Period ?? throw new InvalidOperationException("the test account's offline period is not one of Outlook's eleven");
         bool box = before.SharedFolders!.Value;
-        string others = Others(profile);
+        string others = LiveAccountSettings.OfTheOthers(profile, Account);
         OfflinePeriod fiveYears = OfflinePeriods.At(OfflinePeriods.IndexOf(60, 0));
         try
         {
@@ -78,7 +78,7 @@ public sealed class LiveAccountCachedModeTests
         _fixture.ReleaseService();
         Assert.True(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine) != null, "somebody is at the keyboard");
         Assert.Equal(wanted, Describe(Read(profile)));
-        Assert.Equal(others, Others(profile));
+        Assert.Equal(others, LiveAccountSettings.OfTheOthers(profile, Account));
 
         Assert.Equal(wanted, WhatOutlookShows());
         LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
@@ -89,13 +89,6 @@ public sealed class LiveAccountCachedModeTests
         ?? throw new InvalidOperationException("the profile holds no section of the test account's, or more than one");
 
     private static string Describe(AccountCaching account) => account.Period?.Label + ", shared folders " + (account.SharedFolders == true ? "On" : "Off");
-
-    /// <summary>The offline settings of every other account, by section: compared, and never written out.</summary>
-    private string Others(IProfileSectionRegistry profile) => string.Join("\n", profile.ReadSections()
-        .Where(section => !section.Values.Values.Any(value => ProfileAccountEntries.AddressEquals(OutlookProfileRegistry.Text(value), Account)))
-        .OrderBy(section => section.Key, StringComparer.Ordinal)
-        .SelectMany(section => new[] { AccountCachedMode.MonthsValueName, AccountCachedMode.DaysValueName, AccountCachedMode.FlagsValueName }
-            .Select(name => section.Key + "|" + name + "|" + (section.Values.TryGetValue(name, out object? raw) ? AccountCachedMode.DecodeLong(raw) : null))));
 
     /// <summary>What Outlook's own dialogs say of the test account; the script opens them, reads, and cancels.</summary>
     private string WhatOutlookShows()

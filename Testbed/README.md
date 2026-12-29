@@ -1475,7 +1475,9 @@ run): after an account is set to keep all its mail and Outlook was restarted, do
 that take, and what do Outlook's folder counts show meanwhile. The test account keeps no mail, so the test sends itself
 twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
 then writes "All", as the repair does and by the same writer. It reads the server's side through the automapped second
-entry, restarts Outlook three times, and at its end puts one year back and removes its mails. A run that is cut off can
+entry, restarts Outlook three times, and at its end puts back the period it found and removes its mails. After each step
+every other account's offline settings are held to what they were before the first. That the mails do not come back within
+the 45 minutes it gives them is a result, "NOT SHOWN", and no failure: the product says that it can take hours. A run that is cut off can
 leave the shortest period, and its mails on the server alone, where no sweep sees them: the next run then goes from
 `-Checkpoint`, which brings the VM's profile back and downloads the mailbox anew, and the marker sweep takes them. It
 writes NOT RUN beside other tests, so select it alone:
