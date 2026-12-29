@@ -408,14 +408,13 @@ namespace OutlookAI.Core.IndexSearch
             string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope, now);
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, 1, commandTimeoutSeconds);
 
-            DateTime? newest = null;
-            if (rows.Count > 0 && rows[0].TryGetValue("System.Message.DateReceived", out object? value)
-                && value is DateTime dt)
+            object? newest = null;
+            if (rows.Count > 0)
             {
-                newest = dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt.ToUniversalTime();
+                rows[0].TryGetValue("System.Message.DateReceived", out newest);
             }
 
-            return new IndexStalenessReport(newest, now);
+            return new IndexStalenessReport(IndexRowMapper.AsUtcDateTime(newest), now);
         }
 
         /// <summary>True when at least one indexed item exists under <paramref name="scope"/>.</summary>

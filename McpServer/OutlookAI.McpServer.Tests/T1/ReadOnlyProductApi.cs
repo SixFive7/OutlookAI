@@ -72,7 +72,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.IStoreList"] = "reads Outlook's store list: its count and the store at a position",
         ["OutlookAI.Core.Com.ComStoreList"] = "reads Outlook's store list: its count and the store at a position",
         ["OutlookAI.Core.Com.StoreOpenFailures"] = Data,
-        ["OutlookAI.Core.AddIn.ComObjects"] = "releases a COM reference, compares two by identity and describes a failure; it changes no data",
         ["OutlookAI.Core.Com.ComSpecialFolderStore"] = "the resolver's view of one store: reads its type and its folder ids",
 
         // The Windows Search tier: SELECT statements against the system index, and the shapes around them.
@@ -187,7 +186,11 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookComSession.ProbeTableDateKind"] = "reads one folder's dates through GetTable and through the items",
         ["OutlookAI.Core.Com.OutlookLiveness.Probe"] = "asks Windows whether Outlook's window answers; touches no COM",
         ["OutlookAI.Core.Com.OutlookLiveness.Describe"] = "formats a liveness reading",
+        ["OutlookAI.Core.AddIn.ComObjects.Release"] = "lets go of a COM reference",
+        ["OutlookAI.Core.AddIn.ComObjects.IsCallFailure"] = "classifies an exception",
+        ["OutlookAI.Core.AddIn.ComObjects.DescribeFailure"] = "words an exception",
         ["OutlookAI.Core.Com.HitLocator.Locate"] = "finds the item an index row describes by reading folders and items",
+        ["OutlookAI.Core.Com.HitLocator.PathsTo"] = "picks the folders of one name out of a list of folders",
         ["OutlookAI.RemediationTools.CorpusReanchor.DeriveAppliedShift"] = "computes a time shift from two dates; the re-anchor that writes is elsewhere",
 
         ["OutlookAI.Core.Services.MailService.CreateDefault"] = "builds the service and its gateway; attaches to nothing yet",
