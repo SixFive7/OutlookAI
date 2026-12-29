@@ -44,6 +44,9 @@ public sealed class AuditLogIsolationTests
         ("OutlookAI.McpServer.Tests.T3.Phase4LiveMcpToolShapeTests", LiveChildReader),
         ("OutlookAI.McpServer.Tests.T3.Phase5LiveMcpToolShapeTests", LiveChildReader),
         ("OutlookAI.McpServer.Tests.T3.LiveManageSignatureMcpToolTests", LiveChildReader),
+        ("OutlookAI.McpServer.Tests.T2.LiveContactToolsTests",
+            "Category=Live: on a test machine it removes the copies the SERVER CHILD process made beside the log before it "
+            + "changed this class's own contacts, each folder by the name of its run"),
     };
 
     private const string LiveChildReader =

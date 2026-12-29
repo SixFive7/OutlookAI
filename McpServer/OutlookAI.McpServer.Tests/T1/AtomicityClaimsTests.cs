@@ -1102,7 +1102,7 @@ public sealed class AtomicityClaimsTests
     {
         "save_attachment", "move_mail", "archive_mail", "open_in_outlook", "goto_folder",
         "show_search_results", "new_draft", "reply_draft", "replyall_draft", "forward_draft",
-        "update_draft", "discard_draft", "send", "fix_search",
+        "update_draft", "discard_draft", "send", "fix_search", "change_contacts", "undo_contact_changes",
     };
 
     [Fact]

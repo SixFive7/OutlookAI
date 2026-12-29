@@ -544,10 +544,8 @@ public static class Q149RunGate
     /// whole-tier run must not pay for an hour of Outlook restarts, nor have its Outlook bounced under the
     /// other collections; an unpublished plan answers false for the same reason.
     /// </summary>
-    public static bool ShouldRun(IReadOnlyList<string>? orderedCollections)
-    {
-        return LiveTierRunPlan.SelectsOnly(orderedCollections, Q149Cells.Collection);
-    }
+    public static bool ShouldRun(IReadOnlyList<string>? orderedCollections) =>
+        LiveTierRunPlan.SelectsOnly(orderedCollections, Q149Cells.Collection);
 }
 
 /// <summary>

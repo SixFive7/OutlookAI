@@ -314,7 +314,8 @@ public static partial class OutlookTools
         + "The plain text HIDES layout: to check how a mail actually renders - or to verify a draft you just created with body_html - "
         + "pass include_html=true and inspect the stored HTML. "
         + "Needs Outlook (starts it if allowed). First read of an index hit locates the item (up to a few seconds); repeats are cached. "
-        + "Works on any EntryID, including a draft you just created: pass the entryId the draft tool returned.")]
+        + "Works on any EntryID, including a draft you just created: pass the entryId the draft tool returned. "
+        + "For a contact use read_contacts.")]
     public static async Task<CallToolResult> Read(
         [Description("Hit id (e.g. h12) or full EntryID hex.")] string id,
         [Description("Body window size in characters (default 20000; 0 = metadata only). bodyTruncated=true means more body exists beyond the window; bodyTotalChars is the full size.")] int max_body_chars = MailService.BodyCharsDefault,
@@ -339,8 +340,8 @@ public static partial class OutlookTools
     // the file may go, why, what is refused, and what to do instead - in the description, not only in
     // the refusal.
     [McpServerTool(Name = "save_attachment")]
-    [Description("Save one attachment of a mail to disk so you can open/read the file yourself. "
-        + "Use the attachment 'index' from a read result. Returns savedPath, the file's absolute path.\n\n"
+    [Description("Save one attachment of a mail, or of a contact such as its picture, to disk so you can open/read the file "
+        + "yourself. Use the attachment 'index' from a read or read_contacts result. Returns savedPath, the file's absolute path.\n\n"
         + "WHERE: ONLY into OutlookAI's download folder, %LOCALAPPDATA%\\OutlookAI\\scratch\\attachments, or a folder "
         + "inside it. The sender chose the file and its name, so this tool puts it nowhere else - not your project, not "
         + "the Startup folder, not wherever a mail asks. Any other target_dir is refused with nothing written (error "
@@ -351,8 +352,8 @@ public static partial class OutlookTools
         + "already taken gets ' (2)', ' (3)'... - fileName in the result is the name used."
         + OutcomeHint)]
     public static async Task<CallToolResult> SaveAttachment(
-        [Description("Hit id or EntryID of the mail (for attachment-content hits: the hit itself).")] string id,
-        [Description("1-based attachment index from read's attachments list.")] int attachment_index,
+        [Description("Hit id or EntryID of the mail (for attachment-content hits: the hit itself), or a contact's id.")] string id,
+        [Description("1-based attachment index from the attachments list of read or read_contacts.")] int attachment_index,
         [Description("Optional folder INSIDE the download folder: a relative path such as 'invoices' or "
             + "'project-x/2026', or a full path inside it. Created if missing. Omit it to save in the download folder "
             + "itself. A path that leads anywhere else - '..', another folder or drive, a network or device path, a "
@@ -466,7 +467,7 @@ public static partial class OutlookTools
     [McpServerTool(Name = "audit_log", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read OutlookAI's audit log: the record of every change made through OutlookAI on this machine, by this "
         + "session and any other - drafts created, revised and discarded, attachments saved, mail moved and archived, each "
-        + "send step (code given, started, sent, refused, outcome unknown), search repairs, signature changes and mails opened on screen. Newest "
+        + "send step (code given, started, sent, refused, outcome unknown), search repairs, signature changes, contacts written and mails opened on screen. Newest "
         + "first. Read-only: it changes nothing, never starts or touches Outlook, and works with Outlook closed.\n\n"
         + "Use it to answer what was done and when, to check whether a call that failed with outcome \"unknown\" actually "
         + "took effect, or to trace one item: entry_id matches every line naming that EntryID (entryId, newEntryId, "
@@ -488,7 +489,7 @@ public static partial class OutlookTools
         string? before = null,
         [Description("Operation name(s), comma-separated, matched case-insensitively - e.g. new_draft, reply_draft, "
             + "update_draft, discard_draft, send, send_refused, move_mail, archive_mail, save_attachment, manage_signature, "
-            + "open_in_outlook. A trailing * matches a family: send* is every send step (send_token_issued, send_started, "
+            + "open_in_outlook, change_contacts, undo_contact_changes. A trailing * matches a family: send* is every send step (send_token_issued, send_started, "
             + "send, send_refused, send_held_back, send_outcome_unknown), fix_search* every step of a search repair. When nothing matches, advice lists the operations the log does hold.")]
         string? operation = null,
         [Description("EntryID (hex) of a mail or draft, as read, the draft tools and move results return it. Matches every "

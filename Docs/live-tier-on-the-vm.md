@@ -3820,7 +3820,7 @@ its plus addresses, or an unresolvable name carrying the run marker; every item 
 tag and the run marker, which the host records in a ledger before the suite starts
 (`C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl`); a reply, send, move, archive, discard or open
 touches only the run's own tagged items in the hub; the sweep deletes by recorded marker and tag, from
-Drafts, Inbox, Sent Items, Outbox, Deleted Items, Junk Email and the Sync Issues subtree, test folders
+Drafts, Inbox, Sent Items, Outbox, Deleted Items, Junk Email, the Sync Issues subtree, Contacts and Calendar, test folders
 deepest first, and never by a subject pattern; an aborted run's items go with the next run, whose
 ledger hands it the marker. Since 2026-12-28 the sweep does the same in the mailbox as the server holds
 it, which that VM's Outlook does not show (`T2/ServerCopySweep.cs`). Populations are not kept: a test seeds what it needs and the sweep removes
@@ -7356,7 +7356,7 @@ Six guards arm themselves; none needs remembering.
 `post-run census` line did not compare anything.
 
 **Afterwards, every time:** zero tagged artifacts across Drafts, Inbox, Sent Items, **Outbox**,
-Deleted Items and the Sync Issues subtree; `0 failure(s)` from the post-run census; the
+Deleted Items, the Sync Issues subtree, Contacts and Calendar; `0 failure(s)` from the post-run census; the
 signature directory bit-identical; the Outbox empty.
 
 ---

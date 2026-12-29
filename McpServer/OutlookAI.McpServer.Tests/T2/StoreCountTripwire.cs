@@ -19,11 +19,13 @@ public readonly struct CensusItem
     /// recognised at its destination by something derived from the message itself.
     /// </param>
     /// <param name="tagged">True when the subject carried <see cref="LiveOutlookTestMailer.SubjectTag"/>.</param>
-    public CensusItem(string id, string? fingerprint, bool tagged)
+    /// <param name="state">A contact's last change and size, which move when it changes; null for everything else.</param>
+    public CensusItem(string id, string? fingerprint, bool tagged, string? state = null)
     {
         Id = id;
         Fingerprint = fingerprint;
         Tagged = tagged;
+        State = state;
     }
 
     /// <summary>The item's EntryID when the census ran. Opaque; safe to print.</summary>
@@ -34,6 +36,22 @@ public readonly struct CensusItem
 
     /// <summary>True when this item was created by the live tier.</summary>
     public bool Tagged { get; }
+
+    /// <summary>A contact's last change and size, or null for mail and appointments.</summary>
+    public string? State { get; }
+}
+
+/// <summary>What a counted folder holds, which decides what the guard asks of it.</summary>
+public enum CensusFolderKind
+{
+    /// <summary>Mail: an item may be filed elsewhere, never removed.</summary>
+    Mail = 0,
+
+    /// <summary>Contacts: none may be gone and none may be changed.</summary>
+    Contacts,
+
+    /// <summary>A calendar: no appointment may be gone; one that arrives is noted.</summary>
+    Calendar,
 }
 
 /// <summary>
@@ -45,12 +63,16 @@ public readonly struct CensusItem
 /// </summary>
 public sealed class FolderCensus
 {
-    private FolderCensus(int count, IReadOnlyList<CensusItem>? items, CensusCountReason countReason)
+    private FolderCensus(int count, IReadOnlyList<CensusItem>? items, CensusCountReason countReason, CensusFolderKind kind)
     {
         Count = count;
         Items = items;
         CountReason = countReason;
+        Kind = kind;
     }
+
+    /// <summary>What the folder holds.</summary>
+    public CensusFolderKind Kind { get; }
 
     /// <summary>Items the folder held. Equals <c>Items.Count</c> whenever identities were captured.</summary>
     public int Count { get; }
@@ -79,7 +101,8 @@ public sealed class FolderCensus
     /// reading whose reason says it was walked is a contradiction, and leaving it constructible is
     /// how "reason not recorded" would quietly become the commonest answer.
     /// </param>
-    public static FolderCensus CountOnly(int count, CensusCountReason reason)
+    /// <param name="kind">What the folder holds.</param>
+    public static FolderCensus CountOnly(int count, CensusCountReason reason, CensusFolderKind kind = CensusFolderKind.Mail)
     {
         if (reason == CensusCountReason.Walked)
         {
@@ -88,14 +111,14 @@ public sealed class FolderCensus
                 "a folder recorded as counted must say why it was not walked.");
         }
 
-        return new FolderCensus(count, null, reason);
+        return new FolderCensus(count, null, reason, kind);
     }
 
     /// <summary>A folder walked item by item. The count IS the walk, so the two cannot disagree.</summary>
-    public static FolderCensus WithItems(IReadOnlyList<CensusItem> items)
+    public static FolderCensus WithItems(IReadOnlyList<CensusItem> items, CensusFolderKind kind = CensusFolderKind.Mail)
     {
         ArgumentNullException.ThrowIfNull(items);
-        return new FolderCensus(items.Count, items, CensusCountReason.Walked);
+        return new FolderCensus(items.Count, items, CensusCountReason.Walked, kind);
     }
 }
 
@@ -492,6 +515,8 @@ public static class TripwireWatchSoundness
 /// masked by an arrival, which a count tripwire cannot see at all;</item>
 /// <item>a folder ADDED or REMOVED outside the hub FAILS - the suite creates folders only
 /// in the hub, and removes only its own;</item>
+/// <item>a CONTACT outside the hub that is gone or CHANGED FAILS, and so does an APPOINTMENT that
+/// is gone; ones that arrive are noted. These say how many, never which;</item>
 /// <item>the hub is exempt here: its churn is tagged, and the zero-tagged-artifact sweep
 /// plus the move/archive reconciliation already police it.</item>
 /// </list>
@@ -605,7 +630,13 @@ public static class StoreCountTripwire
                 }
 
                 bool exempt = isHub || IsVolatile(folder.Key);
-                if (folder.Value.HasIdentities && current.HasIdentities)
+                if (folder.Value.Kind != CensusFolderKind.Mail)
+                {
+                    EvaluateContactsOrCalendar(
+                        store.Key, folder.Key, folder.Value, current, exempt, isHub,
+                        failures, notes, ref taggedDepartures, ref sawDepartures);
+                }
+                else if (folder.Value.HasIdentities && current.HasIdentities)
                 {
                     EvaluateByIdentity(
                         store.Key, folder.Key, folder.Value, current, exempt, relocations, confirmed,
@@ -791,6 +822,84 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
+    /// The rule for contacts and calendars: nothing may be gone, and no contact may be changed. A contact
+    /// that moved to another folder counts as gone. How many is said, never which.
+    /// </summary>
+    private static void EvaluateContactsOrCalendar(
+        string store, string folderKey, FolderCensus was, FolderCensus now, bool exempt, bool isHub,
+        List<TripwireFailure> failures, List<string> notes, ref int taggedDepartures, ref bool sawDepartures)
+    {
+        string where = "store '" + store + "' folder '" + Display(folderKey) + "'";
+        if (exempt)
+        {
+            if (!isHub && was.Count != now.Count)
+            {
+                notes.Add("  churn: " + where + " " + Count(was.Count) + " -> " + Count(now.Count) + ".");
+            }
+
+            return;
+        }
+
+        bool contacts = was.Kind == CensusFolderKind.Contacts;
+        if (!was.HasIdentities || !now.HasIdentities)
+        {
+            failures.Add(new TripwireFailure(
+                "not-proven|" + store + "|" + folderKey,
+                "  NOT PROVEN: " + where + " could not be listed before and after the run, so nothing says its "
+                + (contacts ? "contacts" : "appointments") + " are untouched."));
+            return;
+        }
+
+        Dictionary<string, CensusItem> present = new(StringComparer.Ordinal);
+        foreach (CensusItem item in now.Items!)
+        {
+            present[item.Id] = item;
+        }
+
+        int gone = 0;
+        int changed = 0;
+        int taggedTouched = 0;
+        foreach (CensusItem item in was.Items!)
+        {
+            bool stays = present.TryGetValue(item.Id, out CensusItem current);
+            if (stays && (!contacts || string.Equals(item.State, current.State, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            gone += stays ? 0 : 1;
+            changed += stays ? 1 : 0;
+            taggedTouched += item.Tagged ? 1 : 0;
+        }
+
+        int arrived = now.Count - (was.Count - gone);
+        if (arrived > 0)
+        {
+            notes.Add("  churn: " + where + " gained " + Count(arrived) + (contacts ? " contact(s) (" : " appointment(s) (")
+                + Count(was.Count) + " -> " + Count(now.Count) + ").");
+        }
+
+        taggedDepartures += taggedTouched;
+        sawDepartures |= gone + changed > 0;
+        if (gone > 0)
+        {
+            failures.Add(new TripwireFailure(
+                (contacts ? "contacts-removed|" : "appointments-removed|") + store + "|" + folderKey,
+                "  " + (contacts ? "CONTACTS REMOVED: " : "APPOINTMENTS REMOVED: ") + where + " lost " + Count(gone)
+                + " (" + Count(was.Count) + " -> " + Count(now.Count) + ", " + Count(arrived) + " arriving)."));
+        }
+
+        if (changed > 0)
+        {
+            failures.Add(new TripwireFailure(
+                "contacts-changed|" + store + "|" + folderKey,
+                "  CONTACTS CHANGED: " + where + ": " + Count(changed) + " of " + Count(was.Count)
+                + " changed during the run, by their last change or size. A server or a program that keeps contacts in step "
+                + "changes them by itself too, and that fails an honest run the same way."));
+        }
+    }
+
+    /// <summary>
     /// One departed item, in terms nobody's mailbox leaks through: its baseline EntryID, its
     /// move-stable fingerprint (a received instant and a size, never a subject or a body),
     /// and where it ended up if the census could find it.
@@ -820,12 +929,12 @@ public static class StoreCountTripwire
 
         if (taggedDepartures > 0)
         {
-            return "ATTRIBUTION: THE SUITE. " + Count(taggedDepartures) + " departed item(s) carried "
+            return "ATTRIBUTION: THE SUITE. " + Count(taggedDepartures) + " departed or changed item(s) carried "
                 + LiveOutlookTestMailer.SubjectTag + " in a mailbox the suite may not write to. "
                 + "This is a real incident, not background activity - stop and investigate.";
         }
 
-        return "ATTRIBUTION: undecidable. No departed item carried " + LiveOutlookTestMailer.SubjectTag
+        return "ATTRIBUTION: undecidable. No departed or changed item carried " + LiveOutlookTestMailer.SubjectTag
             + ", and the write allowlist confines the suite to the hub store"
             + (sawDepartures ? ", so this reads the same as a person using the mailbox during the run" : string.Empty)
             + " - a before/after census cannot name the actor, so it fails and shows its working. "

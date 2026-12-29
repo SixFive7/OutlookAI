@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Contacts;
 using OutlookAI.McpServer.Tests.T2;
 
 namespace OutlookAI.McpServer.Tests.T3;
@@ -25,6 +26,10 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// this VM's Office LTSC 2024 can roam signatures (Q147 R1, Q194 (b), measured 2026-11-18): a
 /// signature or a default set on the test account could be carried into the mailbox, where no sweep
 /// removes it. <c>list_signatures</c> only reads, and goes through;</item>
+/// <item><b>Contacts</b>: <c>change_contacts</c> goes through when every entry of it is this run's own by the rule of
+/// <see cref="LiveRunItemCheck.RefusalForContact"/>: a contact this client read with <c>read_contacts</c> since it last
+/// changed it, or a new one, in a folder of the hub. <c>undo_contact_changes</c> goes through for a run of changes this
+/// client was given. What the gate cannot tell it refuses;</item>
 /// <item>a tool nobody classified is refused, and the navigation tools and <c>save_attachment</c>, which
 /// address no mail and touch no item's content, go through.</item>
 /// </list>
@@ -38,6 +43,8 @@ public sealed class StdioHubOnlyGate : IDisposable
     private readonly Func<string, string, bool, string?>? _entryIdRefusal;
     private readonly Func<string, string?>? _folderStore;
     private readonly Dictionary<string, SeenHit> _hits = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SeenContact> _contacts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _contactRuns = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private OutlookComSession? _session;
 
@@ -66,15 +73,22 @@ public sealed class StdioHubOnlyGate : IDisposable
 
     private sealed record SeenHit(string? Subject, string? Store, string? FromAddress);
 
+    private sealed record SeenContact(string? Store, IReadOnlyDictionary<string, string> Values);
+
     /// <summary>
-    /// Remembers the hits a result named - every object in it carrying a hit id, a subject and a store - so a
-    /// later write naming one of them can be judged. Never throws.
+    /// Remembers the hits a result named - every object in it carrying a hit id, a subject and a store - the contacts it
+    /// gave whole, and the run of changes it was the answer of, so a later write naming one of them can be judged. Never
+    /// throws.
     /// </summary>
     public void Observe(JsonElement payload)
     {
         lock (_gate)
         {
             Walk(payload, 0);
+            if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("entries", out _) && StringOf(payload, "run") is { } run)
+            {
+                _contactRuns.Add(run);
+            }
         }
     }
 
@@ -103,6 +117,13 @@ public sealed class StdioHubOnlyGate : IDisposable
         if (element.TryGetProperty("id", out JsonElement id) && id.ValueKind == JsonValueKind.String && HitId.IsMatch(id.GetString()!))
         {
             _hits[id.GetString()!] = new SeenHit(StringOf(element, "subject"), StringOf(element, "store"), StringOf(element, "fromAddress"));
+        }
+
+        // A contact given whole: read_contacts names its mailbox beside its fields, and a list does not.
+        if (StringOf(element, "id") is { } contact && StringOf(element, "store") is { } store && element.TryGetProperty("fields", out JsonElement fields))
+        {
+            _contacts[contact] = new SeenContact(
+                store, LiveRunItemCheck.ContactValues(TextsOf(fields), StringArrayArgument(element, "notRead").OfType<string>()));
         }
 
         foreach (JsonProperty property in element.EnumerateObject())
@@ -137,7 +158,15 @@ public sealed class StdioHubOnlyGate : IDisposable
             case "save_attachment":
             case "find_folder":
             case "wait_for_result":
+            case "list_contacts":
+            case "read_contacts":
                 return null;
+
+            case "change_contacts":
+                return ContactChangesRefusal(tool, arguments);
+
+            case "undo_contact_changes":
+                return ContactUndoRefusal(tool, StringArgument(arguments, "run"));
 
             case "create_folder":
                 return FolderParentRefusal(tool, StringArgument(arguments, "parent_id"));
@@ -200,6 +229,121 @@ public sealed class StdioHubOnlyGate : IDisposable
             default:
                 return Refused + ": '" + (tool ?? "(no tool name)") + "' is not a tool this gate knows, and on the Exchange VM's "
                     + "test account a tool nobody has judged is refused like a write to real mail.";
+        }
+    }
+
+    /// <summary>
+    /// The refusal for the first entry that is not this run's own, or null. The entries are judged in their order, each on
+    /// what the ones before it leave. A contact let through is forgotten: before another call touches it, it is read again.
+    /// </summary>
+    private string? ContactChangesRefusal(string tool, JsonElement arguments)
+    {
+        if (arguments.ValueKind != JsonValueKind.Object || !arguments.TryGetProperty("changes", out JsonElement changes) || changes.ValueKind != JsonValueKind.Array)
+        {
+            return Refused + ": '" + tool + "' without a list of changes, so nothing here can say what it writes.";
+        }
+
+        lock (_gate)
+        {
+            Dictionary<string, SeenContact> touched = new(StringComparer.Ordinal);
+            foreach (JsonElement entry in changes.EnumerateArray())
+            {
+                string? refusal = ContactEntryRefusal(tool, entry, touched);
+                if (refusal != null)
+                {
+                    return refusal;
+                }
+            }
+
+            foreach (string id in touched.Keys)
+            {
+                _contacts.Remove(id);
+            }
+
+            return null;
+        }
+    }
+
+    private string? ContactEntryRefusal(string tool, JsonElement entry, Dictionary<string, SeenContact> touched)
+    {
+        string? action = StringArgument(entry, "action");
+        IReadOnlyDictionary<string, string> fields = LiveRunItemCheck.ContactValues(
+            entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("fields", out JsonElement set) ? TextsOf(set) : TextsOf(default),
+            Array.Empty<string>());
+        if (action == "create")
+        {
+            return ContactFolderRefusal(tool, StringArgument(entry, "folder_id"))
+                ?? _check.RefusalForContact(_check.HubStoreDisplayName, fields, tool);
+        }
+
+        if (action is not ("change" or "move" or "delete"))
+        {
+            return Refused + ": '" + tool + "' with an action this gate does not know.";
+        }
+
+        string? id = StringArgument(entry, "id");
+        if (id == null || (!touched.TryGetValue(id, out SeenContact? contact) && !_contacts.TryGetValue(id, out contact)))
+        {
+            return Refused + ": '" + tool + "' names a contact this client has not read with read_contacts since it last changed it, so "
+                + "nothing here can say it is this run's own.";
+        }
+
+        SeenContact after = action == "change" ? contact with { Values = LiveRunItemCheck.AfterChange(contact.Values, fields) } : contact;
+        touched[id] = after;
+        return _check.RefusalForContact(contact.Store, contact.Values, tool)
+            ?? _check.RefusalForContact(after.Store, after.Values, tool)
+            ?? (action == "move" ? ContactFolderRefusal(tool, StringArgument(entry, "folder_id")) : null);
+    }
+
+    private string? ContactFolderRefusal(string tool, string? folderId)
+    {
+        string? store = OutlookAI.Core.Mapi.OutlookIds.TryDecodeFolderId(folderId, "folder_id", out string entryIdHex, out _)
+            ? (_folderStore ?? DescribeThroughTheProduct)(entryIdHex)
+            : null;
+        return string.Equals(store, _check.HubStoreDisplayName, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : Refused + ": '" + tool + "' writes a contact only in the hub, and the folder named " + (store == null ? "could not be opened." : "is in '" + store + "'.");
+    }
+
+    /// <summary>
+    /// Without a run the tool only lists. Every run this client was given passed this gate, so undoing it touches this run's
+    /// own; what was read before it no longer holds.
+    /// </summary>
+    private string? ContactUndoRefusal(string tool, string? run)
+    {
+        lock (_gate)
+        {
+            if (run == null)
+            {
+                return null;
+            }
+
+            if (!_contactRuns.Contains(run))
+            {
+                return Refused + ": '" + tool + "' names a run of changes this client was not given, so nothing here can say whose contacts it touches.";
+            }
+
+            _contacts.Clear();
+            return null;
+        }
+    }
+
+    /// <summary>The fields of a contact on the wire as the product keeps them: a list is one text, yes is <c>true</c>.</summary>
+    private static IEnumerable<KeyValuePair<string, string>> TextsOf(JsonElement fields)
+    {
+        if (fields.ValueKind != JsonValueKind.Object)
+        {
+            yield break;
+        }
+
+        foreach (JsonProperty field in fields.EnumerateObject())
+        {
+            yield return new KeyValuePair<string, string>(field.Name, field.Value.ValueKind switch
+            {
+                JsonValueKind.String => field.Value.GetString()!,
+                JsonValueKind.Array => string.Join(ContactFields.ListSeparator, field.Value.EnumerateArray().Select(v => v.ToString())),
+                _ => field.Value.ToString(),
+            });
         }
     }
 
