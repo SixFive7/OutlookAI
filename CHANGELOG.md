@@ -3487,8 +3487,9 @@ published under the MIT License and stay under it.
   in the box neither: `invoices` does not find a mail with only `invoice`. Capitals, accents and the
   way a letter is written make no difference. A file name, an e-mail address, a date or a hyphenated
   word is cut at its marks, as the box does it: `report.pdf` asks for `report` and `pdf`. An amount
-  such as `1.234,56` stays whole, a name such as `O'Brien` is one word, found with the straight
-  apostrophe and with the curly one Word writes, and an emoji asks for nothing. Words in double
+  such as `1.234,56` stays whole, a name such as `O'Brien` is found with the straight apostrophe and
+  with the curly one Word writes, and an emoji asks for nothing. In a German, French or Italian mail
+  the part behind an apostrophe is a word by itself too: `école` finds `l'école`. Words in double
   quotes, straight or curly, are a phrase of whole words, which a search could not ask for before:
   it refused the quotes, as it did brackets, slashes and most other marks. `from` and `to` are read
   the same way and take a domain too; `from` also finds who sent a mail on another's behalf, and

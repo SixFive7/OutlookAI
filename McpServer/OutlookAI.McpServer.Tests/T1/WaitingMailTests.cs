@@ -76,7 +76,7 @@ public sealed class WaitingMailTests
         Assert.Equal((false, null), (mail.HasAttachments, mail.BodyTruncated));
 
         // Everyone it goes to can be searched for: names as they stand, and addresses where the name is one.
-        static bool To(ComMailBrief mail, string who) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(who, "to"));
+        static bool? To(ComMailBrief mail, string who) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(who, "to"));
         Assert.True(To(mail, "Bob"));
         Assert.True(To(mail, "carol@example.com"));
         Assert.True(To(mail, "dave@example.com"));

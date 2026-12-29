@@ -1278,9 +1278,9 @@ namespace OutlookAI.Core.Services
                 && !(request.UnreadOnly == true && item.IsRead == null)
                 && !(request.HasAttachments.HasValue && item.HasAttachments == null);
             return everythingWasRead
-                && FreshMerge.MatchesWords(item, words, request.SearchIn)
-                && FreshMerge.MatchesSender(item, sender)
-                && FreshMerge.MatchesRecipient(item, recipient)
+                && FreshMerge.MatchesWords(item, words, request.SearchIn) == true
+                && FreshMerge.MatchesSender(item, sender) == true
+                && FreshMerge.MatchesRecipient(item, recipient) == true
                 ? true
                 : (bool?)null;
         }

@@ -187,8 +187,8 @@ public sealed class SearchWordsTests
     public void ADomain_FindsEverybodyThere_InFromAndInTo()
     {
         ComMailBrief mail = Mail("one", address: "alice@mail.example", recipientAddress: "bob@desk.test");
-        bool From(string domain) => FreshMerge.MatchesSender(mail, SearchWords.Parse(domain, "from"));
-        bool To(string domain) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(domain, "to"));
+        bool? From(string domain) => FreshMerge.MatchesSender(mail, SearchWords.Parse(domain, "from"));
+        bool? To(string domain) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(domain, "to"));
 
         Assert.True(From("mail.example"));
         Assert.True(From("@mail.example"));
@@ -261,7 +261,6 @@ public sealed class SearchWordsTests
     [InlineData("28.12.2026", "date dateiso datepieces datepoints datepointspieces dateslash")] // The box's list with an English or a Dutch keyboard.
     [InlineData("\"28-12-2026\"", "date datepoints dateslash")]
     [InlineData("12:30", "timepieces")]
-    [InlineData("OBrien", "name namejoined")]
     [InlineData("45%", "percent phonepoints")]
     [InlineData("4711-0815", "order orderpieces")]
     [InlineData("\"4711-0815\"", "order")]
@@ -303,22 +302,84 @@ public sealed class SearchWordsTests
         Assert.Equal(Labels(mails), FoundAmong(MarkedMails, query));
     }
 
+    /// <summary>Words with an apostrophe, straight and curly, and the same words where nothing depends on it.</summary>
+    private static readonly IReadOnlyList<ComMailBrief> ApostropheMails = new[]
+    {
+        Mail("name", "then O'Brien called"),
+        Mail("namecurly", "then O\u2019Brien called"),
+        Mail("whose", "then O'Brien's dog barked"),
+        Mail("whosecurly", "then O\u2019Brien\u2019s dog barked"),
+        Mail("joined", "then OBrien called"),
+        Mail("apart", "then Brien O called"),
+        Mail("quoted", "then 'Brien' called"),
+        Mail("both", "Brien called O'Brien"),
+        Mail("school", "devant l'\u00E9cole demain"),
+        Mail("schoolcurly", "devant l\u2019\u00E9cole demain"),
+        Mail("goes", "wie geht's Ihnen"),
+        Mail("goescurly", "wie geht\u2019s Ihnen"),
+    };
+
     /// <summary>
-    /// The index's own lists (<c>guest-q8-language-numbers.txt</c>, and Brien in the first live run of 28 December). It files a name
-    /// with an apostrophe as one word, and one with the curly apostrophe under no other, so no word begins after either.
+    /// The index's own lists (<c>guest-q8-language-numbers.txt</c>, <c>guest-qa-apostrophes.txt</c>): in a German, French or Italian
+    /// mail a word ends at an apostrophe and another begins after it, and in an English or a Dutch one, or one that names no language,
+    /// it is one word. Outlook does not say which a new mail is, so what is found in one of the two only is left to the index, and
+    /// the rest is certain.
     /// </summary>
     [Theory]
-    [InlineData("Brien", None)]
-    [InlineData("\"Brien\"", None)]
-    [InlineData("\"O Brien\"", None)]
-    [InlineData("OBrien", "name namejoined")]
-    [InlineData("O'Br", "name namejoined namecurly")]
-    [InlineData("O'Brien", "name namejoined namecurly")]
-    [InlineData("O\u2019Brien", "name namejoined namecurly")]
-    [InlineData("\"O'Brien\"", "name namejoined namecurly")]
-    public void AnApostropheIsInsideAWord_AsInTheIndex(string query, string mails)
+    [InlineData("Brien", "apart both quoted", "name namecurly whose whosecurly")]
+    [InlineData("\"Brien\"", "apart both quoted", "name namecurly whose whosecurly")]
+    [InlineData("O Brien", "apart both", "name namecurly whose whosecurly")]
+    [InlineData("\"O Brien\"", None, "both name namecurly whose whosecurly")]
+    [InlineData("\"O Brien called\"", None, "name namecurly")]
+    [InlineData("OBrien", "joined", "both name whose")] // The other way round, and no language files the curly one so.
+    [InlineData("O'Br", "apart both joined name namecurly whose whosecurly", None)]
+    [InlineData("O'Brien", "apart both joined name namecurly whose whosecurly", None)]
+    [InlineData("O\u2019Brien", "apart both joined name namecurly whose whosecurly", None)]
+    [InlineData("\"O'Brien\"", "both joined name namecurly", "whose whosecurly")]
+    [InlineData("\"O\u2019Brien\"", "both joined name namecurly", "whose whosecurly")]
+    [InlineData("\"O'Brien*\"", "both joined name namecurly whose whosecurly", None)]
+    [InlineData("\"O'Brien's\"", "whose whosecurly", None)]
+    [InlineData("\"then O'Brien called\"", "joined name namecurly", None)]
+    [InlineData("\u00E9cole", None, "school schoolcurly")]
+    [InlineData("ecol", None, "school schoolcurly")]
+    [InlineData("\"\u00E9cole demain\"", None, "school schoolcurly")]
+    [InlineData("l'\u00E9cole", "school schoolcurly", None)]
+    [InlineData("\"devant l'\u00E9cole\"", "school schoolcurly", None)]
+    [InlineData("geht", "goes goescurly", None)]
+    [InlineData("\"geht\"", None, "goes goescurly")]
+    [InlineData("\"wie geh*\"", "goes goescurly", None)]
+    [InlineData("\"geht Ihnen\"", None, None)]
+    [InlineData("\"geht Ihnen*\"", None, "goes goescurly")] // The star opens the word, and what follows it is Ihnen only where it goes on to the s.
+    [InlineData("\"s\"", None, "goes goescurly whose whosecurly")]
+    [InlineData("Brien barked", None, "whose whosecurly")]
+    [InlineData("Brien missing", None, None)]
+    public void WhetherAnApostropheEndsAWord_GoesByTheLanguageOfTheMail_SoOnlyTheIndexCanSay(string query, string found, string onlyTheIndexCanSay)
     {
-        Assert.Equal(Labels(mails), FoundAmong(MarkedMails, query));
+        Assert.Equal((found, onlyTheIndexCanSay), (string.Join(" ", Among(ApostropheMails, query, true)), string.Join(" ", Among(ApostropheMails, query, null))));
+    }
+
+    [Theory]
+    [InlineData("Pat O'Brien", "pat@example.com", "Brien", null)]
+    [InlineData("Pat O\u2019Brien", "pat@example.com", "Brien", null)]
+    [InlineData("Pat O'Brien", "pat@example.com", "\"O Brien\"", null)]
+    [InlineData("Pat O'Brien", "pat@example.com", "\"Pat O'Brien\"", true)]
+    [InlineData("Pat O\u2019Brien", "pat@example.com", "\"Pat O'Brien\"", true)]
+    [InlineData("Pat O'Brien", "pat@example.com", "O\u2019Brien", true)]
+    [InlineData("Pat O'Brien", "pat@example.com", "pat brien", null)]
+    [InlineData("Pat O'Brien", "pat@example.com", "pat connor", false)]
+    [InlineData("Brien Pat", "pat@example.com", "Brien", true)]
+    [InlineData("Pat", "pat.o'brien@example.com", "brien@example.com", null)]
+    [InlineData("Pat", "pat.o'brien@example.com", "o'brien@example.com", true)]
+    [InlineData("Pat", "pat.o'brien@example.com", "example.com", true)]
+    public void AnApostropheInANameOrAnAddress_IsReadTheSameWayInFromAndTo(string name, string address, string asked, bool? expected)
+    {
+        ComMailBrief from = Mail("from", from: name, address: address);
+        ComMailBrief to = Mail("to", recipient: name, recipientAddress: address);
+        Assert.Equal(
+            (expected, expected, (bool?)false, (bool?)false),
+            (FreshMerge.MatchesSender(from, SearchWords.Parse(asked, "from")), FreshMerge.MatchesRecipient(to, SearchWords.Parse(asked, "to")),
+                FreshMerge.MatchesSender(Mail("other", address: "sender@mail.test"), SearchWords.Parse(asked, "from")),
+                FreshMerge.MatchesRecipient(Mail("other", recipientAddress: "mailbox@mail.test"), SearchWords.Parse(asked, "to"))));
     }
 
     // ------------------------------------------------------------ what the index is asked for
@@ -601,15 +662,18 @@ public sealed class SearchWordsTests
         return list.Split(' ', StringSplitOptions.RemoveEmptyEntries).OrderBy(label => label, StringComparer.Ordinal);
     }
 
-    private static IEnumerable<string> Found(Func<ComMailBrief, bool> matches)
+    private static IEnumerable<string> Found(Func<ComMailBrief, bool?> matches)
     {
-        return Mails.Where(matches).Select(mail => mail.EntryId).OrderBy(label => label, StringComparer.Ordinal);
+        return Mails.Where(mail => matches(mail) == true).Select(mail => mail.EntryId).OrderBy(label => label, StringComparer.Ordinal);
     }
 
-    private static IEnumerable<string> FoundAmong(IReadOnlyList<ComMailBrief> mails, string query)
+    private static IEnumerable<string> FoundAmong(IReadOnlyList<ComMailBrief> mails, string query) => Among(mails, query, true);
+
+    /// <summary>The mails of which the check of new mail says this: found, not found, or null, that only the index can say.</summary>
+    private static IEnumerable<string> Among(IReadOnlyList<ComMailBrief> mails, string query, bool? said)
     {
         SearchWords? words = SearchWords.Parse(query, "query");
-        return mails.Where(mail => FreshMerge.MatchesWords(mail, words, SearchIn.Everywhere)).Select(mail => mail.EntryId)
+        return mails.Where(mail => FreshMerge.MatchesWords(mail, words, SearchIn.Everywhere) == said).Select(mail => mail.EntryId)
             .OrderBy(label => label, StringComparer.Ordinal);
     }
 
