@@ -340,8 +340,9 @@ repaired or is being repaired. These are the choices that came with it. Each can
 - **An AI chat that stands open while OutlookAI updates is told what to do, and nothing more is built for it in this release.** The way round it is a
   small program between the AI app and the mail server that outlives an update. It would change where every AI app looks for OutlookAI, and it would
   help only from the update after this one.
-- **A mailbox that was left out of Windows Search and is taken in again needs the index rebuilt.** Neither a restart of Outlook nor asking Windows Search
-  for its mail brought it back on a test machine. A search says so, and nothing more was built for it.
+- **A mailbox that was left out of Windows Search and is taken in again needs the index rebuilt, and Outlook started again after that.** Neither a
+  restart of Outlook nor asking Windows Search for its mail brought it back on a test machine, and after a rebuild its mail stayed away until Outlook was
+  started again. A search says so, and nothing more was built for it.
 - **The mail server keeps every hit it gave for the life of a chat**, without the mail's text. A limit on their number would be one without a reason,
   and an id the AI was given would stop working.
 - **Four points of taste in what a person sees:** the Settings button and the Settings window have an icon of their own, the sidebar says its name once,
