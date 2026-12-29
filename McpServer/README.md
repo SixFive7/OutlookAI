@@ -867,6 +867,11 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
   | two Exchange mailboxes, 77 folders | 18 to 31 ms | 705 ms |
   | the same two, with every processor at work | 172 to 238 ms | 3.9 s |
 
+- **A whole search over those five data files, 160,000 mails, took 0.8 to 1.3 s**, new mail and the index
+  included, and 1.1 to 1.9 s with every processor at work: a busy PC makes a search slower. The very first one on
+  a test machine that had just been resumed took 24 s, 22 of them for the index's count per folder. That was seen
+  once and its cause is not known; in six other runs the slowest check of each took 0.8 to 4.3 s.
+
 ### Which items, and which place in the index
 
 **An item's class never leaves it out** (`Mapi/MailItemAdmission`, decided by the maintainer on 2026-08-18): bounces,

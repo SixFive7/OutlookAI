@@ -2043,12 +2043,12 @@ published under the MIT License and stay under it.
   it was 0.2 seconds against 3.9. One with `folder_id` or `store_id` counts those folders alone.
   Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email,
   Drafts and the Outbox, so after a rule files mail elsewhere a search can take some 20 seconds, the
-  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because no such answer is given
-  any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
-  `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
-  decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
-  answer". That a search waits is his decision 267 of 2026-12-28, and that the same search sent
-  again is answered are his decisions 275, 284 and 287 of that day.
+  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because
+  no such answer is given any more: `staleness`, `scope.widened`, and in `sweep` `cached`,
+  `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the
+  maintainer's decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly
+  refuses an answer". That a search waits is his decision 267 of 2026-12-28, and that the same
+  search sent again is answered are his decisions 275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
