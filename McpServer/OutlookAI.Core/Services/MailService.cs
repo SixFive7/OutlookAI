@@ -597,15 +597,16 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Runs one search: the index and the mail Outlook has that the index has not, merged and deduped. It answers only
         /// when the index is shown to hold every other mail of the folders searched, and else it is refused with what is
-        /// wrong and what helps (<see cref="SearchRefusedException"/>, question 260; <c>MailService.SearchFrame.cs</c>).
+        /// wrong and what helps (<see cref="SearchRefusedException"/>, question 260; <c>MailService.SearchFrame.cs</c>). What comes by
+        /// itself it waits for first (<c>MailService.Waiting.cs</c>).
         /// </summary>
         public SearchOutcome Search(SearchRequest request)
         {
-            if (request == null)
-            {
-                throw new ArgumentNullException(nameof(request));
-            }
+            return request == null ? throw new ArgumentNullException(nameof(request)) : WaitingForWhatComes(() => SearchNow(request));
+        }
 
+        private SearchOutcome SearchNow(SearchRequest request)
+        {
             int top = Clamp(request.Top, 1, SearchTopCap);
             int snippetChars = Clamp(request.SnippetChars, 0, SnippetCharsCap);
             SearchWords? words = SearchWords.Parse(request.Query, "query");
@@ -615,11 +616,6 @@ namespace OutlookAI.Core.Services
             request.HeldBackAs = SameSearch(request);
             SearchGround ground = FindGround(request);
             FolderScopeResolution? folderScope = ground.FolderScope;
-            if (NotSearchableFolder.Holds(request.ScopeFolderPath))
-            {
-                throw SearchRefusalTexts.NotSearchable(request.ScopeStoreName ?? string.Empty, null, request.ScopeFolderPath!, request.FolderId);
-            }
-
             IndexQuery query = new IndexQuery
             {
                 // The very place that is counted. Without a scope a statement lists the kinds of item it asks for, to stay off the
@@ -1282,9 +1278,9 @@ namespace OutlookAI.Core.Services
                 && !(request.UnreadOnly == true && item.IsRead == null)
                 && !(request.HasAttachments.HasValue && item.HasAttachments == null);
             return everythingWasRead
-                && FreshMerge.MatchesWords(item, words, request.SearchIn)
-                && FreshMerge.MatchesSender(item, sender)
-                && FreshMerge.MatchesRecipient(item, recipient)
+                && FreshMerge.MatchesWords(item, words, request.SearchIn) == true
+                && FreshMerge.MatchesSender(item, sender) == true
+                && FreshMerge.MatchesRecipient(item, recipient) == true
                 ? true
                 : (bool?)null;
         }

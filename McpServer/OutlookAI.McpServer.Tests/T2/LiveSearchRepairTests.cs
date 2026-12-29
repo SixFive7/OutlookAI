@@ -82,7 +82,7 @@ public sealed class LiveSearchRepairTests
         Assert.Equal(new[] { nameof(IWindowsSearchService.StartByAsking) }, windows.Did);
         Assert.Equal("running", CatalogAsks.Read(askCatalog: false).Service);
 
-        // As an agent asks: again after the time each refusal names, and a refusal without a time fails.
+        // As an agent asks: the search waits for what comes by itself, and is asked again only where it says "Search again later.".
         SearchOutcome after = service.SearchWhenReady(question);
         Say("answered again, " + after.Hits.Count + " mail(s)");
         Assert.Equal(before.Hits.Count, after.Hits.Count);
@@ -176,12 +176,12 @@ public sealed class LiveSearchRepairTests
             string aside = Assert.IsType<string>(LiveNotSearchableFolder.Find(Hub));
             Assert.All(done.Moved, m => Assert.Equal(aside, ParentOf(m.Id!), ignoreCase: true));
 
-            // Searches answer for the rest, without the mail, and say that it stands apart.
-            string standsApart = SearchRefusalTexts.StandingApart(Hub, done.Moved.Count);
+            // Searches answer for the rest at once. A mail that was moved has a new address, and Windows Search can read it there.
             SearchOutcome answered = Healthy(service, ofTheRun);
-            Assert.Contains(answered.Advice ?? Array.Empty<string>(), a => a.Contains(standsApart, StringComparison.Ordinal));
-            Assert.DoesNotContain(answered.Hits, h => done.Moved.Any(m => m.Subject == h.Subject));
-            Assert.NotEmpty(answered.Hits);
+            Assert.Contains(answered.Hits, h => done.Moved.All(m => m.Subject != h.Subject));
+            RequireFoundOrNamed(answered, done.Moved);
+            AskedSearch later = AskUntil(service, ofTheRun, a => a.Answer?.Hits.Count(StandsApart) == done.Moved.Count, TimeSpan.FromMinutes(2));
+            RequireFoundOrNamed(later.Answer ?? Healthy(service, ofTheRun), done.Moved);
 
             // move_mail puts each back, by what the repair answered.
             foreach (SearchFixMovedMail moved in done.Moved)
@@ -424,17 +424,32 @@ public sealed class LiveSearchRepairTests
     }
 
     /// <summary>
-    /// Has the index lack a mail of this run while Windows Search says it is done, by the first way that works. Windows Search takes
-    /// from any program the word that a mail was deleted, and a rule that leaves one address out; neither was measured before. A
-    /// frozen fetcher left one mail out in some rounds (measured). The question whose refusal names the mail, and that refusal.
+    /// Has the index lack a mail of this run while Windows Search says it is done, by the first way that lasts. Windows Search takes
+    /// from any program the word that a mail was deleted, and a rule that leaves one address out; a frozen fetcher left one mail out in
+    /// some rounds (measured). A search has such a mail read again, so only the rule goes on leaving it out, and the first way shows that
+    /// reading again. The question whose refusal names the mail, and that refusal.
     /// </summary>
     private (SearchRequest Question, SearchRefusedException Refused) LeaveOneOut(MailService service, string scope, SearchRequest inTheFolder, List<string> rules)
     {
         string url = AddressOf(scope, "aside1");
         Say("Windows Search told that a mail was deleted which is there: " + CatalogAsks.Notify(1, url));
+        LiveWaitBudget leaving = LiveWaitBudget.OfSeconds(30);
+        while (EntriesOf(scope, "aside1").Count > 0 && leaving.HasTimeLeft)
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(1));
+        }
+
+        bool lost = EntriesOf(scope, "aside1").Count == 0;
+        Say(lost ? "the index lost the mail" : "NOT SHOWN: a search that has a lost mail read again. The index did not lose it.");
         SearchRefusedException? refused = Unreadable(service, inTheFolder);
         if (refused == null)
         {
+            if (lost)
+            {
+                Assert.Single(EntriesOf(scope, "aside1"));
+                Say("the searches had it read again: the index has the mail back");
+            }
+
             rules.Add(url);
             CrawlScope.SetUserRule(url, false, false, 0);
             Say("a rule that leaves out that one mail; taken in now " + CrawlScope.IncludedInCrawlScope(url)[0]);
@@ -508,6 +523,25 @@ public sealed class LiveSearchRepairTests
             mails.All(m => Q149ProbeGuards.RefuseSubject(m.Subject, _fixture.RunMarker) == null),
             "a mail is missing that is not this run's, and no repair is run over it" + NothingShown);
     }
+
+    /// <summary>
+    /// Each mail that was moved to "Not searchable" is a hit there once Windows Search has read it at its new place, and until then the
+    /// answer says how many the index lacks there.
+    /// </summary>
+    private void RequireFoundOrNamed(SearchOutcome answer, IReadOnlyList<SearchFixMovedMail> moved)
+    {
+        List<string?> found = answer.Hits.Where(StandsApart).Select(h => h.Subject).ToList();
+        Say(found.Count + " of " + moved.Count + " moved mail(s) read at the new place, and hits there");
+        Assert.All(found, subject => Assert.Contains(moved, m => m.Subject == subject));
+        Assert.DoesNotContain(answer.Hits, h => !StandsApart(h) && moved.Any(m => m.Subject == h.Subject));
+        List<string> said = (answer.Advice ?? Array.Empty<string>()).Where(a => a.Contains(NotSearchableFolder.Name, StringComparison.Ordinal)).ToList();
+        Assert.Equal(
+            found.Count == moved.Count ? Array.Empty<string>() : new[] { SearchRefusalTexts.StandingApart(Hub, moved.Count - found.Count) },
+            said);
+    }
+
+    /// <summary>Whether a hit stands in the folder the repair moves mails to.</summary>
+    private static bool StandsApart(HitSummary hit) => string.Equals(hit.Folder, NotSearchableFolder.Name, StringComparison.OrdinalIgnoreCase);
 
     private SearchOutcome Healthy(MailService service, SearchRequest question)
     {
@@ -609,8 +643,7 @@ public sealed class LiveSearchRepairTests
         LiveWaitBudget budget = LiveWaitBudget.Of(TimeSpan.FromMinutes(2));
         while (true)
         {
-            IReadOnlyList<string> urls = IndexAsks.Urls(
-                scope, "CONTAINS(System.Subject, '\"" + _fixture.RunMarker + "\"') AND CONTAINS(System.Subject, '\"" + label + "\"') AND System.Message.MessageClass IS NOT NULL");
+            IReadOnlyList<string> urls = EntriesOf(scope, label);
             if (urls.Count == 1)
             {
                 return urls[0];
@@ -620,6 +653,10 @@ public sealed class LiveSearchRepairTests
             Thread.Sleep(TimeSpan.FromSeconds(3));
         }
     }
+
+    /// <summary>The addresses the index holds a mail of the run under.</summary>
+    private IReadOnlyList<string> EntriesOf(string scope, string label) => IndexAsks.Urls(
+        scope, "CONTAINS(System.Subject, '\"" + _fixture.RunMarker + "\"') AND CONTAINS(System.Subject, '\"" + label + "\"') AND System.Message.MessageClass IS NOT NULL");
 
     /// <summary>move_mail, of this run's own mails within the hub; the ids they have then.</summary>
     private List<string> Move(MailService service, IEnumerable<string> ids, string folderId)

@@ -205,6 +205,24 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
+    public void WhatTheIndexHoldsOfAMailboxItself_IsNoFolderThatIsGone()
+    {
+        // A shared mailbox has a blank entry there for about each of its folders.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4));
+        shared.FiledAs = "Sales";
+        MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
+        account.SharedMailboxes = new[] { "Sales" };
+        IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
+            new[] { account, shared },
+            Index(("/alice@example.com", 2), ("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales", 58), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/Old", 3)),
+            WindowsSearchCondition.Done, AtRest);
+
+        Assert.Equal(new[] { SearchVerdict.Complete, SearchVerdict.Complete }, verdicts.Select(v => v.Verdict));
+        Assert.Equal(new[] { 0L, 3L }, verdicts.Select(v => v.Leftover));
+        Assert.Equal(new[] { 1L, 7L }, verdicts.Select(v => v.InIndex));
+    }
+
+    [Fact]
     public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftoverThatHidesNoMail_UnlessItIsOutOfScope()
     {
         IndexFolderCounts index = Index(("/Archive/Inbox", 2), ("/Archive/Old", 9));
@@ -216,6 +234,23 @@ public sealed class SearchCompletenessTests
         // Asked about one folder only, the others are nobody's concern.
         whole.WholeMailbox = false;
         Assert.Equal(0, JudgeOne(whole, index, WindowsSearchCondition.Done).Leftover);
+    }
+
+    [Fact]
+    public void WhatIsMissingFromNotSearchable_IsComparedByItself_UnlessTheIndexFilesTheFolderWithAnother()
+    {
+        MailboxVerdict verdict = JudgeOne(
+            Mailbox("Archive", Archive, Folder("Inbox", 2), Folder("Not searchable", 3), Folder("Not searchable/2026", 1)),
+            Index(("/Archive/Inbox", 2), ("/Archive/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((SearchVerdict.Complete, 0L, 2L), (verdict.Verdict, verdict.Missing, verdict.InOutlook));
+        Assert.Equal(new[] { ("Not searchable", 3L, 1L), ("Not searchable/2026", 1L, 0L) }, verdict.SetAside.Select(f => (f.Path, f.InOutlook!.Value, f.InIndex)));
+        Assert.Equal(new[] { "Inbox", "Not searchable", "Not searchable/2026" }, verdict.Searched.Select(f => f.Path));
+
+        // In a shared mailbox the index files folders of one name as one, so what is missing there can be missing from the other.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Not searchable", 1), Folder("Inbox/Not searchable", 1));
+        shared.FiledAs = "Sales";
+        MailboxVerdict together = JudgeOne(shared, Index(("/alice@example.com/Sales/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((1L, 0), (together.Missing, together.SetAside.Count));
     }
 
     [Fact]

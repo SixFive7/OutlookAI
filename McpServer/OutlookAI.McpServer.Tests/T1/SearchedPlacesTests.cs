@@ -70,19 +70,21 @@ public sealed class SearchedPlacesTests
             "/alice@example.com/Inbox", "/alice@example.com/Empty in Outlook", "/alice@example.com/Gone from Outlook", "/alice@example.com/Not searchable",
             "/alice@example.com/Inbox/Not searchable",
         };
-        MailboxToJudge box = Box(Alice, Folder("Inbox"), Folder("Empty in Outlook", 0), Folder("Inbox/Not searchable"));
+        MailboxToJudge box = Box(Alice, Folder("Inbox"), Folder("Empty in Outlook", 0), Folder("Not searchable"), Folder("Inbox/Not searchable"));
         SearchedPlaces places = Places(true, inTheIndex, Standing(box, leftovers: new[] { Hit(Alice + "/0/Inbox", 7).ItemUrl }));
 
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox")));
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox", 1, "offer.pdf", "document")));
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox/Not searchable")));
 
-        // The entries of mail that is gone, with their attachments; of a folder that is empty, or gone; of one set aside.
+        // What Windows Search could read after a mail was moved there.
+        Assert.True(places.Admits(Hit(Alice + "/0/Not searchable")));
+
+        // The entries of mail that is gone, with their attachments; of a folder that is empty, or gone.
         Assert.False(places.Admits(Hit(Alice + "/0/Inbox", 7)));
         Assert.False(places.Admits(Hit(Alice + "/0/Inbox", 7, "offer.pdf", "document")));
         Assert.False(places.Admits(Hit(Alice + "/0/Empty in Outlook")));
         Assert.False(places.Admits(Hit(Alice + "/0/Gone from Outlook")));
-        Assert.False(places.Admits(Hit(Alice + "/0/Not searchable")));
 
         // Another index store: of no open mailbox, or of one that is left out.
         Assert.False(places.Admits(Hit(Archive + "/0/Inbox")));
@@ -107,6 +109,32 @@ public sealed class SearchedPlacesTests
         // Left out, or not asked for: the account alone does not answer for it, nor it for the account.
         Assert.False(Places(true, inTheIndex, Standing(account)).Admits(hit));
         Assert.False(Places(true, inTheIndex, Standing(sales)).Admits(Hit(Alice + "/0/Inbox")));
+    }
+
+    /// <summary>
+    /// Windows Search keeps entries of kind mail at the very top of a shared mailbox that have no subject, no sender and no date (58 to
+    /// 60 of them in each of three, 2026-12-29). A search without words would end with that many hits nobody can open.
+    /// </summary>
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData("Sales", "/1/Sales")]
+    [InlineData(null, "/0")]
+    public void AtTheVeryTopOfAMailbox_AMailIsAHit_AndABlankEntryIsNot(string? filedAs, string top)
+    {
+        MailboxToJudge box = Box(Alice, Folder("Inbox"));
+        box.FiledAs = filedAs;
+        SearchedPlaces places = Places(true, new[] { "/alice@example.com/" + (filedAs == null ? string.Empty : filedAs + "/") + "Inbox" }, Standing(box));
+
+        Dictionary<string, object?> blank = Row(Alice + top);
+        blank.Remove("System.Message.DateReceived");
+        Assert.False(places.Admits(IndexRowMapper.Map(blank)));
+
+        Assert.True(places.Admits(Hit(Alice + top)));
+        foreach (string property in new[] { "System.Subject", "System.Message.FromName", "System.Message.FromAddress" })
+        {
+            Dictionary<string, object?> mail = new(blank, StringComparer.OrdinalIgnoreCase) { [property] = "something" };
+            Assert.True(places.Admits(IndexRowMapper.Map(mail)), property);
+        }
     }
 
     [Fact]

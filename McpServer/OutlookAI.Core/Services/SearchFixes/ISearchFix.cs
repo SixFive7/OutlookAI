@@ -121,5 +121,8 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         /// <summary>The repair to offer instead; null when there is none.</summary>
         public SearchFixOffer? Instead { get; }
+
+        /// <summary>See <see cref="SearchRefusal.Waits"/>: the repair looks again after these before it refuses.</summary>
+        internal IReadOnlyList<SearchWait> Waits { get; set; } = Array.Empty<SearchWait>();
     }
 }

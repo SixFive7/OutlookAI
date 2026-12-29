@@ -398,13 +398,14 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped.
+        /// Statement for the staleness probe: newest indexed DateReceived, optionally scoped. Up to <paramref name="nowUtc"/>: new mail is
+        /// read from Outlook from that moment on, so that one mail with a date to come would have none read any more.
         /// </summary>
-        public static string BuildNewestReceivedProbe(string? scope)
+        public static string BuildNewestReceivedProbe(string? scope, DateTime nowUtc)
         {
             string where = scope != null ? "SCOPE='" + ValidateScope(scope) + "' AND " : string.Empty;
             return "SELECT TOP 1 System.Message.DateReceived FROM SystemIndex WHERE " + where
-                + "System.Kind='email' ORDER BY System.Message.DateReceived DESC";
+                + "System.Kind='email' AND " + DateReceivedColumn + " < '" + DaslDateLiteral.FormatUtc(nowUtc) + "' ORDER BY System.Message.DateReceived DESC";
         }
 
         /// <summary>
@@ -682,7 +683,9 @@ namespace OutlookAI.Core.IndexSearch
         /// by <c>lang</c> in its HTML or else by the language of its text, and no single number finds it in all of them
         /// (question 260, QL: <c>1.234,56</c>, <c>2,75</c>, <c>v1.2.3</c>, <c>3.5</c> and <c>28.12.2026</c> in 19 mails). So it is asked
         /// also without a number, which is the user's regional format, in English, and with 0. Those found every one of the 19, on a PC
-        /// with an English Windows and a Dutch regional format, in English, German and Dutch mail.
+        /// with an English Windows and a Dutch regional format, in English, German and Dutch mail. Of a word with an apostrophe
+        /// (question 260, QA, 26 mails) English finds <c>O'Brien</c> and <c>l'école</c> in English and Dutch mail, with the apostrophe the
+        /// mail has, and 0 finds them in German, French and Italian mail, where both apostrophes are one.
         /// </summary>
         private static IEnumerable<int?> LanguagesOf(SearchWord word, int language)
         {
@@ -698,7 +701,9 @@ namespace OutlookAI.Core.IndexSearch
                 yield return SearchLanguage.English;
             }
 
-            yield return 0; // For v1.2.3 in a German mail alone, which the others missed: this line can go by itself.
+            // What the others missed: v1.2.3 in a German mail, and O'Brien whole in a German, French or Italian one. There its pieces find it
+            // too, with any number, but of an address in from and to only the whole is asked for.
+            yield return 0;
         }
 
         /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
@@ -741,7 +746,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// The condition that one of the <paramref name="columns"/> holds <paramref name="asked"/>. A word with an apostrophe is asked with
-        /// both: <c>O'Brien</c> does not find the name as Word writes it, with a curly one, nor the other way round (question 260, Q8).
+        /// both: in English, <c>O'Brien</c> does not find the name as Word writes it, with a curly one, nor the other way round
+        /// (question 260, Q8 and QA).
         /// </summary>
         private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language)
         {

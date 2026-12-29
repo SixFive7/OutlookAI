@@ -11,7 +11,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 {
     /// <summary>
     /// Moves the mails of one folder that Windows Search cannot read to <see cref="NotSearchableFolder"/> of the same mailbox,
-    /// which searches leave out. It takes no list of mails: it looks them up itself at every call, so that nothing else can be
+    /// where they make no search refuse. It takes no list of mails: it looks them up itself at every call, so that nothing else can be
     /// moved with it. An item of any class, because a bounce or a receipt the index lacks keeps the search refused as a mail does.
     /// Nothing from the Outbox or Drafts, because a mail moved out of the Outbox is never sent.
     /// </summary>
@@ -40,7 +40,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             {
                 throw new SearchFixRefusedException(
                     "alreadyNotSearchable",
-                    "Nothing was changed: " + where + " is the folder these mails are moved to, or stands in it, and searches leave it out already.");
+                    "Nothing was changed: " + where + " is the folder these mails are moved to, or stands in it, and a mail that the index lacks there makes no search refuse.");
             }
 
             IReadOnlyList<MissingMailView> mails = UnreadableIn(folder, where, request.FolderId!, out int behindTheRefusal);
@@ -54,7 +54,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 WhatHappens = SearchRefusalTexts.Join(
                     SearchRefusalTexts.Count(mails.Count, "mail") + " in " + where + " that Windows Search cannot read would be moved to the folder " + Aside
                         + " at the top of the same mailbox, which is made when it is not there: " + SearchRefusalTexts.Named(mails) + ".",
-                    "Searches leave that folder out and say how many mails stand in it, so that they can answer for the rest. Nothing is deleted, and move_mail puts "
+                    "What Windows Search does not read there makes no search refuse, and an answer says how many mails that are. Nothing is deleted, and move_mail puts "
                         + (mails.Count == 1 ? "it" : "each of them") + " back." + NotAMail,
                     warning),
             };
@@ -96,7 +96,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 Status = all ? "done" : "partly_done",
                 Message = (all ? string.Empty : moved.ToString("N0", CultureInfo.InvariantCulture) + " of ") + SearchRefusalTexts.Count(mails.Count, "mail")
                     + (moved == 1 ? " was" : " were") + " moved from " + where + " to the folder " + Aside + " at the top of the same mailbox" + madeNow
-                    + ". Searches leave that folder out and say how many mails stand in it."
+                    + ". What Windows Search does not read there makes no search refuse, and an answer says how many mails that are."
                     + (all ? string.Empty : " In 'moved', 'error' says of each of the others why it was not, or what is not known of it.")
                     + " Search again: whether it answers now shows there.",
                 Moved = results,

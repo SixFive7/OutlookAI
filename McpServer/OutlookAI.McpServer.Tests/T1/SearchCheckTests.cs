@@ -126,6 +126,8 @@ public sealed class SearchCheckTests
             AnswersWhen?.Wait();
             return InScope;
         }
+
+        public IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls) => throw new InvalidOperationException("outlook_health only looks.");
     }
 
     private static WindowsSearchReading Idle() => new() { Status = 0, ItemsInIndex = 100 };
@@ -247,7 +249,6 @@ public sealed class SearchCheckTests
         SearchCheckView check = CheckTwice(service);
 
         Assert.Equal("unreadableMails", check.Verdict);
-        Assert.Null(check.AskAgainInSeconds);
         MailboxCheckView mailbox = check.Mailboxes![0];
         Assert.Equal((1L, null, 1), (mailbox.Missing!.Value, mailbox.Leftover, mailbox.FoldersDiffering!.Value));
         FolderCheckView folder = Assert.Single(mailbox.Folders!);
@@ -266,24 +267,19 @@ public sealed class SearchCheckTests
         Assert.Equal("behind", check.Verdict);
         Assert.Equal((40L, 40L, 480L), (check.WindowsSearch!.Waiting!.Value, check.WindowsSearch.SecondsWithoutProgress!.Value, check.WindowsSearch.StuckAfterSeconds!.Value));
         Assert.Null(check.Mailboxes![0].Folders);
-        Assert.Null(check.AskAgainInSeconds);
 
-        // Idle at the first look: Windows Search may not have heard of the mail yet, and the answer says when to ask again:
-        // when it has as a rule, and only after that when a difference that still stands is final.
+        // Idle at the first look: Windows Search may not have heard of the mail yet. A search waits for that, and this says so and sends nobody round again.
         using MailService idle = Service(TwoDataFiles(inbox: 8), TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
         DateTime now = Noon;
         idle.SearchCheckClock = () => now;
         SearchCheckView first = idle.CheckSearch();
         Assert.Equal(("behind", "done"), (first.Verdict, first.WindowsSearch!.Condition));
         Assert.Equal("Inbox", Assert.Single(first.Mailboxes![0].Folders!).Folder);
-        Assert.Equal(20, first.AskAgainInSeconds);
-        Assert.Contains("Ask again in 20 seconds; by then it has heard of it as a rule.", first.Message, StringComparison.Ordinal);
-        foreach ((double after, int? askAgain) in new (double, int?)[] { (12.5, 8), (20, 20), (39.5, 1), (40, null) })
+        Assert.EndsWith("Windows Search is idle, but it hears of a change in Outlook only after a while. A search there waits for that by itself.", first.Message, StringComparison.Ordinal);
+        foreach ((double after, string verdict) in new[] { (12.5, "behind"), (39.5, "behind"), (40, "unreadableMails") })
         {
             now = Noon.AddSeconds(after);
-            SearchCheckView later = idle.CheckSearch();
-            Assert.Equal((askAgain == null ? "unreadableMails" : "behind", askAgain), (later.Verdict, later.AskAgainInSeconds));
-            Assert.Equal(after is 20 or 39.5, later.Message.Contains("they stay so", StringComparison.Ordinal));
+            Assert.Equal((after, verdict), (after, idle.CheckSearch().Verdict));
         }
 
         // It worked at the first look, so the time it stood still starts at the second.
@@ -1021,7 +1017,7 @@ public sealed class SearchCheckTests
         using MailService service = Service(TwoDataFiles(), index, new FakeWindowsSearch(Busy()));
         SearchCheckView check = service.CheckSearch();
 
-        Assert.Equal(("moreInIndex", null), (check.Verdict, check.AskAgainInSeconds));
+        Assert.Equal("moreInIndex", check.Verdict);
         MailboxCheckView archive = check.Mailboxes![1];
         Assert.Equal((5L, 59L, null, 54L), (archive.InOutlook, archive.InIndex, archive.Missing, archive.Leftover));
         Assert.Equal("Inbox", Assert.Single(archive.Folders!).Folder);

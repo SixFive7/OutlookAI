@@ -64,7 +64,7 @@ namespace OutlookAI.Core.Services
         /// With the user's own words, telling the AI to repair without asking, one call carries it out and the words go into the
         /// audit log. A repair that reaches further than such words can have meant (<see cref="SearchFixPlan.AlwaysAsks"/>) is held
         /// back once all the same, and one that only takes an earlier one back never is. Refusals throw
-        /// <see cref="SearchFixRefusedException"/>.
+        /// <see cref="SearchFixRefusedException"/>, one for something that comes by itself only after it was waited for as a search does.
         /// </para>
         /// </summary>
         public SearchFixOutcome FixSearch(SearchFixRequest request)
@@ -78,7 +78,7 @@ namespace OutlookAI.Core.Services
             string? direction = SendApproval.NormaliseUserDirection(request.UserDirection);
             try
             {
-                SearchFixPlan plan = fix.Plan(request);
+                SearchFixPlan plan = WaitingForWhatComes(() => fix.Plan(request));
                 string call = Key(SearchFixNames.Tool, fix.Name, plan.Target, plan.State);
                 string approvedBy = !plan.NeedsYes ? "not_needed"
                     : direction != null && !plan.AlwaysAsks ? "user_direction"
