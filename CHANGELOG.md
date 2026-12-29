@@ -4323,9 +4323,10 @@ published under the MIT License and stay under it.
 
 - 🐛 **What an uninstall finds in use goes the next time you sign in to Windows.**
   Windows does not delete a program that runs, and the uninstaller may not stop the mail server of an
-  AI app that runs as administrator. It said that some elements could not be removed, and left them
-  for good. They now go into a folder beside OutlookAI's, and Windows deletes that the next time you
-  sign in, without an administrator. v3.1.0.325 has the same fault. Found by reading the code.
+  AI app that runs as administrator. It said that some elements could not be removed and that you
+  could remove them by hand, and left them for good. They now go into a folder beside OutlookAI's,
+  and Windows deletes that the next time you sign in, without an administrator. The uninstaller says
+  so. v3.1.0.325 has the same fault. Found by reading the code.
 
 - 🐛 **An update no longer leaves its 48 MB installer in your temp folder.**
   Every update left the installer it had downloaded in `%TEMP%`, and another one each time Windows was
