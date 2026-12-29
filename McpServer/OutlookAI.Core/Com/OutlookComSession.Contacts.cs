@@ -213,10 +213,10 @@ namespace OutlookAI.Core.Com
 
             /// <summary>The contacts folders of these stores, in their order, or of the one with this id.</summary>
             /// <param name="entries">What is known of each store.</param>
-            /// <param name="stores">The stores themselves; null for one that did not open.</param>
+            /// <param name="opened">The stores themselves; null for one that did not open.</param>
             /// <param name="keptEntryOf"><see cref="StoreTwins.KeptEntryOf"/>: the second view of a mailbox is left out.</param>
             internal ComContactFolders ListFolders(
-                IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> stores, int[] keptEntryOf, int? connectionMode, string? storeEntryId)
+                IReadOnlyList<ComStoreDetail> entries, IReadOnlyList<object?> opened, int[] keptEntryOf, int? connectionMode, string? storeEntryId)
             {
                 FolderList list = new FolderList();
                 bool found = false;
@@ -246,7 +246,7 @@ namespace OutlookAI.Core.Com
                     else
                     {
                         list.Shared = IsShared(entry.ExchangeStoreType, entry.StoreId, entry.DisplayName);
-                        AddFoldersOf(stores[k]!, list);
+                        AddFoldersOf(opened[k]!, list);
                     }
                 }
 
