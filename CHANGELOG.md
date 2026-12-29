@@ -85,8 +85,8 @@ published under the MIT License and stay under it.
   it with what was asked: the letters and digits of the text above the signature and the quoted
   mail, whether the signature and the quoted mail are there, the subject, how many recipients of
   each kind it has and whether its attachments are there (question 223, answer a). After
-  `update_draft` that goes for what the change had to leave as well: the text, the signature and the
-  quoted mail the draft had, also in a draft you have open on screen. Before, a draft whose text
+  `update_draft` that goes for what the change had to leave as well: the text, the signature, the
+  quoted mail and the files the draft had, also in a draft you have open on screen. Before, a draft whose text
   Outlook had not kept, or one with a file missing, was reported as made. A draft that differs is
   read three times more over about two seconds and is then an error that names the parts, never what
   is in them. The tools that make a draft say that it exists and give its entryId, so that the
@@ -296,7 +296,9 @@ published under the MIT License and stay under it.
   is not touched, and in a line it changed only the changed words are. So everything the AI is not
   shown stays too: fonts, colors, underlining, spacing, links to a file, and the empty lines above
   and below your text. A line that goes or comes leaves the lines beside it their alignment and
-  spacing, and an item the AI adds joins the list it was added to. "Edit selection only" works the
+  spacing, and an item the AI adds joins the list it was added to. A link that runs over two lines,
+  such as a button or an address you pasted, stays as it is: the AI sees a marker for it with its
+  words, as for a picture. "Edit selection only" works the
   same way. What you typed yourself stays what it is: an asterisk in a calculation, a dash before a
   name, a date at the start of a line, a file's path. A link to an address that is neither in your
   draft nor in your request shows that address in the text, because a received mail can try to talk
@@ -3765,15 +3767,30 @@ published under the MIT License and stay under it.
   undo it, that it may be partly changed. T1 `OneUndoStepTests` holds this on a stand-in for Word's
   document, and holds the pane to it.
 
-- 🐛 **A change to a draft is refused when Word does not show where its quoted mail or signature begins.**
-  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail
-  or a signature and Word's editor shows no mark for it, the text would have taken its place and
-  nobody would have been told. `update_draft` now refuses before it writes, names the part and
-  leaves the draft as it was. Outlook itself always marked them in the measurements of question 223.
-  A reply you started on your phone, in a browser or in another mail program has no such marks:
-  until now, v3.1.0.325 included, a new text replaced the mail it quotes too, and now that is
-  refused, by the marks those programs put on it. In a draft you have open a missing mark of
-  Outlook's own refuses nothing: there you may have taken the part out yourself.
+- 🐛 **A reply begun on a phone or in another mail program keeps the mail it quotes.**
+  A new text goes above the marks Outlook puts at your signature and at the quoted mail. A reply you
+  started on your phone, in a browser or in another mail program has no such marks, so a new text
+  took the place of the quoted mail too, from the AI pane and from `update_draft`; v3.1.0.325 has
+  the same fault. Now both refuse it and leave the draft as it was. They know such a reply by the
+  marks that Outlook on the web and on a phone, Gmail, Thunderbird and Apple Mail put on the mail
+  they quote, and in plain text by lines that begin with ">". The pane says so before it asks Claude,
+  and what to do: "Edit selection only" still works, or start the reply again with Outlook's own Reply.
+  It puts no signature in such a reply either, because that would go below the quoted mail. A reply
+  that carries none of those marks is not known, and there a new text still replaces the quoted mail.
+  `update_draft` also refuses, and names the part, when the stored draft has a quoted mail or a
+  signature that Word's editor shows no mark for. Outlook itself always marked them in the
+  measurements of question 223. In a draft you have open a missing mark of Outlook's own refuses
+  nothing: there you may have taken the part out yourself.
+
+- 🐛 **A mail is sent as it stands in its open window, and one you are working in is not thrown away.**
+  `send` and `discard_draft` took the draft as it was last saved. A correction you had typed in its
+  open window and not saved was not in the mail that went out, nor in what the assistant showed you
+  before it, and a discard threw the draft away under your hands. v3.1.0.325 works the same way, by
+  its code. Now `send` saves the window first, shows the text with your correction and says that you
+  had changed it. When you change it again after that, the yes you gave no longer counts, and the
+  assistant has to show you the mail once more. When the window cannot be saved, nothing is sent and
+  the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
+  tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
 
 - 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
   Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
@@ -3781,7 +3798,10 @@ published under the MIT License and stay under it.
   Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
   Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
   saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
-  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code.
+  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
+  another point, after the draft was saved for the first time, the error names that draft by its
+  entryId too. An assistant that repeats a change whose files are on the draft already is told to
+  leave them out, so that none is attached twice.
 
 - 🐛 **Changing a draft you have open no longer closes its window.**
   `update_draft` wrote the new text in the window you had open and then closed it, and opened another
@@ -3795,7 +3815,9 @@ published under the MIT License and stay under it.
   When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
   there since the last save is still there.
   Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
-  the error says that your window shows a part of the change and that none of it is saved.
+  the error says that your window shows a part of the change and that none of it is saved. The change
+  is taken back in the same way when you typed in that window at the same moment and your signature or
+  the quoted mail no longer stands where it stood; the assistant is told to wait a moment and try again.
 
 - 🐛 **A search finds what Outlook's own search box finds.**
   A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in
@@ -4107,8 +4129,9 @@ published under the MIT License and stay under it.
   there. Your signature has no mark in a saved plain-text draft either, and a change by
   `update_draft` took it along: 6 of 6 replies on 2026-12-28. The mail server now knows it by its
   words, which are those of one of your signatures, right above the quoted mail or at the end, and
-  keeps it. The AI pane does not look for one yet: in a plain-text draft you saved, closed and
-  opened again it takes the signature for a part of your text.
+  keeps it. The AI pane knows it in the same way: in a plain-text draft that was saved, closed and
+  opened again it took the signature for a part of your text. A signature of one word is not looked
+  for, because your text can end with that word.
 
 - 🐛 **A signature added to an empty mail leaves a line above it for your text.**
   In a new mail from an account without a default signature, "Select the best signature" put the

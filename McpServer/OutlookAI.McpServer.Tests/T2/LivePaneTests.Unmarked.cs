@@ -141,7 +141,7 @@ public sealed partial class LivePaneTests
             _output.WriteLine("after:  " + after);
             after = after[after.IndexOf("\" text \"", StringComparison.Ordinal)..]; // the signature's own text stands before it
             Assert.DoesNotContain(first.BodyMarker, after, StringComparison.Ordinal);
-            Assert.Equal(1, Regex.Matches(after, Regex.Escape(second.BodyMarker)).Count);
+            Assert.Equal(1, Regex.Count(after, Regex.Escape(second.BodyMarker)));
             int[] places = new[] { "My answer.", second.BodyMarker, quoted }.Select(part => after.IndexOf(part, StringComparison.Ordinal)).ToArray();
             Assert.True(places[0] >= 0 && places[1] > places[0] && places[2] > places[1], "the text, the signature and the quoted mail are not in their order");
         }
