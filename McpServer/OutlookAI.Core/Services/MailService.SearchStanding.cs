@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -14,6 +15,9 @@ namespace OutlookAI.Core.Services
         private readonly FolderLooks _looks = new FolderLooks();
         private readonly FolderLooker _looker = new FolderLooker();
         private readonly MailsReadAgain _readAgain = new MailsReadAgain();
+
+        /// <summary>The folders, by Outlook's id, of which a search refused for new mail that the index lacks (<see cref="RefuseWhatIsInDoubt"/>), and since when.</summary>
+        private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// The most mails one search looks at one by one while somebody waits for it: some 8 seconds (0.75 ms a mail, measured
@@ -111,6 +115,7 @@ namespace OutlookAI.Core.Services
                 FoldersNotComplete = notComplete,
                 LookedAt = worst?.LookedAt,
                 ReadAgainInSeconds = worst?.ReadAgainInSeconds,
+                UnreadableIn = worst?.UnreadableIn,
             };
         }
 
@@ -130,7 +135,8 @@ namespace OutlookAI.Core.Services
         /// one that is gone leaves them equal. What an earlier look found missing can be back or gone, with the numbers the same, so
         /// nobody is refused by that alone: a small folder is looked at anew first, and a large one beside the refusal. A mail is called
         /// unreadable by how long that very mail has been missing, and not by how long the numbers have been what they are, and only
-        /// after Windows Search was asked to read it again and had the time for it (<see cref="MailsReadAgain"/>).
+        /// after Windows Search was asked to read it again and had the time for it (<see cref="MailsReadAgain"/>). While Windows Search has other work,
+        /// a few mails that do not come in the time an announced one takes are looked up and asked for as well, and have more time.
         /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
         /// mails either.
         /// </summary>
@@ -148,11 +154,11 @@ namespace OutlookAI.Core.Services
                 // Both numbers are Outlook's own, and another one means that a mail came or went between the two. One that stays is no
                 // such mail: Outlook then counts otherwise than its list, which was read to its end. Equal ones say nothing about what
                 // the index holds of it.
-                TimeSpan apart = _differences.StoodFor(
+                TimeSpan sinceThen = _differences.StoodFor(
                     "read whole\0" + string.Join("\0", folder.FolderEntryIds), folder.InOutlook.Value, folder.InIndex, windowsIdle: true, now);
-                bool between = folder.InOutlook.Value != folder.InIndex && apart < DifferenceWatch.AnnouncementTime;
+                bool between = folder.InOutlook.Value != folder.InIndex && sinceThen < DifferenceWatch.AnnouncementTime;
                 return new SettledFolder(
-                    folder, folder.Verdict > SearchVerdict.UnreadableMails ? folder.Verdict : between ? SearchVerdict.Behind : SearchVerdict.Complete)
+                    folder, folder.Verdict >= SearchVerdict.NoAnswer ? folder.Verdict : between ? SearchVerdict.Behind : SearchVerdict.Complete)
                 {
                     Missing = between ? Math.Max(0, folder.InOutlook.Value - folder.InIndex) : 0,
                 };
@@ -187,6 +193,9 @@ namespace OutlookAI.Core.Services
             // not. Asked of every folder, so that it ends where the numbers come out.
             TimeSpan off = _differences.StoodFor("off\0" + key, 0, found - folder.InOutlook.Value, windowsIdle: true, now);
 
+            // How long both have been what they are, whatever Windows Search does: then the mails that are missing are the same ones.
+            TimeSpan sameFor = _differences.StoodFor("same\0" + key, folder.InOutlook.Value, found, windowsIdle: true, now);
+
             // A mail the check of new mail read itself is found whatever the index holds.
             List<MissingMailView> MissingIn(FolderLook taken) =>
                 taken.Found.Missing.Where(m => scope.NewMail == null || !scope.NewMail.HasRead(m.EntryId)).ToList();
@@ -203,11 +212,21 @@ namespace OutlookAI.Core.Services
                 : StoodApart("settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, judged.Reading, windows, now);
 
             // Mails that were found missing before need no new clock, however long ago that was: whether they still are is looked up below.
-            TimeSpan stood = explained && windows == WindowsSearchCondition.Done
+            bool idle = windows == WindowsSearchCondition.Done;
+            TimeSpan stood = explained && idle
                 ? Longer(numbers, look!.MissingFor(MissingIn(look), judged.Reading.ProcessId, now))
                 : numbers;
             SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
-            if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails)
+
+            bool overdue = verdict == SearchVerdict.Behind && windows == WindowsSearchCondition.Working && ComesToThem(judged, folder.InOutlook.Value - found)
+                && (explained || off >= DifferenceWatch.AnnouncementTime);
+
+            // Where a search has seen new mail missing, a repair goes by that: its own numbers have only begun to stand, and can be equal when an entry
+            // of a mail that is gone stands beside it.
+            DateTime? lackedSince = folder.FolderEntryIds.Select(id => _lackedNewMail.TryGetValue(id, out DateTime since) ? since : (DateTime?)null).Max();
+            bool looksAnyway = verdict <= SearchVerdict.Behind && takesIn && scope.Looks == MailByMail.Whole && lackedSince != null;
+            TimeSpan apart = looksAnyway ? now - lackedSince!.Value : idle ? numbers : sameFor;
+            if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails && !overdue && !looksAnyway)
             {
                 bool heldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value;
                 if (heldWhole && look != null && look.Found.Missing.Count > 0)
@@ -253,32 +272,29 @@ namespace OutlookAI.Core.Services
 
             bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) == folder.InOutlook;
             LookUnderWay LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
-            FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, numbers, beforeStep);
+            FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, apart, beforeStep);
             List<MissingMailView> missing = MissingIn(look!);
-            stood = windows == WindowsSearchCondition.Done ? look!.MissingFor(missing, judged.Reading.ProcessId, now) : numbers;
-            verdict = missing.Count == 0
-                ? SearchVerdict.Complete
-                : SearchCompleteness.Judge(folder.InOutlook, folder.InOutlook.Value - missing.Count, windows, stood);
+            verdict = missing.Count == 0 ? SearchVerdict.Complete : SearchVerdict.Behind;
             int? readAgain = null;
             LookUnderWay? lookedAt = null;
-            if (windows == WindowsSearchCondition.Done)
+            TimeSpan? unreadableIn = null;
+            if (missing.Count > 0 && ComesToThem(judged, missing.Count))
             {
                 AskToReadAgain(
                     look!.Found.Missing.Where(m => look.MissingFor(new[] { m }, judged.Reading.ProcessId, now) >= DifferenceWatch.AnnouncementTime),
-                    m => look.MissingSince[m.EntryId], judged.Reading.ProcessId, now);
-                if (verdict == SearchVerdict.UnreadableMails
-                    && _readAgain.AskedUtc(missing, judged.Reading.ProcessId) is DateTime asked && look.TakenUtc - asked < MailsReadAgain.Time)
+                    m => look.MissingSince[m.EntryId], judged, now);
+                stood = look.MissingFor(missing, judged.Reading.ProcessId, now);
+                if (stood >= DifferenceWatch.AnnouncementTime)
                 {
-                    // Only a look from after that time says what it did not bring in.
-                    verdict = SearchVerdict.Behind;
-                    readAgain = _readAgain.SecondsLeft(missing, judged.Reading.ProcessId, now);
-                    lookedAt = readAgain == null && kept ? LookBeside() : null;
+                    verdict = AfterReadingAgain(missing, stood, look.TakenUtc, judged, now, out readAgain, out unreadableIn);
+                    lookedAt = verdict == SearchVerdict.Behind && readAgain == null && unreadableIn == null && kept ? LookBeside() : null;
                 }
             }
 
             return new SettledFolder(folder, verdict)
             {
                 ReadAgainInSeconds = readAgain,
+                UnreadableIn = unreadableIn,
                 LookedAt = lookedAt,
                 Found = missing.Count == look!.Found.Missing.Count ? look.Found : look.Found.With(missing),
                 Missing = missing.Count,
@@ -300,10 +316,51 @@ namespace OutlookAI.Core.Services
             return look;
         }
 
-        /// <summary>Asks Windows Search to read these mails again, each once; see <see cref="MailsReadAgain.Ask"/>.</summary>
-        private void AskToReadAgain(IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, int? indexer, DateTime now)
+        /// <summary>
+        /// Whether Windows Search, done or at work, comes to mails that Outlook announced to it. When it goes through everything, or when more than a few
+        /// are missing, the index is being built, and nothing is wrong with a mail that is not in it.
+        /// </summary>
+        private static bool ComesToThem(SearchJudgement judged, long missing)
         {
-            _readAgain.Ask(mails, missingSinceUtc, indexer, now, new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds).ReadAgain);
+            return judged.Windows == WindowsSearchCondition.Done
+                || (judged.Windows == WindowsSearchCondition.Working && judged.Reading.TakesInWhatIsAnnounced && missing <= SearchPatience.FewMails);
+        }
+
+        /// <summary>Asks Windows Search to read these mails again; see <see cref="MailsReadAgain.Ask"/>.</summary>
+        private void AskToReadAgain(IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, SearchJudgement judged, DateTime now)
+        {
+            _readAgain.Ask(
+                mails, missingSinceUtc, judged.Reading.ProcessId, judged.Windows == WindowsSearchCondition.Done, now,
+                new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds).ReadAgain);
+        }
+
+        /// <summary>
+        /// What is to be said of mails that Windows Search was asked to read again (<see cref="AskToReadAgain"/>) and that a look at
+        /// <paramref name="lookedUtc"/> found missing, the last of them for <paramref name="missingFor"/>: unreadable once they had their time, and
+        /// behind until then, with what is left of it. Only a look from after that time says what it did not bring in: behind with neither
+        /// time asks for another look.
+        /// </summary>
+        private SearchVerdict AfterReadingAgain(
+            IReadOnlyList<MissingMailView> missing, TimeSpan missingFor, DateTime lookedUtc, SearchJudgement judged, DateTime now, out int? readAgain,
+            out TimeSpan? unreadableIn)
+        {
+            // One that was not asked for, because its address is not known, has no time to be back in. Beside other work it can still be waiting itself.
+            bool idle = judged.Windows == WindowsSearchCondition.Done;
+            DateTime? since = _readAgain.AskedUtc(missing, judged.Reading.ProcessId);
+            since = idle || since > now - missingFor ? since : now - missingFor;
+            TimeSpan itsTime = idle ? MailsReadAgain.Time : MailsReadAgain.TimeBesideOtherWork;
+            readAgain = null;
+            unreadableIn = null;
+            if (since == null || lookedUtc - since.Value >= itsTime || _readAgain.IsInVain(missing, judged.Reading.ProcessId))
+            {
+                _readAgain.WasInVain(missing);
+                return SearchVerdict.UnreadableMails;
+            }
+
+            readAgain = _readAgain.SecondsLeft(missing, judged.Reading.ProcessId, now);
+            TimeSpan left = since.Value + itsTime - now;
+            unreadableIn = readAgain == null && left > TimeSpan.Zero ? left : (TimeSpan?)null;
+            return SearchVerdict.Behind;
         }
 
         private static TimeSpan Longer(TimeSpan one, TimeSpan other) => one > other ? one : other;
@@ -360,8 +417,11 @@ namespace OutlookAI.Core.Services
             /// <summary>See <see cref="MailboxStanding.ReadAgainInSeconds"/>.</summary>
             internal int? ReadAgainInSeconds { get; set; }
 
+            /// <summary>See <see cref="MailboxStanding.UnreadableIn"/>.</summary>
+            internal TimeSpan? UnreadableIn { get; set; }
+
             /// <summary>How long what it waits for takes, where that is known.</summary>
-            internal int InSeconds => LookedAt?.Seconds ?? ReadAgainInSeconds ?? 0;
+            internal double InSeconds => LookedAt?.Seconds ?? ReadAgainInSeconds ?? UnreadableIn?.TotalSeconds ?? 0;
 
             internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
         }

@@ -57,6 +57,94 @@ public sealed class ReadAgainTests
         Assert.Single(world.ReadAgain);
     }
 
+    /// <summary>On a PC that is busy all day one such mail kept every search from answering all day, and no repair was named.</summary>
+    [Fact]
+    public void WhileWindowsSearchHasOtherWork_AMailIsReadAgainToo_AndHasTheTimeOfThatWork()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Windows = Working();
+        Mail damaged = world.Put(inbox, "Damaged invoice", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        Assert.Equal(("behind", "1 to take in", 0), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal), world.ReadAgain.Count));
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        SearchRefusedException asked = Refused(service);
+        Assert.Equal(("behind", "Inbox", ToReadAgain), (asked.Refusal.Reason, asked.Refusal.Folder, WaitsFor(asked.Refusal)));
+        Assert.Contains(
+            "Windows Search passed over 1 mail in 'Inbox' of 'alice@example.com', or is late with it, and OutlookAI has asked it to read it again.",
+            asked.Message, StringComparison.Ordinal);
+        Assert.Equal(AddressOf(inbox, damaged), Assert.Single(world.ReadAgain));
+        world.Now += MailsReadAgain.Time;
+
+        SearchRefusedException late = Refused(service);
+        Assert.Equal(("behind", "nothing, and time helps", null), (late.Refusal.Reason, WaitsFor(late.Refusal), late.Refusal.Repair));
+        Assert.Contains(" What is still missing in 18 minutes counts as mail that Windows Search cannot read. ", late.Message, StringComparison.Ordinal);
+        world.Now += MailsReadAgain.TimeBesideOtherWork - MailsReadAgain.Time;
+        world.Windows = Working(waiting: 900);
+
+        SearchRefusal unreadable = Refused(service).Refusal;
+        Assert.Equal(("unreadableMails", SearchFixNames.MoveUnreadableMail), (unreadable.Reason, (string)unreadable.Repair!.Arguments["fix"]));
+        Assert.Single(world.ReadAgain);
+    }
+
+    /// <summary>That a second reading brings a mail in was measured with a Windows Search that had nothing else to do.</summary>
+    [Fact]
+    public void AMailThatWasAskedForBesideOtherWork_IsAskedForOnceMoreWhenThatIsDone()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Windows = Working();
+        world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        world.StaysOut(service);
+        Assert.Single(world.ReadAgain);
+
+        world.Windows = Idle();
+        SearchRefusal again = Refused(service).Refusal;
+        Assert.Equal(("behind", ToReadAgain, 2), (again.Reason, WaitsFor(again), world.ReadAgain.Count));
+        world.Now += MailsReadAgain.Time;
+        Assert.Equal(("unreadableMails", 2), (Refused(service).Refusal.Reason, world.ReadAgain.Count));
+    }
+
+    /// <summary>An index that is being built lacks what it has not come to, and there is nothing wrong with that mail.</summary>
+    [Theory]
+    [InlineData(3, 1)]
+    [InlineData(5, SearchPatience.FewMails + 1)]
+    public void WhileTheIndexIsBeingBuilt_NoMailIsLookedForOrAskedFor(int status, int missing)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Windows = new WindowsSearchReading { Status = status, Waiting = 1350, ItemsInIndex = 100 };
+        for (int i = 0; i < missing; i++)
+        {
+            world.Put(inbox, "a mail it has not come to", Noon.AddDays(-9).AddMinutes(-i));
+        }
+
+        using MailService service = world.Service();
+        Refused(service);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        SearchRefusal refusal = Refused(service).Refusal;
+        Assert.Equal(("behind", missing + " to take in"), (refusal.Reason, WaitsFor(refusal)));
+        Assert.Equal((0, 0), (world.ReadAgain.Count, world.Times("mails")));
+    }
+
+    [Fact]
+    public void AMailMissingFromALargeFolder_IsLookedUpBesideTheSearch_AlsoWhileWindowsSearchHasOtherWork()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Windows = Working();
+        Mail damaged = world.Put(inbox, "Damaged offer", Noon.AddDays(-9));
+        using MailService service = world.Service();
+        Queue<Action> beside = new();
+        service.Looker.Start = beside.Enqueue;
+        service.MostMailsLookedAt = 5;
+        Assert.Equal("1 to take in", WaitsFor(Refused(service).Refusal));
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal(("beingLookedAt", 1), (Refused(service).Refusal.Reason, beside.Count));
+        beside.Dequeue()();
+
+        Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
+        Assert.Equal(AddressOf(inbox, damaged), Assert.Single(world.ReadAgain));
+    }
+
     [Fact]
     public void AMailThatComesBack_IsFound_AndMissingOnceMoreItIsAskedForOnceMore()
     {
@@ -156,6 +244,29 @@ public sealed class ReadAgainTests
         Assert.Equal(new[] { "Offer 0" }, Subjects(service.Search(Request())));
     }
 
+    /// <summary>Until this they were waited for in vain for as long as Windows Search had anything to do.</summary>
+    [Fact]
+    public void ManyDraftsInDoubt_AreReadAgainWhileWindowsSearchHasOtherWorkToo()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.Windows = Working();
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        drafts.HoldsMailToSend = true;
+        List<Mail> made = Enumerable.Range(0, MailService.MostDraftsOpened + 1)
+            .Select(i => world.Put(drafts, "Offer " + i, Noon.AddMinutes(-i), whole: i == 0 ? "with the invoice" : "without it")).ToList();
+        using MailService service = world.Service();
+        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
+        world.Now += DifferenceWatch.AnnouncementTime;
+
+        SearchRefusal asked = Refused(service).Refusal;
+        Assert.Equal(("behind", "Drafts", ToReadAgain, made.Count), (asked.Reason, asked.Folder, WaitsFor(asked), world.ReadAgain.Count));
+        world.Now += MailsReadAgain.Time;
+        Assert.Equal(("behind", "nothing, and time helps"), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
+
+        made.ForEach(m => world.Index(drafts, m));
+        Assert.Equal(new[] { "Offer 0" }, Subjects(service.Search(Request())));
+    }
+
     /// <summary>The move is the second step: the repair goes by the same standing as the search, and moves nothing before.</summary>
     [Fact]
     public void WhileAMailIsReadAgain_TheRepairMovesNothing()
@@ -204,11 +315,11 @@ public sealed class ReadAgainTests
         IReadOnlyList<bool> Ask(IReadOnlyList<string> urls)
         {
             asked.AddRange(urls);
-            readAgain.Ask(mails, _ => Noon, 1, Noon, _ => throw new InvalidOperationException("Asked twice."));
+            readAgain.Ask(mails, _ => Noon, 1, true, Noon, _ => throw new InvalidOperationException("Asked twice."));
             return urls.Select(u => u == "mapi16:/a").ToList();
         }
 
-        readAgain.Ask(mails, _ => Noon, 1, Noon, Ask);
+        readAgain.Ask(mails, _ => Noon, 1, true, Noon, Ask);
 
         Assert.Equal(new[] { "mapi16:/a", "mapi16:/b" }, asked);
         Assert.Equal((Noon, null, null), (readAgain.AskedUtc(mails, 1), readAgain.AskedUtc(mails.Skip(1), 1), readAgain.AskedUtc(mails, 2)));

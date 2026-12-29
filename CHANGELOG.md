@@ -1915,18 +1915,21 @@ published under the MIT License and stay under it.
   as a mailbox it is still taking in, is refused, with how many mails are still to come. Windows
   Search passes over a mail when its own reader crashes or hangs on it. Asked for such mails once
   more it read all 22, 21 of them within 4 seconds and one after 64, so a search asks for them
-  first. Only a mail that stays unread after that is called unreadable and offered for a move. A
-  search refuses when Windows Search is off, paused or stuck, when Outlook does not answer or does
-  not give its new mail, for a mail Windows Search cannot read, for an account of which only the
-  last months are on this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not
-  found in the local index" and listed the mailboxes it did know. A search that matches more entries
-  than it can go through, 5,000, is refused too when too many of them are no hits; a folder, a
-  period or one more word helps. Of three kinds of mailbox some mail can be on the server alone: one
-  Outlook is not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how
-  much is on this PC, and an Exchange mailbox whose server holds mail that is not here yet. The
-  first search over such a mailbox gives no hits and says so, for the last kind with the number of
-  mails. The same search sent again answers from what is on this PC, with that sentence before the
-  hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  first. Only a mail that stays unread after that is called unreadable and offered for a move. While
+  Windows Search has other work, up to 50 mails are asked for in the same way, and one that is still
+  missing after 20 minutes is called unreadable then, so that one such mail does not keep a PC that
+  is busy all day from getting an answer. That was not measured on such a PC. A search refuses when
+  Windows Search is off, paused or stuck, when Outlook does not answer or does not give its new
+  mail, for a mail Windows Search cannot read, for an account of which only the last months are on
+  this PC, and for a mailbox the index does not hold, where v3.1.0.325 said "not found in the local
+  index" and listed the mailboxes it did know. A search that matches more entries than it can go
+  through, 5,000, is refused too when too many of them are no hits; a folder, a period or one more
+  word helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is not
+  connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on this
+  PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search over
+  such a mailbox gives no hits and says so, for the last kind with the number of mails. The same
+  search sent again answers from what is on this PC, with that sentence before the hits
+  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
   machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
   the account is new on this PC or was just set to keep all its mail, the answer says for three days
   that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
@@ -1941,19 +1944,20 @@ published under the MIT License and stay under it.
   mailbox where Outlook did not give that folder, is searched as Windows Search last read it. Mails
   in the folder "Not searchable" that Windows Search has not read are counted and not searched.
   Outlook's own folder "Sync Issues", its logs and copies of conflicts, is left out of all but a
-  search of that folder. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
-  had read for ten seconds, and a mail that came in between two searches could be missing. A search
-  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
-  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
-  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
-  Deleted Items, Junk Email, Drafts and the Outbox, so after a rule files mail elsewhere a search
-  can take some 20 seconds, the time Windows Search needs for it. The fields that said an answer was
-  incomplete are gone, because no such answer is given any more: `staleness`, `scope.widened`, and
-  in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and
-  `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26: "a simple system that
-  always works perfectly or clearly refuses an answer". That a search waits is his decision 267 of
-  2026-12-28, and that the same search sent again is answered are his decisions 275, 284 and 287 of
-  that day.
+  search of that folder. An organization's public folders, which Outlook reads from their server,
+  are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
+  v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
+  between two searches could be missing. A search over everything asks Outlook for the number of
+  every folder, which takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a
+  folder); one with `folder_id` or `store_id` counts those folders alone. Unless you name a folder,
+  new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so
+  after a rule files mail elsewhere a search can take some 20 seconds, the time Windows Search needs
+  for it. The fields that said an answer was incomplete are gone, because no such answer is given
+  any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
+  `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
+  decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
+  answer". That a search waits is his decision 267 of 2026-12-28, and that the same search sent
+  again is answered are his decisions 275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
