@@ -71,8 +71,8 @@ namespace OutlookAI.Core.Services
         {
             return Key(
                 "search", request.Query, request.SearchIn, request.From, request.To, request.StoreId, request.FolderId, request.IncludeSubfolders,
-                request.AfterUtc?.Ticks, request.UnreadOnly, request.HasAttachments, request.IncludeAttachmentHits, request.AttachmentHitsOnly,
-                request.IndexOnly, request.OrderBySizeDescending);
+                request.AfterUtc?.Ticks, request.UnreadOnly, request.HasAttachments, request.IncludeAttachmentHits, request.IndexOnly,
+                request.OrderBySizeDescending);
         }
 
         /// <summary>The same for a conversation. A mail goes by its entry id, whichever way it was named.</summary>
@@ -153,8 +153,8 @@ namespace OutlookAI.Core.Services
                     ReceivedBeforeUtc = now,
                     Top = 1,
                 };
-                _index.Value.MakeItFit(newest);
-                inTheIndex = OrRefuse("the index's newest mail", () => _index.Value.Search(newest, SearchIndexTimeoutSeconds)).Hits.FirstOrDefault()?.DateReceivedUtc;
+                _index.MakeItFit(newest);
+                inTheIndex = OrRefuse("the index's newest mail", () => _index.Search(newest, SearchIndexTimeoutSeconds)).Hits.FirstOrDefault()?.DateReceivedUtc;
             }
 
             return (newMail?.Seen ?? new List<ComMailBrief>())

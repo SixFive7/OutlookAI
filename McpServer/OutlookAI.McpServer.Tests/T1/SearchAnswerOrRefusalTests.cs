@@ -1131,7 +1131,6 @@ public sealed class SearchAnswerOrRefusalTests
 
     [Theory]
     [InlineData("the index alone")]
-    [InlineData("attachments alone")]
     [InlineData("Outlook does not give the folder")]
     public void AMailInTheOutboxThatWasNotReadAtAll_IsCountedInTheAnswer(string why)
     {
@@ -1141,7 +1140,6 @@ public sealed class SearchAnswerOrRefusalTests
         world.Put(outbox, "invoice two, waiting");
         SearchRequest request = Request();
         request.IndexOnly = why == "the index alone";
-        request.AttachmentHitsOnly = why == "attachments alone";
         outbox.NotGiven = why == "Outlook does not give the folder";
         using MailService service = world.Service();
         SearchOutcome answer = service.Search(request);
@@ -1702,11 +1700,6 @@ public sealed class SearchAnswerOrRefusalTests
         SearchRequest indexOnly = Request();
         indexOnly.IndexOnly = true;
         Assert.Equal("behind", Refused(service, indexOnly).Refusal.Reason);
-
-        // The text of an attachment is in the index alone, so a search for nothing else goes by the index alone too.
-        SearchRequest attachments = Request();
-        attachments.AttachmentHitsOnly = true;
-        Assert.Equal("behind", Refused(service, attachments).Refusal.Reason);
     }
 
     [Fact]

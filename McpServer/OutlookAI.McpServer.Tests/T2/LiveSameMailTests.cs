@@ -87,7 +87,7 @@ public sealed class LiveSameMailTests
         var took = new List<long>();
         foreach (string store in _fixture.Settings.RequireIndexedStores())
         {
-            foreach (IndexHit attachment in Rows(store, KindFilter.AttachmentsOnly, 20).Where(h => h.IsAttachmentHit))
+            foreach (IndexHit attachment in Rows(store, KindFilter.MessagesAndAttachments, 20, h => h.IsAttachmentHit))
             {
                 var watch = Stopwatch.StartNew();
                 IndexHit? mail = _fixture.Service.FindItem(attachment.StorePrefix!, attachment.ParentItemUrl!);
@@ -107,8 +107,8 @@ public sealed class LiveSameMailTests
     /// <summary>How long after the index's time of a mail Outlook's own is.</summary>
     private static double? SecondsApart(DateTime? indexUtc, DateTime? outlookUtc) => (outlookUtc - indexUtc)?.TotalSeconds;
 
-    private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top) =>
-        _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Top = top }).Hits
+    private IReadOnlyList<IndexHit> Rows(string store, KindFilter kinds, int top, Func<IndexHit, bool>? admits = null) =>
+        _fixture.Service.Search(new IndexQuery { Scope = _fixture.GetScope(store).StorePrefix, Kinds = kinds, Admits = admits, Top = top }).Hits
             .Where(h => h.EntryIdHex != null && h.StoreType != 1 && h.DateReceivedUtc != null && !LiveOutlookTestMailer.CarriesSubjectTag(h.Subject)).ToList();
 
     /// <summary>The mails in a hit's folder that can be its mail, or could if it had come in so many hours later.</summary>

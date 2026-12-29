@@ -35,14 +35,12 @@ public sealed class UnindexedStoreScopeTests
     [InlineData("that mailbox")]
     [InlineData("a folder of it")]
     [InlineData("old mail alone")]
-    [InlineData("attachments alone")]
     [InlineData("new mail cannot be read")]
     public void EverySearchThatCoversIt_IsRefused_AndNamesIt(string what)
     {
         SearchWorld world = WithAnArchiveTheIndexDoesNotHold(out _, out Folder archive);
         SearchRequest request = Request(what == "that mailbox" ? archive.Mailbox.Id : null, what == "a folder of it" ? archive.Id : null);
         request.BeforeUtc = what == "old mail alone" ? Noon.AddDays(-90) : null;
-        request.AttachmentHitsOnly = what == "attachments alone";
         world.Before = (step, _) =>
         {
             if (step == "sweep" && what == "new mail cannot be read")

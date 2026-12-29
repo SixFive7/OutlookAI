@@ -133,7 +133,8 @@ published under the MIT License and stay under it.
   Windows Search that somebody disabled or a period that a policy sets. Every repair is in the audit
   log. None of them promises a cure: the next search shows it. On a test machine Outlook had
   downloaded the older mail of an account that was set to keep all of it 155 seconds after the
-  restart, and the next time not within 45 minutes (question 260).
+  restart, and two more times not by itself, in 45 and in 15 minutes. When its folder was then shown
+  in Outlook, all of it came in 11 seconds, and the assistant is told so (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -640,7 +641,8 @@ published under the MIT License and stay under it.
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
   decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
   model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
-  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  a person first, and does not ask when a program like OutlookAI starts it. Every line says what it
+  is good for, so that nobody has to know Claude's models to choose. "Best available",
   "Opus", "Opus while planning" and the two with the extended context, which an earlier build
   offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
   sidebar the same model as another entry, and one that is chosen already goes on and shows as that
@@ -707,14 +709,14 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
-  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
-  catches and only tells a debugger.
+  without. It says that Windows loaded its drawing style anew, turns the mouse wheel over every list,
+  presses the arrow key in it, and closes the window as Outlook does with a prompt that was typed and
+  not applied. It also fails on what the window catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
-  Windows Search, a mail the index lacks, a mailbox Windows Search leaves out and an index that is
-  built again. Where a repair helps, the test goes from a search that answers, through the refusal,
+  Windows Search, a mail the index lacks, new mails that Windows Search passes over, a mailbox it
+  leaves out and an index that is built again. Where a repair helps, the test goes from a search that answers, through the refusal,
   the look and the yes, to a search that answers again. `Invoke-LiveTierOnGuest.ps1 -SearchRepairs`
   prepares the guest, and its frozen checkpoint undoes it. Windows' own question for administrator
   rights is switched off there, because nobody at a guest can answer it, so that is the one step no
@@ -727,7 +729,9 @@ published under the MIT License and stay under it.
   come and what the folder counts show meanwhile, here and on the server, then puts the old period
   back and removes its mails. Without a restart nothing came in two minutes. After it all twelve
   were there after 155 seconds in one run, and none of them after 45 minutes in the next, with
-  Outlook connected; the searches said meanwhile how many mails they did not cover.
+  Outlook connected; the searches said meanwhile how many mails they did not cover. So when nothing
+  comes by itself the test shows their folder, as `goto_folder` does. In the third run nothing had
+  come after 15 minutes, and all twelve mails were there 11 seconds after their folder was shown.
 
 - ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
   `update_draft` promises that attaching a file and naming one of the same name in
@@ -1975,6 +1979,18 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 🔧 **The Settings button has a gear, and OutlookAI Settings has an icon of its own.**
+  The Settings button on Outlook's Home tab showed the picture of the AI Assistant button. It now
+  shows a window with a gear, `ComAddInsDialog` from Office's own set. The window had the icon that
+  Windows Forms gives a window without one. Now it is a mail with a spark, drawn for OutlookAI:
+  `OutlookAI.svg` is the drawing, and `OutlookAI.ico` holds it at 16, 24, 32, 48 and 64 pixels.
+
+- 🔧 **The sidebar says its name once: AI Assistant.**
+  Outlook writes "AI Assistant" above it, and right under that the sidebar called itself "AI Writing
+  Assistant". That second heading is gone, so everything stands a line higher, and at 200 % one more
+  button shows without scrolling. The sidebar read the scale of the screen off the place under that
+  heading; it now reads it off the height of the instruction's frame.
+
 - ⚡ **The AI pane opens without reading all your signatures first.**
   Each time it opened, or got the next reply, it read the beginning of every signature to know
   whether to switch "Select the best signature" on, and Outlook waited for that. Now it looks
@@ -2040,48 +2056,50 @@ published under the MIT License and stay under it.
   is busy all day from getting an answer. That was not measured on such a PC. A search refuses when
   Windows Search is off, paused or stuck, when Outlook does not answer or does not give its new
   mail, for a mail Windows Search cannot read, for an account of which only the last months are on
-  this PC, for a mailbox that Windows Search was told to leave out, which on a test machine did not
-  come back by taking it in again and needs a rebuild of the index, and for a mailbox the index does
+  this PC, for a mailbox that Windows Search was told to leave out, and for a mailbox the index does
   not hold, where v3.1.0.325 said "not found in the local index" and listed the mailboxes it did
-  know. A search that matches more entries than it can go through, 5,000, is refused too when too
-  many of them are no hits; a folder, a period or one more word helps. Of three kinds of mailbox
-  some mail can be on the server alone: one Outlook is not connected to, an IMAP or Outlook.com
-  mailbox, of which Outlook does not say how much is on this PC, and an Exchange mailbox whose
-  server holds mail that is not here yet. The first search over such a mailbox gives no hits and
-  says so, for the last kind with the number of mails. The same search sent again answers from what
-  is on this PC, with that sentence before the hits (`notOnThisPc`). No IMAP or Outlook.com mailbox
-  was searched with this yet, because no test machine has one. Where the server of an Exchange
-  mailbox does not say how much it holds, the answer says that nobody checked whether all mail of
-  that mailbox is on this PC; while the account is new here or was just set to keep all its mail, it
-  says for three days that Outlook may still be fetching older mail. Drafts are read from Outlook
-  itself, so a draft made a second ago is found and a sent one is not. Entries of mail that is gone
-  are no longer hits, nor are the blank ones without subject, sender and date that Windows Search
-  keeps for a shared mailbox, and a mailbox opened or a folder made a minute ago takes part at once.
-  What is compared is how many mails there are, not the words in them: Windows can file an
-  attachment without its text, and no number shows that. Some things come with a sentence beside the
-  answer and not with a refusal. Of mail that waits in the Outbox only the subject, the names and
-  the beginning of the text are read, since opening it could stop it from being sent. The text of
-  attachments is not read in mail that came in seconds ago; when Windows Search passed over such a
-  mail, a search asks for it once more after 40 seconds, and the answer says so. A draft that could
-  not be read whole, and every draft of a mailbox where Outlook did not give that folder, is
-  searched as Windows Search last read it. Mails in the folder "Not searchable" that Windows Search
-  has not read are counted and not searched. Outlook's own folder "Sync Issues", its logs and copies
-  of conflicts, is left out of all but a search of that folder. An organization's public folders,
-  which Outlook reads from their server, are named as not searched, and a search of them alone is
-  refused. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for
-  ten seconds, and a mail that came in between two searches could be missing. A search over
-  everything needs the number of mails in every folder, and gets those of all mailboxes in one
-  question. That took 18 to 31 ms for two mailboxes with 77 folders on a test machine, and 0.7
-  seconds folder by folder; with every processor at work it was 0.2 seconds against 3.9. One with
-  `folder_id` or `store_id` counts those folders alone. Unless you name a folder, new mail is read
-  from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so after a rule
-  files mail elsewhere a search can take some 20 seconds, the time Windows Search needs for it. The
-  fields that said an answer was incomplete are gone, because no such answer is given any more:
-  `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`,
-  `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26:
-  "a simple system that always works perfectly or clearly refuses an answer". That a search waits is
-  his decision 267 of 2026-12-28, and that the same search sent again is answered are his decisions
-  275, 284 and 287 of that day.
+  know. A mailbox that was left out and is taken in again did not come back on a test machine: not
+  by itself, not after a restart of Outlook, and not when Windows Search was asked for all its mail.
+  The search then says that most of the mailbox is missing from the index and that a rebuild of the
+  index brings it in, and offers no move of its mails. A search that matches more entries than it
+  can go through, 5,000, is refused too when too many of them are no hits; a folder, a period or one
+  more word helps. Of three kinds of mailbox some mail can be on the server alone: one Outlook is
+  not connected to, an IMAP or Outlook.com mailbox, of which Outlook does not say how much is on
+  this PC, and an Exchange mailbox whose server holds mail that is not here yet. The first search
+  over such a mailbox gives no hits and says so, for the last kind with the number of mails. The
+  same search sent again answers from what is on this PC, with that sentence before the hits
+  (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
+  machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
+  answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
+  is new here or was just set to keep all its mail, it says for three days that Outlook may still be
+  fetching older mail. Drafts are read from Outlook itself, so a draft made a second ago is found
+  and a sent one is not. Entries of mail that is gone are no longer hits, nor are the blank ones
+  without subject, sender and date that Windows Search keeps for a shared mailbox, and a mailbox
+  opened or a folder made a minute ago takes part at once. What is compared is how many mails there
+  are, not the words in them: Windows can file an attachment without its text, and no number shows
+  that. Some things come with a sentence beside the answer and not with a refusal. Of mail that
+  waits in the Outbox only the subject, the names and the beginning of the text are read, since
+  opening it could stop it from being sent. The text of attachments is not read in mail that came in
+  seconds ago; when Windows Search passed over such a mail, a search asks for it once more after 40
+  seconds, and the answer says so. A draft that could not be read whole, and every draft of a
+  mailbox where Outlook did not give that folder, is searched as Windows Search last read it. Mails
+  in the folder "Not searchable" that Windows Search has not read are counted and not searched.
+  Outlook's own folder "Sync Issues", its logs and copies of conflicts, is left out of all but a
+  search of that folder. An organization's public folders, which Outlook reads from their server,
+  are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
+  v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
+  between two searches could be missing. A search over everything needs the number of mails in every
+  folder, and gets those of all mailboxes in one question. That took 18 to 31 ms for two mailboxes
+  with 77 folders on a test machine, and 0.7 seconds folder by folder; with every processor at work
+  it was 0.2 seconds against 3.9. One with `folder_id` or `store_id` counts those folders alone.
+  Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email,
+  Drafts and the Outbox, so after a rule files mail elsewhere a search can take some 20 seconds, the
+  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because
+  no such answer is given any more: `staleness`, `scope.widened`, and in `sweep` `cached`,
+  `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the
+  maintainer's decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly
+  refuses an answer". That a search waits is his decision 267 of 2026-12-28, and that the same
+  search sent again is answered are his decisions 275, 284 and 287 of that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -2743,7 +2761,9 @@ published under the MIT License and stay under it.
   took a second at most. Outlook was closed and its start held off, so the time went to Windows Search,
   and the logs did not say to which question. The test's service now runs over the product's own index
   client with a clock on it (`TimedIndexClient`), which prints every question of half a second or more
-  by its shape, without what stood between quotes, because that is where mailbox names stand. And when
+  by its shape, without what stood between quotes, because that is where mailbox names stand. The product's
+  client itself chooses what reads the count per folder, so a client around it counts right too: chosen a
+  step higher, that count failed under the clock, and every search of these tests was refused. And when
   Outlook does not end, the test names every window Outlook shows, a dialog by its buttons. On
   2026-12-29 it had counted only the main and the mail windows, so its message said that no window was
   there, though Outlook had refused a call for 30 seconds, as it does behind a dialog.
@@ -3097,7 +3117,10 @@ published under the MIT License and stay under it.
   a .NET Framework project gets by default; `Properties/LanguageFeatureStandIns.cs` declares, as
   source, the few types records, init accessors, required members and argument-expression guards
   look up by name, and a feature that needs the modern runtime the compiler refuses there. What a
-  user sees of it is the runtime setup now brings for the mail server.
+  user sees of it is the runtime setup now brings for the mail server. One thing works otherwise
+  under .NET 11: a thread that holds Outlook's objects no longer serves calls to them while it waits
+  in `Thread.Join`, which made a live test's clean-up wait three minutes for work that was done
+  (2026-12-29). The tests now wait for an event there; the mail server has no such wait.
 
 - ✅ **A compose test names each window it finds on screen, at its start and in its failure.**
   `LiveHeadlessComposeParityTests` failed twice on 2026-11-18 with "user-visible windows 1 -> 3" and
@@ -3798,6 +3821,12 @@ published under the MIT License and stay under it.
   `folder_id`. A call that still passes one is refused, naming what replaced it. The two answers
   that advised narrowing a search with `store` or `folder` name the new arguments.
 
+- 🗑️ **The mail server's search loses a switch for attachments alone, which no tool offered.**
+  Only the project's tests could set it. It went through the newest 5,000 entries of a mailbox for
+  those of attachments, so where few mails have one, as in the test machine's mailbox of 160,000,
+  the search was refused. An agent finds a file by its name or by the words in it, and the live
+  tests that listed attachments now search for one by its name too.
+
 - 🗑️ **The project's mailbox console loses its commands for the July 2026 incident.**
   The maintainer closed that incident (Q170), so `OutlookAI.RemediationTools` no longer has `audit`,
   `refile`, `purge` and `dedupe`, nor the decision rules, mailbox helper and MCP client only they
@@ -3820,6 +3849,16 @@ published under the MIT License and stay under it.
   Whether a mailbox is the one an account's mail comes in was decided by its name, so a shared
   mailbox with the name of an account's own got `isDelegate: false`. It goes by the mailbox's own ID
   now. v3.1.0.325 has the same fault. Found by reading the code; nobody reported it.
+
+- 🐛 **`outlook_health` answers in seconds when Outlook hangs, also while a search waits for it.**
+  OutlookAI keeps Outlook's list of mailboxes for five minutes at most, and whoever asked for a new one
+  kept every other call away from it until Outlook had answered. With an Outlook that hung and a search
+  that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
+  Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
+  moment still share one list: the second waits up to a second for the first one's, and then asks for
+  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
+  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  Found by reading the code. Tests with an Outlook whose list never comes hold it.
 
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
@@ -4317,6 +4356,13 @@ published under the MIT License and stay under it.
   frames around the groups were white in the dark AI pane, because Windows draws those light unless a
   window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
 
+- 🐛 **Buttons keep their edges when the screen's scale changes while Outlook is open.**
+  Windows then loads its drawing style anew, and what the AI pane and OutlookAI Settings painted at
+  that moment came out as bare captions: no button faces, no frames around the groups, no line under
+  the instruction box. That stayed until something else had the window painted again. It was seen on a
+  test machine in the light look, from 100 to 150 %. Both windows are now painted again as soon as
+  Windows says that its style is loaded.
+
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
   background of OutlookAI's. In such a theme every colour is now the theme's own, and the buttons
@@ -4483,6 +4529,16 @@ published under the MIT License and stay under it.
   arrived and was refused, for its signature or its size, is not fetched again every ten minutes.
   v3.1.0.325 has the fault, so an update to this version can still need a restart of Outlook. Found by
   reading the code before the release; a test holds the two places.
+
+- 🐛 **Searches work again once Windows Search runs, also in a chat that began without it.**
+  OutlookAI has two ways to ask the Windows Search index, and the first question of a chat decided which
+  one it uses. When that question failed, the failure was kept: a chat whose first search came while
+  Windows Search was stopped had every later search refused, until the chat was closed and opened again.
+  Now the first question that is answered decides, and one that fails decides nothing. v3.1.0.325 has the
+  same fault. Found by reading the code: a stopped Windows Search fails every question, as measured on a
+  test machine, and a test holds that such a failure is not kept. That first question also had 60 seconds
+  for the one way and 30 for the other, whatever the caller allowed, so `outlook_health`, which allows 4,
+  could wait 90. Both ways now share the time the caller gives.
 
 - 🐛 **The spare way into the Windows Search index keeps each question's own time limit.**
   When the usual way into the index does not open, OutlookAI asks Windows Search through ADO, an older

@@ -105,6 +105,20 @@ namespace OutlookAI.Core.Services
             }
 
             SearchVerdict verdict = worst?.Verdict ?? SearchVerdict.Complete;
+            if (verdict == SearchVerdict.UnreadableMails && windows == WindowsSearchCondition.Done
+                && missing > SearchRefusalTexts.MailsNamed && missing > compared.Mailbox.HeldInAll)
+            {
+                // The index lost the mailbox, as after it was left out of Windows Search and taken in again (measured 2026-12-29). Nothing is wrong
+                // with its mails, and moving most of a mailbox aside is no repair.
+                return new MailboxStanding(
+                    compared, SearchVerdict.CannotJudge, null, null,
+                    SearchRemedies.For(SearchVerdict.CannotJudge, MailboxObstacle.NotInTheIndex, windows))
+                {
+                    Obstacle = MailboxObstacle.NotInTheIndex,
+                    MailsMissing = missing,
+                };
+            }
+
             bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder);
             return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
             {

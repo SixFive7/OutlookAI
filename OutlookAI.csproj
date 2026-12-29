@@ -223,6 +223,8 @@
     </Compile>
     <EmbeddedResource Include="Ribbon.xml" />
     <EmbeddedResource Include="RibbonExplorer.xml" />
+    <!-- Drawn in OutlookAI.svg, and made from it at each of its five sizes. -->
+    <EmbeddedResource Include="OutlookAI.ico" LogicalName="OutlookAI.ico" />
 <None Include="ThisAddIn.Designer.xml">
       <DependentUpon>ThisAddIn.cs</DependentUpon>
     </None>

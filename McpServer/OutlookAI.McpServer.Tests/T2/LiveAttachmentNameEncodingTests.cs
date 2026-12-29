@@ -207,7 +207,6 @@ public sealed class LiveAttachmentNameEncodingTests
         {
             Query = tokenRoot + i.ToString(CultureInfo.InvariantCulture),
             StoreId = LiveIds.StoreId(Service, Hub),
-            AttachmentHitsOnly = true,
             IndexOnly = true,
             Top = 10,
             SnippetChars = 0,

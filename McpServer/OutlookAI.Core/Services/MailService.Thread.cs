@@ -259,7 +259,7 @@ namespace OutlookAI.Core.Services
             if (sameId
                 && (proven.Index.Hits.Count > top
                     || !TheIndexHoldsOneOf(walk, proven.ByTheIndex)
-                    || IsThisOne(OrRefuse("the index's answer to the search", () => _index.Value.Search(query, SearchIndexTimeoutSeconds)))))
+                    || IsThisOne(OrRefuse("the index's answer to the search", () => _index.Search(query, SearchIndexTimeoutSeconds)))))
             {
                 return null;
             }
@@ -338,7 +338,7 @@ namespace OutlookAI.Core.Services
             // mail has read it: another can lack in a folder that check does not look in.
             IndexSearchResult held = OrRefuse(
                 "the index's answer to the search",
-                () => _index.Value.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
+                () => _index.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits);
             DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);

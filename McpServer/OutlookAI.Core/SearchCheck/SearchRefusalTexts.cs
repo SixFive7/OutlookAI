@@ -5,6 +5,7 @@ using System.Linq;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.SearchCheck
@@ -185,7 +186,7 @@ namespace OutlookAI.Core.SearchCheck
             return tooMany
                 ? Refuse(
                     new SearchRefusal { Reason = TooManyToSiftReason },
-                    "the index gave more entries that match the words than one search goes through, and too many of them are not hits.",
+                    "the index gave more entries than one search goes through, and too many of them are not hits.",
                     "Ask for less: name a folder (folder_id) or a mailbox (store_id), a period (after, before), or more words.",
                     null)
                 : Refuse(
@@ -435,7 +436,7 @@ namespace OutlookAI.Core.SearchCheck
             return Join(Why(failure), PassesByItself(failure) && !(failure is OutlookUnavailableException) ? "That has to be over first." : null);
         }
 
-        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : failure.Message);
+        private static string Why(Exception failure) => Sentence(failure.Message.Length == 0 ? failure.GetType().Name : IndexFailures.ReasonOf(failure));
 
         private static SearchRefusedException OfFailure(SearchJudgement judged)
         {
@@ -573,7 +574,7 @@ namespace OutlookAI.Core.SearchCheck
                             : "The index holds as many mails of " + Quote(mailbox.Name) + " as Outlook does, or more. That proves nothing now: an entry of a mail that went "
                                 + "can stand in for a mail that came.");
                 default:
-                    MailboxObstacle? obstacle = mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : mailbox.Obstacles[0];
+                    MailboxObstacle? obstacle = worst.Obstacle;
                     bool working = judged.Windows == WindowsSearchCondition.Working;
                     bool notTakenIn = obstacle is MailboxObstacle.NotInTheIndex or MailboxObstacle.IndexedAtAnotherPlace;
                     if (notTakenIn && !working && judged.Windows != WindowsSearchCondition.Done)
@@ -589,7 +590,10 @@ namespace OutlookAI.Core.SearchCheck
                         ? (tooManyFolders
                             ? "the index has more folders than one search can count, so nothing shows that it holds every mail of " + Quote(mailbox.Name) + "."
                             : "Outlook did not give its number of mails for every folder of " + Quote(mailbox.Name) + ".")
-                        : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
+                        : worst.MailsMissing > 0
+                            ? "Most mail of " + Quote(mailbox.Name) + " is missing from the index. It lacks " + Count(worst.MailsMissing, "mail") + ", and holds "
+                                + (mailbox.HeldInAll == 0 ? "none." : Number(mailbox.HeldInAll) + ".")
+                            : MailboxReadiness.Describe(obstacle.Value, mailbox.Name, mailbox.BecauseOf(obstacle.Value));
                     help = Join(
                         notTakenIn
                             ? (working ? "Windows Search is working and has not come to it: " + Waiting(judged.Reading) + "." : "Windows Search has nothing more to do, so that does not change by itself.")
@@ -649,7 +653,7 @@ namespace OutlookAI.Core.SearchCheck
                         + "be missing.";
                 case MailboxObstacle.NotAllHereYet:
                     return "Outlook should fetch it by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
-                        + "folder in Outlook and choose Send/Receive > Update Folder.";
+                        + "folder in Outlook, or let goto_folder show it: Outlook then fetches the mail of that folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";

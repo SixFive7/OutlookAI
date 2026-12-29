@@ -200,9 +200,8 @@ public sealed class SameMailTests
         SearchWorld.Mail mail = world.PutIndexed(inbox, Report, SearchWorld.Noon.AddHours(-1));
         inbox.AttachmentsInIndex.Add(new SearchWorld.AttachmentText(mail, "invoice.txt", "document"));
         using MailService service = world.Service();
-        SearchRequest attachments = new() { Query = SearchWorld.Word, AttachmentHitsOnly = true };
 
-        MoveItemView moved = Assert.Single(service.MoveMail(new[] { Assert.Single(service.Search(attachments).Hits).Id }, filed.Id).Items);
+        MoveItemView moved = Assert.Single(service.MoveMail(new[] { Assert.Single(service.Search(SearchWorld.Request()).Hits, h => h.IsAttachmentHit).Id }, filed.Id).Items);
         Assert.Equal(mail.EntryId, moved.OldEntryId, ignoreCase: true);
         Assert.Contains(earlier, inbox.InOutlook);
 
