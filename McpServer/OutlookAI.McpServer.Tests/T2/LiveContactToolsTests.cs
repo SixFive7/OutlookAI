@@ -407,8 +407,16 @@ public sealed class LiveContactToolsTests : IDisposable
         MailboxCheckView Counted(string when)
         {
             _ = LiveSearches.WhenReady(() => Service.Search(question), Thread.Sleep, _output.WriteLine);
-            MailboxCheckView counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!);
-            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}");
+
+            // That search answers at once, because it reads from Outlook what has just come in. Later ones go by the index, which has to take it in too.
+            LiveWaitBudget budget = LiveWaitBudget.OfSeconds(LiveInboxArrival.DeadlineSeconds);
+            MailboxCheckView counted;
+            while ((counted = Assert.Single(Service.CheckSearch(deletedItems).Mailboxes!)).InOutlook != counted.InIndex && budget.HasTimeLeft)
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(1));
+            }
+
+            _output.WriteLine($"{when}: Deleted Items holds {counted.InOutlook} in Outlook and {counted.InIndex} in the index, {counted.Verdict}, after {budget.Elapsed.TotalSeconds:F0} s");
             Assert.Equal(counted.InOutlook, counted.InIndex);
             return counted;
         }
