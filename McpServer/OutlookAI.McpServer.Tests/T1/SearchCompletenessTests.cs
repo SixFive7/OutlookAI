@@ -237,6 +237,23 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
+    public void WhatIsMissingFromNotSearchable_IsComparedByItself_UnlessTheIndexFilesTheFolderWithAnother()
+    {
+        MailboxVerdict verdict = JudgeOne(
+            Mailbox("Archive", Archive, Folder("Inbox", 2), Folder("Not searchable", 3), Folder("Not searchable/2026", 1)),
+            Index(("/Archive/Inbox", 2), ("/Archive/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((SearchVerdict.Complete, 0L, 2L), (verdict.Verdict, verdict.Missing, verdict.InOutlook));
+        Assert.Equal(new[] { ("Not searchable", 3L, 1L), ("Not searchable/2026", 1L, 0L) }, verdict.SetAside.Select(f => (f.Path, f.InOutlook!.Value, f.InIndex)));
+        Assert.Equal(new[] { "Inbox", "Not searchable", "Not searchable/2026" }, verdict.Searched.Select(f => f.Path));
+
+        // In a shared mailbox the index files folders of one name as one, so what is missing there can be missing from the other.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Not searchable", 1), Folder("Inbox/Not searchable", 1));
+        shared.FiledAs = "Sales";
+        MailboxVerdict together = JudgeOne(shared, Index(("/alice@example.com/Sales/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((1L, 0), (together.Missing, together.SetAside.Count));
+    }
+
+    [Fact]
     public void AFolderWithoutACount_MakesItsWholeComparisonUnknown()
     {
         MailboxVerdict verdict = JudgeOne(

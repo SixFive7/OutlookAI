@@ -30,11 +30,12 @@ namespace OutlookAI.Core.Services.SearchFixes
                 SearchRefusalTexts.Join(
                     "Nothing was changed, because this repair does not help with what is wrong now: " + refusal.What,
                     refusal.ByHand,
-                    refusal.AskAgainInSeconds == null
-                        ? null
-                        : "Search again in " + SearchRefusalTexts.Seconds(refusal.AskAgainInSeconds.Value) + ": a refusal names the repair, if one is needed.",
-                    instead != null ? AskFirst : refusal.AskAgainInSeconds == null ? "Search again: the refusal says what the user can do." : null),
-                instead);
+                    refusal.TimeHelps ? "Search again later: a refusal names the repair, if one is needed." : null,
+                    instead != null ? AskFirst : refusal.TimeHelps ? null : "Search again: the refusal says what the user can do."),
+                instead)
+            {
+                Waits = refusal.Waits,
+            };
         }
 
         /// <summary>What goes with a <see cref="SearchFixRefusedException.Instead"/>.</summary>

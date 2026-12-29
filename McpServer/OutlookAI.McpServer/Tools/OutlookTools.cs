@@ -35,7 +35,7 @@ internal static class ServerRuntime
         () => new RemoteComGateway(allowStartingOutlook: true), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Lazy<MailService> LazyService = new(
-        () => new MailService(LazyGateway.Value), LazyThreadSafetyMode.ExecutionAndPublication);
+        () => new MailService(LazyGateway.Value) { RequestToken = () => ComHostRequestContext.Token }, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static int _released;
 
@@ -208,11 +208,11 @@ public static partial class OutlookTools
         + "ANSWER OR REFUSAL: a search answers only when Windows Search holds every mail of the folders searched, so an "
         + "answer misses no mail, an empty one too, except what is not on this PC: notOnThisPc or advice names that. The "
         + "words are not checked: one Windows Search did not read, as in an attachment, is not found. Mail that came in just now is read from Outlook, which is started when "
-        + "needed. Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that. One held back once is answered when called again. A repair "
+        + "needed. It waits for what comes soon, which can take minutes. Otherwise it is refused and says why: relay that. One held back once is answered when called again. A repair "
         + "it names is started only after the user's yes, or when they told you up front.\n\n"
-        + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Mails in a mailbox's folder "
-        + "'Not searchable' are left out too, because Windows Search cannot read them, and so is Outlook's own 'Sync Issues' "
-        + "unless folder_id names it; advice says how many.\n\n"
+        + "NOT SEARCHED: notSearched names mailboxes the user left out: say so with the result. Outlook's own 'Sync Issues' is "
+        + "left out too unless folder_id names it, and so is what Windows Search could not read in a mailbox's folder "
+        + "'Not searchable'; advice says how many.\n\n"
         + "RESULTS: each hit's id feeds read, thread, save_attachment, open_in_outlook, move_mail and "
         + "archive_mail (ids last this session). Relay notOnThisPc, and of advice what concerns the user.")]
     public static async Task<CallToolResult> Search(
@@ -291,8 +291,8 @@ public static partial class OutlookTools
         + "ANSWER OR REFUSAL: thread answers only when no mail of the conversation can be missing, so an answer is complete, except for "
         + "mail that is not on this PC: notOnThisPc or advice names that, and you pass it on. "
         + "Only of mail still waiting in the Outbox it can be unknown whether it belongs here: advice says so then, and you pass that on. "
-        + "Otherwise it is refused and says why: relay that. 'Search again in N seconds' means just that: call thread again "
-        + "then. 'Held back once' means that the same call again is answered. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
+        + "It waits for what comes soon, which can take minutes. Otherwise it is refused and says why: relay that. "
+        + "'Held back once' means that the same call again is answered. A repair it names is started only after the user's yes, or when they told you up front.\n\n"
         + "notSearched names mailboxes the user left out of searches: say so with the answer. Members are oldest-first; "
         + "truncated=true means the conversation has more members than 'top', and the oldest are left out.")]
     public static async Task<CallToolResult> Thread(
@@ -1337,8 +1337,7 @@ public static partial class OutlookTools
         {
             // Question 260: a search that could miss a mail gives no answer. The message is written to be passed on as it
             // stands; "refused" beside it holds the same as fields, with what each repair it names is called with.
-            return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged,
-                retryAfterSeconds: ex.Refusal.AskAgainInSeconds, refused: ex.Refusal);
+            return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged, refused: ex.Refusal);
         }
         catch (SearchFixRefusedException ex)
         {

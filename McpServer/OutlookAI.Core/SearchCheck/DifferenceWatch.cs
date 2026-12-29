@@ -32,13 +32,13 @@ namespace OutlookAI.Core.SearchCheck
         public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(40);
 
         /// <summary>
-        /// After how long it is worth looking again: the longest wait that was measured, 16.8 s, rounded up. A difference
-        /// that is only on its way is gone by then as a rule; one that is not is final after <see cref="AnnouncementTime"/>.
+        /// The longest wait that was measured, 16.8 s, rounded up: how long an answer says that Windows Search takes to hear of a mail that has
+        /// just come in.
         /// </summary>
         public static readonly TimeSpan LongestAnnouncementSeen = TimeSpan.FromSeconds(20);
 
         /// <summary>
-        /// After how long without a look a difference counts as a new one: nobody is told to wait longer than this before looking again,
+        /// After how long without a look a difference counts as a new one: no search that waits lets this much time go by between two looks,
         /// so nobody is following it up any more.
         /// </summary>
         public static readonly TimeSpan NobodyLooked = TimeSpan.FromSeconds(FolderLooker.MostSeconds);
@@ -77,17 +77,6 @@ namespace OutlookAI.Core.SearchCheck
                 seen.LookedAtUtc = nowUtc;
                 return nowUtc - seen.SinceUtc;
             }
-        }
-
-        /// <summary>
-        /// For a difference that has stood for <paramref name="stood"/> with Windows Search idle, and not long enough to be
-        /// final: in how many seconds to look again, and whether one that still stands then is final. The first time is when
-        /// Windows Search has heard of the change as a rule, so that nobody waits for the last word who need not.
-        /// </summary>
-        public static (int Seconds, bool Final) NextLook(TimeSpan stood)
-        {
-            bool final = stood >= LongestAnnouncementSeen;
-            return ((int)Math.Ceiling(((final ? AnnouncementTime : LongestAnnouncementSeen) - stood).TotalSeconds), final);
         }
 
         private sealed class Standing

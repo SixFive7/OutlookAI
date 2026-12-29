@@ -148,12 +148,6 @@ namespace OutlookAI.Core.SearchCheck
         internal DateTime? NewMailFromUtc { get; set; }
 
         /// <summary>
-        /// How many mails stand in its <see cref="NotSearchableFolder"/>, as Outlook counts them. Neither the count nor the
-        /// search covers them, and every answer says how many there are.
-        /// </summary>
-        public long NotSearchableMails { get; set; }
-
-        /// <summary>
         /// Outlook's own folder "Sync Issues" and those below it, which hold its logs and the copies of conflicts. A search of the
         /// whole mailbox leaves them out, and so does its count; one that names such a folder treats it as any other. Not among
         /// them is a folder the index files as one with a folder of the user's: the two are counted and searched together.
@@ -243,13 +237,12 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// Whether a search leaves out what the index holds at this path: <see cref="NotSearchableFolder"/>, and
-        /// <see cref="SyncIssues"/>. Neither is a hit, nor the leftover of a folder that is gone.
+        /// Whether a search leaves out what the index holds at this path, as <see cref="SyncIssues"/>. It is no hit, nor the leftover of a
+        /// folder that is gone.
         /// </summary>
         internal bool LeavesOut(string indexPath)
         {
-            return NotSearchableFolder.Holds(PathBelow(indexPath))
-                || SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
+            return SyncIssues.Any(f => string.Equals(IndexPathOf(f), indexPath, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>The path in Outlook of one of its folders; <paramref name="otherwise"/> for an id it does not know.</summary>
@@ -258,13 +251,6 @@ namespace OutlookAI.Core.SearchCheck
             return Folders.FirstOrDefault(f => string.Equals(f.EntryId, folderEntryId, StringComparison.OrdinalIgnoreCase))?.Path ?? otherwise;
         }
 
-        /// <summary>An index path of this mailbox as a path below the mailbox: without the name a shared one is filed under.</summary>
-        internal string PathBelow(string indexPath)
-        {
-            return FiledAs != null && indexPath.StartsWith(FiledAs + "/", StringComparison.OrdinalIgnoreCase)
-                ? indexPath.Substring(FiledAs.Length + 1)
-                : indexPath;
-        }
     }
 
     /// <summary>One folder's verdict.</summary>
@@ -323,11 +309,12 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One mailbox's verdict.</summary>
     public sealed class MailboxVerdict
     {
-        internal MailboxVerdict(MailboxToJudge mailbox, SearchVerdict verdict, IReadOnlyList<FolderVerdict> folders)
+        internal MailboxVerdict(MailboxToJudge mailbox, SearchVerdict verdict, IReadOnlyList<FolderVerdict> folders, IReadOnlyList<FolderVerdict>? setAside = null)
         {
             Mailbox = mailbox;
             Verdict = verdict;
             Folders = folders;
+            SetAside = setAside ?? Array.Empty<FolderVerdict>();
         }
 
         /// <summary>The mailbox.</summary>
@@ -336,8 +323,18 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The verdict: the highest among its folders, or <see cref="SearchVerdict.CannotJudge"/>.</summary>
         public SearchVerdict Verdict { get; }
 
-        /// <summary>Its folders, each index folder once.</summary>
+        /// <summary>Its folders, each index folder once, without <see cref="SetAside"/>.</summary>
         public IReadOnlyList<FolderVerdict> Folders { get; }
+
+        /// <summary>
+        /// <see cref="NotSearchableFolder"/> and those below it. A search covers them like any other folder, because a move can be what
+        /// brings a mail into the index. A mail that is missing there keeps nobody from an answer: the answer says how many are, and
+        /// neither <see cref="Verdict"/> nor the sums below go by them.
+        /// </summary>
+        internal IReadOnlyList<FolderVerdict> SetAside { get; }
+
+        /// <summary>Everything a search covers.</summary>
+        internal IEnumerable<FolderVerdict> Searched => Folders.Concat(SetAside);
 
         /// <summary>Items in Outlook, over the folders that read.</summary>
         public long InOutlook => Folders.Sum(f => f.InOutlook ?? 0);
@@ -426,6 +423,7 @@ namespace OutlookAI.Core.SearchCheck
                     ? new Dictionary<string, long>()
                     : index.Of(mailbox.IndexStore);
                 List<FolderVerdict> folders = new List<FolderVerdict>();
+                List<FolderVerdict> setAside = new List<FolderVerdict>();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (OutlookFolderCount folder in mailbox.Folders)
                 {
@@ -443,7 +441,8 @@ namespace OutlookAI.Core.SearchCheck
                     }
 
                     held.TryGetValue(indexPath, out long inIndex);
-                    folders.Add(Compare(key, folder.Path, indexPath, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole));
+                    (sum.IsSetAside ? setAside : folders)
+                        .Add(Compare(key, folder.Path, indexPath, sum.EntryIds, sum.Items, inIndex, sum.FoundWithNewMail, sum.ReadWhole));
                 }
 
                 if (mailbox.WholeMailbox)
@@ -460,7 +459,7 @@ namespace OutlookAI.Core.SearchCheck
                 SearchVerdict verdict = mailbox.Obstacles.Count > 0
                     ? SearchVerdict.CannotJudge
                     : folders.Count == 0 ? SearchVerdict.Complete : folders.Max(f => f.Verdict);
-                verdicts.Add(new MailboxVerdict(mailbox, verdict, folders));
+                verdicts.Add(new MailboxVerdict(mailbox, verdict, folders, setAside));
             }
 
             return verdicts;
@@ -554,6 +553,9 @@ namespace OutlookAI.Core.SearchCheck
             /// <summary>Whether all of them were read whole from Outlook.</summary>
             internal bool ReadWhole { get; private set; } = true;
 
+            /// <summary>Whether all of them are <see cref="NotSearchableFolder"/> or stand in it.</summary>
+            internal bool IsSetAside { get; private set; } = true;
+
             internal IReadOnlyList<string> EntryIds => _entryIds;
 
             internal void Add(OutlookFolderCount folder)
@@ -567,6 +569,7 @@ namespace OutlookAI.Core.SearchCheck
                 FoundWithNewMail ??= folder.FoundWithNewMail;
                 HoldsMail |= folder.IsMailFolder;
                 ReadWhole &= folder.ReadWhole;
+                IsSetAside &= NotSearchableFolder.Holds(folder.Path);
                 if (folder.EntryId != null)
                 {
                     _entryIds.Add(folder.EntryId);

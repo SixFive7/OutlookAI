@@ -169,6 +169,15 @@ internal sealed class SearchWorld
     /// <summary>The clock the search check measures on.</summary>
     internal DateTime Now { get; set; } = Noon;
 
+    /// <summary>
+    /// What happens while a search waits for something that comes by itself, after which it looks again. <see cref="Now"/> has moved by the pause
+    /// then. Null: nobody waits any more, as in a server that is closing, so that a refusal is seen at its first look.
+    /// </summary>
+    internal Action? DuringAPause { get; set; }
+
+    /// <summary>How many seconds the searches waited, pause by pause.</summary>
+    internal List<double> Pauses { get; } = new();
+
     /// <summary>Whether the index has a row for every folder itself, by which a folder of a data file is found without Outlook.</summary>
     internal bool FoldersHaveRows { get; set; }
 
@@ -230,6 +239,18 @@ internal sealed class SearchWorld
 
     /// <summary>Whether that service is disabled; null when Windows does not say.</summary>
     internal bool? WindowsSearchIsDisabled { get; set; } = false;
+
+    /// <summary>The addresses Windows Search was asked to read again, in that order (<see cref="AddressOf"/>).</summary>
+    internal List<string> ReadAgain { get; } = new();
+
+    /// <summary>Whether it takes such a question.</summary>
+    internal bool TakesReadAgain { get; set; } = true;
+
+    /// <summary>Where the index files a mail that stands in this folder.</summary>
+    internal static string AddressOf(Folder folder, Mail mail) => Entries.UrlOf(folder, mail);
+
+    /// <summary>How many seconds the index had for each whole list of a folder it was asked for.</summary>
+    internal List<int?> SecondsForAFolder { get; } = new();
 
     /// <summary>The Outlook profile, for the repair that sets an account's offline period.</summary>
     internal FakeProfile Profile { get; } = new();
@@ -459,6 +480,18 @@ internal sealed class SearchWorld
             ReadOfflinePeriods = _ => Periods,
             PeriodHistory = () => new OfflinePeriodHistory(PeriodNotes, () => Outlooks.ToList(), Now, file => DataFileMade(file)),
             SearchCheckClock = () => Now,
+            Pause = pause =>
+            {
+                if (DuringAPause == null)
+                {
+                    return false;
+                }
+
+                Pauses.Add(pause.TotalSeconds);
+                Now += pause;
+                DuringAPause();
+                return true;
+            },
         };
         service.LeftOut = leftOut ?? new LeftOutInMemory();
 
@@ -483,6 +516,29 @@ internal sealed class SearchWorld
     /// <summary>The refusal of a search that has to refuse, with its text.</summary>
     internal static SearchRefusedException Refused(MailService service, SearchRequest? request = null) =>
         Xunit.Assert.Throws<SearchRefusedException>(() => service.Search(request ?? Request()));
+
+    /// <summary>
+    /// What a search waits for before it refuses with this: "a change", "a look of 10 s", "130 s to read again", "3 to take in", one after the other for
+    /// several mailboxes. "nothing, and time helps" where nobody knows how long it takes, and "nothing" where time does not help.
+    /// </summary>
+    internal static string WaitsFor(SearchRefusal refusal) => refusal.Waits.Count == 0
+        ? (refusal.TimeHelps ? "nothing, and time helps" : "nothing")
+        : string.Join(", ", refusal.Waits.Select(w => w.Look != null ? $"a look of {w.Look.Seconds} s"
+            : w.ReadAgain != null ? $"{w.ReadAgain.Value.TotalSeconds} s to read again"
+            : w.ToTakeIn != null ? $"{w.ToTakeIn} to take in"
+            : "a change"));
+
+    /// <summary>
+    /// Goes through what it takes until a mail that stays out of the index is called unreadable: the difference stands, Windows Search
+    /// is asked to read the mail again, and the time it has for that goes by. The search after this one says so.
+    /// </summary>
+    internal void StaysOut(MailService service, SearchRequest? request = null)
+    {
+        Refused(service, request);
+        Now += DifferenceWatch.AnnouncementTime;
+        Refused(service, request);
+        Now += MailsReadAgain.Time;
+    }
 
     /// <summary>The subjects of an answer, in its order.</summary>
     internal static IEnumerable<string?> Subjects(SearchOutcome answer) => answer.Hits.Select(h => h.Subject);
@@ -761,6 +817,12 @@ internal sealed class SearchWorld
         public WindowsSearchReading Read() => _world.Windows;
 
         public bool? Indexes(string url) => _world.InWindowsSearchScope(url);
+
+        IReadOnlyList<bool> IWindowsSearch.ReadAgain(IReadOnlyList<string> urls)
+        {
+            _world.ReadAgain.AddRange(urls);
+            return urls.Select(_ => _world.TakesReadAgain).ToList();
+        }
     }
 
     private sealed class Entries : IIndexClient
@@ -792,6 +854,7 @@ internal sealed class SearchWorld
             if (sql.Contains("System.DateModified", StringComparison.Ordinal))
             {
                 _world.Step("entries");
+                _world.SecondsForAFolder.Add(commandTimeoutSeconds);
                 return Held(scope, sql).Select(e => Row(
                     ("System.ItemUrl", UrlOf(e.Folder, e.Mail)), ("System.Subject", e.Mail.Subject), ("System.Size", (decimal)e.Mail.Size),
                     ("System.Message.DateReceived", e.Mail.CameInUtc), ("System.DateModified", e.Mail.ReceivedUtc))).ToList();
@@ -799,7 +862,7 @@ internal sealed class SearchWorld
 
             if (sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal))
             {
-                return Held(scope, string.Empty).OrderByDescending(e => e.Mail.ReceivedUtc).Take(1)
+                return Held(scope, sql).OrderByDescending(e => e.Mail.ReceivedUtc).Take(1)
                     .Select(e => Row(("System.Message.DateReceived", e.Mail.ReceivedUtc))).ToList();
             }
 
@@ -862,7 +925,9 @@ internal sealed class SearchWorld
         /// <summary>Below a store its own folders stand under 0, and a shared mailbox's under 1.</summary>
         private static string UrlOf(Folder folder) => folder.Mailbox.IndexPrefix + (folder.Mailbox.SharedUnder == null ? "/0/" : "/1/") + (folder.Address ?? folder.IndexPath);
 
-        private static string UrlOf(Folder folder, Mail mail) => UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(Convert.FromHexString(mail.EntryId));
+        /// <summary>As measured: the mail's own id, with EF in the place of its first byte.</summary>
+        internal static string UrlOf(Folder folder, Mail mail) =>
+            UrlOf(folder) + "/" + EntryIdCodec.EncodeBytes(new byte[] { 0xEF }.Concat(Convert.FromHexString(mail.EntryId).Skip(1)).ToArray());
 
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)
             => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);

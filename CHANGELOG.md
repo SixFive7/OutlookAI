@@ -97,8 +97,8 @@ published under the MIT License and stay under it.
   same, with the number, because so many can also mean that the index lost a part of the folder. A
   repair is not offered where it cannot help, such as for a Windows Search that somebody disabled or
   a period that a policy sets. Every repair is in the audit log. None of them promises a cure: the
-  next search shows it. Whether Outlook then downloads the older mail was not measured (question
-  260).
+  next search shows it. Whether Outlook downloads the older mail of an account that was set to keep
+  all of it was not measured (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -514,6 +514,13 @@ published under the MIT License and stay under it.
   check fails, the reason is written out in full here rather than hidden behind a link. Both
   indicators now take their wording from one place, so they cannot disagree, and both show a change
   the moment it happens, where the sidebar used to look once a second.
+
+- ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
+  The tests on that window read its source, so none of them saw a control that was used before it was
+  made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
+  what needs a process of its own now compiles the window from the add-in's files, opens it with an
+  empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
+  without. It also fails on what the window catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -1789,27 +1796,29 @@ published under the MIT License and stay under it.
   the account is new on this PC or was just set to keep all its mail, the answer says for three days
   that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
   made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
-  and a mailbox opened or a folder made a minute ago takes part at once. What is compared is how
-  many mails there are, not the words in them: Windows can file an attachment without its text, and
-  no number shows that. Some things come with a sentence beside the answer and not with a refusal.
-  Of mail that waits in the Outbox only the subject, the names and the beginning of the text are
-  read, since opening it could stop it from being sent. The text of attachments is not read in mail
-  that came in seconds ago. A draft that could not be read whole, and every draft of a mailbox where
-  Outlook did not give that folder, is searched as Windows Search last read it. Mails in the folder
-  "Not searchable" that Windows Search has not read are counted and not searched. Outlook's own
-  folder "Sync Issues", its logs and copies of conflicts, is left out of all but a search of that
-  folder. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail had read for
-  ten seconds, and a mail that came in between two searches could be missing. A search over
-  everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320 folders
-  (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts those
-  folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted
-  Items, Junk Email, Drafts and the Outbox, so after a rule files mail elsewhere a search can take
-  some 20 seconds, the time Windows Search needs for it. The fields that said an answer was
+  nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
+  mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared
+  is how many mails there are, not the words in them: Windows can file an attachment without its
+  text, and no number shows that. Some things come with a sentence beside the answer and not with a
+  refusal. Of mail that waits in the Outbox only the subject, the names and the beginning of the
+  text are read, since opening it could stop it from being sent. The text of attachments is not read
+  in mail that came in seconds ago. A draft that could not be read whole, and every draft of a
+  mailbox where Outlook did not give that folder, is searched as Windows Search last read it. Mails
+  in the folder "Not searchable" that Windows Search has not read are counted and not searched.
+  Outlook's own folder "Sync Issues", its logs and copies of conflicts, is left out of all but a
+  search of that folder. Every search asks Outlook anew: v3.1.0.325 kept what its check for new mail
+  had read for ten seconds, and a mail that came in between two searches could be missing. A search
+  over everything asks Outlook for the number of every folder, which takes 2 to 3 seconds for 320
+  folders (computed from the measured 6 to 9 ms a folder); one with `folder_id` or `store_id` counts
+  those folders alone. Unless you name a folder, new mail is read from the Inbox, Sent Items,
+  Deleted Items, Junk Email, Drafts and the Outbox, so after a rule files mail elsewhere a search
+  can take some 20 seconds, the time Windows Search needs for it. The fields that said an answer was
   incomplete are gone, because no such answer is given any more: `staleness`, `scope.widened`, and
   in `sweep` `cached`, `cacheAgeSeconds`, `folderCapReached`, `depthLimitReached` and
   `timeBudgetExceeded`. This is the maintainer's decision 260 of 2026-12-26: "a simple system that
-  always works perfectly or clearly refuses an answer". The waiting is his of 2026-12-28, and so is
-  the answer to a search that is sent again (questions 275, 284 and 287).
+  always works perfectly or clearly refuses an answer". That a search waits is his decision 267 of
+  2026-12-28, and that the same search sent again is answered are his decisions 275, 284 and 287 of
+  that day.
 
 - 🔧 **`thread` gives the whole conversation, or says which mailbox is not complete.**
   v3.1.0.325 gave what the index held of a conversation as soon as that was one mail, and asked
@@ -3503,6 +3512,10 @@ published under the MIT License and stay under it.
   a short list and did not say so. `search_in` is `everywhere` by default; its old name
   `subject_and_body` still works. With `body` it looks in the text of attachments too, and with
   `subject` it gives mails alone.
+
+- 🐛 **OutlookAI Settings says why when it cannot open.**
+  The button did nothing then, and nobody was told the reason. It is in a message now, and a program
+  that opens the window through the add-in gets it as an error.
 
 - 🐛 **Two equal mails sent within seconds are both found, also when the index has only one yet.**
   A mail read from Outlook was dropped as a duplicate when the index had one with the same subject

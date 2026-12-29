@@ -567,8 +567,7 @@ public sealed class KeepAllMailTests
 
         using Scene behind = new(months: 0);
         behind.World.Put(behind.Account["Inbox"], "Damaged offer", Noon.AddDays(-9));
-        Refused(behind.Service);
-        behind.World.Now += DifferenceWatch.AnnouncementTime;
+        behind.World.StaysOut(behind.Service);
         SearchFixRefusedException other = behind.NotSet();
         Assert.Equal("unreadableMails", other.Reason);
         Assert.Equal(SearchFixNames.MoveUnreadableMail, other.Instead!.Arguments["fix"]);
