@@ -328,8 +328,6 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed [<commit-or-bra
 Each Outlook guest has a clone - `OutlookAI-Indexed3`, `OutlookAI-Unindexed3` since the move to .NET 11
 (Q172, 2026-11-18), copies of their source at its frozen checkpoint (`Testbed/host/TestbedPool.ps1`) -
 and `-Kind` takes whichever guest of that kind is free. `-VMName` names one guest, a clone included.
-`OutlookAI-Indexed2` and `OutlookAI-Unindexed2`, the clones from before, serve only the branches not
-yet on .NET 11.
 
 It tests a commit, like the build-VM runner, and enforces the rest itself: the lease (it waits,
 and never takes over one somebody else holds), the checkpoint, the graceful restart, step 9a,
@@ -411,8 +409,9 @@ processors were 70 % busy or more with work at normal priority or above over the
 other runs took in the last two minutes counted at their size - work at low priority does not count, because
 Windows takes a processor away from it as soon as anything else wants one (question 268, decided 2026-12-28) -
 while the test VMs in use would hold more than half of the host's logical
-processors with the new one, or with what a run queued before it waits for - 16 of its 32 (237 (a), decided on
-his behalf; 12 until 2026-12-28, and first come first served over all kinds of test VM since) - while its available memory
+processors with the new one - 16 of its 32 (237 (a), decided on his behalf; 12 until 2026-12-28) - while a run queued
+before it would have to wait longer because of it (first come first served over all kinds of test VM since 2026-12-28,
+decided on his behalf: a later run passes a waiting one only where that costs it nothing) - while its available memory
 would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
 kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:

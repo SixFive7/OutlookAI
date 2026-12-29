@@ -309,6 +309,7 @@ namespace OutlookAI.Core.Services
         private readonly Lazy<IndexSearchService> _index;
         private readonly IComGateway _gateway;
         private readonly ISendHistory _sendHistory;
+        private readonly HeldBackOnce _heldBack = new HeldBackOnce();
         private readonly ServerDraftRegistry _draftRegistry = new ServerDraftRegistry();
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
@@ -2601,7 +2602,7 @@ namespace OutlookAI.Core.Services
                 Displayed = created.Displayed,
                 ConversationId = created.Draft.ConversationId,
                 Recipients = recipients,
-                RecipientsTruncated = truncated ? true : (bool?)null,
+                RecipientsTruncated = truncated || !created.Draft.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
                 UnresolvedRecipients = unresolved,
                 UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
@@ -2648,8 +2649,8 @@ namespace OutlookAI.Core.Services
             + "composed by the HTMLBody fallback: "
             + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
             + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
-            + "The draft was still created and nothing was lost. Retry once. If it keeps happening, composeSurfaceError carries "
-            + "Outlook's own error code, and outlook_health says whether Outlook is starting or busy. An open Outlook window "
+            + "The draft was still created and nothing was lost. To have it composed anew, discard_draft it first: the same call "
+            + "again makes a second draft. composeSurfaceError carries Outlook's own error code. An open Outlook window "
             + "(goto_folder) helps only while it stays open: the editor was measured to come back with a window and to be lost "
             + "again when that window closed.";
 
@@ -2841,11 +2842,12 @@ namespace OutlookAI.Core.Services
                 throw;
             }
             catch (Exception ex) when (
-                ex is Com.OutlookBusyException || ex is OutlookUnavailableException || ex is OperationCanceledException)
+                ex is OutlookNotReadyException || ex is OutlookUnavailableException || ex is OperationCanceledException
+                || SaysNothingChanged(ex))
             {
-                // The update was never sent: it waited for an earlier request until its time was up, Outlook is closed
-                // while OutlookAI is being updated, or the client cancelled before that. An intent this call recorded
-                // has nothing to finish; one from an earlier attempt still does.
+                // The update was never sent: Outlook was starting, stuck or busy with an earlier request, it is closed
+                // while OutlookAI is being updated, the COM host would not start, or the client cancelled before that. An
+                // intent this call recorded has nothing to finish; one from an earlier attempt still does.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -3220,8 +3222,8 @@ namespace OutlookAI.Core.Services
                 case Com.ComErrorTokens.NoWordEditor:
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
                         "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
-                        + "The draft is unchanged. This usually means Outlook is still starting up or is busy - retry in a "
-                        + "moment, and close any compose window that already has this draft open.");
+                        + "The draft is unchanged. First a compose window that has this draft open has to be closed, or a "
+                        + "message that Outlook shows and waits on; outlook_health says whether Outlook answers.");
                 case Com.ComErrorTokens.EditNotKept:
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
@@ -3382,7 +3384,7 @@ namespace OutlookAI.Core.Services
                 Displayed = updated.Displayed,
                 ConversationId = updated.Draft.ConversationId,
                 Recipients = recipients,
-                RecipientsTruncated = truncated ? true : (bool?)null,
+                RecipientsTruncated = truncated || !updated.Draft.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
                 UnresolvedRecipients = unresolved,
                 UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
@@ -3476,7 +3478,7 @@ namespace OutlookAI.Core.Services
         /// <list type="number">
         /// <item>Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent:
         /// the answer shows what would go out - recipients, subject, text, attachments - with the confirm
-        /// code that sends it (<see cref="UserApproval"/>). The code has no clock and nothing to use up; it
+        /// code that sends it (<see cref="SendApproval"/>). The code has no clock and nothing to use up; it
         /// fits for as long as the draft is unchanged.</item>
         /// <item>With <paramref name="userDirection"/> - the user's own words, telling the AI to send without
         /// asking - one call sends, and the words go into the audit log. The words decide: a
@@ -3489,6 +3491,11 @@ namespace OutlookAI.Core.Services
         /// <c>send_started</c> is written before Outlook is asked. A call repeated with the same id after an
         /// answer that never came back finds the draft gone or reading as sent, and says so: it never sends
         /// twice. Refusals throw <see cref="SendRefusedException"/>.
+        /// <para>
+        /// A draft in Deleted Items was thrown away once (277, 2026-12-28). The preview says so and who did it, and a
+        /// call with the user's words is held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why
+        /// before the mail goes.
+        /// </para>
         /// </summary>
         public SendOutcome Send(string id, string? confirmToken = null, string? sentOnBehalfOf = null, string? userDirection = null)
         {
@@ -3500,7 +3507,7 @@ namespace OutlookAI.Core.Services
 
             sentOnBehalfOf = string.IsNullOrWhiteSpace(sentOnBehalfOf) ? null : sentOnBehalfOf!.Trim();
             string? code = string.IsNullOrWhiteSpace(confirmToken) ? null : confirmToken!.Trim();
-            string? direction = UserApproval.NormaliseUserDirection(userDirection);
+            string? direction = SendApproval.NormaliseUserDirection(userDirection);
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
@@ -3586,9 +3593,10 @@ namespace OutlookAI.Core.Services
             string contentHash = SendContentHash.Compute(
                 state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
 
+            string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf);
+                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway);
             }
 
             // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
@@ -3596,18 +3604,44 @@ namespace OutlookAI.Core.Services
             // never be blocked on something mechanical"): the words send the draft as it is now, and a code beside
             // them that no longer fits - the draft changed since it was given, or it was never given for this draft -
             // is set aside, and both audit lines say so with the reason.
-            UserApproval.Answer approval = UserApproval.Decide(code, direction, state.EntryId, contentHash);
-            string? codeSetAside = approval.CodeMisfit == null ? null
-                : approval.CodeMisfit == ApprovalCodeFit.Changed ? "draft_changed"
-                : "wrong_confirm_token";
-            if (approval.By == null)
+            string? codeSetAside = null;
+            if (code != null)
             {
-                throw RefuseSend(
-                    codeSetAside!, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                    approval.CodeMisfit == ApprovalCodeFit.Changed ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                SendCodeFit fit = SendApproval.Check(code, state.EntryId, contentHash);
+                if (fit != SendCodeFit.Fits)
+                {
+                    string reason = fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token";
+                    if (direction == null)
+                    {
+                        throw RefuseSend(
+                            reason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                            fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                    }
+
+                    codeSetAside = reason;
+                }
             }
 
-            string approvedBy = approval.By;
+            bool codeApproved = code != null && codeSetAside == null;
+            string heldBackAs = HeldBackAs(state, contentHash);
+            if (thrownAway != null && !codeApproved && !_heldBack.WasTold(heldBackAs))
+            {
+                Audit.AuditLog.Append(
+                    "send_held_back",
+                    ("entryId", state.EntryId),
+                    ("store", state.StoreDisplayName),
+                    ("account", state.ResolvedAccountSmtp),
+                    ("reason", "in_deleted_items"),
+                    ("hitId", hitId),
+                    ("userDirection", direction));
+                throw new HeldBackException(
+                    "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
+                    + "the user if their words do not clearly mean this mail.");
+            }
+
+            string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
+                : codeApproved ? "confirm_token"
+                : "user_direction";
             AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
 
             // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
@@ -3644,6 +3678,7 @@ namespace OutlookAI.Core.Services
                 throw MapSendFailure(sendError, state, hitId);
             }
 
+            _heldBack.WentThrough(heldBackAs);
             AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
@@ -3712,8 +3747,8 @@ namespace OutlookAI.Core.Services
             }
 
             return "Nothing was sent by this call. An earlier send call handed this draft to Outlook at "
-                + earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
-                + " UTC and its answer never came back, and the draft can no longer be found, as happens to a draft once "
+                + UtcText(earlier.TimestampUtc)
+                + " and its answer never came back, and the draft can no longer be found, as happens to a draft once "
                 + "it is sent: the mail very probably went out. Look for it in Sent Items and the Outbox (search) and tell "
                 + "the user what you find. Do not write or send the mail again.";
         }
@@ -3721,26 +3756,42 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
         /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
-        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one not
-        /// responding, one busy with an earlier request, a refusal, the client's own cancellation.
-        /// Core cannot see the COM host's own types, so the host's two refusals raised before dispatch, while
-        /// it starts and while it is unresponsive, still read as unknown here: the safe side, and the advice
-        /// that goes with it - the same id again - settles them in one call.
+        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one that was not
+        /// ready (<see cref="OutlookNotReadyException"/>), a refusal, the client's own cancellation.
         /// </summary>
         private static bool IsSendRoundTripFailure(Exception ex)
         {
             return !(ex is OperationCanceledException
                 || ex is OutlookUnavailableException
-                || ex is OutlookNotRespondingException
-                || ex is Com.OutlookBusyException
+                || ex is OutlookNotReadyException
                 || ex is SendRefusedException
-                || ex is OperationOutcomeException
+                || SaysNothingChanged(ex)
                 || ex is ArgumentException);
         }
 
-        private static SendOutcome PreviewSend(ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf)
+        /// <summary>
+        /// Where a draft in Deleted Items lies and who put it there, as far as the audit log knows, for the preview and
+        /// for the call held back.
+        /// </summary>
+        private string DescribeDraftInDeletedItems(ComSendableDraftState state)
         {
-            string code = UserApproval.CodeFor(state.EntryId, contentHash);
+            string who = !_sendHistory.TryFindDiscard(state.EntryId, out DateTime? discardedUtc) ? "."
+                : discardedUtc is DateTime at ? ": discard_draft put it there at " + UtcText(at) + "."
+                : ", and OutlookAI has no record of putting it there: most probably the user or another program did.";
+            return "lies in Deleted Items (folder '" + (state.ParentFolderName ?? "unknown") + "')" + who;
+        }
+
+        /// <summary>
+        /// What <see cref="HeldBackOnce"/> knows the send of a draft in Deleted Items by: the draft and its content as it is
+        /// now. The preview counts as the telling too. The user's words are not part of it, so new words the user gave when
+        /// asked go through.
+        /// </summary>
+        private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
+
+        private SendOutcome PreviewSend(
+            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway)
+        {
+            string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
             {
                 Audit.AuditLog.Append(
@@ -3762,11 +3813,18 @@ namespace OutlookAI.Core.Services
             string text = state.BodyText ?? string.Empty;
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
+            string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
+            if (thrownAway != null)
+            {
+                _ = _heldBack.WasTold(HeldBackAs(state, contentHash));
+                warning += " This draft " + thrownAway + " Find out why it was thrown away, and tell the user when you ask.";
+            }
+
             return new SendOutcome
             {
                 Status = "confirmation_required",
                 Sent = false,
-                Warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning,
+                Warning = warning,
                 ConfirmToken = code,
                 Id = hitId,
                 EntryId = state.EntryId,
@@ -3787,6 +3845,8 @@ namespace OutlookAI.Core.Services
             };
         }
 
+        private static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+
         /// <summary>
         /// The answer to a call repeated after an earlier one sent the draft: nothing is sent, and the
         /// answer says when the mail went - from the audit line, when it was recorded. Its own audit line is
@@ -3796,7 +3856,9 @@ namespace OutlookAI.Core.Services
             string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
         {
             AuditSendRepeat(entryId, store, account, hitId, "already_sent");
-            string when = earlier.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+            int total = 0;
+            bool truncated = false;
+            string when = UtcText(earlier.TimestampUtc);
             return new SendOutcome
             {
                 Status = "already_sent",
@@ -3811,7 +3873,9 @@ namespace OutlookAI.Core.Services
                 Store = store,
                 Account = account,
                 Subject = state?.Subject,
-                Recipients = state == null ? null : CapRecipients(state.Recipients, out int _, out bool _),
+                Recipients = state == null ? null : CapRecipients(state.Recipients, out total, out truncated),
+                RecipientsTruncated = truncated || state?.RecipientsComplete == false ? true : (bool?)null,
+                RecipientsTotal = truncated ? total : (int?)null,
                 SentAtUtc = earlier.WasSent ? earlier.TimestampUtc : (DateTime?)null,
             };
         }
@@ -4319,9 +4383,9 @@ namespace OutlookAI.Core.Services
             {
                 throw;
             }
-            catch (Com.OutlookBusyException ex)
+            catch (OutlookNotReadyException ex)
             {
-                // Never sent: this item waited for an earlier request until its time was up.
+                // Never sent: Outlook was starting, stuck, or busy with an earlier request until this item's time was up.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
@@ -4331,8 +4395,9 @@ namespace OutlookAI.Core.Services
                 // whose outcome nobody can now state, which the message has to say.
                 return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);
             }
-            catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
+                // Whatever it was, it is this mail's: ending the call here would lose what became of the mails before it.
                 return FailedItem(id, ex.Message, OutcomeOf(ex));
             }
         }
@@ -4437,6 +4502,9 @@ namespace OutlookAI.Core.Services
         {
             return ex is OperationOutcomeException stated ? stated.Outcome : Com.MutationOutcome.Unknown;
         }
+
+        /// <summary>Whether a failure states itself that nothing was changed, as a COM host that would not start does.</summary>
+        private static bool SaysNothingChanged(Exception ex) => OutcomeOf(ex) == Com.MutationOutcome.Unchanged;
 
         /// <summary>
         /// Whether a refused or failed move left the item where it was. Every NAMED code is
@@ -4805,8 +4873,7 @@ namespace OutlookAI.Core.Services
             }
             else if (start.State == OutlookStartState.Settling)
             {
-                problems.Add("Outlook is still starting up (" + start.Reason + "). Requests needing it return retry "
-                    + "guidance instead of waiting, a search too.");
+                problems.Add("Outlook is still starting up (" + start.Reason + "). A call that needs it waits for it by itself.");
             }
 
             // Which Office hive every registry-backed answer below is coming out of. Reported
@@ -5114,11 +5181,13 @@ namespace OutlookAI.Core.Services
                 problems.Add(missingRuntime);
             }
 
-            // The apphost that was actually launched, which is precisely what a registration has to
-            // name in order to spawn this server - and, through RegisterAI (Q246), what each app holds.
+            // The apphost that was actually launched, and, through RegisterAI (Q246), what each app holds.
             string? runningFrom = HealthReporting.CurrentProcessPath();
-            McpRegistrationHealthView registration = HealthReporting.ReadMcpRegistration(runningFrom);
-            registration.RegisterAi = HealthReporting.ReadRegisterAi(runningFrom);
+            var registration = new McpRegistrationHealthView
+            {
+                RunningFrom = runningFrom,
+                RegisterAi = HealthReporting.ReadRegisterAi(runningFrom),
+            };
 
             return new HealthOutcome
             {
@@ -6142,8 +6211,8 @@ namespace OutlookAI.Core.Services
         {
             if (ex is Com.OutlookBusyException busy)
             {
-                return "Outlook's stores were not read: " + busy.Message + " Ask again when it has answered; "
-                    + Com.OutlookBusyException.SearchWaitsToo;
+                return "Outlook's stores were not read: " + busy.Message + " Nothing is wrong: a call that needs Outlook "
+                    + "waits for its turn, search too.";
             }
 
             switch (SortStoreListFailure(ex, out string cause))

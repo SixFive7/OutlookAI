@@ -13,7 +13,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class SignatureFormatTests
 {
-    private static readonly Encoding W1252 = CodePage(1252);
+    private static readonly Encoding W1252 = SignatureText.CodePage(1252);
 
     // ------------------------------------------------------------------ encodings
 
@@ -232,11 +232,5 @@ public sealed class SignatureFormatTests
         Assert.False(SignaturePictures.TryReadSize(new byte[] { 1, 2, 3 }, out _, out _));
         Assert.True(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".PNG"));
         Assert.False(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".jpg"));
-    }
-
-    private static Encoding CodePage(int codePage)
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(codePage);
     }
 }

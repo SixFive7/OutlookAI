@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace OutlookAI.Core.Services
@@ -17,29 +17,68 @@ namespace OutlookAI.Core.Services
     /// by itself, in memory for as long as the server runs, without a time limit, until it has gone through. The answer is
     /// a <see cref="HeldBackException"/>.
     /// </para>
+    /// <para>
+    /// The same call sent twice side by side is held back twice: a repeat counts only when it came in after the answer had
+    /// gone out (<see cref="ServedCall"/>), since nobody had read it before.
+    /// </para>
     /// </summary>
     public sealed class HeldBackOnce
     {
-        private readonly ConcurrentDictionary<string, bool> _told = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        // Per call, those that were answered with it. Several, when they came side by side.
+        private readonly Dictionary<string, List<ServedCall>> _told = new Dictionary<string, List<ServedCall>>(StringComparer.Ordinal);
 
         /// <summary>
-        /// Whether the AI app was told about <paramref name="call"/> before. When not, it counts as told from now on, so the
-        /// caller must tell it.
+        /// Whether the AI app was told about <paramref name="call"/> before it sent the one at work now. When not, the caller
+        /// must tell it, and it counts as told once that answer has gone out.
         /// </summary>
-        public bool WasTold(string call) => !_told.TryAdd(call, true);
+        public bool WasTold(string call)
+        {
+            ServedCall? served = ServedCall.Current;
+            ServedCall now = served ?? new ServedCall();
+            lock (_told)
+            {
+                if (!_told.TryGetValue(call, out List<ServedCall>? told))
+                {
+                    _told[call] = told = new List<ServedCall>();
+                }
+
+                if (told.Exists(now.CameInAfterTheAnswerTo))
+                {
+                    return true;
+                }
+
+                told.Add(now);
+            }
+
+            if (served == null)
+            {
+                now.Answered();
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// The call did what it was held back from, so the next one like it is held back anew. A repeat that failed for
         /// another reason has not gone through and is not held back again.
         /// </summary>
-        public void WentThrough(string call) => _told.TryRemove(call, out _);
+        public void WentThrough(string call)
+        {
+            lock (_told)
+            {
+                _told.Remove(call);
+            }
+        }
 
         /// <summary>Forgets every call that <paramref name="heldBackFor"/> picks, because what it was held back for is over.</summary>
         public void Forget(Func<string, bool> heldBackFor)
         {
-            foreach (string call in _told.Keys.Where(heldBackFor))
+            lock (_told)
             {
-                WentThrough(call);
+                foreach (string call in _told.Keys.Where(heldBackFor).ToList())
+                {
+                    _told.Remove(call);
+                }
             }
         }
     }
@@ -50,7 +89,7 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class HeldBackException : OperationOutcomeException
     {
-        /// <summary>The <c>error.type</c> of every answer that holds a call back once.</summary>
+        /// <summary>The <c>error.type</c> of an answer that holds a call back once. Only a search keeps the type of its other refusals.</summary>
         public const string ErrorType = "HeldBack";
 
         /// <summary>How every such answer opens.</summary>

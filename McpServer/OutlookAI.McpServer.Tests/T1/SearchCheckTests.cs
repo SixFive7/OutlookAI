@@ -1052,7 +1052,12 @@ public sealed class SearchCheckTests
         {
             Folders = { ["/" + Mail + "/Sales/Inbox"] = 4, ["/bob@example.com/Sales/Inbox"] = 4 },
         };
-        using MailService service = Service(Exchange(700), index, new FakeWindowsSearch(Idle()), Policy(0));
+        ComStoreDetail bob = new("bob@example.com", "AA11", 0, true, mappingSignatureHex: SearchWorld.SignatureOf("3c4d"));
+        Dictionary<string, StandInFolder[]> folders = new(ExchangeFolders) { ["AA11"] = new[] { Folder("bob@example.com", "Inbox", 0) } };
+        IOutlookSession twoAccounts = Session(
+            new[] { Mailbox, bob, Shared }, folders,
+            new ComConnectionModes(700, new[] { new ComAccountConnection(Mail, "AA10", 700), new ComAccountConnection("bob@example.com", "AA11", 700) }));
+        using MailService service = Service(twoAccounts, index, new FakeWindowsSearch(Idle()), Policy(0));
         MailboxCheckView shared = Assert.Single(service.CheckSearch(new SearchCheckScope { StoreEntryId = "AA20" }).Mailboxes!);
         Assert.Contains("cannot tell the mail of 'Sales'", Assert.Single(shared.Obstacles!), StringComparison.Ordinal);
     }

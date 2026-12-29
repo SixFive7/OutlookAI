@@ -572,8 +572,7 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         public static string CurrentUserMapiRoot()
         {
-            using System.Security.Principal.WindowsIdentity identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            return "mapi16://{" + identity.User!.Value + "}/";
+            return "mapi16://{" + AddIn.WindowsUser.Sid() + "}/";
         }
 
         /// <summary>

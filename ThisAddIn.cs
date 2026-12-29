@@ -11,19 +11,10 @@ namespace OutlookAI
 {
     public partial class ThisAddIn
     {
-        /// <summary>
-        /// The named mutex Inno Setup holds for the whole of an install, and the only signal
-        /// the add-in has that it is being replaced underneath itself.
-        ///
-        /// THE SAME NAME IS IN Installer.iss AS SetupMutex. Renaming one side evaporates the
-        /// guard with no error at all: the add-in initialises during a silent auto-update,
-        /// spins up the updater, and the installer tears it down mid-flight - exactly the
-        /// failure this exists to prevent. The two are therefore
-        /// compared mechanically by Tools/Checks/check-pinned-constants.ps1 rather than
-        /// left to a comment on one side.
-        /// </summary>
-        internal const string InstallerMutexName = "OutlookAISetup";
+        /// <summary>How often a start that found setup at work looks whether it is done.</summary>
+        private const int SetupWatchMs = 2000;
 
+        private System.Windows.Forms.Timer _setupWatch;
         private Outlook.Inspectors _inspectors;
         private Outlook.Explorers _explorers;
         private readonly List<HookedExplorer> _hookedExplorers = new List<HookedExplorer>();
@@ -93,25 +84,45 @@ namespace OutlookAI
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
-            // If the installer is mid-run it holds the InstallerMutexName mutex; skip all
-            // startup work. Outlook can be reopened during a silent update install, and
-            // initializing here would re-trigger the updater and spin up work that the
-            // installer immediately tears down to swap the add-in files. The add-in
-            // loads cleanly on the next Outlook restart.
-            bool installerRunning;
-            try
-            {
-                System.Threading.Mutex mutex;
-                installerRunning = System.Threading.Mutex.TryOpenExisting(InstallerMutexName, out mutex);
-                mutex?.Dispose();
-            }
-            catch
-            {
-                installerRunning = false;
-            }
-            if (installerRunning)
-                return;
+            if (InstallerRunning.Now())
+                StartUpOnceSetupIsDone();
+            else
+                StartUp();
+        }
 
+        /// <summary>
+        /// Outlook opened while setup, or the uninstaller, is at work. Nothing starts under it: the updater
+        /// would fetch the version that is being installed, and the pass over the AI apps would run beside
+        /// setup's own. The start-up runs as soon as it is done, unless it was the uninstaller, after which no
+        /// install folder is recorded. The ribbon's buttons work meanwhile. Until 2026-12-28 such an Outlook had
+        /// no start-up at all, and setup can take minutes: it fetches the mail server's .NET runtime.
+        /// </summary>
+        private void StartUpOnceSetupIsDone()
+        {
+            _setupWatch = new System.Windows.Forms.Timer { Interval = SetupWatchMs };
+            _setupWatch.Tick += (sender, e) =>
+            {
+                if (InstallerRunning.Now())
+                    return;
+                StopSetupWatch();
+                try
+                {
+                    if (McpClientRegistrar.InstalledDirectory() != null)
+                        StartUp();
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Start-up after setup: " + ex.Message); }
+            };
+            _setupWatch.Start();
+        }
+
+        private void StopSetupWatch()
+        {
+            _setupWatch?.Dispose();
+            _setupWatch = null;
+        }
+
+        private void StartUp()
+        {
             try
             {
                 _uiMarshalControl = new System.Windows.Forms.Control();
@@ -149,11 +160,7 @@ namespace OutlookAI
             // COM ownership rules.
             try
             {
-                System.Threading.Tasks.Task.Run(() =>
-                {
-                    try { McpRegistrationService.ReconcileClients(OutlookAI.Core.AddIn.McpClientPass.Launch); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile: " + ex.Message); }
-                });
+                System.Threading.Tasks.Task.Run(() => McpRegistrationService.ReconcileClients(McpClientPass.Launch));
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
@@ -214,6 +221,8 @@ namespace OutlookAI
 
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
         {
+            StopSetupWatch();
+
             try { SettingsDialog.CloseIfOpen(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Settings close on shutdown: " + ex.Message); }
 

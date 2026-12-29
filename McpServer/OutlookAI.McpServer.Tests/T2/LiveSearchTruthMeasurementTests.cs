@@ -27,8 +27,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed partial class LiveSearchTruthMeasurementTests
 {
     /// <summary>
-    /// No new state is made after this many minutes of a measurement. Question 4's runs before question 3's, which throws
-    /// the whole index away at its end.
+    /// No new state is made after this many minutes of a measurement.
     /// </summary>
     private int _cutoffMinutes = 45;
 
@@ -44,6 +43,21 @@ public sealed partial class LiveSearchTruthMeasurementTests
     }
 
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
+
+    /// <summary>
+    /// Whether this run asked for the measurements: it was given -SearchServiceRequests. They take hours, crash and reset
+    /// Windows Search and fill the disk, so a run of the whole live tier writes a NOT RUN line and passes them by.
+    /// </summary>
+    private bool Wanted()
+    {
+        if (!SearchServiceRequests.Served)
+        {
+            _output.WriteLine("NOT RUN: question 260's measurements run only when they are asked for, one part at a time: "
+                + "Invoke-LiveTierOnGuest.ps1 -Kind Indexed -SearchServiceRequests -FilterSuffix '&FullyQualifiedName~LiveSearchTruthMeasurementTests.<part>'.");
+        }
+
+        return SearchServiceRequests.Served;
+    }
 
     /// <summary>One HTML fragment and what has to be found in it; {0} and {1} are its two words, unique to mail and route.</summary>
     private sealed record GlueCase(string Name, string Html, params string[] GluedForms);
@@ -79,6 +93,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q1_GluedWords_OnThisMachine()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         try
@@ -208,6 +227,11 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "InteractiveDesktop")]
     public void Q2_WhatTheSearchBoxShows_AgainstTheIndexsSql()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         try
@@ -272,12 +296,16 @@ public sealed partial class LiveSearchTruthMeasurementTests
     [Trait("Requires", "Transport")]
     public void Q3_HowWindowsSearchReportsItsState()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
         Say("Q3 hub scope " + scope);
         var watch = new StateWatch(Hub, scope, Say);
-        bool Even(int inIndex, int inOutlook, CatalogReading c) => watch.Even;
         try
         {
             Phase("timeouts", () => Say("Q3 catalog timeouts: " + CatalogAsks.With(c =>
@@ -334,27 +362,35 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 Say("Q3 " + SearchServiceRequests.Ask("start"));
                 watch.Watch("service started again", TimeSpan.FromMinutes(2.5), (i, o, c) => o >= before + 5 && watch.Even && c.Status == "IDLE");
             });
-            Phase("ended", () =>
-            {
-                int want = watch.LastOutlook + 100;
-                Submit(Batch("whileending", 100));
-                watch.Watch("100 mails arrive", TimeSpan.FromSeconds(90), (i, o, c) => o >= want - 60);
-                Say("Q3 " + SearchServiceRequests.Ask("kill"));
-                watch.Watch("the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => o >= want && watch.Even && c.Status == "IDLE");
-            });
-            Phase("unreadable", () => UnreadableMails(scope, watch));
-            Phase("left out", () =>
-            {
-                CrawlScope.SetUserRule(scope, false, false, 0);
-                Say("Q3 the hub's scope excluded, NOT elevated; included now " + string.Join("/", CrawlScope.IncludedInCrawlScope(scope)));
-                watch.Watch("mailbox left out of the scope", TimeSpan.FromMinutes(5), (i, o, c) => i == 0);
-                Say("Q3 rule removed: " + CatalogAsks.Code(CrawlScope.RemoveUserRule(scope)) + "; included now " + string.Join("/", CrawlScope.IncludedInCrawlScope(scope)));
-                if (!watch.Watch("rule taken away again", TimeSpan.FromMinutes(2), Even))
-                {
-                    CrawlScope.SetUserRule(scope, true, true, 0);
-                    watch.Watch("mailbox added to the scope by a rule and a root", TimeSpan.FromMinutes(2), Even);
-                }
-            });
+        }
+        finally
+        {
+            Sweep();
+        }
+    }
+
+    /// <summary>
+    /// The index thrown away, as Indexing Options > Rebuild does: what Windows says while it is built again, how long it
+    /// says that it is done while mails are still missing, and whether Outlook has to start afresh before it goes on -
+    /// which decides when a mail the index lacks may be called unreadable. Before that, mails made to be unreadable.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "Transport")]
+    public void QR_AnIndexBuiltAgain()
+    {
+        if (!Wanted())
+        {
+            return;
+        }
+
+        ReportMachine();
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        string scope = LiveIndexScopes.Require(index, Hub).StorePrefix;
+        var watch = new StateWatch(Hub, scope, Say);
+        try
+        {
+            Phase("rest", watch.Settle);
             Phase("reset", () =>
             {
                 foreach (string store in _fixture.Settings.ExpectedStoreDisplayNames.Where(n => !string.Equals(n, Hub, StringComparison.OrdinalIgnoreCase)))
@@ -367,18 +403,41 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 }
 
                 watch.Watch("every store counted, before the reset", TimeSpan.FromSeconds(6), everyMs: 3000);
+                string before = watch.OtherCounts;
                 try
                 {
                     CrawlScope.ResetCatalog();
-                    Say("Q3 reset, NOT elevated: done");
+                    Say("QR reset, NOT elevated: done");
                 }
                 catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
                 {
-                    Say("Q3 reset, NOT elevated: refused " + CatalogAsks.Code(ex.HResult));
-                    Say("Q3 reset, elevated: " + SearchServiceRequests.Ask("reset"));
+                    Say("QR reset, NOT elevated: refused " + CatalogAsks.Code(ex.HResult));
+                    Say("QR reset, elevated: " + SearchServiceRequests.Ask("reset"));
                 }
 
-                watch.Watch("the index being built again", TimeSpan.FromMinutes(25), (i, o, c) => watch.Even && c.Status == "IDLE" && c.Queue == "0/0/0", everyMs: 5000);
+                // Not within the first minute: the old entries may still be there when the first reading is taken.
+                var clock = Stopwatch.StartNew();
+                bool Built() => clock.Elapsed.TotalSeconds > 60 && watch.Even && watch.OtherCounts == before;
+                long doneSince = -1;
+                bool StoodStill(CatalogReading c, int minutes)
+                {
+                    bool done = c.Status == "IDLE" && c.Queue == "0/0/0";
+                    doneSince = !done ? -1 : doneSince < 0 ? clock.ElapsedMilliseconds : doneSince;
+                    return done && clock.ElapsedMilliseconds - doneSince > minutes * 60_000L;
+                }
+
+                watch.Watch("the index being built again", TimeSpan.FromMinutes(22), (i, o, c) => Built() || StoodStill(c, 5), everyMs: 2000);
+                if (Built() || doneSince < 0)
+                {
+                    Say("QR " + (Built() ? "whole again" : "still at work when the time was up") + ", without a new start of Outlook");
+                    return;
+                }
+
+                Say("QR Windows has said for five minutes that it is done, and mails are missing; Outlook closed and started again: "
+                    + (LiveOutlookRestart.Restart(_fixture.Settings, "question 260's rebuilt index", Say)?.Describe() ?? "IT STOOD ASIDE"));
+                doneSince = -1;
+                watch.Watch("after a new start of Outlook", TimeSpan.FromMinutes(12), (i, o, c) => Built() || StoodStill(c, 3), everyMs: 2000);
+                Say("QR " + (Built() ? "whole again" : "not whole") + " after a new start of Outlook");
             });
         }
         finally
@@ -387,41 +446,16 @@ public sealed partial class LiveSearchTruthMeasurementTests
         }
     }
 
-    /// <summary>Tries to make mails Windows cannot read, and says what the index and the catalog show for each.</summary>
-    private void UnreadableMails(string scope, StateWatch watch)
-    {
-        byte[] noise = Enumerable.Range(0, 4096).Select(n => (byte)((n * 73) + 41)).ToArray();
-        byte[] rtf = noise[..64];
-        BitConverter.GetBytes(60).CopyTo(rtf, 0);
-        BitConverter.GetBytes(5000).CopyTo(rtf, 4);
-        BitConverter.GetBytes(0x75465A4C).CopyTo(rtf, 8);
-        foreach ((string label, string tag, byte[] value) in new[]
-        {
-            ("spoiltrtf", "0x10090102", rtf), ("spoiltrtfnoise", "0x10090102", noise), ("spoilthtml", "0x10130102", noise), ("spoiltconversation", "0x00710102", noise),
-            ("spoiltsender", "0x0C190102", noise), ("spoiltreport", "0x00430102", noise), ("spoiltreplyto", "0x004F0102", noise),
-        })
-        {
-            string id = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(Hub, LiveOutlookTestMailer.TaggedSubject(_marker, label), "ordinary body", Array.Empty<string>());
-            Say("Q3 " + label + " " + tag + ": " + OutlookAsks.SpoilProperty(Hub, id, _marker, tag, value));
-        }
-
-        watch.Watch("spoilt mails saved in Drafts", TimeSpan.FromSeconds(45));
-        IReadOnlyDictionary<string, int> outlook = OutlookAsks.FolderCounts(Hub);
-        IReadOnlyDictionary<string, int> inIndex = IndexAsks.MailsPerFolder(scope);
-        Say("Q3 Drafts: Outlook " + (outlook.TryGetValue("/Drafts", out int n) ? n : -1) + ", index " + inIndex.Where(f => f.Key.EndsWith("/Drafts", StringComparison.OrdinalIgnoreCase)).Sum(f => f.Value));
-        foreach (IReadOnlyDictionary<string, object?> row in IndexAsks.Rows("SELECT System.ItemUrl, System.Subject FROM SystemIndex WHERE SCOPE='" + IndexAsks.Quote(scope) + "' AND CONTAINS(System.Subject, '\"spoilt*\"')"))
-        {
-            Say("Q3 in the index: " + IndexAsks.Text(row, "System.Subject").Split(' ').Last() + ", address state " + CatalogAsks.UrlState(IndexAsks.Text(row, "System.ItemUrl")));
-        }
-
-        Say("Q3 the indexer's own log:\r\n" + SearchServiceRequests.Ask("gather"));
-    }
-
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "Transport")]
     public void Q4_EntriesOfMailsThatAreGone()
     {
+        if (!Wanted())
+        {
+            return;
+        }
+
         ReportMachine();
         string scope = LiveIndexScopes.Require(IndexSearchService.CreateDefault(out _), Hub).StorePrefix;
         var watch = new StateWatch(Hub, scope, Say);
@@ -456,78 +490,12 @@ public sealed partial class LiveSearchTruthMeasurementTests
                 watch.Watch("ten deleted, then the indexer's process ended", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
                 Compare(scope, "deleted, then the indexer ended");
             });
-            Phase("indexer ended again and again during deletes", () =>
-            {
-                for (int round = 0; round < 3; round++)
-                {
-                    Delete(ids, 4);
-                    SearchServiceRequests.Ask("kill");
-                }
-
-                watch.Watch("twelve deleted, the indexer ended three times", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
-                Compare(scope, "deleted, the indexer ended three times");
-            });
-
-            // A row taken away and brought back by the call an indexed store itself uses, NOT elevated.
-            Phase("one row taken out", () =>
-            {
-                string url = LiveUrls(scope).First();
-                Say("Q4 told the indexer a mail that exists was deleted: " + CatalogAsks.Notify(1, url));
-                watch.Watch("one live mail's entry taken out", TimeSpan.FromSeconds(40), (i, o, c) => i < o, everyMs: 500);
-                watch.Watch("left so", TimeSpan.FromSeconds(20));
-                Say("Q4 state of its address: " + CatalogAsks.UrlState(url) + "; of one that is there: " + CatalogAsks.UrlState(LiveUrls(scope).Last()));
-                Say("Q4 told the indexer it was added: " + CatalogAsks.Notify(0, url));
-                watch.Watch("its entry asked back", TimeSpan.FromSeconds(60), (i, o, c) => watch.Even, everyMs: 500);
-            });
-            Phase("rows taken out, a folder read again", () =>
-            {
-                foreach (string url in LiveUrls(scope).Take(3))
-                {
-                    CatalogAsks.Notify(1, url);
-                }
-
-                watch.Watch("three entries taken out", TimeSpan.FromSeconds(40), (i, o, c) => i <= o - 3, everyMs: 500);
-                string folder = scope + (scope.EndsWith('/') ? string.Empty : "/") + "Inbox/*";
-                Say("Q4 ReindexMatchingURLs, NOT elevated: " + CatalogAsks.With(c => CatalogAsks.Code(c.ReindexMatchingURLs(folder))) + " for " + folder);
-                watch.Watch("the folder read again", TimeSpan.FromMinutes(2), (i, o, c) => watch.Even);
-                Compare(scope, "after ReindexMatchingURLs");
-            });
-            Phase("the mailbox left out and taken in again", () =>
-            {
-                foreach (string url in LiveUrls(scope).Take(3))
-                {
-                    CatalogAsks.Notify(1, url);
-                }
-
-                CrawlScope.SetUserRule(scope, false, false, 0);
-                bool empty = watch.Watch("scope left out", TimeSpan.FromMinutes(5), (i, o, c) => i == 0);
-                CrawlScope.RemoveUserRule(scope);
-                bool full = watch.Watch("scope taken in again" + (empty ? string.Empty : " though not empty"), TimeSpan.FromMinutes(3), (i, o, c) => watch.Even);
-                Compare(scope, "after leaving the mailbox out and in; full " + full);
-            });
-            Phase("the whole root read again", () =>
-            {
-                string root = scope[..(scope.IndexOf('}', StringComparison.Ordinal) + 2)];
-                foreach (string url in LiveUrls(scope).Take(3))
-                {
-                    CatalogAsks.Notify(1, url);
-                }
-
-                watch.Watch("three entries taken out", TimeSpan.FromSeconds(40), (i, o, c) => i <= o - 3, everyMs: 500);
-                Say("Q4 ReindexSearchRoot, NOT elevated: " + CatalogAsks.With(c => CatalogAsks.Code(c.ReindexSearchRoot(root))) + " for the user's root");
-                watch.Watch("the root read again", TimeSpan.FromMinutes(3), (i, o, c) => watch.Even && c.Status == "IDLE");
-                Compare(scope, "after ReindexSearchRoot");
-            });
         }
         finally
         {
             Sweep();
         }
     }
-
-    private List<string> LiveUrls(string scope) =>
-        IndexAsks.Urls(scope, "CONTAINS(System.Subject, '\"" + _marker + "\"') AND System.Message.MessageClass IS NOT NULL")
-            .Where(u => u.Contains("/Inbox/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToList();
 
     private void Delete(List<string> ids, int count)
     {
@@ -742,14 +710,14 @@ public sealed partial class LiveSearchTruthMeasurementTests
 
 /// <summary>
 /// The questions that only read and search first, so that several can share one run; then 7 and 9, which freeze and end
-/// the indexer's readers; then the full disk; then 3, which ends by throwing the index away.
+/// the indexer's readers; then the full disk; then the index thrown away.
 /// </summary>
 public sealed class SearchTruthOrder : ITestCaseOrderer
 {
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
         where TTestCase : ITestCase
     {
-        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" => 2, "QD" => 3, "Q3" => 4, _ => 1 })
+        return testCases.OrderBy(c => c.TestMethod.Method.Name[..2] switch { "Q8" => 0, "Q7" or "Q9" or "QM" => 2, "QD" => 3, "QR" => 4, _ => 1 })
             .ThenBy(c => c.TestMethod.Method.Name, StringComparer.Ordinal);
     }
 }

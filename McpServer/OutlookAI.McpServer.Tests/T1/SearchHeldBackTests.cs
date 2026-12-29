@@ -203,6 +203,29 @@ public sealed class SearchHeldBackTests
         Assert.Single(world.Pauses);
     }
 
+    /// <summary>The same of a mailbox whose server holds more. Its server is asked at each look, so the answer has the number of its own moment.</summary>
+    [Fact]
+    public void WhileMailIsOnTheServerAlone_TheSearchIsHeldBackBeforeItWaits_AndTheRepeatCountsAnewAtEachLook()
+    {
+        SearchWorld world = One(out Folder inbox, Connected);
+        Folder projects = LacksAMail(world, inbox.Mailbox);
+        world.Servers[Alice] = new() { ["Inbox"] = inbox.InOutlook.Count + 5, ["Projects"] = projects.InOutlook.Count };
+        world.DuringAPause = () =>
+        {
+            world.Index(projects, projects.InOutlook[^1]);
+            world.Servers[Alice]["Inbox"] = inbox.InOutlook.Count + 3;
+        };
+        using MailService service = world.Service();
+
+        Assert.Equal("notAllHereYet", Refused(service).Refusal.Reason);
+        Assert.Equal((0, 1), (world.Pauses.Count, world.ServersAsked));
+
+        Assert.Equal(
+            "Mail that is on the server and not on this PC yet is not searched: 3 mails of 'alice@example.com', in 'Inbox'.",
+            service.Search(Request()).NotOnThisPc);
+        Assert.Equal((1, 3), (world.Pauses.Count, world.ServersAsked));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

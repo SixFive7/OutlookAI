@@ -26,13 +26,11 @@ namespace OutlookAI.Core.IndexSearch
     /// different properties.</item>
     /// <item>Every CONTAINS names a language, its third argument (<see cref="IndexQuery.WordLanguage"/>), which decides
     /// where Windows cuts the words asked for. Outlook sends that of its window's keyboard and misses mail by it; without
-    /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. The system's language
-    /// was the only one that found every mail (question 260,
-    /// <c>Docs/research/q260-search-truth/guest-q8-language-numbers.txt</c>: seven numbers over 188 conditions). What
-    /// depends on the language is asked in more than one (<see cref="LanguagesOf"/>).</item>
-    /// <item>A word of letters outside quotes is asked with its other forms, <c>"invoices*" OR
-    /// FORMSOF(INFLECTIONAL,"invoices")</c>, in one CONTAINS: what Outlook's box asks with an English or a Dutch keyboard,
-    /// and how it finds a mail with <c>invoice</c>. <see cref="OtherForms"/> is the one place that asks so.</item>
+    /// one Windows takes the user's regional format, which finds the mail with 3,5 for <c>3.5</c>. A word of letters is asked in
+    /// the system's language, and one with a digit or a mark in more than that (<see cref="LanguagesOf"/>).</item>
+    /// <item>Nothing asks for other forms of a word. Outlook's box does, with an English or a Dutch keyboard
+    /// (<c>FORMSOF(INFLECTIONAL,"invoices")</c>), and finds nothing by it: in 24 of 24 cases the box, the beginning of the word,
+    /// and the beginning or its forms gave one list, and <c>invoices</c> did not find <c>invoice</c> (question 260, QF).</item>
     /// <item>How deep the conditions lie is counted (<see cref="MaxDepth"/>): past what Windows takes it answers
     /// "Catastrophic failure", which tells nobody to search for fewer words.</item>
     /// <item>Kind: only the store-DISCOVERY shape narrows on it ('email'); every
@@ -296,19 +294,19 @@ namespace OutlookAI.Core.IndexSearch
             {
                 IReadOnlyList<string> columns = SearchedIn(query.SearchIn);
                 where.AddRange(query.Words.Words.Select(word =>
-                    Ask(LanguagesOf(word, language, withForms: true), number => BuildWord(word, columns, number))));
+                    Ask(LanguagesOf(word, language), number => BuildWord(word, columns, number))));
             }
 
             if (query.Sender != null)
             {
                 where.AddRange(query.Sender.Words.Select(word =>
-                    Ask(LanguagesOf(word, language, withForms: false), number => BuildPerson(word, SenderColumns, number))));
+                    Ask(LanguagesOf(word, language), number => BuildPerson(word, SenderColumns, number))));
             }
 
             if (query.Recipient != null)
             {
                 where.AddRange(query.Recipient.Words.Select(word =>
-                    Ask(LanguagesOf(word, language, withForms: false), number => BuildPerson(word, RecipientColumns, number))));
+                    Ask(LanguagesOf(word, language), number => BuildPerson(word, RecipientColumns, number))));
             }
 
             if (query.ReceivedOnOrAfterUtc.HasValue)
@@ -680,17 +678,17 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's. A word whose other forms
-        /// are asked too, and one with a digit or a mark, which each language cuts in its own way, also without a number, which is the
-        /// user's regional format, and in English. The box asks one language, the keyboard's, and nothing here says which that was: so
-        /// the forms of these three are found, whichever of them it is - Dutch ones on an English Windows, and English ones on a
-        /// Dutch Windows. For a digit or a mark, English is what found every mail on the one PC measured, and its system's
-        /// language, so it is not known which of the two it was: the measurement QL (<c>Docs/research/q260-search-truth/</c>) says it.
+        /// The numbers <paramref name="word"/> is asked in: always <paramref name="language"/>, the system's, and a word of letters in
+        /// that alone. A word with a digit or a mark is cut in the language the mail was cut in, which Windows chooses for each mail,
+        /// by <c>lang</c> in its HTML or else by the language of its text, and no single number finds it in all of them
+        /// (question 260, QL: <c>1.234,56</c>, <c>2,75</c>, <c>v1.2.3</c>, <c>3.5</c> and <c>28.12.2026</c> in 19 mails). So it is asked
+        /// also without a number, which is the user's regional format, in English, and with 0. Those found every one of the 19, on a PC
+        /// with an English Windows and a Dutch regional format, in English, German and Dutch mail.
         /// </summary>
-        private static IEnumerable<int?> LanguagesOf(SearchWord word, int language, bool withForms)
+        private static IEnumerable<int?> LanguagesOf(SearchWord word, int language)
         {
             yield return language;
-            if (!word.HoldsDigitOrMark && !(withForms && word.Pieces.Any(piece => OtherForms(word, piece) != null)))
+            if (!word.HoldsDigitOrMark)
             {
                 yield break;
             }
@@ -700,19 +698,8 @@ namespace OutlookAI.Core.IndexSearch
             {
                 yield return SearchLanguage.English;
             }
-        }
 
-        /// <summary>
-        /// What asks for a mail with another form of <paramref name="piece"/> as well, as in the box, or null where there is none:
-        /// in quotes, and for a piece with a digit or an underscore. Only the index knows them: a mail read through Outlook is found
-        /// by the beginning of its words alone. This is the one place for it: null for every piece leaves <c>"piece*"</c>, asked in
-        /// the system's language alone, and a mail with only <c>invoice</c> is then not found by <c>invoices</c>.
-        /// </summary>
-        internal static string? OtherForms(SearchWord word, string piece)
-        {
-            return word.IsPhrase || piece.Any(SearchWord.IsDigitOrUnderscore)
-                ? null
-                : "FORMSOF(INFLECTIONAL,\"" + EscapeSqlLiteral(piece) + "\")";
+            yield return 0; // For v1.2.3 in a German mail alone, which the others missed: this line can go by itself.
         }
 
         /// <summary><paramref name="build"/>'s condition in any of these languages.</summary>
@@ -727,15 +714,14 @@ namespace OutlookAI.Core.IndexSearch
         /// </summary>
         private static Condition BuildWord(SearchWord word, IReadOnlyList<string> columns, int? language)
         {
-            Condition pieces = Condition.Every(word.AllOf.Select((asked, i) => Contains(columns, asked, language, OtherForms(word, word.Pieces[i]))).ToList());
+            Condition pieces = Condition.Every(word.AllOf.Select(asked => Contains(columns, asked, language)).ToList());
             return word.OrInOnePiece == null ? pieces : Condition.Either(new[] { pieces, Contains(columns, word.OrInOnePiece, language) });
         }
 
         /// <summary>
         /// The condition that the people in <paramref name="columns"/> hold <paramref name="word"/>, as Outlook asks for its
         /// <c>from:</c>: the word whole in one name or address, or its pieces in the names. Pieces free over names and
-        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>. A name has no other forms, for
-        /// Outlook neither.
+        /// addresses would find <c>Alice &lt;bob@example.com&gt;</c> by <c>alice@example.com</c>.
         /// </summary>
         private static Condition BuildPerson(SearchWord word, IReadOnlyList<string> columns, int? language)
         {
@@ -754,14 +740,18 @@ namespace OutlookAI.Core.IndexSearch
             return Condition.Either(new[] { whole, Condition.Every(word.AllOf.Select(piece => Contains(names, piece, language)).ToList()) });
         }
 
-        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language, string? orForms = null)
+        /// <summary>
+        /// The condition that one of the <paramref name="columns"/> holds <paramref name="asked"/>. A word with an apostrophe is asked with
+        /// both: <c>O'Brien</c> does not find the name as Word writes it, with a curly one, nor the other way round (question 260, Q8).
+        /// </summary>
+        private static Condition Contains(IReadOnlyList<string> columns, string asked, int? language)
         {
-            string value = ", '\"" + EscapeSqlLiteral(asked) + "\""
-                + (orForms == null ? string.Empty : " OR " + orForms) + "'"
-                + (language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture)) + ")";
-
-            // An OR inside a CONTAINS is taken for one outside it: nothing measured says that Windows counts it less.
-            return Condition.Either(columns.Select(column => new Condition("CONTAINS(" + column + value, orForms == null ? 1 : 2)).ToList());
+            string number = language == null ? string.Empty : ", " + language.Value.ToString(CultureInfo.InvariantCulture);
+            IEnumerable<string> spellings = asked.IndexOfAny(SearchWords.Apostrophes) < 0
+                ? new[] { asked }
+                : SearchWords.Apostrophes.Select(one => string.Join(one.ToString(), asked.Split(SearchWords.Apostrophes)));
+            return Condition.Either(spellings.SelectMany(spelling => columns.Select(column =>
+                new Condition("CONTAINS(" + column + ", '\"" + EscapeSqlLiteral(spelling) + "\"'" + number + ")"))).ToList());
         }
 
         /// <summary>

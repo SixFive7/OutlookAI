@@ -1,3 +1,4 @@
+using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -309,6 +310,35 @@ public sealed class ComHostPolicyTests
         Assert.True(ComHostPolicy.DefaultOperationDeadlineMilliseconds > 0);
         Assert.True(ComHostPolicy.StartBackoffMilliseconds > 0);
         Assert.True(ComHostPolicy.StartFailureBackoffThreshold > 0);
+    }
+
+    // ---------------------------------------------------------------- what comes by itself
+
+    [Fact]
+    public void ACall_WaitsAsLongAsTheLongestCallMayTake_AndNoLonger()
+    {
+        Assert.Equal(ComHostPolicy.FreshnessSweepDeadlineMilliseconds, ComHostPolicy.LongestWaitFor(ComHostPolicy.HealthProbeDeadlineMilliseconds));
+        Assert.Equal(900_000, ComHostPolicy.LongestWaitFor(900_000));
+        foreach (ComHostOperationClass each in Enum.GetValues<ComHostOperationClass>())
+        {
+            Assert.True(ComHostPolicy.LongestWaitFor(1) >= ComHostPolicy.DeadlineFor(each, null), each + " may take longer than a call behind it waits");
+        }
+
+        // An Outlook that hangs in its start is reported as one, long before the wait for it ends.
+        Assert.True(ComHostPolicy.LongestWaitFor(1) > OutlookStartPolicy.StartingLimitMilliseconds);
+    }
+
+    [Fact]
+    public void TimeSpentWaiting_IsNotTimeTheOperationUsed()
+    {
+        using (ComHostRequestContext.Enter(CancellationToken.None, aggregateBudgetMilliseconds: 100_000))
+        {
+            ComHostRequestContext.DoNotCount(400_000);
+            Assert.InRange(ComHostRequestContext.RemainingAggregateMilliseconds!.Value, 450_000, 500_000);
+        }
+
+        ComHostRequestContext.DoNotCount(1_000);
+        Assert.Null(ComHostRequestContext.RemainingAggregateMilliseconds);
     }
 
     // ---------------------------------------------------------------- once a request has its turn

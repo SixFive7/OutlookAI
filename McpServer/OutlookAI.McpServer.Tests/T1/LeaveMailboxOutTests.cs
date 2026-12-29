@@ -5,6 +5,7 @@ using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
+using static OutlookAI.McpServer.Tests.RepairAsks;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -307,39 +308,38 @@ public sealed class LeaveMailboxOutTests
 
     // ================================================================ through fix_search
 
-    /// <summary>As an agent does it: the look, the user's yes, and a yes that holds for what the user was told and for nothing after that.</summary>
+    /// <summary>As an agent does it: held back once, the user's yes, and a yes that holds for what the user was told and for nothing after that.</summary>
     [Fact]
     public void ThroughFixSearch_ItIsLeftOutOnTheYesToWhatWasShown_AndEveryAnswerNamesItUntilItIsTakenBack()
     {
         using MailService service = Scene("an unreadable mail", out SearchWorld world, out Mailbox mailbox);
         SearchFixOffer offer = SearchWorld.Refused(service).Refusal.LeaveOut!;
-        SearchFixRequest Offered(string? token = null, string? words = null) => new()
+        SearchFixRequest Offered(string? words = null) => new()
         {
             Fix = (string)offer.Arguments["fix"], StoreId = (string)offer.Arguments["store_id"], OtherFixRefused = (bool)offer.Arguments["other_fix_refused"],
-            ConfirmToken = token, UserDirection = words,
+            UserDirection = words,
         };
 
-        SearchFixOutcome shown = service.FixSearch(Offered());
-        Assert.Equal("needs_yes", shown.Status);
-        Assert.StartsWith("Nothing was changed yet. 'Archive' would be left out of searches, because Windows Search cannot read some of its mails.", shown.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "'Archive' would be left out of searches, because Windows Search cannot read some of its mails.", HeldBack(service, Offered()), StringComparison.Ordinal);
         Assert.Empty(service.LeftOut.Read());
 
         // One more mail that cannot be read: the user said yes to a mailbox with one.
         world.Put(mailbox["Inbox"], "Another damaged offer", Noon.AddDays(-8));
         world.StaysOut(service);
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(shown.ConfirmToken))).Reason);
+        HeldBack(service, Offered());
         Assert.Empty(service.LeftOut.Read());
 
-        string? token = service.FixSearch(Offered()).ConfirmToken;
-        Assert.Equal("done", service.FixSearch(Offered(token)).Status);
+        Assert.Equal("done", service.FixSearch(Offered()).Status);
         Assert.Equal((mailbox.StoreEntryId, "unreadableMails"), (Assert.Single(service.LeftOut.Read()).StoreEntryId, service.LeftOut.Read()[0].Reason));
         Assert.Equal(mailbox.Name, Assert.Single(service.Search(Request()).NotSearched!).Store);
-        Assert.Equal("alreadyLeftOut", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(token))).Reason);
+        Assert.Equal("alreadyLeftOut", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered())).Reason);
 
-        // Taken back without a question. The yes from before is used up, and the user's own words need none.
+        // Taken back at once. The yes from before is used up, and the user's own words need none.
         Assert.Equal("done", service.FixSearch(Asked(mailbox, undo: true)).Status);
         Assert.Empty(service.LeftOut.Read());
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(Offered(token))).Reason);
+        HeldBack(service, Offered());
+        Assert.Empty(service.LeftOut.Read());
         SearchFixOutcome done = service.FixSearch(Offered(words: "  Leave the archive out. "));
         Assert.Equal(("done", "Leave the archive out."), (done.Status, done.UserDirection));
         Assert.Single(service.LeftOut.Read());

@@ -371,8 +371,8 @@ public sealed class LiveMailServiceTests
     {
         AccountsOutcome outcome = Service.ListAccounts();
 
-        // Exactly the three configured accounts.
-        Assert.Equal(3, outcome.Accounts.Count);
+        // Exactly the configured accounts.
+        Assert.Equal(_fixture.Settings.ExpectedStoreDisplayNames.Count, outcome.Accounts.Count);
         HashSet<string> expectedAccounts = new(_fixture.Settings.ExpectedStoreDisplayNames, StringComparer.OrdinalIgnoreCase);
         foreach (AccountView account in outcome.Accounts)
         {
@@ -380,7 +380,7 @@ public sealed class LiveMailServiceTests
             Assert.Contains(account.SmtpAddress!, expectedAccounts, StringComparer.OrdinalIgnoreCase);
         }
 
-        // The three primary stores present and not delegate-flagged.
+        // Each account's own store present and not delegate-flagged.
         foreach (string store in _fixture.Settings.ExpectedStoreDisplayNames)
         {
             StoreView view = Assert.Single(outcome.Stores, s =>

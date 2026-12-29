@@ -244,7 +244,7 @@ throwaway items, and it answers both questions - placement and dates - before an
 `corpus-plan` is pure and runs anywhere:
 
 ```
-OutlookAI.RemediationTools corpus-plan --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000
+OutlookAI.RemediationTools corpus-plan --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000
 ```
 
 It prints, for the exact corpus that will be built: item count per folder, per size class and
@@ -264,8 +264,8 @@ close, change the date bands before building, not after.
 
 ```
 OutlookAI.RemediationTools corpus-build --store "<PST display name>" --allow-store "<PST display name>" \
-    --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000 \
-    --manifest D:\corpus\vm1.jsonl --execute
+    --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000 \
+    --manifest C:\OutlookAI-Q5\corpus-vm2.jsonl --execute
 ```
 
 The build reports items per second and total body bytes. That is not the number being

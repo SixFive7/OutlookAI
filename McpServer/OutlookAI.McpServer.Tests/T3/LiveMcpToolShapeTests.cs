@@ -141,15 +141,15 @@ public sealed class LiveMcpToolShapeTests
         JsonElement index = status.GetProperty("index");
         Assert.True(index.GetProperty("provider").GetString() is "OleDb" or "AdodbCom");
         Assert.True(index.TryGetProperty("newestIndexedUtc", out _));
-        Assert.True(index.GetProperty("perStore").GetArrayLength() >= 3);
+        Assert.True(index.GetProperty("perStore").GetArrayLength() >= _settings.IndexedStores.Count);
         Assert.True(status.GetProperty("advice").GetArrayLength() >= 1);
         _output.WriteLine($"outlook_health: perStore={index.GetProperty("perStore").GetArrayLength()}");
 
-        // --- list_accounts: 3 accounts, delegates distinct, flags present.
+        // --- list_accounts: the profile's accounts, delegates distinct, flags present.
         JsonElement accounts = await client.CallToolAsync("list_accounts", new { });
-        Assert.Equal(3, accounts.GetProperty("accounts").GetArrayLength());
+        Assert.Equal(_settings.ExpectedStoreDisplayNames.Count, accounts.GetProperty("accounts").GetArrayLength());
         JsonElement stores = accounts.GetProperty("stores");
-        Assert.True(stores.GetArrayLength() >= 3);
+        Assert.True(stores.GetArrayLength() >= _settings.ExpectedStoreDisplayNames.Count + _settings.ExpectedDelegateStoreDisplayNames.Count);
         int delegates = 0;
         foreach (JsonElement store in stores.EnumerateArray())
         {

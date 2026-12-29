@@ -1207,25 +1207,38 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     [Fact]
-    public void AnotherFormOfTheWord_IsFoundInADraftTheIndexHoldsAsItIs()
+    public void AWordInTheAttachmentOfADraft_IsFoundWhereTheIndexHoldsTheDraftAsItIs()
     {
-        // The index knows that "invoices" and "invoice" are one word, the check of new mail does not. No draft is in doubt here, so
-        // only the index's own hit finds this one, and it counts because the index holds the draft as it is now.
-        SearchRequest invoices = new() { Query = "invoices", Top = 25 };
+        // Outlook gives no text of an attachment, so only the index's own hit finds this draft, and it counts because the index holds
+        // the draft as it is now. Nothing is in doubt, and nothing is opened.
         SearchWorld world = OneDataFile(out Folder inbox);
         Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
-        Mail offer = world.Put(drafts, "Offer with an invoice", Noon.AddDays(-20));
+        Mail offer = world.Put(drafts, "Offer", Noon.AddDays(-20), attachments: true);
         world.Index(drafts, offer);
-        world.PutIndexed(drafts, "Another offer", Noon.AddDays(-21));
+        drafts.AttachmentsInIndex.Add(new AttachmentText(offer, "terms.pdf", "document"));
         using MailService service = world.Service();
-        Assert.Equal(new[] { ("index", "Offer with an invoice") }, service.Search(invoices).Hits.Select(h => (h.Source, h.Subject!)));
+        SearchOutcome answer = service.Search(Request());
+        Assert.Equal(new[] { ("index", "terms.pdf") }, answer.Hits.Select(h => (h.Source, h.AttachmentFileName!)));
+        Assert.Null(answer.Advice);
         Assert.Equal((1, 0), (world.Times("entries"), world.Times("open")));
 
-        // Since then the word was taken out, and Outlook's list shows all of the draft: what the index has of it is old.
-        drafts.InOutlook[0] = offer with { Subject = "Offer", ReceivedUtc = Noon };
-        Assert.Empty(service.Search(invoices).Hits);
-        Assert.Equal(new[] { "Offer", "Another offer" }, Subjects(service.Search(new SearchRequest { FolderId = drafts.Id, Top = 25 })));
-        Assert.Equal((2, 0), (world.Times("entries"), world.Times("open")));
+        // Changed since: what the index has of it is old, so its attachment is no hit, and the answer says that it was not searched.
+        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon };
+        answer = service.Search(Request());
+        Assert.Empty(answer.Hits);
+        Assert.Equal(SearchRefusalTexts.AttachmentTextNotSearched(1), Assert.Single(answer.Advice!));
+    }
+
+    [Fact]
+    public void DraftsWithNothingInDoubtAndNoAttachment_CostNoList()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        world.PutIndexed(drafts, "Offer with an invoice", Noon.AddDays(-20));
+        world.PutIndexed(drafts, "Another offer", Noon.AddDays(-21));
+        using MailService service = world.Service();
+        Assert.Equal(new[] { "Offer with an invoice" }, Subjects(service.Search(Request())));
+        Assert.Equal((0, 0), (world.Times("entries"), world.Times("open")));
     }
 
     [Fact]

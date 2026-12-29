@@ -49,7 +49,7 @@ internal static class TestInput
     /// <summary>Moves the pointer to a point of the screen and clicks the left button there.</summary>
     internal static bool Click(int x, int y)
     {
-        if (!SetCursorPos(x, y))
+        if (!TestWin32.SetCursorPos(x, y))
         {
             return false;
         }
@@ -115,8 +115,4 @@ internal static class TestInput
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, INPUT[] inputs, int size);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetCursorPos(int x, int y);
 }

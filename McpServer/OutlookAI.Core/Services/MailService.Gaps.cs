@@ -19,9 +19,6 @@ namespace OutlookAI.Core.Services
     // ended, with a larger top or an earlier before.
     public sealed partial class MailService
     {
-        /// <summary>What was told: of which gap of which mailbox, for which search (<see cref="ToldOf"/>).</summary>
-        private readonly HeldBackOnce _heldBack = new HeldBackOnce();
-
         /// <summary>By gap, mailbox and search: how far the last answer went that said it.</summary>
         private readonly ConcurrentDictionary<string, (int Top, DateTime Before)> _answered = new ConcurrentDictionary<string, (int Top, DateTime Before)>();
 
@@ -32,16 +29,26 @@ namespace OutlookAI.Core.Services
             mailbox.Gaps = found.Where(MailboxReadiness.IsGap).ToList();
             if (MailboxReadiness.IsConnected(facts.ConnectionMode))
             {
-                // That gap is closed, and the next one is another.
-                bool IsClosed(string told) => told.StartsWith(GapOf(mailbox, MailboxObstacle.NotConnected), StringComparison.Ordinal);
-                _heldBack.Forget(IsClosed);
-                foreach (string answered in _answered.Keys.Where(IsClosed))
-                {
-                    _answered.TryRemove(answered, out _);
-                }
+                Close(mailbox, MailboxObstacle.NotConnected);
+            }
+
+            if (facts.OnServerOnly == 0)
+            {
+                Close(mailbox, MailboxObstacle.NotAllHereYet);
             }
 
             return found.Except(mailbox.Gaps).ToList();
+        }
+
+        /// <summary>That gap is closed, and the next one is another.</summary>
+        private void Close(MailboxToJudge mailbox, MailboxObstacle gap)
+        {
+            bool IsClosed(string told) => told.StartsWith(GapOf(mailbox, gap), StringComparison.Ordinal);
+            _heldBack.Forget(IsClosed);
+            foreach (string answered in _answered.Keys.Where(IsClosed))
+            {
+                _answered.TryRemove(answered, out _);
+            }
         }
 
         private static string GapOf(MailboxToJudge mailbox, MailboxObstacle gap) => gap + " " + mailbox.StoreEntryId + " ";

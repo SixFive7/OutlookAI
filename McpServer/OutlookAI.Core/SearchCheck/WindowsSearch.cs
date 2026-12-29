@@ -208,6 +208,10 @@ namespace OutlookAI.Core.SearchCheck
     /// can tell a slow index from a stuck one: on 2026-12-23 a stuck index said it was working, was not paused, and
     /// only its queue grew. It counts as moving when the number waiting falls, or the number of items or of mails in
     /// the index changes; and an indexer that was started anew, by whomever, has not been standing still.
+    /// <para>
+    /// When the index last took something in does not tell the two apart either (measured 2026-12-28, for 40 ms a look): 514 seconds ago
+    /// in one that was done and healthy, because no mail had come in, and 82 seconds ago in one that was frozen.
+    /// </para>
     /// </summary>
     public sealed class WindowsSearchWatch
     {

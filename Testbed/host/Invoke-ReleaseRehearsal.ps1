@@ -80,7 +80,7 @@ param(
     [string] $AiApps,
     [switch] $ClaudeCodeOff,
     [string[]] $Cases,
-    [int]    $QueueTimeoutMinutes = 360,
+    [int]    $QueueTimeoutMinutes = 480,
     [string] $CredentialRepoRoot,
     [switch] $Execute,
     [switch] $SelfTest
@@ -278,7 +278,7 @@ if ($AiApps) {
 $claudeCode = 'on'
 if ($ClaudeCodeOff -or -not $AiApps) { $claudeCode = 'off' }
 if (-not $Cases) { $Cases = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra }) }
-$Cases = @($Cases | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$Cases = @(Split-CommaList $Cases)
 foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
 $candidateSha = (Get-FileHash -LiteralPath $Candidate -Algorithm SHA256).Hash
 $notesPath = Join-Path (Split-Path -Parent $Candidate) 'release-notes.md'
@@ -364,7 +364,7 @@ try {
             }
             if ($guest) { break }
             if ($null -eq $since) { $since = Get-Date }
-            if ((Get-Date) -ge $deadline) { throw "no guest in $QueueTimeoutMinutes minutes - $($wait -join '; ')" }
+            if ((Get-Date) -ge $deadline) { throw (Format-TestbedGaveUp $QueueTimeoutMinutes ($wait -join '; ')) }
             if (((Get-Date) - $said).TotalSeconds -ge 60) {
                 Say (Format-TestbedWaitLine -Since $since -Why ($wait -join '; ') -First ($said -eq [DateTime]::MinValue))
                 Set-TestbedWaiting -What $what -Why ($wait -join '; ') -Since $since

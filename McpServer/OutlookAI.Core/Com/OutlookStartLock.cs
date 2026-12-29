@@ -1,6 +1,5 @@
 using System;
-using System.IO;
-using System.Threading;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -18,7 +17,7 @@ namespace OutlookAI.Core.Com
     /// well under a second.
     /// </para>
     /// <para>
-    /// A named mutex in the session's namespace, which is where Outlook itself runs once per user. A
+    /// A <see cref="ProcessClaim"/> in the session's namespace, which is where Outlook itself runs once per user. A
     /// holder that dies - the server ends its COM host at the connect deadline - leaves it abandoned, and
     /// Windows hands it to the next connection, which says so in the start log. Owned by a thread: the
     /// connection takes and releases it on its own STA thread, inside one work item.
@@ -29,24 +28,22 @@ namespace OutlookAI.Core.Com
         /// <summary>The mutex's name: one per logon session, like Outlook.</summary>
         public const string DefaultName = @"Local\OutlookAI.OutlookStart";
 
-        private readonly Mutex? _mutex;
-        private bool _disposed;
+        private readonly ProcessClaim? _claim;
 
-        private OutlookStartLock(Mutex? mutex, bool previousHolderDied)
+        private OutlookStartLock(ProcessClaim? claim)
         {
-            _mutex = mutex;
-            PreviousHolderDied = previousHolderDied;
+            _claim = claim;
         }
 
         /// <summary>Whether the connection before this one died holding the lock.</summary>
-        public bool PreviousHolderDied { get; }
+        public bool PreviousHolderDied => _claim != null && _claim.PreviousHolderDied;
 
         /// <summary>
-        /// False for the stand-in handed out when the mutex itself could not be made - another object
+        /// False for the stand-in handed out when the claim itself could not be made - another object
         /// squatting on the name, say. The connection then goes ahead without it rather than fail: the lock
         /// narrows a race, and refusing every connection over a lock nobody can take would be an outage.
         /// </summary>
-        public bool Held => _mutex != null;
+        public bool Held => _claim != null;
 
         /// <summary>
         /// Takes the lock if it is free, without waiting; null when another connection holds it. Never
@@ -56,108 +53,35 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static OutlookStartLock? TryAcquire(string name = DefaultName)
         {
-            Mutex? mutex = null;
             try
             {
-                mutex = new Mutex(initiallyOwned: false, name);
-                try
-                {
-                    if (mutex.WaitOne(0))
-                    {
-                        return new OutlookStartLock(mutex, previousHolderDied: false);
-                    }
-                }
-                catch (AbandonedMutexException)
-                {
-                    // Ownership passed to this thread: the connection before it died holding the lock.
-                    return new OutlookStartLock(mutex, previousHolderDied: true);
-                }
-
-                mutex.Dispose();
-                return null;
+                ProcessClaim? claim = ProcessClaim.Take(name, TimeSpan.Zero);
+                return claim == null ? null : new OutlookStartLock(claim);
             }
-            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException
-                || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException)
+            catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
             {
-                mutex?.Dispose();
-                return new OutlookStartLock(null, previousHolderDied: false);
+                return new OutlookStartLock(null);
             }
         }
 
         /// <summary>
         /// Whether another connection holds the lock right now - for the gate in front of each request,
         /// which takes no lock of its own. Asks by taking and at once releasing it, on the calling thread,
-        /// so it can never be left holding it. A lock nobody ever made is not held.
+        /// so it can never be left holding it. One that cannot be made reads as not held, which leaves the
+        /// decision to the connection's own lock.
         /// </summary>
         /// <param name="previousHolderDied">True when the look found the lock abandoned by a holder that died.</param>
         /// <param name="name">The mutex's name; tests use one of their own.</param>
         public static bool IsHeldElsewhere(out bool previousHolderDied, string name = DefaultName)
         {
-            previousHolderDied = false;
-            Mutex? mutex = null;
-            try
+            using (OutlookStartLock? look = TryAcquire(name))
             {
-                if (!Mutex.TryOpenExisting(name, out mutex))
-                {
-                    return false;
-                }
-
-                bool acquired;
-                try
-                {
-                    acquired = mutex.WaitOne(0);
-                }
-                catch (AbandonedMutexException)
-                {
-                    previousHolderDied = true;
-                    acquired = true;
-                }
-
-                if (!acquired)
-                {
-                    return true;
-                }
-
-                mutex.ReleaseMutex();
-                return false;
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException
-                || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException || ex is ApplicationException)
-            {
-                // Unknowable: say "not held", which leaves the decision to the connection's own lock.
-                return false;
-            }
-            finally
-            {
-                mutex?.Dispose();
+                previousHolderDied = look != null && look.PreviousHolderDied;
+                return look == null;
             }
         }
 
         /// <summary>Releases the lock. Must run on the thread that took it. Idempotent.</summary>
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            if (_mutex == null)
-            {
-                return;
-            }
-
-            try
-            {
-                _mutex.ReleaseMutex();
-            }
-            catch (ApplicationException)
-            {
-                // Not owned by this thread - only possible through misuse; the handle is closed below,
-                // and a mutex whose owner thread ends is released as abandoned.
-            }
-
-            _mutex.Dispose();
-        }
+        public void Dispose() => _claim?.Dispose();
     }
 }

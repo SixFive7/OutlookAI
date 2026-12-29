@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.AddIn;
 
@@ -68,6 +69,12 @@ namespace OutlookAI.Core.SearchCheck
         /// starts, so until then only the mail of the old offline period is here.
         /// </summary>
         OutlookNotRestarted = 16,
+
+        /// <summary>
+        /// Its server holds mail that is not on this PC, by the server's own numbers (<see cref="ServerCounts"/>): Outlook is still
+        /// fetching it, or does not.
+        /// </summary>
+        NotAllHereYet = 17,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -103,6 +110,12 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>With <see cref="KeepsAllMail"/> false: whether the period is All and only Outlook has not been restarted since.</summary>
         public bool WaitsForRestart { get; set; }
 
+        /// <summary>
+        /// How many mails its server holds that are not on this PC, in the folders asked about; null when the server was not asked or
+        /// did not say. 0 is the word Outlook has none for: all of it is here.
+        /// </summary>
+        public long? OnServerOnly { get; set; }
+
         /// <summary>OlExchangeConnectionMode of the account it belongs to.</summary>
         public int? ConnectionMode { get; set; }
 
@@ -136,18 +149,31 @@ namespace OutlookAI.Core.SearchCheck
     {
         /// <summary>
         /// What the check cannot establish for an Exchange mailbox: Outlook's object model has no word for "done
-        /// downloading". Said beside the verdict and in its sentence, not made an obstacle, or no Exchange mailbox could ever
-        /// be judged. Only one of which nothing is here yet is not judged (<see cref="MailboxObstacle.NoMailHereYet"/>).
+        /// downloading", and its server did not say either. Said beside the verdict and in its sentence, not made an obstacle, or no
+        /// Exchange mailbox could be judged while its server is busy. Only one of which nothing is here yet is not judged
+        /// (<see cref="MailboxObstacle.NoMailHereYet"/>).
         /// </summary>
         public const string DownloadNotEstablished = "Outlook does not say whether it has finished downloading this mailbox";
+
+        /// <summary>
+        /// Whether the server's own numbers can say more of this mailbox: it is kept on this PC, connected, and nothing stands against
+        /// it but that nobody knows whether all of it is here. Pure.
+        /// </summary>
+        internal static bool ServerDecides(MailboxFacts facts)
+        {
+            return facts.Opened && facts.IsExchange != false && facts.IsCached == true
+                && ObstaclesOf(facts).All(o => o is MailboxObstacle.NoMailHereYet or MailboxObstacle.OfflinePeriodUnknown);
+        }
 
         /// <summary>
         /// The ONE place that says for which obstacles a search answers all the same. Then only what is on the server alone is not known, and the mail
         /// on this PC is held against the index as ever. The first such search is held back with that, and the same one again answers and says it
         /// first (<c>MailService.Gaps.cs</c>). Decided by the maintainer 2026-12-28: a mailbox Outlook is not connected for (275, 284), and one of an IMAP
-        /// or Outlook.com account, of which Outlook does not say how much is here (287).
+        /// or Outlook.com account, of which Outlook does not say how much is here (287). A mailbox whose server holds mail that Outlook is still to fetch
+        /// goes the same way: until it could be counted, such a mailbox was answered with a sentence too.
         /// </summary>
-        internal static bool IsGap(MailboxObstacle obstacle) => obstacle == MailboxObstacle.NotConnected || obstacle == MailboxObstacle.SyncedWithItsServer;
+        internal static bool IsGap(MailboxObstacle obstacle) =>
+            obstacle is MailboxObstacle.NotConnected or MailboxObstacle.SyncedWithItsServer or MailboxObstacle.NotAllHereYet;
 
         /// <summary>Whether Outlook says that it is connected, whatever it downloads.</summary>
         internal static bool IsConnected(int? mode) => ReadConnection(mode) == MailboxConnection.Connected || ReadConnection(mode) == MailboxConnection.HeadersOnly;
@@ -180,7 +206,7 @@ namespace OutlookAI.Core.SearchCheck
             {
                 // Of a mailbox Outlook reads from its server "no mail" is what the server says. It says "not cached" of a shared
                 // mailbox that is kept here too, so of that one nobody knows.
-                if (facts.IsEmpty && (facts.IsShared || facts.IsCached != false))
+                if (facts.IsEmpty && facts.OnServerOnly == null && (facts.IsShared || facts.IsCached != false))
                 {
                     found.Add(MailboxObstacle.NoMailHereYet);
                 }
@@ -203,7 +229,11 @@ namespace OutlookAI.Core.SearchCheck
                     found.Add(MailboxObstacle.HeadersOnly);
                 }
 
-                if (facts.KeepsAllMail == null)
+                if (facts.OnServerOnly > 0)
+                {
+                    found.Add(MailboxObstacle.NotAllHereYet);
+                }
+                else if (facts.KeepsAllMail == null && facts.OnServerOnly == null)
                 {
                     found.Add(MailboxObstacle.OfflinePeriodUnknown);
                 }
@@ -281,8 +311,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="because"/> is the reason that
-        /// goes with <see cref="MailboxObstacle.FoldersNotAllRead"/> and with <see cref="MailboxObstacle.NotOpened"/>.
+        /// The obstacle in words, for a mailbox called <paramref name="mailbox"/>. <paramref name="because"/> is what goes with it
+        /// (<see cref="MailboxToJudge.BecauseOf"/>).
         /// </summary>
         public static string Describe(MailboxObstacle obstacle, string mailbox, string? because = null)
         {
@@ -294,6 +324,8 @@ namespace OutlookAI.Core.SearchCheck
                     return (UnopenedMailbox.IsName(mailbox) ? "Outlook's list has " + mailbox : "Outlook does not open " + name) + reason;
                 case MailboxObstacle.NotKeptOnThisPc:
                     return name + " is not kept on this PC but read from its server, so the index does not hold it.";
+                case MailboxObstacle.NotAllHereYet:
+                    return "Not all mail of " + name + " is on this PC yet" + reason;
                 case MailboxObstacle.KeptOnlyPartly:
                     return "Outlook keeps only part of " + name + " on this PC. The account's setting \"Download email for the past\" has to be All.";
                 case MailboxObstacle.OutlookNotRestarted:

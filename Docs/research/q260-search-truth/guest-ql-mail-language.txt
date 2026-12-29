@@ -1,0 +1,31 @@
+The test's own output. <sid> stands for the guest's account id.
+
+000.0 Windows build 26200.8037 25H2
+000.0   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.2   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.3   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.3   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.3   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.3   mssphtb.dll absent
+000.4   NaturalLanguage6.dll 10.0.26100.7309
+000.4   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.4   Outlook 16.0.0.17932
+000.4   store 'tier@vm.invalid' type 3 data file True instant search True
+000.4   store 'identity@vm.invalid' type 3 data file True instant search True
+000.4   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.4   store 'Corpus A' type 3 data file True instant search True
+000.4   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.4   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+000.9 QL user's number 1043, system's 1033, keyboard of Outlook's window 8192 (0xF0012000), of this process 8192 (0xF0012000)
+001.5 handed 15 raw mails to the sink
+002.3 QL draftplain: left as Outlook made it
+002.7 QL draftde: written
+002.9 QL draftnl: written
+003.0 QL draften: written
+003.1 mails by subject in the index: 0 of 19
+007.1 mails by subject in the index: 19 of 19
+022.2 QL mails indexed 19 of 19
+025.0 QL found alike: plain[0] headerde[0] headernl[0] headeren[1033] html[0] htmlen[0] texten[0] attached[0] draftplain[1043] draftde[1031] draftnl[1043] draften[1033] | 1.234,56 with 1033, v1.2.3 with 1033, 28.12.2026 with no number, 28.12.2026 with 0, 28.12.2026 with 1033, 28.12.2026 with 1043, 28.12.2026 with 1031, 3.5 with 0, 3.5 with 1033, 3.5 with 1031, 2,75 with 1033
+025.0 QL found alike: htmlde[0] bodyde[0] spande[0] textde[0] | 1.234,56 with no number, 1.234,56 with 0, 1.234,56 with 1043, 1.234,56 with 1031, v1.2.3 with 0, v1.2.3 with 1031, 28.12.2026 with no number, 28.12.2026 with 0, 28.12.2026 with 1033, 28.12.2026 with 1043, 28.12.2026 with 1031, 3.5 with 0, 3.5 with 1033, 3.5 with 1031, 2,75 with no number, 2,75 with 0, 2,75 with 1043, 2,75 with 1031
+025.0 QL found alike: htmlnl[0] bodynl[0] textnl[0] | 1.234,56 with no number, 1.234,56 with 0, 1.234,56 with 1043, 1.234,56 with 1031, v1.2.3 with no number, v1.2.3 with 1043, 28.12.2026 with no number, 28.12.2026 with 0, 28.12.2026 with 1033, 28.12.2026 with 1043, 28.12.2026 with 1031, 3.5 with no number, 3.5 with 1043, 2,75 with no number, 2,75 with 0, 2,75 with 1043, 2,75 with 1031
+037.8 removed 38 tagged items

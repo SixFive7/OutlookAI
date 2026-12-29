@@ -15,6 +15,12 @@ namespace OutlookAI.Core.SearchCheck
     /// they were. So the time counts only over looks that followed each other (<see cref="NobodyLooked"/>), and what a look mail by mail
     /// found missing before has a time of its own (<see cref="FolderLook.MissingSince"/>).
     /// </para>
+    /// <para>
+    /// No number says it at one look, so the time stays (measured 2026-12-28). The newest change of a folder on both sides, for 15 to
+    /// 30 ms a folder, does show an edited draft and one draft put in another's place, for which the counts alone were equal too early, for up
+    /// to 9.3 s and 5.2 s. But it says nothing of a difference: a mail that was deleted or moved keeps its old time of change. And a
+    /// data file has no time of its folders' own last change (0x8004010F).
+    /// </para>
     /// </summary>
     public sealed class DifferenceWatch
     {

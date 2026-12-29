@@ -510,13 +510,11 @@ namespace OutlookAI.Core.Audit
         /// </summary>
         internal sealed class AuditWriterLock : IDisposable
         {
-            private readonly Mutex? _mutex;
-            private readonly bool _owned;
+            private readonly ProcessClaim? _claim;
 
-            private AuditWriterLock(Mutex? mutex, bool owned, string? lineState)
+            private AuditWriterLock(ProcessClaim? claim, string? lineState)
             {
-                _mutex = mutex;
-                _owned = owned;
+                _claim = claim;
                 LineState = lineState;
             }
 
@@ -524,63 +522,43 @@ namespace OutlookAI.Core.Audit
             internal string? LineState { get; }
 
             /// <summary>Whether this writer owns the mutex (held normally, or inherited from a writer that died).</summary>
-            internal bool Owned => _owned;
+            internal bool Owned => _claim != null;
 
             internal static AuditWriterLock Acquire(string path)
             {
-                Mutex? mutex = null;
                 try
                 {
-                    mutex = new Mutex(initiallyOwned: false, WriterMutexName(path));
-                    try
+                    ProcessClaim? claim = ProcessClaim.Take(WriterMutexName(path), TimeSpan.FromMilliseconds(WriterLockWaitMilliseconds));
+                    if (claim == null)
                     {
-                        if (mutex.WaitOne(WriterLockWaitMilliseconds))
-                        {
-                            return new AuditWriterLock(mutex, owned: true, lineState: null);
-                        }
-
                         Interlocked.Increment(ref _lockTimeouts);
-                        return new AuditWriterLock(mutex, owned: false, lineState: LockTimeout);
+                        return new AuditWriterLock(null, lineState: LockTimeout);
                     }
-                    catch (AbandonedMutexException)
+
+                    if (!claim.PreviousHolderDied)
                     {
-                        // Ownership passed to this thread; the writer before it died holding the lock.
-                        Interlocked.Increment(ref _lockAbandoned);
-                        return new AuditWriterLock(mutex, owned: true, lineState: LockAbandoned);
+                        return new AuditWriterLock(claim, lineState: null);
                     }
+
+                    Interlocked.Increment(ref _lockAbandoned);
+                    return new AuditWriterLock(claim, lineState: LockAbandoned);
                 }
-                catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException
-                    || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException)
+                catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
                 {
-                    // E.g. a same-named object of another type, or one created by an account (or an
-                    // elevated process) this one may not open. The append is still safe; only its
-                    // order against other writers is not guaranteed, and the line says so.
-                    mutex?.Dispose();
+                    // The append is still safe; only its order against other writers is not guaranteed,
+                    // and the line says so.
                     Interlocked.Increment(ref _lockUnavailable);
-                    return new AuditWriterLock(null, owned: false, lineState: LockUnavailable);
+                    return new AuditWriterLock(null, lineState: LockUnavailable);
                 }
             }
 
             /// <summary>No lock at all - the stress test's lock-disabled run only.</summary>
             internal static AuditWriterLock Skipped()
             {
-                return new AuditWriterLock(null, owned: false, lineState: LockDisabled);
+                return new AuditWriterLock(null, lineState: LockDisabled);
             }
 
-            public void Dispose()
-            {
-                if (_mutex == null)
-                {
-                    return;
-                }
-
-                if (_owned)
-                {
-                    _mutex.ReleaseMutex();
-                }
-
-                _mutex.Dispose();
-            }
+            public void Dispose() => _claim?.Dispose();
         }
 
         /// <summary>
