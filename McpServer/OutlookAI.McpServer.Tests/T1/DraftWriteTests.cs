@@ -321,6 +321,19 @@ public sealed class DraftWriteTests
         Assert.Equal(before, document.Everything);
     }
 
+    /// <summary>Word keeps two tables that touch in a mail's HTML apart with a hidden paragraph, and hid what was put in it.</summary>
+    [Fact]
+    public void TextBetweenTwoTablesThatTouched_IsThereToSee()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Up|{T a}{h}{T b}Bye|", Signature);
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "Up\n[[table:1]]\nBetween\n[[table:2]]\nBye");
+
+        Assert.True(inserted, error);
+        Assert.Equal("Up\na;;Between\nb;;Bye\nName\nFirm\n\n", document.Formatted);
+        Assert.Equal(2, report.Kept.Count);
+    }
+
     [Fact]
     public void WhenWordMakesNoRoomAboveTheTable_TheTextGoesBelowIt_AndTheReportSaysSo()
     {

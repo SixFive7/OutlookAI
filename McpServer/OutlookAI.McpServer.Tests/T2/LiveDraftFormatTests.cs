@@ -155,6 +155,34 @@ public sealed class LiveDraftFormatTests
     }
 
     /// <summary>
+    /// Two tables with nothing between them in a mail's HTML: Word keeps them apart with a paragraph that is hidden, and what
+    /// the pane or the mail server puts there is to be seen.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    public void TextBetweenTwoTablesThatTouched_IsThereToSee()
+    {
+        foreach (DraftTextLayout layout in new[] { DraftTextLayout.Paragraphs, DraftTextLayout.LineBreaks })
+        {
+            Edits(
+                () => Service.NewDraft(
+                    LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-tables"),
+                    body: null, display: true, signature: "none",
+                    bodyHtml: "<p>Above</p><table border=\"1\"><tr><td>a</td></tr></table><table border=\"1\"><tr><td>b</td></tr></table><p>Below</p>"),
+                document =>
+                {
+                    const string Between = "Above\n[[table:1 holding: a]]\nBetween\n[[table:2 holding: b]]\nBelow";
+                    Say("before: " + OpenDraftDocument.Whole(document) + " read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document)));
+                    (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, Between, layout, replaceToEndWhenNoBoundary: true);
+                    Check(inserted, "the write goes through: " + (error ?? "no error"));
+                    Say("after:  " + OpenDraftDocument.Whole(document));
+                    Check(ComposeDocument.ReadWholeText(document).Contains("Between\r", StringComparison.Ordinal), "what is written between the tables is in the text a person sees");
+                    Reads(document, Between, "written as " + layout);
+                });
+        }
+    }
+
+    /// <summary>
     /// Nothing stands behind the draft's last line here but the document's last paragraph mark, which Word does not let go:
     /// the line that comes to end there keeps its own look, and the last line can be taken out.
     /// </summary>

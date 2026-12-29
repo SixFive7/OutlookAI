@@ -33,7 +33,7 @@ public sealed class FakeWordDocument
     /// </summary>
     private readonly record struct Mark(
         string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0,
-        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false, int Number = 0)
+        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false, int Number = 0, bool Hidden = false)
     {
         public bool EndsAParagraph => Shows.StartsWith('\r');
     }
@@ -110,7 +110,7 @@ public sealed class FakeWordDocument
     /// <summary>
     /// The text with its format, a paragraph a line: <c>&lt;b&gt;</c>, <c>&lt;i&gt;</c>, a link as <c>[text|address]</c>, and
     /// <c>o1</c> or <c>n1</c> before an item of a list, with its level, <c>c</c> before a centred paragraph, and <c>~</c> where a
-    /// floating drawing is anchored.
+    /// floating drawing is anchored. What is hidden is in <c>&lt;h&gt;</c>, and <c>h</c> stands before a paragraph whose mark is.
     /// </summary>
     public string Formatted
     {
@@ -122,7 +122,7 @@ public sealed class FakeWordDocument
             Mark last = new(string.Empty);
             foreach (Mark mark in _now.Marks)
             {
-                foreach ((bool now, bool before, string tag) in new[] { (mark.Bold, last.Bold, "b>"), (mark.Italic, last.Italic, "i>") })
+                foreach ((bool now, bool before, string tag) in new[] { (mark.Bold, last.Bold, "b>"), (mark.Italic, last.Italic, "i>"), (mark.Hidden && !mark.EndsAParagraph, last.Hidden && !last.EndsAParagraph, "h>") })
                 {
                     paragraph += now == before || mark.Code != null ? string.Empty : now ? "<" + tag : "</" + tag;
                 }
@@ -137,7 +137,7 @@ public sealed class FakeWordDocument
 
                 if (mark.EndsAParagraph)
                 {
-                    _ = text.Append(mark.Centred ? "c " : string.Empty).Append(mark.List == BulletList ? "o" + mark.Level + " " : mark.List == NumberList ? "n" + mark.Level + " " : string.Empty)
+                    _ = text.Append(mark.Hidden ? "h " : string.Empty).Append(mark.Centred ? "c " : string.Empty).Append(mark.List == BulletList ? "o" + mark.Level + " " : mark.List == NumberList ? "n" + mark.Level + " " : string.Empty)
                         .Append(paragraph).Append(mark.Table > 0 ? ';' : '\n');
                     paragraph = string.Empty;
                 }
@@ -160,7 +160,7 @@ public sealed class FakeWordDocument
     /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
     /// Word says, <c>{F}</c> a drawing that floats beside the text, anchored there, <c>{O}</c> an Office object, <c>{C}</c> a chart,
     /// all with a size like a picture, <c>{F 320x200}</c> a picture that floats, <c>{R 600x2}</c> a line across the page,
-    /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
+    /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{h}</c> an empty paragraph that is hidden, <c>{T a;b/c;d}</c> a table, in which
     /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, whose words may
     /// be none or hold a <c>|</c>, and
     /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
@@ -204,7 +204,7 @@ public sealed class FakeWordDocument
         foreach (Match part in Regex.Matches(
             text,
             @"\{T (?<rows>[^}]*)\}|\{(?<sized>[POCRF]) (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOCH])\}|\{(?<how>[BI]) (?<words>[^}]*)\}"
-                + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<c>.)",
+                + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<hidden>\{h\})|(?<c>.)",
             RegexOptions.Singleline))
         {
             if (part.Groups["rows"].Success)
@@ -238,6 +238,10 @@ public sealed class FakeWordDocument
             else if (part.Groups["list"].Success)
             {
                 item = new Mark(string.Empty, List: part.Groups["list"].Value == "o" ? BulletList : NumberList, Level: part.Groups["level"].Value[0] - '0');
+            }
+            else if (part.Groups["hidden"].Success)
+            {
+                marks.Add(new Mark("\r", Hidden: true));
             }
             else if (part.Groups["centred"].Success)
             {
@@ -432,8 +436,8 @@ public sealed class FakeWordDocument
         Mark format = end > start || start == 0 || _now.Marks[start - 1].EndsAParagraph ? _now.Marks[start] : _now.Marks[start - 1];
         Mark paragraph = _now.Marks.Skip(end).First(m => m.EndsAParagraph);
         return Marks(text).Select(m => m.EndsAParagraph
-            ? m with { Table = _now.Marks[start].Table, List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred }
-            : m with { Table = _now.Marks[start].Table, Bold = format.Bold, Italic = format.Italic }).ToList();
+            ? m with { Table = _now.Marks[start].Table, List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred, Hidden = format.Hidden }
+            : m with { Table = _now.Marks[start].Table, Bold = format.Bold, Italic = format.Italic, Hidden = format.Hidden }).ToList();
     }
 
     private void Set(int start, int end, Func<Mark, Mark> to, IReadOnlyList<int>? only = null) => Change(now => now with
@@ -587,6 +591,11 @@ public sealed class FakeWordDocument
                 bool inResult = false;
                 foreach (Mark mark in _document._now.Marks.Skip(Start).Take(End - Start))
                 {
+                    if (mark.Hidden && !TextRetrievalMode.IncludeHiddenText)
+                    {
+                        continue;
+                    }
+
                     if (OfCode || !TextRetrievalMode.IncludeFieldCodes)
                     {
                         _ = text.Append(OfCode ? mark.Code : mark.Shows);
@@ -620,6 +629,14 @@ public sealed class FakeWordDocument
         }
 
         public WordTextRetrieval TextRetrievalMode { get; } = new();
+
+        public WordFont Font => new(this);
+
+        internal int Hidden
+        {
+            get => Toggle(m => m.Hidden);
+            set => _document.Set(Start, End, m => m with { Hidden = value != 0 });
+        }
 
         public int Bold
         {
@@ -802,6 +819,19 @@ public sealed class FakeWordDocument
     }
 
     public sealed record WordParagraphFormat(bool Centred);
+
+    public sealed class WordFont
+    {
+        private readonly WordRange _range;
+
+        internal WordFont(WordRange range) => _range = range;
+
+        public int Hidden
+        {
+            get => _range.Hidden;
+            set => _range.Hidden = value;
+        }
+    }
 
     public sealed class WordTextRetrieval
     {
