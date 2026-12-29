@@ -4153,25 +4153,34 @@ published under the MIT License and stay under it.
   Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
   and stops, and an update does not start beside an uninstall. The two together could have deleted
   your settings. An Outlook that you open again within two seconds of closing it is no longer closed
-  by the update that waited for it; the update then installs the next time you close Outlook. While
-  setup replaces the mail server's files, no AI app can start that server, so an update cannot end in
-  a mix of two versions. An uninstall also stops the servers that still run, and the download of the
-  .NET runtime. An Outlook that starts during an uninstall no longer puts the mail server back in
-  your AI apps. All of this comes from reading the code; nobody has reported it.
+  by the update that waited for it; the update then installs the next time you close Outlook. An
+  update by itself that finds another setup at work ends quietly, and a setup you start by hand says
+  that OutlookAI is being installed already. Before, both showed "Setup has detected that Setup is
+  currently running", and the update waited for an answer to that without end. With an AI chat open,
+  a setup you start by hand no longer stops at a page that names OutlookAI.McpServer and
+  OutlookAI.ComHost and asks whether to close them: it closes those by itself, as it always did, and
+  asks you to close Outlook when that is open. While setup replaces the mail server's files, no AI
+  app can start that server, so an update cannot end in a mix of two versions. An uninstall also
+  stops the servers that still run, and the download of the .NET runtime. An Outlook that starts
+  during an uninstall no longer puts the mail server back in your AI apps. All of this comes from
+  reading the code and from trying it on test machines; nobody has reported it.
 
 - 🐛 **An update that stops half-way leaves the version you had, with its mail server.**
   Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
   use, ended with files of two versions. It now gives the installed version's folder another name
-  before it writes its first file, and that folder goes only when the new version is complete. A setup
-  that ends earlier puts it back. Only one that is ended by force while it copies, by a power cut for
-  example, still leaves an OutlookAI that Outlook cannot load, and nothing says so: run the installer
-  again then, and OutlookAI is whole, with your settings as they were. The copying took 0.6 to 2.3
-  seconds in twelve setups on the test machines, everything that can take longer comes after it, and
-  Windows waits for setup before it shuts down. An Outlook that you open in the second in which the
-  folder is empty finds no OutlookAI and switches it off for good; setup now switches it on again.
-  While setup writes, the disk holds both versions, about 18 MB each. So setup first looks whether the
-  drive has 64 MB free, and says so when it has not: a disk that was full half-way made even an update
-  that installs by itself ask what to do, and wait for the answer without end. v3.1.0.325 has the same
+  before it writes its first file, and that folder goes only when the new version is complete. A
+  setup that ends earlier puts it back. Only one that is ended by force while it copies, by a power
+  cut for example, still leaves half an OutlookAI. Outlook then opens without it, and nothing says
+  so: run the installer again, and OutlookAI is whole, with your settings as they were. The copying
+  took 0.6 to 2.3 seconds in fourteen setups on the test machines, everything that can take longer
+  comes after it, and Windows waits for setup before it shuts down. An Outlook that you opened in
+  that moment showed "There was an error during installation", seen in the rehearsal of this release,
+  and Outlook keeps an add-in switched off once it could not load it. Setup now switches OutlookAI
+  off itself, three seconds before it begins, and on again with the last file: an Outlook that you
+  open in between starts without OutlookAI and asks nothing, and the next one has it. While setup
+  writes, the disk holds both versions, about 18 MB each. So setup first looks whether the drive has
+  64 MB free, and says so when it has not: a disk that was full half-way made even an update that
+  installs by itself ask what to do, and wait for the answer without end. v3.1.0.325 has the same
   faults.
 
 - 🐛 **An update that a program keeps from installing says which one, the second time.**

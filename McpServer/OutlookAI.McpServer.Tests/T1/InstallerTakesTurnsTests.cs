@@ -28,10 +28,23 @@ public sealed class InstallerTakesTurnsTests
         string uninstall = InstallerScript.Routine(iss, "function", "InitializeUninstall");
         string name = Regex.Escape("('{#SetupSetting(\"SetupMutex\")}')");
 
-        // Inno Setup's own directive: it looks for the name, asks for the other to be closed, and makes it.
+        // Inno Setup's own directive makes the name. It looks for it too, but its box waits for an answer in an update by itself
+        // as well, so setup looks first: such an update ends, and a person is told what is going on.
+        Assert.Matches(@"(?s)while Result and CheckForMutexes" + name + @" do\s+if WizardSilent then\s+begin\s+Log\([^)]*\);\s+Result := False;\s+end\s+else\s+Result := MsgBox\(.*MB_RETRYCANCEL\) = IDRETRY;", InstallerScript.Routine(iss, "function", "InitializeSetup"));
         Assert.Contains("SetupMutex=" + InstallerRunning.MutexName, InstallerScript.Section(iss, "Setup"));
         Assert.Matches(@"Result := not CheckForMutexes" + name + @";\s+if Result then\s+CreateMutex" + name, uninstall);
         Assert.Matches(@"if not UninstallSilent then\s+MsgBox\(", uninstall);
+    }
+
+    /// <summary>
+    /// With an AI chat open, a setup started by hand stopped at a page of Inno Setup's that named OutlookAI.McpServer and
+    /// OutlookAI.ComHost and asked whether to close them (seen in the practice of 2026-12-29). Setup ends those two by itself,
+    /// and asks about Outlook in its own words. In an update by itself that directive closes an open Outlook.
+    /// </summary>
+    [Fact]
+    public void InnoSetupClosesNoProgramOfItsOwnAccord()
+    {
+        Assert.Contains("CloseApplications=no", InstallerScript.Section(InstallerScript.Text(), "Setup"));
     }
 
     /// <summary>
@@ -120,7 +133,7 @@ public sealed class InstallerTakesTurnsTests
     /// a write in an AI app's configuration (measured 2026-12-21).
     /// </summary>
     [Fact]
-    public void ARegisterAIThatStillRunsIsWaitedFor_BeforeWindowsEndsItOrItsFileIsLeft()
+    public void ARegisterAIThatStillRunsIsWaitedFor()
     {
         string iss = InstallerScript.Text();
         string wait = InstallerScript.Routine(iss, "procedure", "WaitForRegisterAi");
@@ -129,7 +142,7 @@ public sealed class InstallerTakesTurnsTests
         Assert.Contains(@"ExpandConstant('{app}\" + RegisterAiTool.FolderName + @"\" + RegisterAiTool.FileName + "')", wait, StringComparison.Ordinal);
         int seconds = int.Parse(Regex.Match(wait, @"for Second := 1 to (\d+) do").Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.True(TimeSpan.FromSeconds(seconds) > McpClientRegistrar.RunWait, "OutlookAI's own programs give it as long");
-        // PrepareToInstall is what Inno Setup runs before it asks Windows which programs hold the files.
+        // Inno Setup's step before the first change.
         Assert.Contains("WaitForRegisterAi;", InstallerScript.Routine(iss, "function", "PrepareToInstall"), StringComparison.Ordinal);
         Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
     }
