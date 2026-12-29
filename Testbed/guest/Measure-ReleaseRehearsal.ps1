@@ -868,8 +868,8 @@ function Wait-Until([int] $Seconds, [scriptblock] $Test) {
 # Outlook as a person starts it: a shortcut handed to the running shell, so its parent and its token are Explorer's.
 # Windows that come up are named, the VSTO question is answered with Install where -AnswerTrust says so.
 # Returns the seconds to Outlook's window and every window that asked something.
-# -TimeLoad: how long Outlook took from loading what starts an add-in like this one to having OutlookAI.dll open, to a
-# quarter of a second or so.
+# -TimeLoad: when Outlook had Windows' loader for add-ins like this one, just after it read whether to load it, and when it
+# had OutlookAI.dll open: seconds after its start, to a quarter of a second or so.
 function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $Seconds = 420, [switch] $TimeLoad) {
     $lnk = Join-Path $state 'Outlook.lnk'
     $shell = New-Object -ComObject WScript.Shell
@@ -879,14 +879,14 @@ function Start-OutlookAsAPerson([switch] $AnswerTrust, [switch] $Quick, [int] $S
     $asked = @()
     $window = $null
     $quietSince = $null
-    $begun = $null
-    $script:loadSeconds = $null
+    $script:loadBegun = $null
+    $script:loadDone = $null
     $script:flashes = @()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
-        if ($TimeLoad -and $null -eq $script:loadSeconds) {
+        if ($TimeLoad -and $null -eq $script:loadDone) {
             $modules = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | ForEach-Object { $_.FileName })
-            if ($null -eq $begun -and @($modules -like '*\VSTOLoader.dll').Count -gt 0) { $begun = $clock.Elapsed.TotalSeconds }
-            if ($modules -contains (Join-Path $SetupDir 'OutlookAI.dll')) { $script:loadSeconds = [math]::Round($clock.Elapsed.TotalSeconds - $begun, 2) }
+            if ($null -eq $script:loadBegun -and @($modules -like '*\VSTOLoader.dll').Count -gt 0) { $script:loadBegun = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+            if ($modules -contains (Join-Path $SetupDir 'OutlookAI.dll')) { $script:loadDone = [math]::Round($clock.Elapsed.TotalSeconds, 2) }
         }
         $all = @(Get-Windows)
         # A window of a program the add-in starts beside Outlook: a person should never see one.
@@ -1492,7 +1492,7 @@ try {
         $o = Start-OutlookAsAPerson -TimeLoad
         $loaded = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | ForEach-Object { $_.Modules } | Where-Object { $_.FileName -like "$SetupDir\OutlookAI*.dll" } | ForEach-Object { $_.ModuleName })
         Add-Check 'the next Outlook has OutlookAI in it' ($null -ne $o.Window -and $loaded -contains 'OutlookAI.dll') "LoadBehavior $after after the first one ended; loaded: $($loaded -join ', '); it asked: $($o.Asked -join ', ')"
-        Add-Check 'it opened the add-in''s files well within the three seconds that setup leaves it' ($null -ne $script:loadSeconds -and $script:loadSeconds -lt 2) "$script:loadSeconds s after Windows' loader for such add-ins"
+        Add-Check 'it opened the add-in''s files well within the three seconds that setup leaves it' ($null -ne $script:loadBegun -and $null -ne $script:loadDone -and $script:loadDone - $script:loadBegun -lt 2) "after Outlook's start, Windows' loader for such add-ins came at $script:loadBegun s and OutlookAI.dll at $script:loadDone s"
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
     }
