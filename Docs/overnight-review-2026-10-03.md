@@ -89,7 +89,8 @@ Each **deviation** names what the plan said, what happened instead, and why.
   `CP-12B-POPULATIONS-V2` holds four such folders to test that on. Tracked as a new `TODO.md` item.
 - **Alternatives** (runbook §3b item 7): keep the folders and only empty them; leave it and fix the
   printed count; a separate sweep of old corpus folders.
-- **Undo.** Pick another option there; edit the `TODO.md` item.
+- **Settled 2026-12-28.** The folders stay and the printed line says they were moved: a hub is no longer
+  rebuilt before every run (runbook §3b item 7).
 
 ### D9-D17 - Q86 + Q93: how the tests are kept off the real audit log, and the `audit_log` tool
 - **D9 - How the test process is redirected.** An internal hook (`AuditLog.RedirectThisProcess`)

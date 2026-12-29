@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -99,6 +100,32 @@ public static class ProcessHandleCensus
         finally
         {
             _ = CloseHandle(handle);
+        }
+    }
+
+    /// <summary>
+    /// The process's windows by class, the hidden and the message-only ones and every child included: what of its USER objects
+    /// are windows, and whose.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, int> WindowsByClass(int processId)
+    {
+        HashSet<IntPtr> windows = new();
+        _ = NativeWindows.EnumWindows(With, IntPtr.Zero);
+        for (IntPtr next = IntPtr.Zero; (next = FindWindowExW(MessageOnly, next, null, null)) != IntPtr.Zero;)
+        {
+            _ = With(next, IntPtr.Zero);
+        }
+
+        return windows
+            .Where(w => NativeWindows.GetWindowThreadProcessId(w, out uint owner) != 0 && owner == processId)
+            .GroupBy(NativeWindows.ClassNameOf, StringComparer.Ordinal)
+            .ToDictionary(c => c.Key, c => c.Count(), StringComparer.Ordinal);
+
+        bool With(IntPtr window, IntPtr unused)
+        {
+            _ = windows.Add(window);
+            _ = TestWin32.EnumChildWindows(window, (child, _) => windows.Add(child) || true, IntPtr.Zero);
+            return true;
         }
     }
 
@@ -361,4 +388,10 @@ public static class ProcessHandleCensus
 
     [DllImport("user32.dll")]
     private static extern int GetGuiResources(IntPtr process, int which);
+
+    /// <summary>HWND_MESSAGE, the parent of the windows that only get messages.</summary>
+    private static readonly IntPtr MessageOnly = new(-3);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? className, string? title);
 }

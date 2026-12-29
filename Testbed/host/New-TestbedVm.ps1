@@ -99,9 +99,8 @@
 
     WHAT HAS RUN AND WHAT HAS NOT. The create path has: it built OutlookAI-Unindexed on
     2026-09-15, and the first time it ran it found the relative-path bug commented below.
-    -CompleteInstall HAS NOT RUN. It was written from Hyper-V's documented cmdlet surface by an
-    agent that was forbidden to touch Hyper-V, and only its -SelfTest has been executed. Read it
-    before you run it, and run it with -Execute only once you have.
+    -CompleteInstall has run twice, on 2026-10-03: on OutlookAI-Build and on OutlookAI-Exchange
+    (Testbed/README.md section 1b).
 
 .PARAMETER Name
     MANDATORY. The VM name to create. There is no default: FOUR MACHINES COEXIST -
@@ -708,7 +707,8 @@ if ($AnswerIsoPath -and -not (Test-Path -LiteralPath $AnswerIsoPath)) {
 # Measured the first time this script was ever run, 2026-09-15.
 $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
 if ($AnswerIsoPath) { $AnswerIsoPath = (Resolve-Path -LiteralPath $AnswerIsoPath).ProviderPath }
-if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named '$Name' already exists. Refusing to touch it." }
+# Every VM asked for, not this one: a question that fails must stop this, never read as "the name is free" (2026-12-28).
+if (@(Get-VM -ErrorAction Stop | Where-Object { $_.Name -eq $Name }).Count -gt 0) { throw "A VM named '$Name' already exists. Refusing to touch it." }
 if (Test-Path -LiteralPath $layout.Folder) { throw "'$($layout.Folder)' exists already. A new VM gets a folder of its own; refusing to write into this one." }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $VhdPath) | Out-Null

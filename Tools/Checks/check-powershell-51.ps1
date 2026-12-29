@@ -83,6 +83,11 @@
        functions, as a self-test's helpers are, as much as one at its top. Copies not folded yet are listed below,
        each with the step that folds it; they are reported, and an entry for a script that no
        longer restates anything fails, so the list only shrinks.
+       A travelling script's self-test runs in a whole checkout, never on the machine the script travels
+       to, so it may dot-source the shared file inside Invoke-SelfTest, and only there. Then the script
+       keeps the copies its work on the machine needs and none of the self-test's own (*SelfTest*), and a
+       shared function it calls outside Invoke-SelfTest without a copy fails: the self-test finds that
+       one, and the machine does not.
 
     5. TWO TYPED catch CLAUSES BESIDE A GENERAL ONE, on one try. Windows PowerShell 5.1 takes the wrong
        clause once it has compiled the function: measured 2026-12-28 on 5.1.26100, an IOException
@@ -355,6 +360,27 @@ function Get-DotSourcedFiles($ast, [string] $ScriptPath, $Seen) {
     return [string[]] $found.ToArray()
 }
 
+# Whether a node stands inside the script's own Invoke-SelfTest.
+function Test-IsInSelfTest($node) {
+    for ($p = $node.Parent; $null -ne $p; $p = $p.Parent) {
+        if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $p.Name -eq 'Invoke-SelfTest') { return $true }
+    }
+    return $false
+}
+
+# Whether a script dot-sources files, and every time inside its Invoke-SelfTest: a script that travels alone and
+# loads the shared helpers for its self-test, which runs in a checkout (check 4).
+function Test-DotSourcesOnlyInSelfTest($ast) {
+    $dotted = @($ast.FindAll({
+                param($n)
+                $n -is [System.Management.Automation.Language.CommandAst] -and
+                $n.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot
+            }, $true))
+    if ($dotted.Count -eq 0) { return $false }
+    foreach ($command in $dotted) { if (-not (Test-IsInSelfTest $command)) { return $false } }
+    return $true
+}
+
 # Every assignment to $ErrorActionPreference in $ast, with the scope it governs and what it sets.
 function Get-PreferenceAssignments($ast) {
     foreach ($a in $ast.FindAll({
@@ -482,6 +508,7 @@ $unredirectedProgramCalls = 0
 $acceptedBy = @{}
 $marked = 0
 $scriptFacts = [ordered]@{}
+$latin1 = [System.Text.Encoding]::GetEncoding(28591)
 
 foreach ($relative in $scripts) {
     $full = Join-Path $RepoRoot $relative
@@ -494,20 +521,15 @@ foreach ($relative in $scripts) {
         $withBom++
     }
     else {
-        $line = 1
-        $column = 1
-        $first = $null
-        $count = 0
-        for ($i = 0; $i -lt $bytes.Length; $i++) {
-            $b = $bytes[$i]
-            if ($b -gt 0x7F) {
-                $count++
-                if ($null -eq $first) { $first = 'line {0}, column {1}, byte 0x{2:X2}' -f $line, $column, $b }
-            }
-            if ($b -eq 0x0A) { $line++; $column = 1 } else { $column++ }
-        }
-        if ($count -gt 0) {
-            $encodingProblems += "$relative - $count non-ASCII byte(s) and no BOM; the first at $first"
+        # Latin-1 reads every byte as the one character of its value, so the regex finds bytes. A loop over the
+        # bytes took 24 s for the 4 MB of scripts under Windows PowerShell (2026-12-28).
+        $text = $latin1.GetString($bytes)
+        $found = [regex]::Matches($text, '[^\x00-\x7F]')
+        if ($found.Count -gt 0) {
+            $at = $found[0].Index
+            $lines = $text.Substring(0, $at).Split([char]10)
+            $first = 'line {0}, column {1}, byte 0x{2:X2}' -f $lines.Count, ($lines[-1].Length + 1), $bytes[$at]
+            $encodingProblems += "$relative - $($found.Count) non-ASCII byte(s) and no BOM; the first at $first"
         }
     }
 
@@ -523,7 +545,7 @@ foreach ($relative in $scripts) {
     $parsed++
     $lines = @(Get-Content -LiteralPath $full)
     $dotSourced = @(Get-DotSourcedFiles $ast ([System.IO.Path]::GetFullPath($full)) $null)
-    $scriptFacts[$relative] = [pscustomobject]@{ Ast = $ast; Lines = $lines; DotSourced = $dotSourced }
+    $scriptFacts[$relative] = [pscustomobject]@{ Ast = $ast; Lines = $lines; DotSourced = $dotSourced; OnlyInSelfTest = (Test-DotSourcesOnlyInSelfTest $ast) }
 
     # --- 1. the param() block ----------------------------------------------------------------
     if ($null -ne $ast.ParamBlock) {
@@ -694,6 +716,7 @@ foreach ($relative in $scriptFacts.Keys) {
     $travelsAlone = @($facts.Lines | Where-Object { $_ -match $script:TravelsAloneMarker }).Count -gt 0
     $pending = $script:RestatedUntilFolded.Contains($relative.Replace('\', '/'))
     $restates = 0
+    $selfTestOnly = $travelsAlone -and $facts.OnlyInSelfTest
     # Nested definitions count: a self-test's helpers are functions inside its Invoke-SelfTest (S7a).
     foreach ($f in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $key = $f.Name.ToLowerInvariant()
@@ -701,7 +724,7 @@ foreach ($relative in $scriptFacts.Keys) {
         $restates++
         $definition = $sharedDefinitions[$key]
         $where = "${relative}:$($f.Extent.StartLineNumber)"
-        if ($facts.DotSourced -contains $definition.Full) {
+        if ($facts.DotSourced -contains $definition.Full -and (-not $selfTestOnly -or $f.Name -match 'SelfTest')) {
             $restateProblems += "$where - defines $($f.Name) and also dot-sources $($definition.File), which defines it. Delete the copy."
         }
         elseif ($pending) {
@@ -715,6 +738,16 @@ foreach ($relative in $scriptFacts.Keys) {
         }
         else {
             $identicalCopies++
+        }
+    }
+    if ($selfTestOnly) {
+        $own = @($facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        foreach ($call in $facts.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            $name = $call.GetCommandName()
+            if (-not $name -or $own -contains $name -or -not $sharedDefinitions.ContainsKey($name.ToLowerInvariant()) -or (Test-IsInSelfTest $call)) { continue }
+            $definition = $sharedDefinitions[$name.ToLowerInvariant()]
+            if ($facts.DotSourced -notcontains $definition.Full) { continue }
+            $restateProblems += "${relative}:$($call.Extent.StartLineNumber) - calls $name outside Invoke-SelfTest, and dot-sources $($definition.File) only inside it. The machine this script travels to has no such function: keep a copy, identical to the shared one."
         }
     }
     if ($pending) {

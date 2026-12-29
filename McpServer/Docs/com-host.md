@@ -100,17 +100,18 @@ short, because health must answer while Outlook is wedged and that is exactly wh
 asked. Exceeding the probe budget degrades the report rather than failing it.
 
 **A request's deadline starts when it is sent, and one request is with the child at a time**
-(2026-12-28). The others wait in the server for their turn, for as long as their own deadline.
+(2026-12-28). The others wait in the server for their turn. A tool's call waits as long as the longest
+request there is may take (`ComHostPolicy.LongestWaitFor`), and that wait is not taken off the time it has
+itself; a call whose caller set a limit waits no longer than that limit.
 Until then every request was sent at once and its clock ran while it waited in the pipe, and at
 a deadline the child is ended whatever it is doing: `outlook_health`'s 5 s probe, asked during a
 longer call, could end a move or a draft in the middle. A request whose time is up before its
 turn now gives up on its own wait (`OutlookBusyException`, `OutlookBusy` to the agent) and was
-never sent; the request in front goes on. A request that only reads counts its wait as part of
-its budget, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
+never sent; the request in front goes on. A request that only reads, for a caller with a limit, counts its
+wait as part of it, so health's 5 s stay 5 s; it leaves when they are up, and what it asked ends by itself
 or at its deadline. A request that changes something is waited for to the end once it is sent, and
 always gets the whole deadline of its class then (`ComHostPolicy.DeadlineAfterQueue`): what its caller
-had left after earlier steps or a long wait bounds its wait for the turn, and is no reason to end a
-draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
+had left after earlier steps is no reason to end a draft or a move half way. A child that hangs is still ended, at the deadline of the request that hangs
 in it, and the next request gets a new child.
 
 **None of these deadlines is how long an agent waits** (question 265 (a), 2026-12-28). A tool answers
@@ -211,8 +212,8 @@ immediately for 30 s, then allows one **cheap** liveness probe — `GetProfileNa
 would make every cooldown expiry cost two minutes again. Any success closes it, so a user
 who restarts Outlook is picked up automatically.
 
-The freshness sweep also got its own, shorter budget (180 s against the ordinary 300 s; it
-was 30 s against 120 s when this was written). It is an *enhancement*: search already holds
+The freshness sweep also got its own budget: 600 s today, with a deadline of 675 s (it was 30 s
+against the ordinary 120 s when this was written). It is an *enhancement*: search already holds
 its indexed answer before the sweep runs, and the tool's own description promises
 "sub-second and cheap". Healthy sweeps measure 0.5–6 s.
 
@@ -251,9 +252,10 @@ classifies Outlook as **not running / starting / responsive / not responding**, 
 COM is attempted. Three things fall out of that one free check:
 
 - **Hung** - refuse instantly. No child spawned, no budget spent, no kill needed.
-- **Starting** - return retry guidance (`OutlookStarting`, `retryAfterSeconds`) instead of
-  blocking a caller for a cold start that can take a minute and a half. Outlook is warmed
-  up in the background so the retry lands on a ready session.
+- **Starting** - warm Outlook up in the background, and wait for it at this gate, before a
+  child has the call: a look every half second, so a start that hangs or fails ends the wait
+  with its reason. `outlook_health` does not wait; it says that Outlook is starting. Until
+  2026-12-28 every tool said so, with a number of seconds to come back after.
 - **Not running** - start Outlook at most once per 20 s cooldown. This is the **anti-churn
   guard**, and it exists because of the root cause below.
 
@@ -333,10 +335,10 @@ server that did not start Outlook can still say who did.
 
 **The gate in front of each request.** `ComHostSupervisor` asks `OutlookStartPolicy` instead of the
 bare liveness verdict: an Outlook that is settling - young, its stamp missing, another connection
-in progress - is `OutlookStarting` with retry guidance and a warm-up, with no call; one stuck past
-the limit is refused with the report below; a start's guidance is 25 s, up from 15, because the
-settle wait is part of every start now. The test override `OUTLOOKAI_COMHOST_LIVENESS` keeps the
-bare verdict, as the supervision tests need.
+in progress - gets a warm-up, and the call waits (`InvokeWhenReadyAsync`); one stuck past the limit
+is refused with the report below; one that could not be started is refused with what went wrong, and
+the next start waits out the cooldown. The test override `OUTLOOKAI_COMHOST_LIVENESS` keeps the bare
+verdict, as the supervision tests need.
 
 **The report (Q177 (a), Q178 (e)).** OutlookAI never ends Outlook. It says what is stuck and why,
 the process ID, how to end it in Task Manager, and what that risks - unsaved text in a compose
@@ -379,9 +381,9 @@ invite clients to throw them away. It carries `degraded: true` and
 `freshness: "index-only"` alongside prose opening with `INCOMPLETE RESULTS - TELL THE
 USER`. `degraded: true` means "not fully fresh" and now has two shapes: the sweep did not
 run at all (`freshness: "index-only"`, above), or it ran and covered only part of its
-scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which of the seven
-coverage holes fired - failed folders, the per-folder item cap, the folder cap, the time
-budget, the depth limit, skipped folders, or a sweep that swept nothing at all). Read the
+scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which
+coverage holes fired - failed folders, the per-folder item cap, the time budget, skipped
+folders and the rest of `FreshMerge.DescribeCoverageGaps`). Read the
 flag, not either value: a partial sweep used to report `freshness: "live"` with no
 degradation, so a caller reading fields rather than prose was told a partial answer was
 complete. A result that looks complete and quietly is not is the one failure mode here that
@@ -426,8 +428,12 @@ surviving is the **pin `Explorer` itself** (`explorers=1` against the live Outlo
 afterwards). What a pin left behind costs, and when one is left at all, was measured with the
 product on 2026-10-03 - next section. So the orderly exit buys the session's leave of the session
 registry - and with it a `Close()` on the pin when it is the last session out (next section) - and an
-`Unadvise` of the event sink — the one reference only we can retract, and the one nobody has managed to
-test.
+`Unadvise` of the event sink — the one reference only we can retract. What a killed COM host's sink leaves
+behind was seen on 2026-10-03, when the pin measurement below killed the product's own COM host: the next
+server's `list_folders` answered in 1.0 s and two at once in 1.5 s, as fast as in sessions with no kill
+before them, and with a window open Outlook was gone within 0.3 s of File > Exit or `Application.Quit()`.
+What does keep Outlook up after a kill is the hidden pin, as the table below shows, and it does so without a
+kill as well (`Docs/research/q118-pin-measure`).
 
 ### One pin, shared, closed by the last session out (Q118 (a), Q175 (b), Q208 B; 2026-11-18)
 
@@ -466,9 +472,10 @@ What the measurement below found left behind is now prevented by a **per-user se
 What it does not cover: a pin whose every session was killed, with no OutlookAI session after it, stays
 until the next session starts and later leaves - `outlook_health` names it as a problem, and File > Exit
 ends Outlook meanwhile; and Outlook's own "Exit Now" on the tray icon with a pin present is still
-unmeasured. The cross-process "Outlook is exiting" mark the 2026-10-11 research proposed, so a new
-server's first call waits for an exiting Outlook instead of starting another, belongs with when and how
-Outlook is started (Q175's other half) and is not here.
+unmeasured. Both are accepted: neither costs mail, a hang or a wrong answer (decided 2026-12-28). A new
+server's first call does wait for an Outlook that is on its way out instead of starting another: an Outlook
+that had finished starting and shows no window any more is answered as closing, with a time to come back
+(`OutlookStartPolicy.Decide`, 2026-11-18).
 
 ### Pins left behind, measured (Q118, 2026-10-03)
 
@@ -596,8 +603,13 @@ mark of the largest payload seen, in both directions, and a count of refusals;
 `frameLimitBytes` and `framesRefusedTooLarge`. The mark is per SERVER process and
 deliberately survives child restarts - the child is restartable and its own counters die
 with it, while the question ("is 64 MB the right number?") is about the product. Reading it
-matters because the limit is reachable by ordinary use, and by a specific path: see
-`TODO.md` for the sizing derivation and for the options still open on what to do about it.
+matters because ordinary use could come near the limit until mail text was bounded where it
+is read (2026-08-18: `OutlookComSession.SweepBodyCharsCap` and `SweepBodyBytesBudget`;
+`Docs/magic-numbers.md` has the sizes). The largest measured is 10,734,599 bytes, from one store
+of 20,000 mails outside the index. `read` is not bounded there on purpose: it counts
+`bodyTotalChars` over the whole body and `body_offset` pages through it, so a cut in the helper
+would make the total wrong and the end unreachable. One mail too big for a frame gets the refusal
+above.
 
 ## What this does not fix
 

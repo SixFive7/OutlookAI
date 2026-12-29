@@ -182,6 +182,31 @@ public sealed class UnresolvedRecipientReportingTests
         Assert.Null(outcome.UnresolvedRecipientsAdvice);
     }
 
+    // ============================================================== a recipient Outlook refused
+
+    [Fact]
+    public void ADraftWhoseRecipientsOutlookDidNotAllGive_SaysTheListIsShort()
+    {
+        // new_draft, the replies and forward_draft share one mapping, update_draft has its own. A recipient Outlook
+        // refused is on the draft and not in the list, and nobody can count what was not given.
+        DraftOutcome made = MapNewDraft(0, recipientsComplete: false);
+        UpdateDraftOutcome updated = MapUpdate(0, recipientsComplete: false);
+
+        Assert.Single(made.Recipients!);
+        Assert.True(made.RecipientsTruncated);
+        Assert.Null(made.RecipientsTotal);
+        Assert.Single(updated.Recipients!);
+        Assert.True(updated.RecipientsTruncated);
+        Assert.Null(updated.RecipientsTotal);
+    }
+
+    [Fact]
+    public void ADraftWhoseRecipientsWereAllGiven_CarriesNoSuchSign()
+    {
+        Assert.Null(MapNewDraft(0).RecipientsTruncated);
+        Assert.Null(MapUpdate(0).RecipientsTruncated);
+    }
+
     // =================================================================== fixtures
 
     private static IReadOnlyList<string> Addresses(int count)
@@ -189,7 +214,7 @@ public sealed class UnresolvedRecipientReportingTests
         return Enumerable.Range(1, count).Select(i => $"bad{i}@example.com").ToList();
     }
 
-    private static ComDraftInfo Draft()
+    private static ComDraftInfo Draft(bool recipientsComplete = true)
     {
         return new ComDraftInfo(
             entryId: "0000DRAFT",
@@ -201,7 +226,8 @@ public sealed class UnresolvedRecipientReportingTests
             sendUsingAccountSmtp: Store,
             conversationIndex: null,
             conversationId: null,
-            recipients: new[] { new ComRecipientInfo("to", "Bob", "bob@example.com") });
+            recipients: new[] { new ComRecipientInfo("to", "Bob", "bob@example.com") },
+            recipientsComplete: recipientsComplete);
     }
 
     /// <summary>
@@ -209,10 +235,10 @@ public sealed class UnresolvedRecipientReportingTests
     /// alternative is <c>NewDraft</c>, which writes a real audit line under
     /// %LOCALAPPDATA% and needs a whole compose path stubbed to prove one mapping.
     /// </summary>
-    private static DraftOutcome MapNewDraft(int unresolvedCount)
+    private static DraftOutcome MapNewDraft(int unresolvedCount, bool recipientsComplete = true)
     {
         ComDraftCreateResult created = new ComDraftCreateResult(
-            Draft(),
+            Draft(recipientsComplete),
             accountResolved: true,
             signatureInjected: false,
             bodyTextCharsBeforeSignature: 0,
@@ -233,10 +259,10 @@ public sealed class UnresolvedRecipientReportingTests
             Array.Empty<DraftAttachmentFile>());
     }
 
-    private static UpdateDraftOutcome MapUpdate(int unresolvedCount)
+    private static UpdateDraftOutcome MapUpdate(int unresolvedCount, bool recipientsComplete = true)
     {
         ComDraftUpdateResult updated = new ComDraftUpdateResult(
-            Draft(),
+            Draft(recipientsComplete),
             changedFields: new[] { "to" },
             unresolvedRecipients: Addresses(unresolvedCount),
             attachments: Array.Empty<ComAttachmentInfo>(),

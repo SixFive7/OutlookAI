@@ -101,10 +101,13 @@ public sealed class LivePhase4Fixture : IDisposable
     // ------------------------------------------------------------------ the hub account's default signatures (Q154: one copy)
 
     /// <summary>The hub account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no hub.</summary>
-    public SignatureDefaultsRow? HubSignatureRow(string profile)
+    public SignatureDefaultsRow? HubSignatureRow(string profile) => SignatureRowOf(profile, Settings.TestHubStoreDisplayName);
+
+    /// <summary>One account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no such account. Read-only.</summary>
+    internal static SignatureDefaultsRow? SignatureRowOf(string profile, string account)
     {
         return new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
-            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Settings.TestHubStoreDisplayName));
+            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, account));
     }
 
     /// <summary>Sets one of an account's defaults - <paramref name="scope"/> new, reply or both - through the shipped manage_signature.</summary>

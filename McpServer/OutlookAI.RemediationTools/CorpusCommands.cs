@@ -1025,8 +1025,7 @@ public static class CorpusCommands
     /// <c>corpus-reanchor</c>: RETIRED. It moved every item's received and submit instants
     /// forward so the corpus's newest edge landed where <c>--to</c> said, without regenerating
     /// anything. It now prints <see cref="ReanchorRetiredNotice"/> and refuses unless
-    /// <c>--diagnose-write-path</c> is given; see that notice for why, and TODO.md for the
-    /// decision.
+    /// <c>--diagnose-write-path</c> is given; see that notice for why.
     /// </summary>
     public static int RunReanchor(CorpusOptions options, TextWriter output)
     {
@@ -1231,9 +1230,7 @@ public static class CorpusCommands
             return 1;
         }
 
-        output.WriteLine($"Teardown: considered {outcome.Considered:N0}, deleted {outcome.Deleted:N0}, "
-            + $"refused by rule {outcome.RefusedByRule:N0}, already gone {outcome.AlreadyGone:N0}, "
-            + $"failed {outcome.Failed:N0}, folders removed {outcome.FoldersRemoved}.");
+        output.WriteLine(TeardownLine(outcome));
         output.WriteLine($"Post-teardown scan finds {outcome.RemainingInStore:N0} corpus item(s) remaining (expected 0).");
 
         // And every OTHER store this corpus's probes could have written into. A probe item is never
@@ -1242,6 +1239,18 @@ public static class CorpusCommands
         SweepOtherStores(options, planOptions.CorpusId, output, "teardown");
         return outcome.RemainingInStore == 0 && outcome.Failed == 0 ? 0 : 1;
     }
+
+    /// <summary>
+    /// The counts a teardown ends with. The folders are said to be MOVED: in a data file, deleting a folder moves it to
+    /// Deleted Items (runbook section 3b, item 7).
+    /// </summary>
+    public static string TeardownLine(ComCorpusMailbox.TeardownOutcome outcome)
+        // Invariant explicitly, for the reason LegacyCorpusRefusal gives.
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Teardown: considered {outcome.Considered:N0}, deleted {outcome.Deleted:N0}, refused by rule {outcome.RefusedByRule:N0}, "
+            + $"already gone {outcome.AlreadyGone:N0}, failed {outcome.Failed:N0}, "
+            + $"folders moved to Deleted Items {outcome.FoldersMoved}.");
 
     /// <summary>
     /// What a command says when the store holds a corpus built before the tag split. Shared,

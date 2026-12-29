@@ -26,7 +26,7 @@ namespace OutlookAI.ComHost.Protocol
         /// allocation.
         /// <para>
         /// "Far above any real payload" was an assumption, and a sweep of an unindexed
-        /// store can approach it (see TODO.md for the derivation). It is now checkable
+        /// store could approach it (see Docs/magic-numbers.md). It is now checkable
         /// rather than asserted: <see cref="ComHostFrameMeter"/> records the largest frame
         /// actually seen and <c>outlook_health</c> reports it beside this number.
         /// </para>

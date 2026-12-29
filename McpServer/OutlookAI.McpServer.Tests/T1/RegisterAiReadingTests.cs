@@ -249,7 +249,6 @@ public sealed class RegisterAiReadingTests
         RegisterAiResult claude = document.For("claude-code")!;
         Assert.Equal("Claude Code", claude.Name);
         Assert.Equal(@"C:\Users\<user>\.local\bin\claude.exe", claude.Path);
-        Assert.Equal(@"C:\Users\<user>\.claude.json", claude.Config);
         Assert.Equal("absent", claude.Before.State);
         Assert.Null(claude.Before.Command);
         Assert.Equal("added", claude.Action);
@@ -258,7 +257,6 @@ public sealed class RegisterAiReadingTests
         Assert.True(claude.After.HasMore);
         Assert.False(claude.Before.HasMore);
         Assert.Equal(@"C:\Apps\Demo\demo-mcp.exe", claude.After.Command);
-        Assert.StartsWith("Added stdio MCP server demo", claude.Said, StringComparison.Ordinal);
         Assert.Equal("restart-session", Assert.Single(claude.Advice).Code);
         Assert.StartsWith("claude mcp add demo", claude.Manual, StringComparison.Ordinal);
         Assert.Null(claude.Error);

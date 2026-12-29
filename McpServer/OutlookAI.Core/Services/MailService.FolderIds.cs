@@ -346,6 +346,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// What has to change before an ID can be looked up that only Outlook knows. The call has started Outlook, or waited
+        /// for it, before it says this, so "retry in a few seconds" was no help.
+        /// </summary>
+        private const string OutlookHasToAnswer = "Outlook has to answer first; outlook_health says what keeps it from that.";
+
+        /// <summary>
         /// The store a <c>store_id</c> argument names - refused, with words an agent can act on, when the
         /// value is not a store ID, names no store of the profile, names several, or cannot be looked up
         /// because Outlook has never answered.
@@ -362,8 +368,7 @@ namespace OutlookAI.Core.Services
             {
                 throw new ArgumentException(
                     "store_id '" + parts.Id + "' cannot be looked up right now: " + whyNone + ", and no list of its stores "
-                    + "was read since this server started. Outlook is started when it is needed - retry in a few "
-                    + "seconds; outlook_health shows its state.",
+                    + "was read since this server started. " + OutlookHasToAnswer,
                     parameterName);
             }
 
@@ -720,7 +725,7 @@ namespace OutlookAI.Core.Services
                     ? "the search index holds no store whose mail carries this ID"
                     : roots.Count.ToString(CultureInfo.InvariantCulture) + " stores in the search index carry it, so it "
                         + "cannot say which (after an .ost rebuild the index keeps the old copy beside the new)")
-                + ". Outlook is started when it is needed - retry in a few seconds; outlook_health shows its state.",
+                + ". " + OutlookHasToAnswer,
                 parameterName);
         }
 
@@ -730,15 +735,13 @@ namespace OutlookAI.Core.Services
             if (layout == FolderIdLayout.Pst)
             {
                 return "folder_id '" + folderId + "' could not be found in the search index (" + (indexMiss ?? "no row")
-                    + "), and Outlook is not answering to look it up. Outlook is started when it is needed - retry in a few "
-                    + "seconds; outlook_health shows its state.";
+                    + "), and Outlook did not answer when it was asked for it. " + OutlookHasToAnswer;
             }
 
             return "folder_id '" + folderId + "' is a folder of an Exchange mailbox (or of another store that is not a "
                 + "local data file), and searching one folder of such a mailbox needs Outlook: the search index keeps no "
                 + "number that an Exchange folder's ID leads to (measured, Q132), so the folder cannot be found in the "
-                + "index without Outlook naming it. Outlook is not answering right now - it is started when it is needed, "
-                + "so retry in a few seconds - or search the whole mailbox with its store_id meanwhile.";
+                + "index without Outlook naming it, and Outlook did not answer. " + OutlookHasToAnswer;
         }
 
         /// <summary>
@@ -1387,17 +1390,18 @@ namespace OutlookAI.Core.Services
             {
                 throw;
             }
-            catch (OutlookBusyException ex)
+            catch (OutlookNotReadyException ex)
             {
-                // Never sent: this item waited for an earlier request until its time was up.
+                // Never sent, as for archive_mail.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
             {
                 return FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown);
             }
-            catch (Exception ex) when (ex is InvalidOperationException || OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
+                // This mail's failure, whatever it was, as for archive_mail.
                 return FailedItem(id, ex.Message, OutcomeOf(ex));
             }
         }

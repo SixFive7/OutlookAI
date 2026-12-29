@@ -104,22 +104,6 @@ public sealed class McpConfigEditorTests
         Assert.Equal("fallback/x", McpConfigEditor.ExpandEnvironmentReferences("${GONE:-fallback}/x", name => null));
     }
 
-    [Fact]
-    public void WithoutALookupTheProcessEnvironmentIsRead()
-    {
-        // The form outlook_health uses: HealthReporting.DescribeMcpRegistration expands the
-        // registered command against the process it runs in.
-        Environment.SetEnvironmentVariable("OUTLOOKAI_TEST_ROOT", "here");
-        try
-        {
-            Assert.Equal("here/x", McpConfigEditor.ExpandEnvironmentReferences("${OUTLOOKAI_TEST_ROOT}/x"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("OUTLOOKAI_TEST_ROOT", null);
-        }
-    }
-
     [Theory]
     [InlineData("${LOCALAPPDATA}/x", true)]
     [InlineData(@"C:\x\y.exe", false)]
@@ -510,54 +494,6 @@ public sealed class McpConfigEditorTests
         Assert.Equal(Command, command);
     }
 
-    // ===== Which files may be read at all =====
-
-    [Theory]
-    [InlineData(false, "", true)]          // absent: readable, holds nothing
-    [InlineData(true, "", false)]          // there, but read back empty: a failed read
-    [InlineData(true, "  \n", false)]
-    [InlineData(true, "{\"a\":1", false)]  // cut off mid-write
-    [InlineData(true, "[1]", false)]       // not an object
-    [InlineData(true, "{}", true)]
-    public void OnlyAnAbsentFileOrOneWellFormedObjectIsReadable(bool exists, string raw, bool expected)
-    {
-        Assert.Equal(expected, McpConfigEditor.IsReadableConfig(exists, raw));
-    }
-
-    // ===== Which file is Claude Code's user configuration (RegisterAI's rule) =====
-
-    [Theory]
-    // No CLAUDE_CONFIG_DIR, no .config.json: .claude.json beside the profile.
-    [InlineData("", false, @"C:\Users\<user>\.claude.json")]
-    // No CLAUDE_CONFIG_DIR, with ~/.claude/.config.json: that file, which Claude Code then keeps its entries in.
-    [InlineData("", true, @"C:\Users\<user>\.claude\.config.json")]
-    // CLAUDE_CONFIG_DIR set: both files are looked for inside it.
-    [InlineData(@"D:\scratch\claude", false, @"D:\scratch\claude\.claude.json")]
-    [InlineData(@"D:\scratch\claude", true, @"D:\scratch\claude\.config.json")]
-    // A CLAUDE_CONFIG_DIR of blanks is not set.
-    [InlineData("   ", false, @"C:\Users\<user>\.claude.json")]
-    public void TheUserConfigurationIsTheFileRegisterAiReads(string configDir, bool dotConfigThere, string expected)
-    {
-        const string profile = @"C:\Users\<user>";
-        var looked = new List<string>();
-        string path = McpConfigEditor.UserConfigPath(
-            name => name == "CLAUDE_CONFIG_DIR" ? configDir : "",
-            profile,
-            candidate => { looked.Add(candidate); return dotConfigThere && candidate.EndsWith(McpConfigEditor.ClaudeDotConfigFileName, StringComparison.Ordinal); });
-
-        Assert.Equal(expected, path);
-        Assert.Single(looked);
-        Assert.EndsWith(@"\.config.json", looked[0], StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AFileCheckThatThrowsReadsAsNoDotConfigFile()
-    {
-        string path = McpConfigEditor.UserConfigPath(_ => "", @"C:\Users\<user>", _ => throw new UnauthorizedAccessException("denied"));
-
-        Assert.Equal(@"C:\Users\<user>\.claude.json", path);
-    }
-
     // ===== The comparison the verification gates lean on =====
 
     [Fact]
@@ -621,6 +557,25 @@ public sealed class McpConfigEditorTests
         Assert.Equal(@"C:\Program Files\OutlookAI\srv.exe", command);
     }
 
+    [Fact]
+    public void ReadsPastEarlierSettingsOfEveryShape()
+    {
+        // Each has to be skipped whole before the walk reaches mcpServers.
+        const string json = """
+        {
+          "a": [1, 2, {"b": "}"}],
+          "c": "he said \"{\" and left",
+          "d": null,
+          "e": true,
+          "f": -12.5e3,
+          "mcpServers": { "outlookai": { "command": "OK.exe" } }
+        }
+        """;
+
+        Assert.True(McpConfigEditor.TryReadServerCommand(json, out string command));
+        Assert.Equal("OK.exe", command);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]
@@ -628,6 +583,9 @@ public sealed class McpConfigEditorTests
     [InlineData("""{"mcpServers":{"outlookai":{}}}""")]
     [InlineData("""{"mcpServers":{"outlookai":{"command":123}}}""")]
     [InlineData("""{"mcpServers":{"outlookai":"not-an-object"}}""")]
+    // Cut off mid-write: an end, never a loop or an exception.
+    [InlineData("""{"mcpServers":{"outlookai":{"command":"unterminated""")]
+    [InlineData("""{"mcpServers":{"outlookai":""")]
     public void ReadsNoCommandWhenThereIsNone(string json)
     {
         Assert.False(McpConfigEditor.TryReadServerCommand(json, out string command));

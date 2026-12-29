@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tools;
 
@@ -29,7 +30,9 @@ namespace OutlookAI.McpServer.Tools;
 /// already understood as something to act on: the MCP specification's guidance is that a
 /// tool error carries actionable feedback the model can self-correct from. The first drafting
 /// call of a server process is refused with the rules attached and an instruction to compose
-/// again; the retry goes through. The user accepted that cost explicitly. It is paid once per
+/// again; the retry goes through. It is the second form of the answer that holds a valid call back once
+/// (<see cref="HeldBackException"/>): the same type and opening, and an ending of its own, because the second
+/// call has another body. The user accepted that cost explicitly. It is paid once per
 /// session, and once more each time the rules change - the gate re-arms on the text itself,
 /// so an edit mid-session costs exactly one more rejection and nothing has to be restarted.
 /// </para>
@@ -41,20 +44,16 @@ namespace OutlookAI.McpServer.Tools;
 public sealed class WritingRulesGate
 {
     /// <summary>
-    /// Stable <c>error.type</c> for the rejection. Stable because an agent may reasonably
-    /// branch on it, and because the T3 wire test tells "the gate refused this" from "the
-    /// gate is done and something else refused it" by this string alone.
+    /// The <c>error.reason</c> beside <see cref="HeldBackException.ErrorType"/>: what this answer was held back for,
+    /// and so what tells it from the calls that go through when they are repeated as they were.
     /// </summary>
-    public const string ErrorType = "WritingRulesRequired";
+    public const string Reason = "writing_rules";
 
-    /// <summary>
-    /// What to do about it. The first sentence exists to stop an agent reporting a failure to
-    /// the user: this is a retry, the call was not attempted, and nothing in the mailbox was
-    /// touched.
-    /// </summary>
-    public const string RetryMessage =
-        "Nothing failed and nothing was changed. Compose the body again so that it follows the user's "
-        + "writing rules in writingRules below, then call this tool again with the same arguments. "
+    /// <summary>What was not done, why, and what makes the next call go through.</summary>
+    public const string Message =
+        HeldBackException.Opening
+        + "nothing was changed, because the user has writing rules, in writingRules below, that this mail has to "
+        + "follow. Write the body again so that it follows them, then make the call again: it goes through. "
         + "This happens once per session, and again only when the user edits their rules.";
 
     /// <summary>
@@ -68,20 +67,17 @@ public sealed class WritingRulesGate
         "writingRules is the user's own writing prompt, verbatim, from OutlookAI's prompt settings "
         + "(the \"Always sent\" section) - the same text the OutlookAI sidebar sends when the user writes "
         + "mail there. It governs the BODY you compose: language, tone, structure, and its own content "
-        + "rules. It does not replace this tool's contract, which still holds: supply exactly one of body "
-        + "or body_html. It was also written for the sidebar, which inserts PLAIN TEXT into the draft, so "
-        + "read its no-code-fences/no-HTML-tags line as a rule about a plain-text body - body_html is an "
-        + "HTML fragment and is still a supported way to call this tool. Retry now.";
+        + "rules. This tool still takes exactly one of body or body_html. The rules were written for the "
+        + "sidebar, which inserts PLAIN TEXT into the draft, so read their no-code-fences/no-HTML-tags line as "
+        + "a rule about a plain-text body: body_html is an HTML fragment and is still supported.";
 
     private readonly Func<string> _readRules;
-    private readonly object _sync = new();
 
     /// <summary>
-    /// Hash of the rules text last handed out, or null while none has been. Guarded by
-    /// <see cref="_sync"/>: two tool calls can be in flight at once, and the whole point of
-    /// the gate is that exactly one of them pays the rejection.
+    /// The rules text handed out last, by its hash. Calls that came in before it had gone out get it too: an agent
+    /// can send three replies side by side, and has then written all three without the rules.
     /// </summary>
-    private string? _deliveredHash;
+    private readonly HeldBackOnce _delivered = new();
 
     /// <param name="readRules">
     /// Reads the current rules text. Called on every gated tool call rather than cached, for
@@ -103,8 +99,7 @@ public sealed class WritingRulesGate
 
     /// <summary>
     /// Decides whether this call must be refused so the rules can be delivered, and records
-    /// the delivery in the same breath - the record is taken when the rejection is EMITTED,
-    /// which is what makes the caller's retry succeed.
+    /// the delivery in the same breath, which is what makes the caller's retry succeed.
     /// </summary>
     /// <param name="composesBody">
     /// Whether this call actually supplies body text. False is never gated: <c>update_draft</c>
@@ -143,14 +138,10 @@ public sealed class WritingRulesGate
         }
 
         string hash = HashOf(current);
-        lock (_sync)
+        _delivered.Forget(earlier => earlier != hash);
+        if (_delivered.WasTold(hash))
         {
-            if (string.Equals(_deliveredHash, hash, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            _deliveredHash = hash;
+            return false;
         }
 
         rules = current;

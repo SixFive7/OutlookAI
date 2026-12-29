@@ -25,7 +25,7 @@ namespace OutlookAI.Core.Services
     /// parent, past the point where the child's answer has already been rebuilt.
     /// </para>
     /// </summary>
-    public sealed class OperationOutcomeException : InvalidOperationException
+    public class OperationOutcomeException : InvalidOperationException
     {
         /// <summary>Creates the failure.</summary>
         /// <param name="outcome">One of the <see cref="Com.MutationOutcome"/> values.</param>

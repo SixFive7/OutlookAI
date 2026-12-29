@@ -758,7 +758,7 @@ internal sealed class LiveContacts
 
         foreach (string store in Run(settings, marker, contacts => contacts.WritableStores()))
         {
-            if (LiveStoreWriteGuard.Allowlist.IsAllowed(store, StoreWriteKind.Folder) && LiveOutlookTestMailer.CountTestFolders(store) > 0)
+            if (LiveStoreWriteGuard.Allowlist.IsAllowed(store, StoreWriteKind.Folder))
             {
                 _ = LiveOutlookTestMailer.DeleteTestFolders(store);
             }

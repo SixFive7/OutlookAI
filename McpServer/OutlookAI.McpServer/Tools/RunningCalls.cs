@@ -6,6 +6,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tools;
 
@@ -13,6 +14,7 @@ namespace OutlookAI.McpServer.Tools;
 /// Every tool answers within <see cref="ComOperationBudgets.AnswerWithinMs"/>, however long its work takes
 /// (question 265 (a), decided by the maintainer 2026-12-28). A call that is not done by then answers
 /// "still_running" with a value to ask by; its work goes on, and <c>wait_for_result</c> gives the tool's own result.
+/// The contract with BrowserAI, word for word, is in <c>McpServer/README.md</c>.
 /// <para>
 /// WHY. The apps give up on a slow call, each at its own limit - DeepSeek Harness after 60 s, Codex after
 /// 300 s - and then the answer is lost while the work goes on. BrowserAI does the same with the same words and
@@ -24,12 +26,19 @@ namespace OutlookAI.McpServer.Tools;
 /// repeat. A new tool is covered without a line of its own.
 /// </para>
 /// <para>
-/// THE SAME CALL AGAIN - same tool, same arguments. While the first one runs, the second joins it: one draft,
-/// one move, one search. A CHANGE that finished after its caller had gone gives the repeat that result, once,
-/// and does nothing a second time. That answer says so, because the user or another call may have changed what it
-/// tells since: "Nothing was done just now" (<see cref="OutlookTools.OfAnEarlierCall"/>). A read that finished
-/// runs again, since an old answer would hide newer mail; so does one that began before a change this server has
-/// made since, whose answer would not show that change.
+/// THE SAME CALL AGAIN - same tool, same arguments, a page and a length among them, since they decide what the answer
+/// holds. After a still_running answer it joins the first: while that one runs, and also when it has ended, its result
+/// was not fetched and no other call came in since. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two
+/// equal calls that do not follow a still_running answer both run, because both can be meant (question 267).
+/// </para>
+/// <para>
+/// AN APP THAT SENDS A CALL AGAIN BY ITSELF, after it gave up on the first, must not make two drafts or two moves of
+/// one. The strictest app gives up after <see cref="ComOperationBudgets.StrictestClientLimitMs"/>, and by then every call
+/// has had its still_running answer, so what it sends again joins. One that gives up sooner cancels the first: a change
+/// whose caller went away without an answer gives the repeat its result, once, whatever came in since. The cancel and the
+/// repeat can come in at the same moment, in either order. So of two equal changes the second begins when the first is over,
+/// which takes no longer, as Outlook does one thing at a time; when the first one's caller turns out to have gone, the
+/// second is its repeat.
 /// </para>
 /// <para>
 /// WHAT IS KEPT, in memory only, because a result holds mail text: the result of a call that answered
@@ -89,14 +98,13 @@ internal sealed class RunningCalls
     internal static RunningCalls Shared { get; } = new(ConfiguredAnswerWithin(), KeptFor, TimeProvider.System);
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, Call> _byKey = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Call> _byValue = new(StringComparer.Ordinal);
+
+    // At work, or ended with a result that nobody was given yet.
+    private readonly List<Call> _calls = [];
+    private readonly Dictionary<string, (Call Call, bool Joined)> _byValue = new(StringComparer.Ordinal);
     private readonly TimeSpan _answerWithin;
     private readonly TimeSpan _keptFor;
     private readonly TimeProvider _time;
-
-    // How often a change has begun or ended: what a read that began at another count may not show.
-    private int _changes;
 
     internal RunningCalls(TimeSpan answerWithin, TimeSpan keptFor, TimeProvider time)
     {
@@ -105,14 +113,14 @@ internal sealed class RunningCalls
         _time = time;
     }
 
-    /// <summary>How many calls are held at this moment, at work or finished. For the tests.</summary>
-    internal (int ByKey, int ByValue) Held
+    /// <summary>How many calls and values are held at this moment. For the tests.</summary>
+    internal (int Calls, int Values) Held
     {
         get
         {
             lock (_lock)
             {
-                return (_byKey.Count, _byValue.Count);
+                return (_calls.Count, _byValue.Count);
             }
         }
     }
@@ -132,8 +140,8 @@ internal sealed class RunningCalls
 
     /// <summary>
     /// Answers one call of <paramref name="tool"/>: with <paramref name="work"/>'s own result, or with
-    /// still_running and a value to ask by when that takes longer than an answer may. <paramref name="work"/> is started
-    /// only when no call with the same name and arguments has the answer already or is about to.
+    /// still_running and a value to ask by when that takes longer than an answer may. <paramref name="work"/> is not
+    /// started when this is the repeat of a call that has the answer or is about to.
     /// </summary>
     internal async ValueTask<CallToolResult> AnswerAsync(
         string tool,
@@ -142,38 +150,43 @@ internal sealed class RunningCalls
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var served = new ServedCall();
         string key = KeyOf(tool, arguments);
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task clock = Task.Delay(_answerWithin, _time, answered.Token);
         while (true)
         {
-            Call call;
-            bool isOver = false;
+            Call? call;
+            bool joined;
             lock (_lock)
             {
-                if (!_byKey.TryGetValue(key, out call!) || (call.IsRead && call.Changes != Volatile.Read(ref _changes)))
+                foreach (Call other in _calls.Where(one => one.Key != key))
                 {
-                    call = new Call(tool, key, _time.GetTimestamp()) { Changes = Volatile.Read(ref _changes) };
-                    _byKey[key] = call;
+                    other.CallerWentOn = true;
+                }
+
+                call = _calls.Find(one => one.Key == key && one.TakesRepeats);
+                joined = call != null;
+                if (call == null)
+                {
+                    call = new Call(tool, key, _time.GetTimestamp(), served);
+                    Call? before = call.IsRead ? null : _calls.FindLast(one => one.Key == key && !one.Work.IsCompleted);
+                    _calls.Add(call);
 
                     // Off this thread, since the work may do something before its first wait - and not at all once
                     // its caller has gone, because the request it belongs to is then over.
                     CancellationToken stop = call.Stop.Token;
-                    call.Work = Task.Run(() => call.IsRead ? work(stop).AsTask() : ChangeAsync(call, work), stop);
-                }
-                else
-                {
-                    isOver = !call.IsRead && call.Work.IsCompleted;
+                    call.Work = Task.Run(() => WorkAsync(served, before, work, stop), stop);
                 }
 
                 call.Waiting++;
             }
 
-            CallToolResult? answer = await WaitForAsync(call, null, clock, cancellationToken).ConfigureAwait(false);
+            CallToolResult? answer = await WaitForAsync(call, null, joined, clock, cancellationToken).ConfigureAwait(false);
             if (answer != null)
             {
                 await answered.CancelAsync().ConfigureAwait(false);
-                return isOver ? OutlookTools.OfAnEarlierCall(answer, _time.GetElapsedTime(call.EndedAt)) : answer;
+                return answer;
             }
 
             // It joined a call that its own caller had told to stop, and that stopped before it was done.
@@ -186,19 +199,22 @@ internal sealed class RunningCalls
     /// </summary>
     internal async Task<CallToolResult?> WaitAsync(string value, CancellationToken cancellationToken)
     {
-        Call? call;
+        Call call;
+        bool joined;
         lock (_lock)
         {
-            if (!_byValue.TryGetValue(value, out call))
+            if (!_byValue.TryGetValue(value, out (Call Call, bool Joined) held))
             {
                 return null;
             }
 
+            (call, joined) = held;
             call.Waiting++;
         }
 
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        CallToolResult? answer = await WaitForAsync(call, value, Task.Delay(_answerWithin, _time, answered.Token), cancellationToken).ConfigureAwait(false);
+        CallToolResult? answer = await WaitForAsync(
+            call, value, joined, Task.Delay(_answerWithin, _time, answered.Token), cancellationToken).ConfigureAwait(false);
         await answered.CancelAsync().ConfigureAwait(false);
 
         // Not started again, as a call that joined it is: the request this value came from is over.
@@ -215,8 +231,8 @@ internal sealed class RunningCalls
         lock (_lock)
         {
             // A change at work is always here: only its result, handed over, takes it out.
-            changes = Task.WhenAll(_byKey.Values.Where(call => !call.IsRead).Select(call => call.Work));
-            foreach (Call call in _byKey.Values)
+            changes = Task.WhenAll(_calls.Where(call => !call.IsRead).Select(call => call.Work));
+            foreach (Call call in _calls)
             {
                 _ = call.Stop.CancelAsync();
             }
@@ -247,10 +263,10 @@ internal sealed class RunningCalls
 
     /// <summary>
     /// Waits for <paramref name="call"/>, of which this is one <see cref="Call.Waiting"/>, by the
-    /// <paramref name="value"/> its caller was given before, if any. Null: it was stopped before it was done, and has
-    /// no result.
+    /// <paramref name="value"/> its caller was given before, if any. <paramref name="joined"/>: that caller sent the call
+    /// again. Null: it was stopped before it was done, and has no result.
     /// </summary>
-    private async Task<CallToolResult?> WaitForAsync(Call call, string? value, Task clock, CancellationToken cancellationToken)
+    private async Task<CallToolResult?> WaitForAsync(Call call, string? value, bool joined, Task clock, CancellationToken cancellationToken)
     {
         await Task.WhenAny(call.Work, clock).ConfigureAwait(false);
         lock (_lock)
@@ -269,16 +285,18 @@ internal sealed class RunningCalls
                 if (value == null)
                 {
                     value = RandomNumberGenerator.GetHexString(32, lowercase: true);
-                    _byValue.Add(value, call);
+                    _byValue.Add(value, (call, joined));
                     call.Values.Add(value);
                     Keep(call);
                 }
 
+                call.SaidStillRunning = true;
+                call.CallerWentOn = false;
                 return OutlookTools.StillRunning(value, call.Tool, (long)_time.GetElapsedTime(call.StartedAt).TotalSeconds);
             }
 
             // Handed over: from here this caller gets it no second time, and the same call does its work anew.
-            Forget(call);
+            _calls.Remove(call);
             if (value != null && call.Values.Remove(value))
             {
                 _byValue.Remove(value);
@@ -293,23 +311,44 @@ internal sealed class RunningCalls
             {
                 return null;
             }
+
+            call.Served.Answered();
         }
 
-        return await call.Work.ConfigureAwait(false);
+        CallToolResult result = await call.Work.ConfigureAwait(false);
+        return joined ? OutlookTools.OfAnEarlierCall(result) : result;
     }
 
-    private async Task<CallToolResult> ChangeAsync(Call call, Func<CancellationToken, ValueTask<CallToolResult>> work)
+    /// <summary>
+    /// Does the work of one call. An equal change that is still at work, <paramref name="before"/>, is over first, and
+    /// when its caller had gone without an answer this call is its repeat, and gets its result.
+    /// </summary>
+    private async Task<CallToolResult> WorkAsync(
+        ServedCall served, Call? before, Func<CancellationToken, ValueTask<CallToolResult>> work, CancellationToken stop)
     {
-        Interlocked.Increment(ref _changes);
-        try
+        if (before != null)
         {
-            return await work(call.Stop.Token).ConfigureAwait(false);
+            await ((Task)before.Work).WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            stop.ThrowIfCancellationRequested();
+            bool isItsRepeat;
+            lock (_lock)
+            {
+                isItsRepeat = before.CallerLeft && !WasStopped(before) && _calls.Contains(before);
+                if (isItsRepeat)
+                {
+                    LetGo(before);
+                }
+            }
+
+            if (isItsRepeat)
+            {
+                before.Served.Answered();
+                return OutlookTools.OfAnEarlierCall(await before.Work.ConfigureAwait(false));
+            }
         }
-        finally
-        {
-            call.EndedAt = _time.GetTimestamp();
-            Interlocked.Increment(ref _changes);
-        }
+
+        ServedCall.Current = served;
+        return await work(stop).ConfigureAwait(false);
     }
 
     /// <summary>A caller went away without its answer. Called under the lock.</summary>
@@ -322,10 +361,11 @@ internal sealed class RunningCalls
 
         if (call.IsRead)
         {
-            Forget(call);
+            _calls.Remove(call);
         }
         else
         {
+            call.CallerLeft = true;
             Keep(call);
         }
 
@@ -349,12 +389,12 @@ internal sealed class RunningCalls
         lock (_lock)
         {
             // A stopped one is kept under its values alone: whoever has one is told so.
-            if (call.IsRead || WasStopped(call))
+            if (WasStopped(call))
             {
-                Forget(call);
+                _calls.Remove(call);
             }
 
-            if (!JoinsRepeats(call) && call.Values.Count == 0)
+            if (!_calls.Contains(call) && call.Values.Count == 0)
             {
                 return;
             }
@@ -378,7 +418,7 @@ internal sealed class RunningCalls
     /// <summary>Holds nothing of a call any more. Called under the lock.</summary>
     private void LetGo(Call call)
     {
-        Forget(call);
+        _calls.Remove(call);
         foreach (string value in call.Values)
         {
             _byValue.Remove(value);
@@ -386,21 +426,6 @@ internal sealed class RunningCalls
 
         call.Values.Clear();
         call.Hour?.Dispose();
-    }
-
-    /// <summary>The same call made again no longer joins this one. Called under the lock.</summary>
-    private void Forget(Call call)
-    {
-        if (JoinsRepeats(call))
-        {
-            _byKey.Remove(call.Key);
-        }
-    }
-
-    /// <summary>Whether the same call made again would join this one, and not a later one. Called under the lock.</summary>
-    private bool JoinsRepeats(Call call)
-    {
-        return _byKey.TryGetValue(call.Key, out Call? held) && ReferenceEquals(held, call);
     }
 
     /// <summary>Whether the call ended because its caller had gone, and so without a result.</summary>
@@ -419,7 +444,7 @@ internal sealed class RunningCalls
     }
 
     /// <summary>One call at work or kept. Everything that changes in it changes under the lock.</summary>
-    private sealed class Call(string tool, string key, long startedAt)
+    private sealed class Call(string tool, string key, long startedAt, ServedCall served)
     {
         internal string Tool { get; } = tool;
 
@@ -429,13 +454,21 @@ internal sealed class RunningCalls
 
         internal long StartedAt { get; } = startedAt;
 
-        /// <summary>When a change was over. Set before <see cref="Work"/> is.</summary>
-        internal long EndedAt { get; set; }
+        internal ServedCall Served { get; } = served;
 
         internal Task<CallToolResult> Work { get; set; } = null!;
 
-        /// <summary>The count of <see cref="_changes"/> a read began at.</summary>
-        internal int Changes { get; init; }
+        /// <summary>Whether a caller was answered still_running.</summary>
+        internal bool SaidStillRunning { get; set; }
+
+        /// <summary>Whether another call came in since that answer. A look at a result with <c>wait_for_result</c> is none.</summary>
+        internal bool CallerWentOn { get; set; }
+
+        /// <summary>Whether everybody who waited for a change went away without an answer.</summary>
+        internal bool CallerLeft { get; set; }
+
+        /// <summary>Whether the same call sent again gets this one's result.</summary>
+        internal bool TakesRepeats => CallerLeft || (SaidStillRunning && !(Work.IsCompleted && CallerWentOn));
 
         /// <summary>Tells the work that nobody wants it any more. Never disposed: it has no timer and no handle of its own.</summary>
         internal CancellationTokenSource Stop { get; } = new();

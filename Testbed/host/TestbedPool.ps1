@@ -49,7 +49,8 @@
         and every other run waits on the queue's files only. A run of a checkout from before the
         queue takes no ticket and takes a free VM as it always did;
       - lets a run that queued before it, whatever machine that one wants, have its share of the test
-        VMs' processor budget first (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
+        VMs' processor budget first, and passes one that cannot start yet only where that costs
+        that one nothing (TestbedLoad.ps1's Select-TestbedFirstStarts, 2026-12-28);
       - asks whether a VM is free of FILES only - a build VM's lock, a lease, the queue - and the
         host's memory of GlobalMemoryStatusEx; what Hyper-V must tell it - whether its VMs exist,
         their ids, their startup memory - it asks once, before it starts waiting;
@@ -67,8 +68,8 @@
 # The pools, the source first: the member every run tried first before there were clones. The
 # Outlook guests' clones are OutlookAI-Indexed3 and OutlookAI-Unindexed3 since the move to .NET 11
 # (Q172, 2026-11-18): copies of the frozen checkpoints that hold the .NET 11 SDK, which a clone
-# cannot make for itself. OutlookAI-Indexed2 and OutlookAI-Unindexed2, copies of the ones before,
-# stay on the host for the branches whose runners still name them, and go with them (TODO.md).
+# cannot make for itself. The two before them, OutlookAI-Indexed2 and OutlookAI-Unindexed2, were
+# deleted on 2026-12-28 (question 279 (a)).
 $TestbedPools = [ordered]@{
     build     = @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')
     indexed   = @('OutlookAI-Indexed', 'OutlookAI-Indexed3')
@@ -97,6 +98,17 @@ function Get-TestbedPoolSource {
     $pool = Get-TestbedPoolOf $Name
     if (-not $pool) { return '' }
     return $TestbedPools[$pool][0]
+}
+
+# The checkpoint an Outlook guest rests on: its pool source's frozen checkpoint as testbed.json - parsed,
+# -Testbed - records it, which a clone carries under the same name (vmPools). '' when there is none.
+function Get-RestingCheckpoint {
+    param([string] $Name, [object] $Testbed)
+    $source = Get-TestbedPoolSource $Name
+    if (-not $source) { return '' }
+    $record = $Testbed.frozenClocks.$source
+    if ($null -eq $record -or -not $record.checkpoint) { return '' }
+    return [string]$record.checkpoint
 }
 
 # Every VM of every pool, sources first - what the idle-saver watches beside the Exchange VM.
@@ -545,6 +557,56 @@ function Restore-TestbedCheckpoint {
         Wait-TestbedHeartbeat -Id (Get-TestbedVmId $Name) -Minutes 5 -What $Name
     }
     return $after
+}
+
+# EVERY POWERSHELL DIRECT SESSION OPENS HERE (2026-12-28). That night two live runs were lost to one opening that
+# failed - "Opening the remote session failed with an unexpected state. State Broken." - one with its tests done, one
+# half an hour in, both with the host's processors 99 % busy. In the first the next opening, a second later, worked.
+# So an opening that fails is tried again, over a new connection, until -Minutes have passed: three, which the
+# build-VM runner and the trust probe gave it already. Then it throws, and the run is not tested, as before.
+# -Minutes 0 is one try, for a caller that asks again itself. Only the opening is repeated, never a command, since one
+# that was sent may have run in the guest. Two failures no time heals: a VM that does not run or is not there ends it
+# at once; and a refused password ends it at the third refusal, 30 s apart, because each is a failed logon in the
+# guest, whose tenth in ten minutes locks the account (Invoke-ExchangeSignIn.ps1's banner).
+$TestbedConnectMinutes = 3
+$TestbedConnectPauseSeconds = 2
+$TestbedRefusedPauseSeconds = 30
+function Open-TestbedSession {
+    param([string] $VMName = '', [string] $VMId = '', [pscredential] $Credential, [double] $Minutes = $TestbedConnectMinutes, [scriptblock] $Say = $null)
+    $target = @{ VMName = $VMName }
+    if ($VMId) { $target = @{ VMId = $VMId } }
+    $deadline = (Get-Date).AddMinutes($Minutes)
+    $refusals = 0
+    for ($attempt = 1; $true; $attempt++) {
+        try { return (New-PSSession @target -Credential $Credential -ErrorAction Stop) }
+        catch {
+            $why = $_.Exception.Message
+            $pause = $TestbedConnectPauseSeconds
+            if ($why -match 'credential is invalid') { $refusals++; $pause = $TestbedRefusedPauseSeconds }
+            if ($Minutes -le 0 -or $refusals -ge 3 -or [string]$_.FullyQualifiedErrorId -like 'InvalidVM*') { throw }
+            if ((Get-Date).AddSeconds($pause) -ge $deadline) { throw "PowerShell Direct did not answer within $Minutes minutes: $why" }
+            if ($null -ne $Say) { & $Say "PowerShell Direct to $VMName$VMId did not open at try ${attempt}: $why - again over a new connection in $pause s" }
+            Start-Sleep -Seconds $pause
+        }
+    }
+}
+
+# A guest's clock beside this host's, over a session of its own: this host's read on both sides of one short call,
+# their middle taken for the instant the guest answered. The session is open and the guest's zone read before the
+# first of the two, so that neither a second try at the opening nor the guest loading a module comes between them.
+function Read-TestbedGuestClock {
+    param([string] $VMName, [pscredential] $Credential, [double] $Minutes = $TestbedConnectMinutes, [scriptblock] $Say = $null)
+    $session = Open-TestbedSession -VMName $VMName -Credential $Credential -Minutes $Minutes -Say $Say
+    try {
+        $zone = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { $tz = Get-TimeZone; [pscustomobject]@{ Id = $tz.Id; OffsetMinutes = [int]$tz.GetUtcOffset([DateTime]::UtcNow).TotalMinutes } }
+        $before = [DateTime]::UtcNow
+        $ticks = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { [DateTime]::UtcNow.Ticks }
+        $after = [DateTime]::UtcNow
+    }
+    finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    $hostUtc = $before.AddTicks([long](($after - $before).Ticks / 2))
+    $guestUtc = [DateTime]::new([long]$ticks, [DateTimeKind]::Utc)
+    return [pscustomobject]@{ GuestUtc = $guestUtc; HostUtc = $hostUtc; Skew = ($guestUtc - $hostUtc); Zone = [string]$zone.Id; OffsetMinutes = [int]$zone.OffsetMinutes }
 }
 
 # WHAT A RUN BRINGS BACK FROM ITS VM, TRIED AGAIN OVER A NEW CONNECTION (2026-12-28). That night a live run's

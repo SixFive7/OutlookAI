@@ -18,15 +18,6 @@
     `live-test-settings.json`. It names real stores, so it is per-machine and never committed.
     Without it the live tier has no write allowlist, and that is a REFUSAL rather than a pass.
 
-    Written by an agent that was not allowed to run it: it restores NuGet packages, which is a
-    download, and downloads were out of scope for the session that produced it. Verified by
-    PARSING only - the same check Tools/Checks/check-testbed-references.ps1 applies to every
-    script under Testbed/. No archive was produced, no package was fetched and no hash was
-    computed to write it.
-
-    Replace this banner with what it actually did once it has run, and record the two sizes it
-    prints in Testbed/MEDIA.md - the entry there says they are estimates.
-
 .SYNOPSIS
     Stages, on the HOST, the three things a guest needs before `dotnet test` can run: the SDK
     installer's identity, the source of the suite, and every NuGet package it uses, as an
@@ -253,18 +244,23 @@ else {
     Say "  reusing $sourceZip  ($(SizeMb $sourceZip) MB)"
 }
 
-# The restore below runs against the ARCHIVE, not the checkout - see the banner.
+# The restore below runs against the ARCHIVE, not the checkout - see the banner. Expanded only for a restore or for the
+# feed's check: with -SkipPackages and no feed of an earlier run beside it, neither runs. And by .NET itself:
+# Expand-Archive took 143 s for these 950 files on the full PC of 2026-12-28, under Windows PowerShell 5.1.
+$projects = @()
 if (Test-Path -LiteralPath $sourceDir) { Remove-Item -LiteralPath $sourceDir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
-Expand-Archive -LiteralPath $sourceZip -DestinationPath $sourceDir -Force
+if (-not $SkipPackages -or (-not $SkipFeedVerify -and (Test-Path -LiteralPath $feedDir))) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $sourceDir)
 
-$projects = @(Get-ChildItem -Path (Join-Path $sourceDir 'McpServer') -Filter '*.csproj' -Recurse -File |
-        Sort-Object FullName)
-if ($projects.Count -eq 0) {
-    throw "No .csproj under $sourceDir\McpServer. Either the archive is wrong or the projects moved, and either way nothing below would prove anything."
+    $projects = @(Get-ChildItem -Path (Join-Path $sourceDir 'McpServer') -Filter '*.csproj' -Recurse -File |
+            Sort-Object FullName)
+    if ($projects.Count -eq 0) {
+        throw "No .csproj under $sourceDir\McpServer. Either the archive is wrong or the projects moved, and either way nothing below would prove anything."
+    }
+    Say "  $($projects.Count) project(s) in the archive:"
+    foreach ($p in $projects) { Say ("    " + $p.Name) }
 }
-Say "  $($projects.Count) project(s) in the archive:"
-foreach ($p in $projects) { Say ("    " + $p.Name) }
 
 # The add-in at the repository root is MSBuild-only (VSTO) and `dotnet restore` cannot read it.
 # Restricting to McpServer/ is what AGENTS.md says about building this repository, restated as

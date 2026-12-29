@@ -9,6 +9,8 @@
     seventeen copies of one function. Q166 (b) puts them in one file that the scripts which travel
     together dot-source, and Tools/Checks/check-powershell-51.ps1 holds the copies a script that has
     to reach a machine on its own keeps - marked "# travels-alone: <how>" - identical to this file.
+    Such a script keeps copies of what it needs on the machine, and no more: its self-test runs in a
+    whole checkout, and dot-sources this file inside its Invoke-SelfTest.
     Decision 215 (a) put the file in Testbed/guest/, so that every route that carries the guest
     scripts to a test machine - the whole folder, flat, by Testbed/host/Invoke-LiveTierOnGuest.ps1,
     or by hand as Testbed/README.md step 4a stages them - carries it unchanged:
@@ -123,6 +125,13 @@ function Show-LogTail([string] $Path, [int] $Lines = 30) {
 function Format-Argument([string] $Value) {
     if ($Value -match '\s') { return '"' + $Value + '"' }
     return $Value
+}
+
+# A list parameter's values, one each: every one split on commas, trimmed, empties dropped. "pwsh -File" hands a
+# list written 'a','b' over as the one string "a,b".
+function Split-CommaList {
+    param([string[]] $Values)
+    return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
 # Whether this process runs elevated - as a member of Administrators with its full token.
@@ -287,9 +296,22 @@ function New-RunDirectory {
     }
 }
 
+# What a passed test wrote when it did not do its work, or only part of it: a line that begins with NOT RUN or
+# PROVED NOTHING (Docs/live-tier-on-the-vm.md), bare or behind the measurements' own time stamp. A test that wrote
+# both is one that did not run. $null for a test that wrote neither. Pure.
+function Get-TestWorkLine {
+    param([string] $Output)
+    $found = $null
+    foreach ($m in [regex]::Matches($Output, '(?m)^[ \t]*(?:q149 \d\d:\d\d:\d\d\.\d{3}: )?((NOT RUN|PROVED NOTHING)\b[^\r\n]*)')) {
+        if ($null -eq $found -or ($found.Kind -ceq 'PROVED NOTHING' -and $m.Groups[2].Value -ceq 'NOT RUN')) { $found = [pscustomobject]@{ Kind = $m.Groups[2].Value; Said = $m.Groups[1].Value.Trim() } }
+    }
+    return $found
+}
+
 # What a TRX file says. Outcomes are counted from the results themselves, and the file's own
 # counters are kept beside them so a disagreement can be seen; NotExecuted is how xUnit's skips
-# arrive. Failed tests carry the first line of their message.
+# arrive. Failed tests carry the first line of their message, and the passed ones that said they did
+# not do their work what they said (NotDone: name, kind, said).
 function ConvertFrom-TrxText {
     param([string] $Text)
     $doc = New-Object System.Xml.XmlDocument
@@ -300,9 +322,17 @@ function ConvertFrom-TrxText {
     $counts = [ordered]@{ total = $results.Count; passed = 0; failed = 0; skipped = 0; other = 0 }
     $failed = @()
     $skipped = @()
+    $notDone = New-Object System.Collections.Generic.List[object]
     foreach ($r in $results) {
         $outcome = $r.GetAttribute('outcome')
-        if ($outcome -eq 'Passed') { $counts['passed']++ }
+        if ($outcome -eq 'Passed') {
+            $counts['passed']++
+            $node = $r.SelectSingleNode('t:Output/t:StdOut', $ns)
+            if ($null -ne $node) {
+                $line = Get-TestWorkLine $node.InnerText
+                if ($null -ne $line) { $notDone.Add([pscustomobject]@{ name = $r.GetAttribute('testName'); kind = $line.Kind; said = $line.Said }) }
+            }
+        }
         elseif ($outcome -eq 'Failed') {
             $counts['failed']++
             $message = ''
@@ -323,7 +353,32 @@ function ConvertFrom-TrxText {
             notExecuted = [int]$counters.GetAttribute('notExecuted')
         }
     }
-    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped }
+    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
+}
+
+# Several TRX files as one result - a hunting run's rounds, the two halves of the suite on the build VM: the counts
+# summed, each failed or skipped test, and each that did not do its work, named with the label of its file
+# ("[live-r03-typed] <test>") when that has one, the files' own counters summed when every file has them. Pure.
+function Merge-TrxResults {
+    param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
+    $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
+    $declared = [ordered]@{ total = 0; passed = 0; failed = 0; notExecuted = 0 }
+    $allDeclared = @($Files).Count -gt 0
+    $failed = @()
+    $skipped = @()
+    $notDone = New-Object System.Collections.Generic.List[object]
+    foreach ($f in @($Files)) {
+        $from = ''
+        if ($f.Label) { $from = "[$($f.Label)] " }
+        foreach ($k in @($counts.Keys)) { $counts[$k] += [int]$f.Result.Counts[$k] }
+        if ($null -eq $f.Result.Declared) { $allDeclared = $false }
+        else { foreach ($k in @($declared.Keys)) { $declared[$k] += [int]$f.Result.Declared[$k] } }
+        foreach ($x in @($f.Result.Failed)) { $failed += [pscustomobject]@{ name = "$from$($x.name)"; message = $x.message } }
+        foreach ($s in @($f.Result.Skipped)) { $skipped += "$from$s" }
+        foreach ($d in @($f.Result.NotDone)) { if ($null -ne $d) { $notDone.Add([pscustomobject]@{ name = "$from$($d.name)"; kind = $d.kind; said = $d.said }) } }
+    }
+    if (-not $allDeclared) { $declared = $null }
+    return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
 # A test VM's lease, as Set-TestbedLease.ps1 writes it, judged for one run or caller: 'free' when there
@@ -450,8 +505,9 @@ function Connect-RunningOutlook {
 # Test-OutlookInThisSession and Connect-RunningOutlook as text, for a helper process of its own that gives Outlook a
 # command which opens a modal dialog: such a process is started with -EncodedCommand, so it has no file to dot-source
 # them from, and the command returns only when the dialog closes, so the script itself cannot give it. The helper's
-# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog and Connect-ExchangeAccount.ps1's
-# Add Account dialog are opened this way (Q154; the first built this text itself until 2026-12-16).
+# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog, Measure-OfflineWindow.ps1's
+# Account Settings and Connect-ExchangeAccount.ps1's Add Account dialog are opened this way (Q154; the first built this
+# text itself until 2026-12-16). Install-OutlookAIAddIn.ps1's -Verify -WithOutlook hands it to a job for the same reason.
 function Get-RunningOutlookAttachText {
     return "function Test-OutlookInThisSession {`n" + ${function:Test-OutlookInThisSession} + "`n}`nfunction Connect-RunningOutlook {`n" + ${function:Connect-RunningOutlook} + "`n}`n"
 }
@@ -718,6 +774,19 @@ function Format-OtherHiveNote {
     return , $lines
 }
 
+# One ...\Office\<major>\Outlook key as a profile script judges it: its major, its path under the calling
+# script's $script:OfficeRootKeyPath, and the names of its values and subkeys. The self-tests make their
+# stand-ins for the registry here too, so that a stand-in has the shape of what is read.
+function New-OutlookHiveCandidate {
+    param([string] $Version, [string[]] $ValueNames = @(), [string[]] $SubKeyNames = @())
+    return [pscustomobject]@{
+        Version     = $Version
+        Path        = "$script:OfficeRootKeyPath\$Version\Outlook"
+        ValueNames  = $ValueNames
+        SubKeyNames = $SubKeyNames
+    }
+}
+
 # Every ...\Office\<major>\Outlook key on this machine - under the calling script's
 # $script:OfficeRootKeyPath - as a profile script's candidates for its hive. Reads only: no value is
 # written and no key is created.
@@ -732,12 +801,7 @@ function Get-OutlookHiveCandidate {
         if (-not (Test-Path -LiteralPath $outlookPath)) { continue }
 
         $key = Get-Item -LiteralPath $outlookPath
-        $candidates += [pscustomobject]@{
-            Version     = $version.PSChildName
-            Path        = $outlookPath
-            ValueNames  = @($key.GetValueNames())
-            SubKeyNames = @($key.GetSubKeyNames())
-        }
+        $candidates += New-OutlookHiveCandidate -Version $version.PSChildName -ValueNames @($key.GetValueNames()) -SubKeyNames @($key.GetSubKeyNames())
     }
     return , $candidates
 }

@@ -239,7 +239,10 @@ function Invoke-SelfTest {
     # The attach the scripts share (Connect-RunningOutlook, ScriptHelpers.ps1). Its refusal is taken only where no
     # Outlook runs in this session, as on the build VM: anywhere else it would attach.
     if (-not (Test-OutlookInThisSession)) {
-        $attach = Connect-RunningOutlook
+        # From its text, as a job or a helper process runs it: check-testbed-references takes a call for an Outlook
+        # session opened before the guest guard, and this one opens none.
+        # ps51-native-stderr-ok: a script block made from Get-RunningOutlookAttachText's text, not a program
+        $attach = & ([scriptblock]::Create((Get-RunningOutlookAttachText) + 'Connect-RunningOutlook'))
         Assert-SelfTestTrue 'with no OUTLOOK.EXE in this session the attach refuses, attaches nothing and says why' ($null -eq $attach.App -and -not $attach.Running -and $null -eq $attach.Via -and ([string]$attach.Why).StartsWith('no OUTLOOK.EXE runs in this session'))
         Assert-SelfTestTrue 'and starts no Outlook' (-not (Test-OutlookInThisSession))
     }

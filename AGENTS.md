@@ -258,8 +258,9 @@ possible. And as a rule no code duplicated."* So share code instead of copying i
 something, look for it, and use what is there. Logic that both the add-in and the MCP server use
 belongs in `McpServer/OutlookAI.Core`, which the add-in references through its net48 build, behind
 a small interface - this ends the "Phase-6 no-coupling choice" that kept the add-in apart from
-Core. The copies that exist today are folded together by the refactor in `TODO.md`, in the stages
-and the ways Q163 to Q171 decided on 2026-11-18.
+Core. The refactor of November and December 2026 folded the copies that existed, in the ways Q163 to
+Q171 decided; `TODO.md` names the few left, and `McpServer/README.md`, "What stays written twice, and
+why", the ones kept on purpose.
 
 **The add-in may use one part of Core, the namespace `OutlookAI.Core.AddIn`**
 (`McpServer/OutlookAI.Core/AddIn/`; Q164 (a)). Logic only the add-in runs moves there too (Q163 (a)),
@@ -290,8 +291,9 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
 - **The exit code is the verdict:** 0 pass; 1 a test or self-test failed - in the suite or the zone
   pass - the suite hung, or the filter selected nothing; 2 the revision does not build; 3 not
   tested (the VM, the lock, a time limit); 4 refused. Results land in `.work\build-vm-runs\<run>\`
-  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx`,
-  `vm\trx\zone.trx` and every log.
+  of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx` - and
+  `vm\trx\t3\suite-t3.trx`, the other half of the whole suite, which runs beside it since
+  2026-12-28 - `vm\trx\zone.trx` and every log.
 - **One run per VM, and the build VM is a pool** (2026-11-17): `OutlookAI-Build`, `OutlookAI-Build2`
   and `OutlookAI-Build3` - copies of one machine, `Testbed/host/TestbedPool.ps1` - and a run takes
   whichever is free; callers queue only while all are busy - first come first served, in a queue of
@@ -326,8 +328,6 @@ pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -Kind Indexed [<commit-or-bra
 Each Outlook guest has a clone - `OutlookAI-Indexed3`, `OutlookAI-Unindexed3` since the move to .NET 11
 (Q172, 2026-11-18), copies of their source at its frozen checkpoint (`Testbed/host/TestbedPool.ps1`) -
 and `-Kind` takes whichever guest of that kind is free. `-VMName` names one guest, a clone included.
-`OutlookAI-Indexed2` and `OutlookAI-Unindexed2`, the clones from before, serve only the branches not
-yet on .NET 11.
 
 It tests a commit, like the build-VM runner, and enforces the rest itself: the lease (it waits,
 and never takes over one somebody else holds), the checkpoint, the graceful restart, step 9a,
@@ -409,8 +409,9 @@ processors were 70 % busy or more with work at normal priority or above over the
 other runs took in the last two minutes counted at their size - work at low priority does not count, because
 Windows takes a processor away from it as soon as anything else wants one (question 268, decided 2026-12-28) -
 while the test VMs in use would hold more than half of the host's logical
-processors with the new one, or with what a run queued before it waits for - 16 of its 32 (237 (a), decided on
-his behalf; 12 until 2026-12-28, and first come first served over all kinds of test VM since) - while its available memory
+processors with the new one - 16 of its 32 (237 (a), decided on his behalf; 12 until 2026-12-28) - while a run queued
+before it would have to wait longer because of it (first come first served over all kinds of test VM since 2026-12-28,
+decided on his behalf: a later run passes a waiting one only where that costs it nothing) - while its available memory
 would not cover the new one and what the VMs in use will still take, each at its realistic size, with 16 GB
 kept free (236 (d)) - and while the pause switch is on. The switch is his, for when he needs
 the PC - for gaming, say. Runs already going finish; nothing new starts until it is off:
@@ -610,9 +611,10 @@ live run, on every VM.
 1. **Never mutate mailbox items from ad-hoc shell code.** No PowerShell, no raw COM one-liners, no throwaway scripts. Creating, deleting, moving or editing an item happens **only** through the project's tested helper code (`LiveOutlookTestMailer` and the live fixtures) or the shipped MCP tools. If cleanup needs something the helpers cannot do, extend the helpers with tests — do not improvise.
 2. **Never pattern-match subjects shell-side.** PowerShell's `-like "*[tag]*"` treats `[...]` as a character-class wildcard, so it matches nearly every subject — that is exactly how real mail was destroyed. Deletion selection is **EntryID allowlist AND ordinal tag match, both required**; every test-created item carries a subject tag matched **ordinally** — `[OutlookAI-McpTest]` for live-tier artifacts, `[OutlookAI-Corpus]` for measurement-corpus items. **The two are deliberately different strings so that an artifact sweep can never select a corpus item**, and `T1/CorpusTagSeparationTests` enforces that they stay different (not merely unequal — neither may contain the other).
 3. **Writes only in the designated test mailbox** (see the gitignored live-test settings). Every other account and **all** delegate/shared mailboxes are read-only for tests — no exceptions. The `StoreWriteAllowlist` guard enforces this in code: a write aimed anywhere else throws instead of running. Logs and failure messages never print other stores' subjects or bodies.
-4. **Every live run must end with zero tagged artifacts**, proven by the post-run sweep — which covers Drafts, Inbox, Sent Items, **Outbox**, Deleted Items and the **Sync Issues subtree** (Conflicts / Local Failures / Server Failures), plus test folders removed deepest-first.
-5. **A live run may not lose mail anywhere.** The per-store count tripwire snapshots every store's mail folders before and after; any item-count **decrease**, or any folder added/removed, outside the test mailbox fails the suite loudly. No snapshot ⇒ the live tier refuses to run.
+4. **Every live run must end with zero tagged artifacts**, proven by the post-run sweep — which covers Drafts, Inbox, Sent Items, **Outbox**, Deleted Items, the **Sync Issues subtree** (Conflicts / Local Failures / Server Failures), and **Contacts and Calendar with their subfolders**, plus test folders removed deepest-first.
+5. **A live run may not lose mail anywhere.** The per-store count tripwire snapshots every store's mail folders before and after; any item-count **decrease**, or any folder added/removed, outside the test mailbox fails the suite loudly. It reads contacts folders and calendars too, where a contact that only **changed** outside the test mailbox fails it as well. No snapshot ⇒ the live tier refuses to run.
 6. **Signatures are user data.** Tests may only create/update/delete signatures prefixed `OutlookAI-McpTest-`; the `SignatureDirectorySnapshot` guard (SHA-256 before/after) must run and the suite must leave the user's real signatures bit-identical. `manage_signature` tests restore any registry defaults they touch.
 7. **Outlook lifecycle:** never `taskkill` OUTLOOK.EXE. Graceful `Application.Quit()` only when no unsent compose windows are open and the Outbox is empty — and release COM references BEFORE quitting (quitting while refs are held zombifies the process). Prefer leaving Outlook headless.
 8. **Run live tests only via the suite**, and only as `Testbed/README.md` sections 4c and 4e describe: on a test guest or the Exchange VM, through `guest/Register-InteractiveTask.ps1`, with the per-run opt-in they give - and never on the maintainer's workstation (section 4d). Every live test refuses to start without that opt-in (decided 2026-09-24): an accidental name filter once selected live tests, and in a checkout holding a real settings file it would have run them. **Never set the opt-in on the maintainer's workstation** - see the paragraphs above these rules. The suite's fixtures enforce the snapshots, allowlists, tripwire and zero-artifact sweeps. Never perform mailbox operations outside it during testing.
-9. If a gitignored `v3.MD` exists at the repo root, read its §0 safety envelope before any live-test or mailbox-touching work — it is the authoritative, more detailed contract.
+9. **A picture of the screen shows only test data** - on a test guest, and never another mailbox's folders, list or search results.
+10. **Contacts are mail under these rules** (question 274, decided by the maintainer 2026-12-28). A test contact, contact group or contacts folder, and every birthday Outlook makes of one, carries the tag, is recorded by its EntryID and is gone when the run ends. **No contact with a birthday or an anniversary is made on the Exchange VM** until it is measured whose calendar gets the birthday: the default mailbox there is the real one. Nothing of a real contact is printed, in a log, a failure message or a results file: counts and yes or no only.

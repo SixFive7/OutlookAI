@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
@@ -9,8 +11,8 @@ namespace OutlookAI.Core.AddIn
     /// runs on, where OutlookAI keeps its own copy of it, and whether this machine has a runtime the
     /// server can start on. The one copy of those answers (Q154): setup's helper
     /// (<c>OutlookAI.RuntimeSetup</c>) installs into <see cref="DefaultRoot"/> and checks its work with
-    /// <see cref="IsComplete"/>, and the add-in asks <see cref="IsAvailable"/> before it registers the
-    /// server with Claude Code.
+    /// <see cref="IsInstalled(string)"/>, and the add-in asks <see cref="IsAvailable()"/> before it registers the
+    /// server in the AI apps.
     /// <para>
     /// <b>Where the server finds it.</b> The server and its COM host are framework-dependent .NET 11
     /// executables, and their apphost looks for a runtime in two places, in order
@@ -51,34 +53,68 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether <paramref name="root"/> holds a runtime the apphost can start the server on: the host
-        /// resolver of <see cref="Version"/>, which the apphost loads from <c>host\fxr</c>, and the shared
-        /// framework of the same version, which that resolver then loads from <c>shared</c>.
+        /// Whether setup's work is done: <paramref name="root"/> holds <see cref="Version"/>. A server can start on less,
+        /// which is <see cref="IsAvailable()"/>.
         /// </summary>
-        public static bool IsComplete(string? root)
+        public static bool IsInstalled(string? root)
         {
-            if (string.IsNullOrEmpty(root))
-                return false;
+            return VersionsIn(root).Contains(Version);
+        }
 
-            try
-            {
-                return File.Exists(Path.Combine(root, "host", "fxr", Version, "hostfxr.dll"))
-                    && File.Exists(Path.Combine(root, "shared", "Microsoft.NETCore.App", Version, "System.Private.CoreLib.dll"));
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
+        /// <summary><see cref="IsInstalled(string)"/> for the folder setup installs into.</summary>
+        public static bool IsInstalled()
+        {
+            return IsInstalled(DefaultRoot());
         }
 
         /// <summary>
-        /// Whether the server can start on this machine: the private copy is complete, or a
-        /// machine-wide Microsoft.NETCore.App of the same major is installed, which is where the
-        /// apphost looks next.
+        /// Whether the server can start on this machine: some 11.x is complete in the private folder, the one a move of
+        /// <see cref="Version"/> could not replace yet included, or a machine-wide Microsoft.NETCore.App of the same major
+        /// is installed, which is where the apphost looks next.
         /// </summary>
         public static bool IsAvailable()
         {
-            return IsComplete(DefaultRoot()) || IsMachineWideInstalled();
+            return IsAvailable(DefaultRoot());
+        }
+
+        /// <summary><see cref="IsAvailable()"/> with another private folder.</summary>
+        public static bool IsAvailable(string root)
+        {
+            return VersionsIn(root).Any() || IsMachineWideInstalled();
+        }
+
+        /// <summary>
+        /// The runtimes of <see cref="Major"/> under <paramref name="root"/> the apphost can start the server on: it loads
+        /// the host resolver of a version from <c>host\fxr</c>, and that one loads the shared framework of the same
+        /// version from <c>shared</c>.
+        /// </summary>
+        public static IReadOnlyList<string> VersionsIn(string? root)
+        {
+            if (string.IsNullOrEmpty(root))
+                return Array.Empty<string>();
+
+            return Versions(root!, "host", "fxr")
+                .Where(v => File.Exists(HostResolver(root!, v)) && File.Exists(Path.Combine(root!, "shared", "Microsoft.NETCore.App", v, "System.Private.CoreLib.dll")))
+                .ToList();
+        }
+
+        /// <summary>The host resolver of a version under <paramref name="root"/>, which every server that runs on it holds open.</summary>
+        public static string HostResolver(string root, string version)
+        {
+            return Path.Combine(root, "host", "fxr", version, "hostfxr.dll");
+        }
+
+        /// <summary>The names of the folders of <see cref="Major"/> in a folder that has one for each version. None when it cannot be read.</summary>
+        private static IReadOnlyList<string> Versions(params string[] folder)
+        {
+            try
+            {
+                return Directory.GetDirectories(Path.Combine(folder), Major + ".*").Select(d => Path.GetFileName(d)!).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                return Array.Empty<string>();
+            }
         }
 
         /// <summary>
@@ -100,49 +136,24 @@ namespace OutlookAI.Core.AddIn
         /// True when the machine-wide .NET holds some Microsoft.NETCore.App of <see cref="Major"/>:
         /// the server's roll-forward (Minor) takes a newer 11.x but never a 12.x or a 10.x. Probes the
         /// folders, because the <c>sharedfx</c> registry key is absent on machines that do have the
-        /// runtime; the <c>sharedhost</c> key says where they are, and the 64-bit Program Files
-        /// otherwise.
+        /// runtime; the <c>x64\sharedhost</c> key, which every x64 .NET installer writes, says where they are.
+        /// Without that key there is none the x64 server can use: on an ARM64 PC, Program Files holds the ARM64 one.
         /// </summary>
         public static bool IsMachineWideInstalled()
         {
             try
             {
-                // The 64-bit registry view and the 64-bit Program Files explicitly: Outlook may be a
-                // 32-bit process, and under WOW64 the default view would redirect into Wow6432Node and
-                // to the 32-bit Program Files - neither of which is where the x64 runtime the server
-                // needs lives.
-                string? root = null;
+                // The 64-bit registry view explicitly: Outlook may be a 32-bit process, and under WOW64 the
+                // default view would redirect into Wow6432Node.
                 using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
                 using (RegistryKey? key = hklm.OpenSubKey(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedhost"))
-                {
-                    if (key?.GetValue("Path") is string path && path.Length > 0)
-                        root = Path.Combine(path, "shared", "Microsoft.NETCore.App");
-                }
-
-                if (root == null)
-                {
-                    string? programFiles = Environment.GetEnvironmentVariable("ProgramW6432");
-                    if (string.IsNullOrEmpty(programFiles))
-                        programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                    root = Path.Combine(programFiles, "dotnet", "shared", "Microsoft.NETCore.App");
-                }
-
-                if (!Directory.Exists(root))
-                    return false;
-
-                string prefix = Major + ".";
-                foreach (string directory in Directory.GetDirectories(root))
-                {
-                    if (Path.GetFileName(directory).StartsWith(prefix, StringComparison.Ordinal))
-                        return true;
-                }
+                    return key?.GetValue("Path") is string path && path.Length > 0 && Versions(path, "shared", "Microsoft.NETCore.App").Any();
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is ArgumentException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {
                 System.Diagnostics.Debug.WriteLine("machine-wide runtime probe: " + ex.Message);
+                return false;
             }
-
-            return false;
         }
     }
 }

@@ -235,7 +235,7 @@ throwaway items, and it answers both questions - placement and dates - before an
 `corpus-plan` is pure and runs anywhere:
 
 ```
-OutlookAI.RemediationTools corpus-plan --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000
+OutlookAI.RemediationTools corpus-plan --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000
 ```
 
 It prints, for the exact corpus that will be built: item count per folder, per size class and
@@ -255,8 +255,8 @@ close, change the date bands before building, not after.
 
 ```
 OutlookAI.RemediationTools corpus-build --store "<PST display name>" --allow-store "<PST display name>" \
-    --corpus-id vm1 --seed 4242 --anchor 2026-08-01 --count 40000 \
-    --manifest D:\corpus\vm1.jsonl --execute
+    --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000 \
+    --manifest C:\OutlookAI-Q5\corpus-vm2.jsonl --execute
 ```
 
 The build reports items per second and total body bytes. That is not the number being
@@ -442,4 +442,5 @@ usable delivery time, and it is then invisible to the freshness sweep on a real 
 machine while the payload still reports the folder as swept. Recorded as **H3** in
 `Docs/completeness-gaps.md`, with the evidence and, importantly, with the confound: the
 observation that motivated it was taken while every item was also in the wrong folder, so it
-does not yet prove the date half. A re-run with placement verified is what would settle it.
+does not prove the date half. It was settled since with the items in the right folder: the dates
+do drive the selection (the H3 row there).

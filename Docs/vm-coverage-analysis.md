@@ -733,7 +733,7 @@ test able to produce its input.
    slice** of undated items, not an undated corpus: enough that the DASL restriction's behaviour over
    an absent property can be observed rather than reasoned about from MAPI's "undefined".
 8. **Deep folder trees.** `[V]` `FolderWalkAbsoluteCap` is 10,000 and
-   `OutlookComSession.FolderWalkDepthGuard` is 64. `[R]` TODO already records that proving
+   `OutlookComSession.FolderWalkDepthGuard` is 64. `[R]` Proving
    `depthLimitReached` needs a temporary build with the guard lowered, because no real profile is
    64 deep either. **A generator that can build an arbitrary tree makes the real guard testable at its
    real value**, which no lowered-guard build can do. Also needed for `list_folders` paging past 1,000
@@ -743,7 +743,7 @@ test able to produce its input.
    degraded, and `LiveSweepScopeTests.FolderScopedSweep_UnknownFolder_DegradesWithAdvice_NeverThrows`
    covers only the *named-but-nonexistent* case. `[I]` A folder that exists and throws on open is
    producible: a folder whose `DefaultItemType` is not `olMailItem`, or one made unreadable through
-   permissions, or the `wedgedEmpty` shape `LiveOutlookTestMailer.CountLiveTestFolders` already has a
+   permissions, or the empty folder in Deleted Items that `LiveOutlookTestMailer.ReadTestFolders` already has a
    counter for. **This one needs a design decision, not just a generator flag** - see question 4.
 10. **A store whose display name cannot be read.** `[V]` `StoreNaming` exists entirely for gap G2:
     every scope, bucket, label and refusal message is keyed by `DisplayName`, so a store whose
@@ -921,11 +921,11 @@ is superseded and one is still open.)*
       the three-store design rests on this.**
       *(Superseded 2026-09-15, not done: there are two GUESTS, one indexed and one not, so index
       state is a property of the machine and no design rests on excluding one PST -
-      `Docs/live-tier-on-the-vm.md` section 1.1a; `Testbed/README.md` section 6 item 9.)*
+      `Docs/live-tier-on-the-vm.md` section 1.1a.)*
 - [x] Name the hub PST as the dummy account's SMTP address, and confirm Outlook accepts it.
       *(Measured twice 2026-09-15 on Office LTSC 2024: a store named `tier@vm.invalid` reads back
-      over COM through a `.prf` import and through a root-folder rename - `Testbed/README.md`
-      section 6 item 10; the runbook's section 8 item 2.)*
+      over COM through a `.prf` import and through a root-folder rename - the runbook's section 8
+      item 2.)*
 - [x] Point the dummy account's delivery store at a fourth throwaway PST, not at the corpus.
       *(Met another way: the dummy POP3 account delivers into a store Outlook mints for it, and that
       store IS the hub - `tier@vm.invalid`, whose population is rebuilt before every run - so the
@@ -970,8 +970,9 @@ and none of them sits in a guarded collection. The interim policy excludes the w
 > lowered its handle count. **The interim filter is retired** - CI's plain `Category!=Live` is the
 > whole command. The options below are kept as the record of how that was decided; note that the
 > `LiveTier` value option 2 asks for no longer exists, and `Requires=OutlookInstance` is what was
-> used instead. What the pass did NOT fix is recorded in `TODO.md` under the tier-3 classification
-> residuals.
+> used instead. What the pass did NOT fix was settled later: three of the four tests that
+> passed while asserting little were converted under Q101 (2026-10-03), and no test runs on a
+> person's own PC since Q94 and Q116 (a).
 >
 > **Corrected 2026-09-27, against the code:** the three tools `McpStdioClient` refuses undeclared are
 > `outlook_health`, `list_accounts` and **`list_folders`**, not `search` - its

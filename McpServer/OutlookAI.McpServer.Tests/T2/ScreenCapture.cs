@@ -102,12 +102,18 @@ internal static class ScreenCapture
     }
 
     /// <summary>
-    /// The single capture path, shared by both entry points: request the foreground,
+    /// Captures a part of an Outlook window, given in screen coordinates: what else the window shows is not in the file.
+    /// </summary>
+    public static string CapturePart(IntPtr window, Rectangle part, string targetDirectory, string fileName) =>
+        CaptureVerifiedForeground(window, targetDirectory, fileName, part);
+
+    /// <summary>
+    /// The single capture path, shared by the entry points: request the foreground,
     /// PROVE the window got it, grab its rectangle, then prove it still had the
     /// foreground afterwards. Any failure of that proof means the pixels may belong to
     /// another application, so no file is left behind.
     /// </summary>
-    private static string CaptureVerifiedForeground(IntPtr window, string targetDirectory, string fileName)
+    private static string CaptureVerifiedForeground(IntPtr window, string targetDirectory, string fileName, Rectangle? part = null)
     {
         for (int attempt = 1; attempt <= ForegroundAttempts; attempt++)
         {
@@ -128,6 +134,11 @@ internal static class ScreenCapture
             if (hr != 0 && !NativeWindows.GetWindowRect(window, out rect))
             {
                 throw new InvalidOperationException("GetWindowRect failed for the Outlook window.");
+            }
+
+            if (part is Rectangle wanted)
+            {
+                rect = new NativeWindows.RECT { Left = wanted.Left, Top = wanted.Top, Right = wanted.Right, Bottom = wanted.Bottom };
             }
 
             int width = rect.Right - rect.Left;

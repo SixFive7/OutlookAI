@@ -63,27 +63,29 @@ public static partial class OutlookTools
             "It closes with this chat. To see what a call changed, read audit_log before you repeat one that changes something.");
     }
 
+    /// <summary>What the answer to a repeat says of the result it gives. BrowserAI says it in the same words.</summary>
+    private const string EarlierCall =
+        "The same call was still running from before: this is its result, and nothing ran twice. Send it once more to run it anew.";
+
     /// <summary>
-    /// The result of a change, for a repeat of it that came after it was over. It says so, since what it tells may
-    /// no longer hold: a draft has another recipient since, a window was closed again. The sentence is the first field of
+    /// The result of an earlier call, for a repeat that joined it. The sentence that says so is the first field of
     /// the result, because an app may show an agent only an answer's first text, or only its structured copy.
     /// </summary>
-    internal static CallToolResult OfAnEarlierCall(CallToolResult result, TimeSpan ago)
+    internal static CallToolResult OfAnEarlierCall(CallToolResult result)
     {
-        string when = (int)ago.TotalMinutes switch
-        {
-            0 => "less than a minute",
-            1 => "a minute",
-            int minutes => $"{minutes} minutes",
-        };
-        string note = $"Nothing was done just now. This is the result of the same call made earlier, which finished {when} ago. "
-            + "If what it did was changed or undone since, or is wanted once more, make the call again: it then runs.";
         if (result.Content is not [TextContentBlock { Text: ['{', '"', ..] text }, ..])
         {
-            return new CallToolResult { IsError = result.IsError, Content = [new TextContentBlock { Text = note }, .. result.Content] };
+            return new CallToolResult { IsError = result.IsError, Content = [new TextContentBlock { Text = EarlierCall }, .. result.Content] };
         }
 
-        string noted = "{\"earlierCall\":" + JsonSerializer.Serialize(note, Json) + "," + text[1..];
+        const string field = "{\"earlierCall\":";
+        if (text.StartsWith(field, StringComparison.Ordinal))
+        {
+            // A repeat of a repeat.
+            return result;
+        }
+
+        string noted = field + JsonSerializer.Serialize(EarlierCall, Json) + "," + text[1..];
         return new CallToolResult
         {
             IsError = result.IsError,
