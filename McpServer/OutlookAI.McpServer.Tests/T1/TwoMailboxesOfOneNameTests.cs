@@ -311,7 +311,16 @@ public sealed class TwoMailboxesOfOneNameTests
             SearchRefusedException refused = Refused(service, Request(mailbox.Id));
             Assert.Equal(("sharesItsIndexStore", mailbox.Id), (refused.Refusal.Reason, refused.Refusal.StoreId));
             Assert.Contains("Two shared mailboxes of one name do that", refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("once Windows Search is done", refused.Message, StringComparison.Ordinal);
+            Assert.False(refused.Refusal.TimeHelps);
         }
+
+        // While Windows Search takes one in the numbers are still to come.
+        world.Windows = Working();
+        SearchRefusedException early = Refused(service, Request(one.Id));
+        Assert.Contains("once Windows Search is done with them", early.Message, StringComparison.Ordinal);
+        Assert.True(early.Refusal.TimeHelps);
+        world.Windows = Idle();
 
         Assert.All(service.ListAccounts().Stores.Where(s => s.DisplayName == "Sales"), s => Assert.Null(s.InLocalIndex));
 
