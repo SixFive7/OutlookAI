@@ -157,7 +157,26 @@ What the rule finds, "the pieces, or the word in one piece", against the box as 
 | `28.12.2026` | any | any | any |
 
 **No single number finds them all.** 1033 and "no number" together miss one case of the 15, `v1.2.3` in a German mail; with 0 as a third they
-find every one. That is measured for a user whose format is Dutch and for these three languages.
+find every one. That is measured for a user whose format is Dutch and for these three languages. The third number costs nothing that can be
+measured (`guest-qm-missing-mails.txt`): the middle of the repeats was 251 to 283 ms for `3.5*` with two numbers and 224 to 285 ms with three, 21 to
+25 ms and 20 to 25 ms for `1.234,56*`, over the mailbox of 160,000 mails and over all mail.
+
+**An apostrophe** (`guest-qa-apostrophes.txt`, run 20261229-034024): `l'école`, `l’hôpital`, `geht's`, `gibt’s`, `O'Brien` and `O’Connor` in mails of five
+languages, told once by `lang` and once by sentences around them, which made no difference, and in one mail without a language.
+
+- **In a German, a French and an Italian mail a word begins after an apostrophe**, straight or curly: `école*`, `brien*` and `connor*` find it with every
+  number. In an English mail, a Dutch one and the one without a language no word begins there.
+
+| Asked for | English, Dutch, no language | German, French, Italian |
+| --- | --- | --- |
+| `O'Brien*` with 1033, 1043 or no number | found, when the mail has the same apostrophe | not found |
+| `O'Brien*` or `O’Brien*` with 0, 1031 or 1036 | not found | found, whichever apostrophe the mail has |
+| `O Brien*`, a space for the apostrophe, any number | not found | found |
+
+- **So a name with an apostrophe needs three questions**: both spellings with 1033, and the pieces, or a spelling with 0. The one exception is `'s`:
+  `gibt's*` with a straight apostrophe found the curly `gibt’s` in those mails too.
+- **`O'Brien` as whole words does not find a mail that holds only `O'Brien's`** in an English or a Dutch mail; with a star it does. In a German, a French
+  or an Italian mail it does without one.
 
 **Other forms of a word** (`guest-qf-word-forms.txt`, the same run). With an English or a Dutch keyboard Outlook adds
 `FORMSOF(INFLECTIONAL,"word")` to words outside quotes, and **it finds nothing by it**: twelve mails, each with one of invoice, invoices, mouse,
@@ -281,7 +300,9 @@ made it crash. The event log of one PC in daily use held no crash and no hang of
 
 - **Windows names a mail it skipped.** The indexer's own log (`GatherLogs\SystemIndex\*.gthr`) has a line with the address of the mail that was missing
   altogether and the code `0x80040DB4`, "The filtering process has been terminated", from the second of the crash. The attachments without
-  words are not named there. The line was read with administrator rights; an ordinary program may list the folder.
+  words are not named there. **An ordinary program may read it**, without administrator rights: in the round on missing mails (below) it named all 20
+  damaged mails, and said rightly of each whether the mail, its attachment or both were missing. Whether it also names mails that are whole was
+  not looked at.
 - **No property of the entry does.** 1,689 properties are known to Windows. 1,074 of them the index does not give, 570 were empty, and in
   none of the others does an attachment without words differ from a whole one in a way that names a fault. `System.Search.AutoSummary` is
   not empty: it holds the name.
@@ -289,19 +310,32 @@ made it crash. The event log of one PC in daily use held no crash and no hang of
   letter or a digit. Over all mail it gave 10 attachments in 2.0 s, both damaged ones among them, and some that rightly have no such word.
 - **Nothing found shows a text that was cut off part-way.**
 
-**What brings it back**, each tried for 75 s on what was left out:
+**What brings it back**, each tried for 75 s on what was left out. The first row and one of the moves are from the round on missing mails:
 
 | | Whole again | After |
 | --- | --- | --- |
-| **the mail's own address read again**: `ReindexMatchingURLs(<address>*)`, no administrator rights | **3 of 3** | 3, 3 and 64 s |
-| the mail moved to another folder | 4 of 4 | 13 to 58 s |
+| **a mail that is missing altogether: the address it would have, read again**: `ReindexMatchingURLs(<address>*)`, no administrator rights | **16 of 16** | 1.2 to 4.0 s |
+| a mail that is there but lacks something, its own address read again | 6 of 6 | 1.2 to 4.0 s; 64 s once, for the last words of a long attachment |
+| the mail moved to another folder | 5 of 5 | 4.7 to 58 s |
 | Outlook closed and started again | 1 of 1 | 50 s |
 | the service restarted, which needs administrator rights | 1 of 2 | 36 s |
 | the whole folder read again, by the same call | 0 of 2 | - |
 | the indexer told that the mail changed (`OnItemsChanged`, which answers 0) | 0 of 3 | - |
 
-All mail of the user read again (`ReindexSearchRoot`) brought back 2 of 4 while the indexer was still at work on them, which proves nothing. The first two
-were tried on mails that had their entry and missed something else. For a mail with no entry at all only the restart was reached.
+All mail of the user read again (`ReindexSearchRoot`) brought back 2 of 4 while the indexer was still at work on them, which proves nothing.
+
+**A mail that is missing altogether** (`guest-qm-missing-mails.txt`, run 20261229-034024): three rounds of 12 mails, in each of which the fetcher of mails was
+ended twelve times. 17 mails were missing altogether and three more had lost their attachment.
+
+- **Nothing comes back by itself**: 0 of the 9 that were left alone for 75 s while the others were asked for. Asked for or moved after that, all 9 did.
+- **The address can be made from the mail's id**: the address of a mail beside it up to the last slash, then the id written as the index writes it. With
+  `EF 00 00 00` for its first four bytes, as the index has them, 8 of 8 came back, and with the zeros that the id itself and the log have, 8 of 8.
+- **The call takes 1 to 10 ms**, opening the catalog included. 36 addresses one after another took 41 ms, and none of the 36 mails left the index while they
+  were read again.
+- **The counts showed every missing mail**, 6, 6 and 5, and none of the three missing attachments.
+- The moved one was in the index at its new place after 4.7 s, and back in the Inbox after 6.5 s, with its words and with both folders' counts right.
+- Not measured: how long it takes while the index is busy with other mail, and whether a mail that is not back after 75 s comes later, because
+  every one was back by then.
 
 **An index built again, measured on the guest** (`guest-qr-built-again.txt`, run 20261228-151601), watched for the first 22 minutes of a rebuild of
 181,000 entries:
@@ -379,9 +413,9 @@ only in a run given `-SearchServiceRequests`: in any other it writes a NOT RUN l
 | `Q6` | ways to count, and how soon the counts agree | measured, section 3 |
 | `Q7` | how long the index stands still behind a process that hangs | measured, section 3 |
 | `Q9` | what a crash, a power cut, a shutdown or a hang leaves out, mail by mail and attachment by attachment; what gives it away; what brings it back | measured, section 3 |
-| `QM` | a mail that is missing altogether, and what brings it back | not run yet |
+| `QM` | a mail that is missing altogether, what brings it back, and what a third language number costs | measured, sections 2 and 3 |
 | `QL`, `QF` | what decides the language a mail is cut in; the other forms of a word | measured, section 2 |
-| `QA` | whether a word begins after an apostrophe, by the language of the mail | not run yet |
+| `QA` | whether a word begins after an apostrophe, by the language of the mail | measured, section 2 |
 | `QD` | a full disk | measured, section 3 |
 | `QR` | an index built again, and whether Windows says that it is done before it is | measured for its first 22 minutes, section 3 |
 | `Q4` | leftover entries after a delete | measured, section 4 |
