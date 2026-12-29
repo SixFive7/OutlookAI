@@ -23,6 +23,7 @@ namespace OutlookAI.Core.Mapi
         };
 
         private const uint OwnEntryId = 0x0FFF0102; // PR_ENTRYID
+        private const uint OwnKey = 0x65E00102; // PR_SOURCE_KEY
         private const string ByTag = "http://schemas.microsoft.com/mapi/proptag/0x";
 
         private readonly OutlookMapiLibrary _mapi;
@@ -93,10 +94,11 @@ namespace OutlookAI.Core.Mapi
             }
         }
 
-        /// <inheritdoc />
+        /// <summary>The folder's id in the form of Outlook, null when it is not known.</summary>
         public string? EntryIdOf(object folder)
         {
-            return MapiRows.PropertyOf(((IMapiFolder)folder).GetProps, _mapi, OwnEntryId).Value is byte[] { Length: > 0 } id ? Hex.Upper(id) : null;
+            MapiRows.GetPropsCall ask = ((IMapiFolder)folder).GetProps;
+            return MailboxTables.OutlooksId(_top, MapiRows.PropertyOf(ask, _mapi, OwnEntryId).Value as byte[], MapiRows.PropertyOf(ask, _mapi, OwnKey).Value as byte[]);
         }
 
         /// <summary>Not asked of a mailbox opened this way: only the guards of a move ask for it.</summary>

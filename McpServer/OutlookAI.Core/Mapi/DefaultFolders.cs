@@ -34,8 +34,6 @@ namespace OutlookAI.Core.Mapi
     /// </summary>
     internal static class DefaultFolders
     {
-        private const uint TopFolder = 0x35E00102; // PR_IPM_SUBTREE_ENTRYID
-        private const uint OwnEntryId = 0x0FFF0102; // PR_ENTRYID
         private const uint Name = 0x3001001F; // PR_DISPLAY_NAME_W
         private const uint Items = 0x36020003; // PR_CONTENT_COUNT
 
@@ -48,12 +46,13 @@ namespace OutlookAI.Core.Mapi
         internal static IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> Read(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, IReadOnlyList<int> folders, int timeLimitMs)
         {
-            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, _) => FoldersOf(mapi, store, folders), _ => None);
+            return MapiQuestions.Ask(profile, mailboxes, onTheServer: false, timeLimitMs, (mapi, store, i) => FoldersOf(mapi, store, mailboxes[i].TopFolderEntryId, folders), _ => None);
         }
 
-        private static IReadOnlyDictionary<int, DefaultFolder> FoldersOf(OutlookMapiLibrary mapi, IMapiStore store, IReadOnlyList<int> folders)
+        private static IReadOnlyDictionary<int, DefaultFolder> FoldersOf(
+            OutlookMapiLibrary mapi, IMapiStore store, string? topFolderEntryId, IReadOnlyList<int> folders)
         {
-            if (MapiRows.PropertyOf(store.GetProps, mapi, TopFolder).Value is not byte[] { Length: > 0 } top)
+            if (!Hex.TryDecode(topFolderEntryId, out byte[] top) || top.Length == 0)
             {
                 return None;
             }
@@ -70,10 +69,10 @@ namespace OutlookAI.Core.Mapi
                         continue;
                     }
 
-                    object?[] own = MapiRows.PropertiesOf(((IMapiFolder)folder!).GetProps, mapi, OwnEntryId, Name, Items);
-                    if (own[0] is byte[] { Length: > 0 } id && own[1] is string { Length: > 0 } name)
+                    object?[] own = MapiRows.PropertiesOf(((IMapiFolder)folder!).GetProps, mapi, Name, Items);
+                    if (special.EntryIdOf(folder!) is string id && own[0] is string { Length: > 0 } name)
                     {
-                        found.Add(number, new DefaultFolder(Hex.Upper(id), name, own[2] is int items && items >= 0 ? items : (long?)null));
+                        found.Add(number, new DefaultFolder(id, name, own[1] is int items && items >= 0 ? items : (long?)null));
                     }
                 }
                 catch (COMException)

@@ -21,7 +21,7 @@ public sealed class MailboxTablesTests
             // The one below stands first: the table's order says nothing.
             Row(2, above: 1, "2025", 7),
             Row(1, above: 9, "Inbox", 40),
-        });
+        }, Top);
 
         Assert.Equal(new[] { "Inbox", "Inbox/2025" }, folders.Select(f => f.Path));
         Assert.Equal(new[] { "Inbox", "2025" }, folders.Select(f => f.Name));
@@ -34,7 +34,7 @@ public sealed class MailboxTablesTests
     [Fact]
     public void WhatTheTableDoesNotSay_IsNotKnown()
     {
-        TableFolder folder = Assert.Single(MailboxTables.FoldersIn(new[] { new object?[8] }));
+        TableFolder folder = Assert.Single(MailboxTables.FoldersIn(new[] { new object?[8] }, Top));
 
         Assert.Null(folder.EntryId);
         Assert.Null(folder.Key);
@@ -51,13 +51,13 @@ public sealed class MailboxTablesTests
     [InlineData("IPF.Imap", true)]
     public void WhichFoldersAreForMail_IsAsOutlookIsAsked(string containerClass, bool forMail)
     {
-        Assert.Equal(forMail, MailboxTables.FoldersIn(new[] { Row(1, 9, "A", 1, containerClass) }).Single().IsMailFolder);
+        Assert.Equal(forMail, MailboxTables.FoldersIn(new[] { Row(1, 9, "A", 1, containerClass) }, Top).Single().IsMailFolder);
     }
 
     [Fact]
     public void RowsThatLeadToNoTop_AreNoAnswer_SoThatNoFolderIsMissingUnseen()
     {
-        Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), Row(2, above: 2, "Loop", 1) }));
+        Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), Row(2, above: 2, "Loop", 1) }, Top));
     }
 
     /// <summary>An Exchange mailbox gives the folders of every depth at once, a data file those right below alone.</summary>
@@ -80,17 +80,34 @@ public sealed class MailboxTablesTests
         Assert.Equal(questions, asked.Count);
         Assert.Equal(
             new[] { ("Inbox", 40L), ("Inbox/2025", 7), ("Inbox/2025/May", 3), ("Drafts", 0) },
-            MailboxTables.FoldersIn(rows).Select(f => (f.Path, f.Items!.Value)));
+            MailboxTables.FoldersIn(rows, Top).Select(f => (f.Path, f.Items!.Value)));
+    }
+
+    /// <summary>The table's own id has another form in every session, and the folder's key stands in Outlook's.</summary>
+    [Fact]
+    public void AnExchangeFolder_HasTheIdOutlookGivesIt()
+    {
+        byte[] top = Enumerable.Repeat((byte)0xAA, 22).Concat(Enumerable.Repeat((byte)0xBB, 22)).Concat(new byte[2]).ToArray();
+        object?[] withoutKey = Row(3, 9, "C", 1);
+        withoutKey[2] = null;
+
+        List<TableFolder> folders = MailboxTables.FoldersIn(new[] { Row(1, 9, "A", 1), Row(2, 1, "B", 1), withoutKey }, top);
+
+        string Outlooks(byte key) => string.Concat(Enumerable.Repeat("AA", 22)) + KeyOf(key) + "0000";
+        Assert.Equal(new[] { ("A", Outlooks(1)), ("A/B", Outlooks(2)), ("C", null) }, folders.Select(f => (f.Path, f.EntryId)));
     }
 
     [Fact]
-    public void AHiddenFolder_IsLeftOutWithWhatStandsInIt_AsOutlookLeavesItOut()
+    public void AFolderProgramsAreAskedNotToShow_IsCounted_BecauseOutlookGivesItLikeAnyOther()
     {
-        ComFolderCounts counts = OutlookComSession.CountsOf(Table(Row(1, 9, "Inbox", 40), Row(2, 9, "Settings", 5, hidden: true), Row(3, 2, "Below", 6)), 10)!;
+        MailboxTable table = Table(Row(1, 9, "Inbox", 40), Row(2, 9, "Settings", 5, hidden: true), Row(3, 2, "Below", 6));
+        ComFolderCounts counts = OutlookComSession.CountsOf(table, 10)!;
 
         Assert.True(counts.AllRead);
-        ComFolderCount inbox = Assert.Single(counts.Folders);
-        Assert.Equal(("Inbox", "Inbox", "01", 40, true, false, false), (inbox.Path, inbox.Name, inbox.EntryId, inbox.Items, inbox.IsMailFolder, inbox.IsSyncIssues, inbox.IsOutbox));
+        Assert.Equal(new[] { ("Inbox", 40L), ("Settings", 5), ("Settings/Below", 6) }, counts.Folders.Select(f => (f.Path, f.Items!.Value)));
+        Assert.Equal(new[] { false, true, true }, table.Folders.Select(f => f.IsHidden));
+        ComFolderCount inbox = counts.Folders[0];
+        Assert.Equal(("Inbox", "01", true, false, false), (inbox.Name, inbox.EntryId, inbox.IsMailFolder, inbox.IsSyncIssues, inbox.IsOutbox));
     }
 
     [Fact]
@@ -117,7 +134,7 @@ public sealed class MailboxTablesTests
 
     private static MailboxTable Table(params object?[][] rows) => Table(rows, null, null);
 
-    private static MailboxTable Table(object?[][] rows, string? outbox, string[]? syncIssues) => new(MailboxTables.FoldersIn(rows), outbox, syncIssues);
+    private static MailboxTable Table(object?[][] rows, string? outbox, string[]? syncIssues) => new(MailboxTables.FoldersIn(rows, Top), outbox, syncIssues);
 
     private static string KeyOf(byte id) => string.Concat(Enumerable.Repeat(id.ToString("X2", CultureInfo.InvariantCulture), 22));
 

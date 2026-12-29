@@ -11,7 +11,7 @@ namespace OutlookAI.Core.Mapi
     /// <summary>One folder of a mailbox, as the mailbox's own table of folders has it.</summary>
     internal sealed class TableFolder
     {
-        /// <summary>The folder's id (PR_ENTRYID) as hex, which is how Outlook gives it; null when the table has none.</summary>
+        /// <summary>The folder's id as Outlook gives it (<see cref="MailboxTables.OutlooksId"/>); null when it is not known.</summary>
         internal string? EntryId { get; set; }
 
         /// <summary>What tells it from every other folder on its server, 22 bytes as hex (PR_SOURCE_KEY).</summary>
@@ -83,6 +83,7 @@ namespace OutlookAI.Core.Mapi
 
         private const int IdColumn = 0;
         private const int ParentColumn = 1;
+        private const int KeyColumn = 2;
         private const int HasFoldersColumn = 7;
 
         /// <summary>
@@ -103,7 +104,7 @@ namespace OutlookAI.Core.Mapi
                 return MailboxTable.NotRead("Outlook gave no id of the mailbox's top folder");
             }
 
-            List<TableFolder> folders = FoldersIn(RowsBelow(top, id => TableBelow(mapi, store, id)));
+            List<TableFolder> folders = FoldersIn(RowsBelow(top, id => TableBelow(mapi, store, id)), top);
             if (onTheServer)
             {
                 return new MailboxTable(folders);
@@ -160,10 +161,38 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
+        /// A folder's id (PR_ENTRYID) in the form Outlook gives it, as hex. MAPI hands one of an Exchange mailbox to another session in another
+        /// form, which differs in a table for every folder (measured 2026-12-29). The form of Outlook is [MS-OXCDATA] 2.2.4.1: 46 bytes,
+        /// of which 22 are the folder's own (PR_SOURCE_KEY) and the rest is the same for every folder of the mailbox, so also in the id of
+        /// its top one. A data file has one form. Null when it cannot be known.
+        /// </summary>
+        /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
+        internal static string? OutlooksId(byte[] top, byte[]? id, byte[]? key)
+        {
+            const int ExchangeId = 46;
+            const int KeyAt = 22;
+            const int KeyLength = 22;
+            if (top.Length != ExchangeId)
+            {
+                return id is { Length: > 0 } ? Hex.Upper(id) : null;
+            }
+
+            if (key is not { Length: KeyLength })
+            {
+                return null;
+            }
+
+            byte[] outlooks = (byte[])top.Clone();
+            key.CopyTo(outlooks, KeyAt);
+            return Hex.Upper(outlooks);
+        }
+
+        /// <summary>
         /// The rows as folders, each before the folders below it. A value a row does not have is not known, never 0 or no. Throws when a
         /// row leads to no top: then a folder can be missing. Internal so that T1 can hand it rows.
         /// </summary>
-        internal static List<TableFolder> FoldersIn(IReadOnlyList<object?[]> rows)
+        /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
+        internal static List<TableFolder> FoldersIn(IReadOnlyList<object?[]> rows, byte[] top)
         {
             HashSet<string> ids = new HashSet<string>(rows.Select(r => r[IdColumn]).OfType<byte[]>().Select(Hex.Upper), StringComparer.Ordinal);
             string AboveOf(object?[] row) => row[ParentColumn] is byte[] parent && ids.Contains(Hex.Upper(parent)) ? Hex.Upper(parent) : string.Empty;
@@ -179,10 +208,11 @@ namespace OutlookAI.Core.Mapi
                 foreach (object?[] row in below[parent])
                 {
                     string name = row[3] as string ?? string.Empty;
+                    byte[]? key = row[KeyColumn] as byte[];
                     TableFolder folder = new TableFolder
                     {
-                        EntryId = row[IdColumn] is byte[] { Length: > 0 } id ? Hex.Upper(id) : null,
-                        Key = row[2] is byte[] { Length: > 0 } key ? Hex.Upper(key) : null,
+                        EntryId = OutlooksId(top, row[IdColumn] as byte[], key),
+                        Key = key is { Length: > 0 } ? Hex.Upper(key) : null,
                         Name = name,
                         Path = path.Length == 0 ? name : path + "/" + name,
                         Items = row[4] is int items && items >= 0 ? items : (long?)null,
@@ -190,9 +220,9 @@ namespace OutlookAI.Core.Mapi
                         IsHidden = hidden || row[6] is true,
                     };
                     folders.Add(folder);
-                    if (folder.EntryId != null)
+                    if (row[IdColumn] is byte[] { Length: > 0 } id)
                     {
-                        Add(folder.EntryId, folder.Path, folder.IsHidden, depth + 1);
+                        Add(Hex.Upper(id), folder.Path, folder.IsHidden, depth + 1);
                     }
                 }
             }

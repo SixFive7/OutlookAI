@@ -149,7 +149,7 @@ namespace OutlookAI.Core.Com
             return ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
         }
 
-        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id, what it is for, and whether programs are asked not to show it.</summary>
+        /// <summary>What <see cref="CountFolders"/> asks of a folder, in one call: its name, its number of items, whether it has folders below it, its id, and what it is for.</summary>
         private static readonly object[] FolderCountProperties =
         {
             "http://schemas.microsoft.com/mapi/proptag/0x3001001F", // PR_DISPLAY_NAME_W
@@ -157,7 +157,6 @@ namespace OutlookAI.Core.Com
             "http://schemas.microsoft.com/mapi/proptag/0x360A000B", // PR_SUBFOLDERS
             "http://schemas.microsoft.com/mapi/proptag/0x0FFF0102", // PR_ENTRYID
             "http://schemas.microsoft.com/mapi/proptag/0x3613001F", // PR_CONTAINER_CLASS_W
-            "http://schemas.microsoft.com/mapi/proptag/0x10F4000B", // PR_ATTR_HIDDEN
         };
 
         /// <summary>The container classes of Outlook's folders for something else than mail.</summary>
@@ -278,9 +277,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A mailbox's table as <see cref="CountFolders"/> says it: without the folders Outlook does not show, and with the Outbox and
-        /// "Sync Issues" marked where the mailbox names a folder that is there. Null when the table is not all there is. Pure; internal
-        /// for T1.
+        /// A mailbox's table as <see cref="CountFolders"/> says it: with the Outbox and "Sync Issues" marked where the mailbox names a
+        /// folder that is there, and with the folders programs are asked not to show, which Outlook gives like any other (measured
+        /// 2026-12-29). Null when the table is not all there is. Pure; internal for T1.
         /// </summary>
         internal static ComFolderCounts? CountsOf(MailboxTable table, int maxFolders)
         {
@@ -290,17 +289,16 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            List<TableFolder> shown = table.Folders.Where(f => !f.IsHidden).ToList();
-            if (shown.Count > maxFolders)
+            if (table.Folders.Count > maxFolders)
             {
                 return null;
             }
 
-            List<string> syncIssues = shown.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, StringComparer.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
+            List<string> syncIssues = table.Folders.Where(f => f.EntryId != null && table.SyncIssues.Contains(f.EntryId, StringComparer.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
             bool IsSyncIssues(string path) => syncIssues.Any(top =>
                 path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/'));
             return new ComFolderCounts(
-                shown.Select(f => new ComFolderCount(
+                table.Folders.Select(f => new ComFolderCount(
                     f.Path, f.Name, f.EntryId, f.Items, f.IsMailFolder, IsSyncIssues(f.Path),
                     f.EntryId != null && string.Equals(f.EntryId, table.Outbox, StringComparison.OrdinalIgnoreCase))).ToList(),
                 allRead: true);
@@ -406,12 +404,6 @@ namespace OutlookAI.Core.Com
                         {
                             child = ((dynamic)children!)[i];
                             FolderFacts facts = ReadFolderFacts(child!);
-                            if (facts.IsHidden)
-                            {
-                                // Outlook's settings, such as those of the Quick Steps. In a data file Outlook gives them like any folder.
-                                continue;
-                            }
-
                             string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
                             bool isSyncIssues = inSyncIssues
                                 || (facts.EntryId != null && _syncIssues.Contains(facts.EntryId, StringComparer.OrdinalIgnoreCase));
@@ -497,8 +489,7 @@ namespace OutlookAI.Core.Com
                     values.GetValue(first + 1) is int items && items >= 0 ? items : (long?)null,
                     !(values.GetValue(first + 2) is bool hasFolders) || hasFolders,
                     IdText(values.GetValue(first + 3)) ?? TryReadFolderEntryId(folder),
-                    IsMailFolderClass(values.GetValue(first + 4) as string),
-                    values.GetValue(first + 5) is true);
+                    IsMailFolderClass(values.GetValue(first + 4) as string));
             }
             finally
             {
@@ -521,9 +512,8 @@ namespace OutlookAI.Core.Com
         /// <summary>One folder's answer to <see cref="FolderCountProperties"/>.</summary>
         private sealed class FolderFacts
         {
-            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, bool isMailFolder, bool isHidden)
+            internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, bool isMailFolder)
             {
-                IsHidden = isHidden;
                 IsMailFolder = isMailFolder;
                 Name = name;
                 Items = items;
@@ -540,8 +530,6 @@ namespace OutlookAI.Core.Com
             internal string? EntryId { get; }
 
             internal bool IsMailFolder { get; }
-
-            internal bool IsHidden { get; }
         }
 
         /// <inheritdoc />
