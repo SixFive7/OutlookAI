@@ -398,7 +398,7 @@ public sealed class LiveUpdateDiscardTests
             DraftRefusedException ex = Assert.Throws<DraftRefusedException>(() => Service.DiscardDraft(entryId));
 
             Assert.Equal("not_created_by_this_server", ex.Reason);
-            Assert.Contains("Delete it in Outlook instead", ex.Message, StringComparison.Ordinal);
+            Assert.Contains("Ask the user to delete it in Outlook", ex.Message, StringComparison.Ordinal);
 
             // And it is still there - a refusal is never a partial delete.
             Assert.Equal(subject, RequireMailInfo(entryId).Subject);
@@ -473,7 +473,7 @@ public sealed class LiveUpdateDiscardTests
 
             DraftRefusedException discardEx = Assert.Throws<DraftRefusedException>(() => Service.DiscardDraft(movedId));
             Assert.Equal("not_in_drafts_folder", discardEx.Reason);
-            Assert.Contains("does not live in a Drafts folder", discardEx.Message, StringComparison.Ordinal);
+            Assert.Contains("does not stand in a Drafts folder", discardEx.Message, StringComparison.Ordinal);
 
             // update_draft applies the SAME precondition - the gate is shared, not
             // duplicated per tool.

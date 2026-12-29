@@ -98,7 +98,9 @@ public sealed class ProcessClaimTests
 
     /// <summary>
     /// The add-in, which is built only on the maintainer's workstation, so its source is read: a start that finds setup at
-    /// work starts nothing, looks again and runs the same start-up, and not after an uninstall.
+    /// work starts nothing, looks again and runs the same start-up, and not after an uninstall. OutlookAI Settings, which opens
+    /// meanwhile, needs two things at once: the way to Outlook's own thread for a program that opens it, and Outlook's word that
+    /// it closes.
     /// </summary>
     [Fact]
     public void AnOutlookOpenedDuringSetupStartsUpOnceSetupIsDone()
@@ -106,7 +108,9 @@ public sealed class ProcessClaimTests
         string[] addIn = SourceText.Lines(File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "ThisAddIn.cs")));
         string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(addIn, member, "        ", "ThisAddIn.cs"));
 
-        Assert.Matches(@"^\s*if \(InstallerRunning\.Now\(\)\)\s+StartUpOnceSetupIsDone\(\);\s+else\s+StartUp\(\);\s*$", Body("private void ThisAddIn_Startup("));
+        Assert.Matches(
+            @"^\s*MakeUiMarshalControl\(\);\s+\(\(Outlook\.ApplicationEvents_11_Event\)Application\)\.Quit \+= SettingsDialog\.CloseIfOpen;\s+if \(InstallerRunning\.Now\(\)\)\s+StartUpOnceSetupIsDone\(\);\s+else\s+StartUp\(\);\s*$",
+            Body("private void ThisAddIn_Startup("));
         Assert.Matches(
             @"(?s)Tick \+= .*if \(InstallerRunning\.Now\(\)\)\s+return;\s+StopSetupWatch\(\);.*if \(McpClientRegistrar\.InstalledDirectory\(\) != null\)\s+StartUp\(\);",
             Body("private void StartUpOnceSetupIsDone("));

@@ -1793,7 +1793,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Office MAJOR whose registry hive this server reads: "16.0" (Outlook 2016 through
-        /// Microsoft 365), "15.0" (2013) or "17.0" (the next one). A different fact from
+        /// Microsoft 365) or "17.0" (the next one). A different fact from
         /// <see cref="Version"/>, which is the installed build.
         /// <para>
         /// NULL when none of the supported majors is registered - and that null is the whole

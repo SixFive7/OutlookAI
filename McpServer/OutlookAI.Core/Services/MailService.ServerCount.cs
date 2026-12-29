@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
@@ -37,8 +38,9 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Asks the servers of these mailboxes, in one question, how many mails they hold, and sets what follows: all mail is here, or so
         /// many mails are on the server alone (<see cref="MailboxFacts.OnServerOnly"/>). Of a mailbox that was whole a while ago nothing is
-        /// asked, and of one whose server does not answer everything stays as it was known. Nor is there a question about a mailbox that
-        /// cannot be judged for a reason the server has no say in: Outlook keeps a part of it only, or has no connection.
+        /// asked. Of one whose server does not answer everything stays as it was known, and the answer says so
+        /// (<see cref="MailboxToJudge.ServerDidNotSay"/>). Nor is there a question about a mailbox that cannot be judged for a reason the
+        /// server has no say in: Outlook keeps a part of it only, or has no connection.
         /// </summary>
         private void AskServers(IReadOnlyList<ServerCandidate> mailboxes, Func<int?> timeLeftMs)
         {
@@ -46,6 +48,8 @@ namespace OutlookAI.Core.Services
             List<ServerCandidate> asked = new List<ServerCandidate>();
             foreach (ServerCandidate one in mailboxes.Where(m => MailboxReadiness.ServerDecides(m.Facts) && (m.Mailbox.WholeMailbox || m.Mailbox.Folders.Count > 0)))
             {
+                one.Mailbox.ServerDidNotSay = true;
+
                 // Of a mailbox whose offline period is not known, mail can leave this PC again.
                 if (one.Facts.KeepsAllMail == true && _serverCounts.WasWhole(one.Store.StoreId, one.Folders, one.Mailbox.WholeMailbox, now))
                 {
@@ -57,7 +61,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            int limit = Math.Min(ServerCounts.TimeLimitMs, timeLeftMs() ?? int.MaxValue);
+            int limit = Math.Min(MapiQuestions.TimeLimitMs, timeLeftMs() ?? int.MaxValue);
             if (asked.Count == 0 || limit <= 0)
             {
                 return;
@@ -67,7 +71,7 @@ namespace OutlookAI.Core.Services
             try
             {
                 answers = _gateway.Run(s => s.CountFoldersOnServer(
-                    asked.Select(a => new ComServerQuestion(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit));
+                    asked.Select(a => new ComMailboxToCount(a.Store.StoreId, a.Store.RootFolderEntryId)).ToList(), limit));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -95,6 +99,7 @@ namespace OutlookAI.Core.Services
         {
             one.Facts.OnServerOnly = found.Sum(f => f.Missing);
             one.Mailbox.OnServerOnly = found;
+            one.Mailbox.ServerDidNotSay = false;
             one.Mailbox.StillComing = null;
             one.Mailbox.NotEstablished = null;
             one.Mailbox.Obstacles = ObstaclesOf(one.Mailbox, one.Facts);

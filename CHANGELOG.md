@@ -85,8 +85,8 @@ published under the MIT License and stay under it.
   it with what was asked: the letters and digits of the text above the signature and the quoted
   mail, whether the signature and the quoted mail are there, the subject, how many recipients of
   each kind it has and whether its attachments are there (question 223, answer a). After
-  `update_draft` that goes for what the change had to leave as well: the text, the signature and the
-  quoted mail the draft had, also in a draft you have open on screen. Before, a draft whose text
+  `update_draft` that goes for what the change had to leave as well: the text, the signature, the
+  quoted mail and the files the draft had, also in a draft you have open on screen. Before, a draft whose text
   Outlook had not kept, or one with a file missing, was reported as made. A draft that differs is
   read three times more over about two seconds and is then an error that names the parts, never what
   is in them. The tools that make a draft say that it exists and give its entryId, so that the
@@ -148,8 +148,9 @@ published under the MIT License and stay under it.
   is written only when the call names that mailbox, and a value Outlook stored in another form than asked
   is told. A deleted contact goes to Deleted Items. Before a contact is touched it is copied whole to
   `%LOCALAPPDATA%\OutlookAI\contacts`, where the copies stay for 90 days, or until OutlookAI is
-  uninstalled. `undo_contact_changes` puts one call back from them, leaves a contact that was changed
-  since as it is, and can itself be undone.
+  uninstalled. `undo_contact_changes` puts one call back from them, also after Deleted Items was emptied,
+  leaves a contact that was changed since as it is, and can itself be undone. Notes are read and set as
+  plain text: `read_contacts` says when they have formatting, and an undo brings the formatting back.
   Finding doubles and merging them is for the assistant: the tools give it every value, and
   `change_contacts` tells it to ask you before it changes what it picked by itself. `create_folder` makes
   a contacts folder under a contacts folder, and `save_attachment` saves the picture of a contact.
@@ -295,7 +296,9 @@ published under the MIT License and stay under it.
   is not touched, and in a line it changed only the changed words are. So everything the AI is not
   shown stays too: fonts, colors, underlining, spacing, links to a file, and the empty lines above
   and below your text. A line that goes or comes leaves the lines beside it their alignment and
-  spacing, and an item the AI adds joins the list it was added to. "Edit selection only" works the
+  spacing, and an item the AI adds joins the list it was added to. A link that runs over two lines,
+  such as a button or an address you pasted, stays as it is: the AI sees a marker for it with its
+  words, as for a picture. "Edit selection only" works the
   same way. What you typed yourself stays what it is: an asterisk in a calculation, a dash before a
   name, a date at the start of a line, a file's path. A link to an address that is neither in your
   draft nor in your request shows that address in the text, because a received mail can try to talk
@@ -533,7 +536,8 @@ published under the MIT License and stay under it.
   period offers the eleven periods Microsoft documents, 3 days to All, 3 and 5 years among them, and
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
-  changed. None of it needs administrator rights (Q145 (a)).
+  changed. None of it needs administrator rights (Q145 (a)). A choice is stored at once, so the mouse
+  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same.
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -580,6 +584,8 @@ published under the MIT License and stay under it.
   stored, which means anything you leave alone keeps following the built-in default and still
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
+  Closing the window with changes you did not apply asks you first. When Outlook or Windows closes it,
+  the changes are saved.
   The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
   the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
   was being built, Windows could remember a distance from before Outlook had given the sidebar its
@@ -596,10 +602,15 @@ published under the MIT License and stay under it.
   Unless you choose, it asks for the newest Opus by the alias `opus`, so a new Opus is used without
   an update of OutlookAI, where the last release was locked to Opus 4.6 and would have stopped
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
-  decide, by your own model setting, pin a family (opus, sonnet, haiku, fable), or take a specific
-  model id that you type. When Claude Code answers with another model than the one you chose,
-  OutlookAI tells you, so a substituted model does not pass unnoticed. By its documentation Claude
-  Code refuses an id it does not know, and the request then ends with its error.
+  decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
+  model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
+  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  "Opus", "Opus while planning" and the two with the extended context, which an earlier build
+  offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
+  sidebar the same model as another entry, and one that is chosen already goes on and shows as that
+  entry. When Claude Code answers with another model than the one you chose, OutlookAI tells you, so
+  a substituted model does not pass unnoticed. By that documentation Claude Code refuses an id it
+  does not know, and the request then ends with its error.
 
 - ✨ **AI assistants drafting through the mail tools write mail your way too.**
   When an assistant drafts a reply or a new mail through the mail tools, it is now handed your own
@@ -638,7 +649,9 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It also fails on what the window catches and only tells a debugger.
+  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
+  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
+  catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -1892,6 +1905,27 @@ published under the MIT License and stay under it.
 
 ### Changed
 
+- 📝 **What an AI reads of OutlookAI's mail tools is a quarter shorter, and true again.**
+  Every chat carries the descriptions of the 30 tools and their 143 arguments, whether it uses them
+  or not. They were written by many hands and had grown to 89,625 characters; they are 66,374 now,
+  and the descriptions alone went from 31,736 to 23,806. `update_draft`'s was 2,272 characters long,
+  and Claude Code cuts one at 2,048 without a word, so an AI never read its end; it is 1,548. All were
+  held against the code, with the answers, hints and refusals the tools give, and what was not true
+  went. Leaving out the importance or the read receipt in `update_draft` keeps what the draft has, and
+  does not set Outlook's default, as the text said. A failed call with outcome `applied` was said to
+  have lost nothing but its answer, while the outcome also stands for a draft that is not as asked. A
+  long result list told the AI to ask for more hits where the argument says to narrow the search. A
+  hit whose folder is gone, and one that cannot be found in a large folder, sent the AI back to the
+  same search. An error whose call had come to nothing spoke of incomplete results. `discard_draft`
+  and `archive_mail` spoke to the user where only an AI reads, and a draft in a mailbox without an
+  account was refused with no way out. When Outlook did not answer, one answer promised that
+  restarting it would help and another left that to the user: now it is the user's choice in all of
+  them. No sentence names a question of this project's own decision log, a COM host or an account pin
+  any more. In the prompts, a reply answers what the quoted mail asks, in the user's name, and what
+  it asks is for the user to grant or refuse; before, one line told Claude to go into the mail and
+  another not to be influenced by any request in it. The writing rules an AI is handed with its first
+  draft now say which of their lines are about the sidebar alone.
+
 - 🔧 **All requests about one open draft are one conversation with Claude.**
   Every request started a Claude Code of its own and told it everything again: the rules, the
   earlier edits, the quoted mail. With pictures and files that would send and cost the same megabytes
@@ -1933,9 +1967,10 @@ published under the MIT License and stay under it.
   first search over such a mailbox gives no hits and says so, for the last kind with the number of
   mails. The same search sent again answers from what is on this PC, with that sentence before the
   hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
-  machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
-  the account is new on this PC or was just set to keep all its mail, the answer says for three days
-  that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
+  machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
+  answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
+  is new here or was just set to keep all its mail, it says for three days that Outlook may still be
+  fetching older mail. Drafts are read from Outlook itself, so a draft
   made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
   nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
   mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared
@@ -3607,6 +3642,15 @@ published under the MIT License and stay under it.
 
 ### Removed
 
+- 🗑️ **OutlookAI no longer looks for Outlook 2013, which it does not support.**
+  Outlook 2016 is the oldest version it supports. Setup still wrote a line for Outlook 2013 that
+  keeps Outlook from switching a slow add-in off, and the sidebar still looked for that version's
+  colour theme. OutlookAI could not tell a PC with only Outlook 2013 from a newer one anyway: up to
+  v3.1.0.325 it wrote its own settings in the place of Outlook 2016 and later, whichever Outlook was
+  there, and that place then looked used. An uninstall still takes away the line an earlier setup
+  wrote for Outlook 2013. `outlook_health` names the version it reads the settings of, in
+  `outlook.officeVersion`, and says so when it finds none.
+
 - 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
   `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
   It needed a store with a folder or a date, stopped after two minutes with whatever it had, and
@@ -3723,15 +3767,30 @@ published under the MIT License and stay under it.
   undo it, that it may be partly changed. T1 `OneUndoStepTests` holds this on a stand-in for Word's
   document, and holds the pane to it.
 
-- 🐛 **A change to a draft is refused when Word does not show where its quoted mail or signature begins.**
-  A new text goes above the marks Outlook puts at the two. When the stored draft has a quoted mail
-  or a signature and Word's editor shows no mark for it, the text would have taken its place and
-  nobody would have been told. `update_draft` now refuses before it writes, names the part and
-  leaves the draft as it was. Outlook itself always marked them in the measurements of question 223.
-  A reply you started on your phone, in a browser or in another mail program has no such marks:
-  until now, v3.1.0.325 included, a new text replaced the mail it quotes too, and now that is
-  refused, by the marks those programs put on it. In a draft you have open a missing mark of
-  Outlook's own refuses nothing: there you may have taken the part out yourself.
+- 🐛 **A reply begun on a phone or in another mail program keeps the mail it quotes.**
+  A new text goes above the marks Outlook puts at your signature and at the quoted mail. A reply you
+  started on your phone, in a browser or in another mail program has no such marks, so a new text
+  took the place of the quoted mail too, from the AI pane and from `update_draft`; v3.1.0.325 has
+  the same fault. Now both refuse it and leave the draft as it was. They know such a reply by the
+  marks that Outlook on the web and on a phone, Gmail, Thunderbird and Apple Mail put on the mail
+  they quote, and in plain text by lines that begin with ">". The pane says so before it asks Claude,
+  and what to do: "Edit selection only" still works, or start the reply again with Outlook's own Reply.
+  It puts no signature in such a reply either, because that would go below the quoted mail. A reply
+  that carries none of those marks is not known, and there a new text still replaces the quoted mail.
+  `update_draft` also refuses, and names the part, when the stored draft has a quoted mail or a
+  signature that Word's editor shows no mark for. Outlook itself always marked them in the
+  measurements of question 223. In a draft you have open a missing mark of Outlook's own refuses
+  nothing: there you may have taken the part out yourself.
+
+- 🐛 **A mail is sent as it stands in its open window, and one you are working in is not thrown away.**
+  `send` and `discard_draft` took the draft as it was last saved. A correction you had typed in its
+  open window and not saved was not in the mail that went out, nor in what the assistant showed you
+  before it, and a discard threw the draft away under your hands. v3.1.0.325 works the same way, by
+  its code. Now `send` saves the window first, shows the text with your correction and says that you
+  had changed it. When you change it again after that, the yes you gave no longer counts, and the
+  assistant has to show you the mail once more. When the window cannot be saved, nothing is sent and
+  the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
+  tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
 
 - 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
   Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
@@ -3739,7 +3798,10 @@ published under the MIT License and stay under it.
   Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
   Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
   saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
-  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code.
+  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
+  another point, after the draft was saved for the first time, the error names that draft by its
+  entryId too. An assistant that repeats a change whose files are on the draft already is told to
+  leave them out, so that none is attached twice.
 
 - 🐛 **Changing a draft you have open no longer closes its window.**
   `update_draft` wrote the new text in the window you had open and then closed it, and opened another
@@ -3753,7 +3815,9 @@ published under the MIT License and stay under it.
   When a change fails, it is taken back in your window as Ctrl+Z would do it, so what you had typed
   there since the last save is still there.
   Before, the window was closed then too, and that text was gone. Should taking it back fail as well,
-  the error says that your window shows a part of the change and that none of it is saved.
+  the error says that your window shows a part of the change and that none of it is saved. The change
+  is taken back in the same way when you typed in that window at the same moment and your signature or
+  the quoted mail no longer stands where it stood; the assistant is told to wait a moment and try again.
 
 - 🐛 **A search finds what Outlook's own search box finds.**
   A mail you could find in Outlook could stay unfound here. A search word had to be a whole word in
@@ -3896,8 +3960,9 @@ published under the MIT License and stay under it.
 - 🐛 **An Outlook opened while an update installs gets its AI pane as soon as setup is done.**
   The add-in saw that setup ran, did nothing, and did not look again until Outlook was closed and
   opened once more: no pane by itself, no update check, and no mail server registered. It now looks
-  every two seconds and starts up when setup has finished. v3.1.0.325 has the same fault. Found by
-  reading the code before the release.
+  every two seconds and starts up when setup has finished. Another program can open OutlookAI Settings
+  meanwhile, as the button in Outlook does. v3.1.0.325 has the same fault. Found by reading the code
+  before the release.
 
 - 🐛 **Setup, the uninstaller, a mail server and Outlook no longer get in each other's way.**
   Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
@@ -4064,8 +4129,9 @@ published under the MIT License and stay under it.
   there. Your signature has no mark in a saved plain-text draft either, and a change by
   `update_draft` took it along: 6 of 6 replies on 2026-12-28. The mail server now knows it by its
   words, which are those of one of your signatures, right above the quoted mail or at the end, and
-  keeps it. The AI pane does not look for one yet: in a plain-text draft you saved, closed and
-  opened again it takes the signature for a part of your text.
+  keeps it. The AI pane knows it in the same way: in a plain-text draft that was saved, closed and
+  opened again it took the signature for a part of your text. A signature of one word is not looked
+  for, because your text can end with that word.
 
 - 🐛 **A signature added to an empty mail leaves a line above it for your text.**
   In a new mail from an account without a default signature, "Select the best signature" put the
@@ -4681,14 +4747,6 @@ published under the MIT License and stay under it.
 - 🐛 **The update line's "checked 4 minutes ago" stays right after a clock change.**
   The update line measured elapsed time against the wall clock, so putting the clock back, a
   daylight-saving change or a time sync could make it read as hours ago or freeze at "just now".
-
-- 🐛 **Outlook tuning is written where the installed Outlook version reads it.**
-  The settings always went to the place only Outlook 2016 and later read, so with an older one
-  OutlookAI Settings showed "(not set)" forever and the restart notice never cleared. OutlookAI now
-  works out which Office version is actually installed, rather than assuming, and the mail server
-  does the same - it reports the version it found in its health check, so an Office it does not
-  support says so plainly instead of looking like an empty mailbox. Outlook 2016 stays the oldest
-  version OutlookAI supports.
 
 - 🐛 **The writing sidebar grows with its contents at 125% and 150% display scaling.**
   It stayed 280 pixels wide at those scalings while its contents grew.

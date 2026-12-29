@@ -9,19 +9,23 @@ namespace OutlookAI.Core.AddIn
     ///
     /// Office puts everything per-user under <c>HKCU\Software\Microsoft\Office\&lt;major&gt;\</c>,
     /// and the major is not a number the code can infer - 16.0 is Outlook 2016 through
-    /// Microsoft 365, 15.0 is 2013, and 17.0 is whatever comes next. Three separate places used
+    /// Microsoft 365, and 17.0 is whatever comes next. Three separate places used
     /// to spell that list out for themselves: the theme probe listed 16/17/15, the installer's
     /// resiliency exemption listed 16/15/17 with a comment claiming it matched "versions checked
     /// elsewhere", and the tuning service silently assumed 16.0 in all four of its registry
-    /// paths. The last of those was a real defect rather than untidiness: on Outlook 2013 or a
-    /// future 17.0 it wrote its values into a hive Outlook never reads, so the settings dialog
-    /// showed every value as pending forever and the user was told to restart Outlook
-    /// indefinitely.
+    /// paths. The last of those was a real defect rather than untidiness: on a future 17.0 it
+    /// wrote its values into a hive Outlook never reads, so the settings dialog showed every
+    /// value as pending forever and the user was told to restart Outlook indefinitely.
+    ///
+    /// <para>
+    /// Outlook 2013 (15.0) is not among them since 2026-12-29: Outlook 2016 is the oldest version
+    /// OutlookAI supports.
+    /// </para>
     ///
     /// <para>
     /// The MCP server had the SAME defect, read-side: its Outlook Search key, that key's Policies
     /// mirror and the whole profile registry (accounts, signature defaults) were hardcoded to
-    /// 16.0, so a 15.0 or 17.0 machine got an empty answer that looked exactly like a broken
+    /// 16.0, so a 17.0 machine got an empty answer that looked exactly like a broken
     /// install. Both use this one class, which is what makes the two halves probe the SAME versions
     /// in the SAME order by construction: it is OutlookAI.Core's, in the add-in namespace the add-in
     /// may use (Q163 (a), Q164 (a)), and the add-in references Core's net48 build (Q167 (a)).
@@ -47,9 +51,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Office major versions this product supports, in PROBE ORDER: the first one actually
         /// present on the machine wins. 16.0 stands first because every Outlook since 2016 is
-        /// 16.0, so a machine with both 2013 and 2016 installed is treated as the newer of the two.
+        /// 16.0.
         /// </summary>
-        public static readonly string[] Supported = { "16.0", "17.0", "15.0" };
+        public static readonly string[] Supported = { "16.0", "17.0" };
 
         /// <summary>
         /// The version used when nothing can be detected. Current Outlook, so a machine whose
@@ -87,9 +91,7 @@ namespace OutlookAI.Core.AddIn
         /// exactly what made the key-exists probe useless - but it writes nothing under
         /// <c>Common</c>, so our own footprint cannot manufacture a phantom <c>Common</c>.
         /// Measured on this developer machine (2026-08-18): <c>Common</c> existed for 16.0 only,
-        /// while phantom 15.0 and 17.0 <c>Outlook</c> keys were both present. On a machine that
-        /// has ever run two Office majors - an upgrade that left 15.0's <c>Common</c> behind -
-        /// the phantom is real and so was the bug.
+        /// while a phantom 17.0 <c>Outlook</c> key was present.
         /// </para>
         /// </summary>
         public static string CommonKeyPath(string version)
@@ -131,14 +133,19 @@ namespace OutlookAI.Core.AddIn
         /// The subkey this product's OWN installer creates under EVERY supported major, which is
         /// why the mere existence of an <c>...\Office\&lt;major&gt;\Outlook</c> key proves nothing.
         /// <c>Installer.iss</c> writes
-        /// <c>...\Office\{16.0,15.0,17.0}\Outlook\Resiliency\DoNotDisableAddinList</c> on every
+        /// <c>...\Office\{16.0,17.0}\Outlook\Resiliency\DoNotDisableAddinList</c> on every
         /// install - deliberately, so the add-in survives a slow start on whichever Outlook is
         /// really there - and creating that value creates the whole path above it. Measured on
-        /// this developer machine (2026-08-17): the 15.0 and 17.0 keys exist, each holding
+        /// this developer machine (2026-08-17): the 17.0 key exists, holding
         /// <c>Resiliency</c> and NOTHING else, while the real 16.0 key holds 31 subkeys and 4
         /// values. A probe that only asked "does the key exist?" would therefore answer 16.0 on
-        /// every machine this product is installed on, INCLUDING the 2013 and 17.0 machines the
+        /// every machine this product is installed on, INCLUDING the 17.0 machines the
         /// detection exists for.
+        /// <para>
+        /// The add-in's own settings - <c>Search</c>, <c>Cached Mode</c>, <c>PST</c> - are not discounted.
+        /// Releases up to 3.1.0.325 wrote them under 16.0 whatever the Outlook, so all they can do is make
+        /// 16.0 the answer, and that is the right answer on every PC with an Outlook OutlookAI supports.
+        /// </para>
         /// </summary>
         public const string InstallerFootprintSubKeyName = "Resiliency";
 
@@ -182,8 +189,8 @@ namespace OutlookAI.Core.AddIn
         /// registry replaced by <paramref name="outlookKeyExists"/>, which is handed the FULL key
         /// path (<see cref="OutlookKeyPath"/>) rather than the bare version and answers the
         /// <see cref="IsOutlookHive"/> question rather than a bare key-exists one. This is the
-        /// seam tests use - this machine has one Office version really installed, so the 15.0,
-        /// 17.0 and nothing-found paths are not otherwise reachable without a second Outlook.
+        /// seam tests use - this machine has one Office version really installed, so the 17.0
+        /// and nothing-found paths are not otherwise reachable without a second Outlook.
         /// A predicate that throws counts as "not present" and the probe carries on.
         /// </summary>
         public static bool TryDetectOutlookVersion(Func<string, bool> outlookKeyExists, out string version)

@@ -302,9 +302,9 @@ namespace OutlookAI.Core.Services
         /// own search stays local/uncapped while the user-visible list silently differs.
         /// </summary>
         public const string ServerAssistedUiSearchAdvice =
-            "Outlook UI search is currently server-assisted: the displayed results may differ from agent search results "
-            + "(server-capped and differently ranked). Disabling server-assisted search is RECOMMENDED for consistent, "
-            + "uncapped, fully local search - enable the Search tuning group in OutlookAI Settings.";
+            "Outlook searches server-assisted now: the list it shows may diverge from what search finds, because the mail server cuts it "
+            + "short and orders it in its own way. RECOMMENDED: the user turns on the Search tuning group in OutlookAI Settings, and "
+            + "Outlook then searches on this PC.";
 
         private readonly Lazy<IndexSearchService> _index;
         private readonly IComGateway _gateway;
@@ -661,7 +661,7 @@ namespace OutlookAI.Core.Services
 
             ProvenSearch proven = Prove(
                 request, ground.IndexAddressable ? query : null, folderScope,
-                () => CheckNewMail(request, words, sender, recipient, ground.Staleness));
+                leavingOut => CheckNewMail(request, words, sender, recipient, ground.Staleness, leavingOut));
             IndexSearchResult indexResult = proven.Index;
             UseOutlookStoreNames(indexResult.Hits);
             string? notOnThisPc = GoThrough(request, proven);
@@ -710,9 +710,9 @@ namespace OutlookAI.Core.Services
 
             if (truncated)
             {
-                advice.Add("Result list capped at " + top.ToString(CultureInfo.InvariantCulture)
-                    + " (top); more matches exist - raise top (max " + SearchTopCap.ToString(CultureInfo.InvariantCulture)
-                    + ") or narrow with store_id/folder_id/from/after filters.");
+                advice.Add("These are the newest " + top.ToString(CultureInfo.InvariantCulture)
+                    + " hits (top, at most " + SearchTopCap.ToString(CultureInfo.InvariantCulture)
+                    + "), and more match. Narrow with store_id, folder_id, from or after, or move before back for older ones.");
             }
 
             AddTopClampAdvice(advice, request.Top, top);
@@ -857,7 +857,7 @@ namespace OutlookAI.Core.Services
             advice.Add("top=" + requestedTop.ToString(CultureInfo.InvariantCulture) + " was reduced to "
                 + effectiveTop.ToString(CultureInfo.InvariantCulture) + " (the hard cap): search returns at most "
                 + SearchTopCap.ToString(CultureInfo.InvariantCulture)
-                + " hits per call. Narrow with store_id/folder_id/from/after, or page by moving the 'before' bound.");
+                + " hits per call. Narrow with store_id, folder_id, from or after, or move before back for older ones.");
         }
 
         /// <summary>
@@ -883,9 +883,8 @@ namespace OutlookAI.Core.Services
                 + (requestedChars > effectiveChars ? "reduced" : "raised") + " to "
                 + effectiveChars.ToString(CultureInfo.InvariantCulture) + " (the accepted range is 0-"
                 + SnippetCharsCap.ToString(CultureInfo.InvariantCulture)
-                + "). Each snippet is the first " + effectiveChars.ToString(CultureInfo.InvariantCulture)
-                + " characters and may end mid-sentence, so judge relevance from the hit itself rather than from a "
-                + "snippet that looks whole; 'read' returns the full body.");
+                + "). A snippet is the first " + effectiveChars.ToString(CultureInfo.InvariantCulture)
+                + " characters and may end in the middle of a sentence; read gives the whole text.");
         }
 
         /// <summary>
@@ -957,9 +956,8 @@ namespace OutlookAI.Core.Services
             return count.ToString(CultureInfo.InvariantCulture)
                 + " of these hits are not ordinary mail (" + string.Join(", ", classes)
                 + (omitted ? ", ..." : string.Empty)
-                + ") - every search tier returns bounce reports, read receipts, meeting requests and posts "
-                + "alongside mail, and each such hit carries itemClass (a 'kind:' value means the index "
-                + "inferred it rather than reading it). Say which is which if you relay a count.";
+                + "): bounce reports, read receipts, meeting requests and posts are found with the mail. itemClass says which each is (a "
+                + "'kind:' value is what the index made of it). Say so if you relay a count.";
         }
 
         /// <summary>
@@ -1060,8 +1058,13 @@ namespace OutlookAI.Core.Services
 
             if (request.ScopeStoreName != null)
             {
-                // Scoped: the search's own probe was already scoped to this store.
+                // Scoped: the search's own probe was already scoped to this store. It is named as well, which says that the index has mail of it.
                 plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
+                if (staleness.NewestIndexedReceivedUtc is DateTime newest && request.ScopeStoreEntryId is string scopedTo)
+                {
+                    plan.PerStoreBaseUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [scopedTo] = newest };
+                }
+
                 return plan;
             }
 
@@ -1108,12 +1111,13 @@ namespace OutlookAI.Core.Services
         /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
         /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
         /// by what Outlook gave some seconds ago would miss it and call itself complete. When it fails, the search refuses
-        /// (<see cref="NewMailCheck.Failure"/>). <paramref name="isMember"/> decides in place of the words and filters where the question
+        /// (<see cref="NewMailCheck.Failure"/>). Of the mailboxes in <paramref name="leavingOut"/>, by entry id, nothing is read.
+        /// <paramref name="isMember"/> decides in place of the words and filters where the question
         /// is which mails are of one conversation.
         /// </summary>
         private NewMailCheck CheckNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
-            Func<ComMailBrief, bool?>? isMember = null)
+            IReadOnlyCollection<string> leavingOut, Func<ComMailBrief, bool?>? isMember = null)
         {
             SweepInfo info = new SweepInfo();
             NewMailCheck check = new NewMailCheck(info);
@@ -1186,7 +1190,7 @@ namespace OutlookAI.Core.Services
                 sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
                         baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
-                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId),
+                        perStoreBase, SweepWorkBudgetMs, request.ScopeFolderEntryId, leavingOut),
                     SweepBudgetMs,
                     allowConnectFloor: true);
             }
@@ -1488,7 +1492,8 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                return d ?? throw new InvalidOperationException("Item could not be opened (" + (error ?? "unknown") + ")."
+                return d ?? throw new InvalidOperationException("The mail could not be opened. It may have been moved or deleted: search "
+                    + "for it again. If Outlook does not answer, outlook_health says why. (Outlook: " + (error ?? "unknown") + ")."
                     + (error == ItemNotFoundToken ? DescribeUnopenedForNotFound(LastKnownStoreListing(), "item") : string.Empty));
             });
 
@@ -2341,7 +2346,8 @@ namespace OutlookAI.Core.Services
             {
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
-                    "Account '" + account + "' has no delivery store; a draft cannot be filed for it. Nothing was created.");
+                    "Account '" + account + "' delivers its mail in no store of this profile, so there is no Drafts folder for it. "
+                        + "Nothing was created. Use another account from list_accounts.");
             }
 
             if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.DraftsFolderUnavailable, out string lookupFailure))
@@ -2672,14 +2678,11 @@ namespace OutlookAI.Core.Services
         /// because the D48 defect was precisely that this degradation was invisible.
         /// </summary>
         internal const string ComposeSurfaceDegradedAdvice =
-            "Outlook's Word compose surface could not be obtained, or did not keep the text (EditNotKept), so this draft was "
-            + "composed by the HTMLBody fallback: "
-            + "the body sits outside Outlook's own WordSection1 container (it does not inherit the message style), "
-            + "an explicit signature override could not be applied, and a signature's linked images were not embedded. "
-            + "The draft was still created and nothing was lost. To have it composed anew, discard_draft it first: the same call "
-            + "again makes a second draft. composeSurfaceError carries Outlook's own error code. An open Outlook window "
-            + "(goto_folder) helps only while it stays open: the editor was measured to come back with a window and to be lost "
-            + "again when that window closed.";
+            "Outlook's editor did not open, or did not keep the text (EditNotKept), so this draft was written without it. The draft is "
+            + "there and none of your text is lost, but it does not have the message's own style, a signature named in the call was not "
+            + "put in, and pictures of a signature that are linked to a file are missing. To make it anew: discard_draft it first, "
+            + "because the same call again makes a second draft, open an Outlook window with goto_folder, and make the draft while that "
+            + "window is open.";
 
         // ------------------------------------------------------------------ update / discard drafts (D46, soak fix 19)
 
@@ -3088,16 +3091,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string DescribeUpdateOutcomeUnknown(string causeMessage, bool resumable)
         {
-            string opening = "The draft revision did not answer, so WHETHER IT WAS APPLIED IS UNKNOWN: update_draft is a "
-                + "sequence of steps inside Outlook and it may have completed only some of them. ";
+            string opening = "The update did not answer, so WHETHER IT WAS APPLIED IS UNKNOWN: some of its steps may be done and others "
+                + "not. ";
             string remedy = resumable
-                ? "RE-ISSUE THIS EXACT CALL - same id, same arguments - and it will FINISH what the first attempt started "
-                + "rather than repeat it: a file it had already attached is not attached twice, a file it had already "
-                + "removed stays removed, and the draft's place in its conversation is restored from what was recorded "
-                + "before the first attempt ran. Change any argument and it becomes a NEW update instead, so read the "
-                + "draft first if you want something different. "
-                : "Do NOT simply retry it: nothing was recorded that a retry could resume from, so read the draft and "
-                + "decide from what it actually contains. ";
+                ? "RE-ISSUE THIS EXACT CALL, same id and same arguments: it FINISHES what the first one started, and a file that is "
+                + "attached already is not attached twice. With any other argument it is a NEW update, so read the draft first if you "
+                + "want something else. "
+                : "Do NOT simply retry it: read the draft, and decide by what it holds now. ";
 
             return opening + remedy + "(Underlying failure: " + causeMessage + ")";
         }
@@ -3135,12 +3135,9 @@ namespace OutlookAI.Core.Services
                     "not_created_by_this_server",
                     "discard_draft",
                     entryId,
-                    "This draft was not created or last updated by this server session, so it cannot be discarded. "
-                    + "discard_draft exists only to clean up drafts the assistant itself just made or revised: it can reach a "
-                    + "draft returned by new_draft / reply_draft / replyall_draft / forward_draft / update_draft in THIS "
-                    + "session, and nothing else - not mail you received, not a draft of yours this session has not revised, "
-                    + "not a sent item, and not a draft from an earlier session (a server restart clears the list). Delete it "
-                    + "in Outlook instead.");
+                    "This draft was not made or revised by this server session, so discard_draft cannot throw it away. It takes only a "
+                    + "draft that a draft tool returned in THIS session: not another draft of the user's, no received or sent mail, and "
+                    + "no draft of an earlier session. Ask the user to delete it in Outlook.");
             }
 
             ComDraftDiscardResult discarded = _gateway.Run(s =>
@@ -3276,8 +3273,8 @@ namespace OutlookAI.Core.Services
                         + "goes through.");
                 case "NotInDraftsFolder":
                     return RefuseDraft("not_in_drafts_folder", operation, entryId,
-                        "That item does not live in a Drafts folder, so it is not a draft this server may touch. "
-                        + "Move it to Drafts in Outlook first if it really is an unfinished message.");
+                        "That item does not stand in a Drafts folder, so it is not a draft this server may touch. If it really is an "
+                        + "unfinished message, move it to the Drafts folder of its mailbox first, with move_mail.");
                 case SpecialFolderGuards.ItemFolderUnreadable:
                     return RefuseDraft("item_folder_unreadable", operation, entryId,
                         "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook did not give the "
@@ -3285,25 +3282,24 @@ namespace OutlookAI.Core.Services
                         + "Outlook is responsive (see outlook_health).");
                 case SpecialFolderGuards.DraftsFolderUnreadable:
                     return RefuseDraft("drafts_folder_unreadable", operation, entryId,
-                        "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook would not "
-                        + "say which folder that is - so it was refused rather than assumed to be a draft. This server "
-                        + "never creates a folder to answer that question. Retry when Outlook is responsive (see outlook_health).");
+                        "Whether that item lives in its mailbox's Drafts folder could not be checked - Outlook would not say which "
+                        + "folder that is - so it was refused, as an item outside Drafts is. Retry when Outlook is responsive (see "
+                        + "outlook_health).");
                 case "NoInspector":
                 case Com.ComErrorTokens.NoWordEditor:
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
-                        "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. "
-                        + "The draft is unchanged. First a compose window that has this draft open has to be closed, or a "
-                        + "message that Outlook shows and waits on; outlook_health says whether Outlook answers.");
+                        "Outlook would not open the draft's editor (" + comError + "), so the body could not be replaced. The draft is "
+                        + "unchanged. Ask the user to close the window that has this draft open and any message Outlook waits on, and "
+                        + "call again. outlook_health says whether Outlook answers.");
                 case string unmarked when Com.ComErrorTokens.TryRead(unmarked, Com.ComErrorTokens.PartNotInEditor, out string part):
                     return RefuseDraft("compose_surface_unavailable", operation, entryId,
-                        "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken "
-                        + "its place. The draft is unchanged. It can only be changed in Outlook itself: ask the person to do it, or "
-                        + "make a new draft.");
+                        "Outlook's editor does not show where the draft's " + part + " begins, so a new text would have taken its place. "
+                        + "The draft is unchanged. It can only be changed in Outlook itself: ask the user to do it, or make a new draft.");
                 case Com.ComErrorTokens.EditNotKept:
                     return RefuseDraft("edit_not_kept", operation, entryId,
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
-                        + "before. The draft is unchanged. Retry: the next attempt takes OutlookAI's other way into the editor. If it "
-                        + "keeps happening, check outlook_health.");
+                        + "before. The draft is unchanged. Call again: the next call takes another way into the editor. If it keeps "
+                        + "happening, check outlook_health.");
                 case "SignatureFileMissing":
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");
@@ -3551,17 +3547,13 @@ namespace OutlookAI.Core.Services
         /// made itself.
         /// </summary>
         internal const string ResumedUpdateAdvice =
-            "This call COMPLETED an earlier update_draft whose outcome was unknown - the COM host ended before it "
-            + "answered - rather than revising the draft a second time. Attachments were reconciled against what the "
-            + "draft actually held, and the conversation index was restored from the state recorded before that first "
-            + "attempt, so the draft is in the state the original request asked for. Nothing was applied twice.";
+            "This call FINISHED an earlier update_draft that never answered. The draft is now as that call asked for: nothing was "
+            + "applied twice, no file was attached twice, and it is still in its conversation.";
 
         internal const string InlineImagesDroppedAdvice =
-            "The draft holds fewer inline images than before this revision. The usual cause is a signature image "
-            + "still linked to a file on disk, which re-rendering the document cannot keep: call update_draft again "
-            + "with the signature argument set to restore the signature (and its images) in embedded form. If the "
-            + "missing image was one the user pasted into the text, that does not bring it back: tell the user, who "
-            + "has to paste it again.";
+            "The draft lost pictures in the text with this update. Mostly they belong to the signature: call update_draft again with "
+            + "signature set, and it is put in anew with its pictures. A picture the user pasted does not come back that way: tell the "
+            + "user, who has to paste it again.";
 
         // ------------------------------------------------------------------ send (Phase 5, v3.MD L5/D4; Q257)
 
@@ -3718,7 +3710,8 @@ namespace OutlookAI.Core.Services
             {
                 throw RefuseSend("no_sending_account", state.EntryId, state.StoreDisplayName, null,
                     "No profile account delivers into the store holding this draft ('" + (state.StoreDisplayName ?? "unknown")
-                    + "'), so a verified send identity cannot be established. Move the draft creation to one of the accounts from list_accounts.");
+                    + "'), so there is no account to send it from. Nothing was sent. Make the mail anew with new_draft, in an account "
+                    + "from list_accounts.");
             }
 
             if (windowNotSaved != null)
@@ -4189,7 +4182,8 @@ namespace OutlookAI.Core.Services
             if (sendError == "NoSendingAccountForStore")
             {
                 return RefuseSend("no_sending_account", entryId, store, null,
-                    "No profile account delivers into the draft's store, so a verified send identity cannot be established. Nothing was sent.",
+                    "No profile account delivers into the store holding this draft, so there is no account to send it from. Nothing was "
+                        + "sent. Make the mail anew with new_draft, in an account from list_accounts.",
                     sendStarted: true);
             }
 
@@ -4201,10 +4195,9 @@ namespace OutlookAI.Core.Services
                 // it, so "the send was aborted" invited the reader to think the draft is as
                 // they left it.
                 return RefuseSend("identity_verification_failed", entryId, store, account,
-                    "The sending identity could not be verified on the draft (SendUsingAccount readback mismatch) - the send was "
-                    + "aborted to avoid sending from the wrong account. Nothing was sent. NOTE: this attempt WROTE the draft's "
-                    + "send-account pin before the check failed and did not restore it, so open the draft and confirm the From "
-                    + "account before doing anything else with it.",
+                    "Outlook did not take over the account this draft has to go out from, so the send was stopped before it could leave "
+                    + "from another one. Nothing was sent. This attempt may have CHANGED the account the draft is sent from: open it "
+                    + "with open_in_outlook and ask the user to check From before you do anything else with it.",
                     sendStarted: true);
             }
 
@@ -4238,8 +4231,8 @@ namespace OutlookAI.Core.Services
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unchanged,
                 "The send was abandoned before Outlook was asked to send (" + (sendError ?? "unknown")
-                + "). Nothing was sent. The attempt may have rewritten the draft's send-account pin, so check the "
-                + "draft's From account before trying again.");
+                + "). Nothing was sent. The attempt may have CHANGED the account the draft is sent from: open it with open_in_outlook "
+                + "and ask the user to check From before you try again.");
         }
 
         /// <summary>
@@ -4331,9 +4324,8 @@ namespace OutlookAI.Core.Services
         /// and undo semantics agents must know.
         /// </summary>
         public const string MoveEntryIdAdvice =
-            "Moving changed each item's EntryID: use newEntryId from now on (old ids and existing index rows for these "
-            + "items are stale until the index catches up - re-run search for fresh ids). Undo any move by calling "
-            + "move_mail with newEntryId and folder_id = its fromFolderId.";
+            "Each mail has a new EntryID now: use newEntryId from now on, not its old id or its hit id. To undo a move, call move_mail "
+            + "with newEntryId and folder_id = its fromFolderId.";
 
         /// <summary>
         /// Archives 1-50 items (hit ids or EntryIDs): moves each to ITS OWN store's
@@ -4473,8 +4465,8 @@ namespace OutlookAI.Core.Services
         internal static string BatchItemTimedOutMessage(string detail)
         {
             return "The move did not answer in time (" + detail
-                + "). Whether it took effect is UNKNOWN - the COM host was ended to reclaim the call. Check where the item "
-                + "is now (search for it, or read it) before re-issuing, and re-issue the rest as a smaller batch.";
+                + "). Whether it took effect is UNKNOWN. Look where the mail is now (search for it, or read it) before you move it "
+                + "again, and pass the rest as a smaller batch.";
         }
 
         private MoveItemView ArchiveOne(
@@ -4816,9 +4808,8 @@ namespace OutlookAI.Core.Services
             {
                 string itemStore = comError.Substring("CrossStoreTarget:".Length);
                 return "Cross-store move refused: the item lives in store '" + itemStore + "' and the target folder '"
-                    + targetFolder + "' is in another store. Moves are same-store only (archive semantics are same-store "
-                    + "and EntryIDs are store-scoped) - pick a folder of the item's own store: find_folder shows the store "
-                    + "of every candidate, and read shows the store of the item.";
+                    + targetFolder + "' is in another store. Mail moves only within its own store: pick a folder there. find_folder "
+                    + "gives the store of every folder it finds.";
             }
 
             switch (comError)
@@ -4836,19 +4827,18 @@ namespace OutlookAI.Core.Services
                 case "TargetNotAMailFolder":
                     return "Target folder '" + targetFolder + "' is not a mail folder.";
                 case "TargetIsDeletedItems":
-                    return "Refused: moving to Deleted Items (or a subfolder of it) is deletion semantics - this server has no "
-                        + "delete surface. Ask the user to delete mail in Outlook themselves.";
+                    return "Refused: this server cannot delete mail, so it moves none to Deleted Items or a folder in it. Ask the user "
+                        + "to delete it in Outlook.";
                 case "TargetIsOutbox":
-                    return "Refused: the Outbox is not a valid move target.";
+                    return "Refused: mail is not moved to the Outbox. A draft is sent with send.";
                 case SpecialFolderGuards.TargetGuardUnreadable:
-                    return "Refused: whether '" + targetFolder + "' is the store's Deleted Items (or a subfolder of it) or its "
-                        + "Outbox could not be checked - Outlook would not say which folders those are - so the move was "
-                        + "refused rather than risk deletion semantics. Nothing was moved. Retry when Outlook is responsive "
-                        + "(see outlook_health).";
+                    return "Refused: whether '" + targetFolder + "' is the store's Deleted Items (or a folder in it) or its Outbox could "
+                        + "not be checked - Outlook would not say which folders those are - so the move was refused. Nothing was moved. "
+                        + "Retry when Outlook is responsive (see outlook_health).";
                 case SpecialFolderGuards.TargetPathUnreadable:
-                    return "Refused: whether '" + targetFolder + "' stands in Deleted Items could not be checked - Outlook did not "
-                        + "give every folder above it - so the move was refused rather than risk deletion semantics. Nothing was "
-                        + "moved. Retry when Outlook is responsive (see outlook_health).";
+                    return "Refused: whether '" + targetFolder + "' stands in Deleted Items could not be checked - Outlook did not give "
+                        + "every folder above it - so the move was refused. Nothing was moved. Retry when Outlook is responsive (see "
+                        + "outlook_health).";
                 case "AlreadyInTargetFolder":
                     return "The item is already in the target folder - nothing to move.";
                 case "RootFolderUnavailable":
@@ -4859,9 +4849,9 @@ namespace OutlookAI.Core.Services
                     // already moved. "Check outlook_health and retry" was therefore advice to
                     // re-run a move whose first attempt may have succeeded, against an
                     // EntryID that a successful move has already invalidated.
-                    return "The move failed (" + (comError ?? "unknown") + "). WHETHER THE MOVE TOOK EFFECT IS UNKNOWN - "
-                        + "find the item before retrying (search for it, or list the target folder), because a move that "
-                        + "did happen has already changed its EntryID. Check outlook_health too.";
+                    return "The move failed (" + (comError ?? "unknown") + "). WHETHER THE MOVE TOOK EFFECT IS UNKNOWN - find the mail "
+                        + "before you move it again (search for it), because a move that did happen has changed its EntryID. Check "
+                        + "outlook_health too.";
             }
         }
 
@@ -4874,8 +4864,8 @@ namespace OutlookAI.Core.Services
         {
             if (resolveError == ArchiveFolderResolution.NoDesignatedArchiveFolder)
             {
-                return "Store '" + store + "' has no designated Archive folder. Nothing was created - set one up via "
-                    + "Outlook/OWA first (the folder the Archive button uses), then retry.";
+                return "Store '" + store + "' has no designated Archive folder. Nothing was created. The user can set one up with "
+                    + "Outlook's Archive button; until then move_mail takes the mail to a folder they choose.";
             }
 
             if (resolveError == ArchiveFolderResolution.ArchiveFolderStateUnreadable)
@@ -4887,8 +4877,8 @@ namespace OutlookAI.Core.Services
 
             if (resolveError == ArchiveFolderResolution.ArchiveDesignationUnreadable)
             {
-                return "Store '" + store + "': whether it has a designated Archive folder could not be read without "
-                    + "asking Outlook to create one. Nothing was created.";
+                return "Store '" + store + "': whether it has a designated Archive folder could not be read without asking Outlook to "
+                    + "create one. Nothing was moved or created. Move the mail with move_mail to a folder the user names.";
             }
 
             if (resolveError == ArchiveFolderResolution.ArchiveFolderCreationUnverified)
@@ -4900,8 +4890,8 @@ namespace OutlookAI.Core.Services
 
             if (resolveError != null && resolveError.StartsWith("ArchiveFolderVerificationFailed", StringComparison.Ordinal))
             {
-                return "Store '" + store + "': the resolved archive-folder candidate failed verification ("
-                    + resolveError + ") - refusing to move anything there.";
+                return "Store '" + store + "': the folder Outlook gave as its Archive folder did not pass the check ("
+                    + resolveError + "), so nothing was moved. Move the mail with move_mail to a folder the user names.";
             }
 
             return "Store '" + store + "': the designated Archive folder could not be resolved ("
@@ -5163,14 +5153,14 @@ namespace OutlookAI.Core.Services
             ComHostDiagnostics comHost = _gateway.GetDiagnostics();
             if (comHost.RestartCount > 0)
             {
-                problems.Add("The Outlook COM host has been restarted "
+                problems.Add("The helper process that drives Outlook was restarted "
                     + comHost.RestartCount.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) this session after Outlook stopped answering.");
+                    + " time(s) this session, because Outlook stopped answering.");
             }
 
             if (!string.IsNullOrEmpty(comHost.LastFailure))
             {
-                problems.Add("Last COM host failure: " + comHost.LastFailure);
+                problems.Add("What the helper process that drives Outlook last failed on: " + comHost.LastFailure);
             }
 
             if (comHost.FramesRefusedTooLarge > 0)
@@ -5179,13 +5169,11 @@ namespace OutlookAI.Core.Services
                 // problems even though nothing is broken: the caller must ask for LESS,
                 // and a retry of the same request refuses again. The high-water mark
                 // beside it in the payload is a measurement and stays out of here.
-                problems.Add("A message on the Outlook connection was too large to send and was refused "
+                problems.Add("An answer from Outlook was too large to pass on, "
                     + comHost.FramesRefusedTooLarge.Value.ToString(CultureInfo.InvariantCulture)
                     + " time(s) this session (limit "
                     + (comHost.FrameLimitBytes / (1024 * 1024))?.ToString(CultureInfo.InvariantCulture)
-                    + " MB) - in practice an answer carrying too much mail. Narrow the request that caused it "
-                    + "- a shorter time window, fewer folders, or a smaller limit - rather than retrying it "
-                    + "unchanged.");
+                    + " MB). The same call is refused again: ask for less in it - fewer ids, fewer folders or a shorter time.");
             }
 
             if (!string.IsNullOrEmpty(comHost.InjectedFault))
@@ -5196,7 +5184,8 @@ namespace OutlookAI.Core.Services
 
             if (mutexHeld)
             {
-                problems.Add("The add-in installer mutex (OutlookAISetup) is held - COM tools return retry-later until the update finishes.");
+                problems.Add("OutlookAI's setup is running and keeps Outlook closed: tools that need Outlook answer again when it is "
+                    + "done.");
             }
 
             // Index freshness (global + per store) + WSearch service state + advice
@@ -5273,8 +5262,8 @@ namespace OutlookAI.Core.Services
                         if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
                         {
                             perStoreComplete = false;
-                            advice.Add("Per-store index freshness is incomplete: the index did not answer quickly enough for "
-                                + "every store. The global figure above is still accurate.");
+                            advice.Add("The newest indexed mail is not given for every store, because the index was slow to answer. The "
+                                + "figure for all stores together is right.");
                             break;
                         }
 
@@ -5321,7 +5310,7 @@ namespace OutlookAI.Core.Services
             if (!outlookRunning)
             {
                 advice.Add("Outlook is not running: the index stops advancing, and a search has to start Outlook"
-                    + (mutexHeld ? " - but an add-in update is in progress, so searches are refused until it finishes." : "."));
+                    + (mutexHeld ? " - but OutlookAI's setup is running, so searches are refused until it is done." : "."));
             }
             else if (ageMinutes.HasValue && ageMinutes.Value > StaleIndexNoticeMinutes)
             {
@@ -6717,8 +6706,8 @@ namespace OutlookAI.Core.Services
                 if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
                 {
                     complete = false;
-                    advice.Add("Per-store index freshness is incomplete: the index did not answer quickly enough for "
-                        + "every store. The global figure above is still accurate.");
+                    advice.Add("The newest indexed mail is not given for every store, because the index was slow to answer. The figure "
+                        + "for all stores together is right.");
                     break;
                 }
 

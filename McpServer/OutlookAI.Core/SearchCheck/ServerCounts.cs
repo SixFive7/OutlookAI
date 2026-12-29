@@ -50,12 +50,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>After how long a server that gave no answer is asked again, so that not every search waits for it.</summary>
         internal static readonly TimeSpan AskAgainAfter = TimeSpan.FromMinutes(5);
 
-        /// <summary>
-        /// How long one question may take for all mailboxes together. The Outlook helper does nothing else meanwhile. One mailbox took
-        /// 0.8 s (measured 2026-12-28).
-        /// </summary>
-        internal const int TimeLimitMs = 20_000;
-
         /// <summary>Stands for the folders a mailbox has on the server alone. No entry id is empty.</summary>
         private const string OnTheServerAlone = "";
 

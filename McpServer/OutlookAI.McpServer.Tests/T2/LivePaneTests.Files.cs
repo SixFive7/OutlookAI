@@ -58,6 +58,7 @@ public sealed partial class LivePaneTests
     [Fact]
     [Trait("Requires", "AddInRegistry")]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void ADraftWithTenPhotosAndALargePdf_KeepsOutlookBusyForAMomentOnly() =>
         OnTheTestedAddIn(() => WithAFolderForFiles(DriveALargeDraft));
 
