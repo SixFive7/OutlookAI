@@ -35,22 +35,61 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
-    /// An AI app that started its server between the stop and the copy held files setup was about to replace, and Inno Setup
-    /// asked whether to skip them, which leaves a mix of two versions.
+    /// Windows does not delete what Outlook has loaded, so an uninstall with Outlook open left files behind and said only that
+    /// "some elements could not be removed". Inno Setup's step before the first change, after its own question, is where it
+    /// asks; a silent uninstall has nobody to ask.
+    /// </summary>
+    [Fact]
+    public void AnUninstallHasOutlookClosedBeforeItsFirstChange()
+    {
+        string iss = InstallerScript.Text();
+        string wait = InstallerScript.Routine(iss, "procedure", "WaitForOutlookToClose");
+
+        Assert.Equal(new[] { "WaitForOutlookToClose" }, InstallerScript.StepsAt(InstallerScript.Routine(iss, "procedure", "CurUninstallStepChanged"), "usAppMutexCheck"));
+        Assert.Contains(@"AddIn := ExpandConstant('{app}\OutlookAI.dll');", wait, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)while IsHeld\(AddIn\) do\s+begin\s+if UninstallSilent then\s+begin\s+Log\([^)]*\);\s+exit;\s+end;\s+if MsgBox\(.*MB_RETRYCANCEL\) <> IDRETRY then\s+Abort;", wait);
+    }
+
+    /// <summary>
+    /// What was in use all the same goes at the next sign-in, which needs no administrator. OutlookAI can be installed again
+    /// before that, so the command never names its own folder.
+    /// </summary>
+    [Fact]
+    public void WhatAnUninstallFoundInUseGoesAtTheNextSignIn_AndNeverAnOutlookAIInstalledSince()
+    {
+        string iss = InstallerScript.Text();
+        string clear = InstallerScript.Routine(iss, "procedure", "ClearUpAfterUninstall");
+        string held = InstallerScript.Routine(iss, "procedure", "MoveHeldFiles");
+
+        Assert.Contains(@"AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';", iss, StringComparison.Ordinal);
+        Assert.Contains("RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 \"' + UnwantedFolder + '\"')", clear, StringComparison.Ordinal);
+        // Of {app} only folders that are empty: the person's own files stay.
+        Assert.Contains("DelTree(ExpandConstant('{app}'), True, False, True);", clear, StringComparison.Ordinal);
+        Assert.Contains("if IsHeld(App + Found.Name) and RenameFile(App + Found.Name, UnwantedPlace) then", held, StringComparison.Ordinal);
+        // A setup that clears the folder itself takes the command back.
+        Assert.Matches(@"if DelTree\(UnwantedFolder, True, True, True\) then\s+RegDeleteValue\(HKCU, AtNextSignIn, AtNextSignInName\)", InstallerScript.Routine(iss, "procedure", "DeleteUnwanted"));
+    }
+
+    /// <summary>
+    /// An AI app that started its server while files were being replaced ran on part of them. The old program goes with its
+    /// folder, and the new one is laid down after everything else.
     /// </summary>
     [Fact]
     public void NoServerStartsWhileItsFilesAreReplaced_BecauseItsProgramIsNotThere()
     {
         string iss = InstallerScript.Text();
-        string stop = InstallerScript.Routine(iss, "procedure", "StopRunningMcpServers");
 
-        Assert.Contains("Server := AppDir + '" + ServerFile + "';", stop, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)Exec\('powershell\.exe',.*ResultCode\);\s+if \(not FileExists\(Server\)\) or DeleteFile\(Server\) then\s+exit;", stop);
-
-        // Laid down after everything else that goes into the install folder.
         string[] files = InstallerScript.Section(iss, "Files").Where(l => l.Contains("DestDir:", StringComparison.Ordinal)).ToArray();
         Assert.Contains("Excludes: \"" + ServerFile + "\"", files[0], StringComparison.Ordinal);
         Assert.StartsWith("Source: \"publish" + ServerFile + "\"; DestDir: \"{app}\\McpServer\";", files[^1], StringComparison.Ordinal);
+
+        // One that an AI app started after setup had stopped the others is stopped too.
+        Assert.Matches(@"IsHeld\(Source \+ '" + Regex.Escape(ServerFile) + @"'\) then\s+StopRunningMcpServers;\s+Result := RenameFile\(Source, Target\);", InstallerScript.Routine(iss, "function", "MoveFolder"));
+
+        // An uninstall lays nothing down, so it takes the program itself, and again when a server was started in between.
+        string take = InstallerScript.Routine(iss, "procedure", "TakeMailServerAway");
+        Assert.Contains("Server := ExpandConstant('{app}" + ServerFile + "');", take, StringComparison.Ordinal);
+        Assert.Matches(@"for Round := 1 to 2 do\s+begin\s+StopRunningMcpServers;\s+if \(not FileExists\(Server\)\) or DeleteFile\(Server\) then\s+exit;", take);
     }
 
     /// <summary>PowerShell ends a text at an apostrophe, so with one in the user's folder no server was stopped at all.</summary>
@@ -59,11 +98,9 @@ public sealed class InstallerTakesTurnsTests
     {
         string stop = InstallerScript.Routine(InstallerScript.Text(), "procedure", "StopRunningMcpServers");
 
-        int own = stop.IndexOf("Server := AppDir", StringComparison.Ordinal);
         int doubled = stop.IndexOf("StringChangeEx(AppDir, #39, #39#39, True);", StringComparison.Ordinal);
         int line = stop.IndexOf("' + AppDir + '", StringComparison.Ordinal);
-        Assert.True(own > 0 && doubled > own, "the file's own path has the apostrophe once");
-        Assert.True(line > doubled, "the line for PowerShell is made with the apostrophe once");
+        Assert.True(doubled > 0 && line > doubled, "the line for PowerShell is made with the apostrophe once");
     }
 
     /// <summary>
@@ -83,20 +120,6 @@ public sealed class InstallerTakesTurnsTests
         // PrepareToInstall is what Inno Setup runs before it asks Windows which programs hold the files.
         Assert.Contains("WaitForRegisterAi;", InstallerScript.Routine(iss, "function", "PrepareToInstall"), StringComparison.Ordinal);
         Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
-        // A folder that an uninstall before this one had to leave goes with this one.
-        Assert.Contains("Name: \"{app}\"; Flags: uninsalwaysuninstall", InstallerScript.Section(iss, "Dirs"));
-    }
-
-    /// <summary>Each version left a folder of 1.6 MB under Application Files, and every file a later one no longer has.</summary>
-    [Fact]
-    public void AnUpdateClearsTheFoldersOfItsOwnPrograms_AndNothingElse()
-    {
-        string[] deletes = InstallerScript.Section(InstallerScript.Text(), "InstallDelete");
-
-        Assert.Equal(
-            new[] { "Application Files", "McpServer", RuntimeSetupTool.FolderName, RegisterAiTool.FolderName, "package-notices" }
-                .Select(folder => "Type: filesandordirs; Name: \"{app}\\" + folder + "\""),
-            deletes);
     }
 
     /// <summary>What v3.1.0.325 noted under Mcp shows how things stood before the update, for good; nothing reads it.</summary>
@@ -124,5 +147,18 @@ public sealed class InstallerTakesTurnsTests
             + "When Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%n",
             label,
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without its certificate among the trusted publishers Outlook asks the same question and loads OutlookAI after Install
+    /// (measured on a test guest, the rehearsal's case <c>NoCertificate</c>). Setup said that OutlookAI might not load.
+    /// </summary>
+    [Fact]
+    public void ACertificateThatSetupCannotInstallIsNoFault_AndSetupSaysWhatOutlookDoes()
+    {
+        string install = InstallerScript.Routine(InstallerScript.Text(), "procedure", "InstallCertificate");
+
+        Assert.Matches(@"Exec\('certutil', .*, ResultCode\) and \(ResultCode = 0\) then\s+exit;", install);
+        Assert.Matches(@"(?s)if not WizardSilent then\s+MsgBox\('Setup could not add OutlookAI''s certificate.*OutlookAI works without it\. .*it asks whether to install it, as it always does\. Choose Install\.', mbInformation, MB_OK\);", install);
     }
 }
