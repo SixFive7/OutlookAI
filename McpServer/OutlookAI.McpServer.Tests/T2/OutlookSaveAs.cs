@@ -27,35 +27,58 @@ internal static class OutlookSaveAs
 
         """;
 
-    /// <summary>Opens the menu of the file and presses Save As in it. The press returns when the dialog closes or before.</summary>
+    /// <summary>
+    /// Selects the file and presses Save As: in the ribbon, or in the file's own menu, opened with the menu key or else with the
+    /// right mouse button. The press returns when the dialog closes or before.
+    /// </summary>
     private const string Press = Start + """
+        Add-Type -Namespace Oai -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+        $select = [System.Windows.Automation.SelectionItemPattern]::Pattern
+        $named = { param($top, $types) (@($top.FindAll($scope::Descendants, $any)) | Where-Object { $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -match $types } | ForEach-Object { ($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') + ':' + $_.Current.Name } | Select-Object -Unique -First 150) -join ', ' }
         $places = @($window.FindAll($scope::Descendants, $any) | Where-Object { $_.Current.Name -like '*{FILE}*' })
-        foreach ($p in $places) { 'FILE ' + (& $tell $p) }
-        if ($places.Count -eq 0) {
-            'NO-FILE among: ' + ((@($window.FindAll($scope::Descendants, $any)) | Where-Object { $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -match 'Button|Item|List|Menu|Group' } | ForEach-Object { ($_.Current.ControlType.ProgrammaticName -replace 'ControlType.', '') + ':' + $_.Current.Name } | Select-Object -Unique -First 150) -join ', ')
-            exit
-        }
-        $with = @($places | Where-Object { & $patternOf $_ $expand })
-        if ($with.Count -gt 0) { (& $patternOf $with[0] $expand).Expand(); 'EXPANDED' }
-        else { $places[-1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('%{DOWN}'); 'ALT-DOWN' }
+        foreach ($p in $places) { 'FILE ' + (& $tell $p) + ' at ' + $p.Current.BoundingRectangle }
+        $file = $places | Where-Object { & $patternOf $_ $select } | Select-Object -First 1
+        if ($null -eq $file) { 'NO-FILE among: ' + (& $named $window 'Button|Item|List|Menu|Group'); exit }
         # Every window of Outlook but its main one, whose list of mails takes long to read.
         $near = { @($element::RootElement.FindAll($scope::Children, $outlook) | Where-Object { $_.Current.ClassName -ne 'rctrl_renwnd32' }) + @($window) }
         $ignoreCase = [System.Windows.Automation.PropertyConditionFlags]::IgnoreCase
         $isSaveAs = New-Object System.Windows.Automation.OrCondition(@('Save As', 'Save As...', 'Save Attachment As...') | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $_, $ignoreCase) })
-        $entry = $null
-        $until = (Get-Date).AddSeconds(15)
-        while ($null -eq $entry -and (Get-Date) -lt $until) {
-            Start-Sleep -Milliseconds 300
-            foreach ($top in & $near) {
-                $entry = $top.FindAll($scope::Descendants, $isSaveAs) | Where-Object { & $patternOf $_ $invoke } | Select-Object -First 1
-                if ($null -ne $entry) { break }
+        $find = {
+            param($seconds)
+            $until = (Get-Date).AddSeconds($seconds)
+            do {
+                Start-Sleep -Milliseconds 300
+                foreach ($top in & $near) {
+                    $entry = $top.FindAll($scope::Descendants, $isSaveAs) | Where-Object { & $patternOf $_ $invoke } | Select-Object -First 1
+                    if ($null -ne $entry) { return $entry }
+                }
+            } while ((Get-Date) -lt $until)
+        }
+        $ways = [ordered]@{
+            'ribbon' = {
+                (& $patternOf $file $select).Select()
+                Start-Sleep -Seconds 1
+                $isTab = New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+                $tab = @($window.FindAll($scope::Descendants, $isTab)) | Where-Object { $_.Current.Name -like '*Attachment*' -and (& $patternOf $_ $select) } | Select-Object -First 1
+                if ($null -ne $tab) { (& $patternOf $tab $select).Select() }
+            }
+            'menu key' = { $file.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('+{F10}') }
+            'right click' = {
+                [void][Oai.Mouse]::SetForegroundWindow([IntPtr]{WINDOW})
+                $r = $file.Current.BoundingRectangle
+                [void][Oai.Mouse]::SetCursorPos([int]($r.Left + $r.Width / 3), [int]($r.Top + $r.Height / 2))
+                Start-Sleep -Milliseconds 300
+                [Oai.Mouse]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Oai.Mouse]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
             }
         }
-        if ($null -eq $entry) {
-            'NO-SAVE-AS among: ' + ((& $near | ForEach-Object { $_.FindAll($scope::Descendants, $any) } | Where-Object { $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -match 'Button|MenuItem' } | ForEach-Object { $_.Current.Name } | Select-Object -Unique -First 150) -join ', ')
-            exit
+        $entry = $null
+        foreach ($way in $ways.Keys) {
+            try { & $ways[$way] } catch { $way + ' FAILED: ' + $_.Exception.Message; continue }
+            $entry = & $find 8
+            $way + ': ' + $(if ($null -eq $entry) { 'no Save As among ' + ((& $near | ForEach-Object { & $named $_ 'Button|MenuItem|TabItem' }) -join ' | ') } else { & $tell $entry })
+            if ($null -ne $entry) { break }
         }
-        'PRESS ' + (& $tell $entry)
+        if ($null -eq $entry) { exit }
         (& $patternOf $entry $invoke).Invoke()
         'PRESSED'
         """;
@@ -64,7 +87,7 @@ internal static class OutlookSaveAs
     private const string Fill = Start + """
         $isDialog = New-Object System.Windows.Automation.PropertyCondition($element::ClassNameProperty, '#32770')
         $dialog = $null
-        $until = (Get-Date).AddSeconds(45)
+        $until = (Get-Date).AddSeconds(100)
         while ($null -eq $dialog -and (Get-Date) -lt $until) {
             Start-Sleep -Milliseconds 300
             foreach ($top in @($element::RootElement.FindAll($scope::Children, $outlook))) {
@@ -78,10 +101,12 @@ internal static class OutlookSaveAs
         Start-Sleep -Seconds 1
         $byId = { param($id) @($dialog.FindAll($scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($element::AutomationIdProperty, $id)))) }
         $name = @((& $byId '1001') + (& $byId 'FileNameControlHost') + (& $byId '1148') | Where-Object { & $patternOf $_ $value })
-        $save = & $byId '1' | Where-Object { & $patternOf $_ $invoke } | Select-Object -First 1
+        # A file in the dialog's list has its number for an id, so the ids of the two buttons alone are not enough.
+        $button = { param($id) & $byId $id | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and (& $patternOf $_ $invoke) } | Select-Object -First 1 }
+        $save = & $button '1'
         if ($name.Count -eq 0 -or $null -eq $save) {
             foreach ($e in @($dialog.FindAll($scope::Descendants, $any) | Where-Object { & $patternOf $_ $value } | Select-Object -First 30)) { 'FIELD ' + (& $tell $e) }
-            $cancel = & $byId '2' | Where-Object { & $patternOf $_ $invoke } | Select-Object -First 1
+            $cancel = & $button '2'
             if ($null -ne $cancel) { (& $patternOf $cancel $invoke).Invoke(); 'CANCELLED' }
             exit
         }
@@ -103,10 +128,10 @@ internal static class OutlookSaveAs
             .Replace("{PATH}", path, StringComparison.Ordinal)
             .Replace("{SAVED}", Saved, StringComparison.Ordinal);
 
-        Task<(string Output, string Errors)?> filled = Task.Run(() => HiddenWindowsPowerShell.Run(For(Fill), TimeSpan.FromSeconds(90)));
-        (string Output, string Errors)? pressed = HiddenWindowsPowerShell.Run(For(Press), TimeSpan.FromSeconds(90));
-        say("  menu: " + (pressed is null ? "no answer in 90 s" : Lines(pressed.Value)));
-        say("  dialog: " + (filled.Result is null ? "no answer in 90 s" : Lines(filled.Result.Value)));
+        Task<(string Output, string Errors)?> filled = Task.Run(() => HiddenWindowsPowerShell.Run(For(Fill), TimeSpan.FromSeconds(130)));
+        (string Output, string Errors)? pressed = HiddenWindowsPowerShell.Run(For(Press), TimeSpan.FromSeconds(120));
+        say("  menu: " + (pressed is null ? "no answer in 120 s" : Lines(pressed.Value)));
+        say("  dialog: " + (filled.Result is null ? "no answer in 130 s" : Lines(filled.Result.Value)));
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(10);
         while (!File.Exists(path) && wait.HasTimeLeft)
         {
