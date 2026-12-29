@@ -167,8 +167,12 @@ sending account and the open profile are known, before anything is saved or chan
 | a name | that signature | it replaces the draft's, or is added where there is none (Q226) |
 
 A name must be one the account can use: a signature of this computer, or a roaming copy of that same
-account. A reply from a delegate or shared mailbox gets no default, until Outlook's own behaviour
-there is measured (Q160, after Q109).
+account.
+
+A reply or a forward in a delegate or shared mailbox gets what Outlook itself puts in there: the own
+default of the account it answers with, `MailItem.SendUsingAccount` (Q160, Q203 (d); measured
+2026-12-29, `Docs/live-tier-on-the-vm.md` section 4.21). OutlookAI goes by that account wherever no
+account delivers to the mail's store, so for an archive too, where Outlook was not measured.
 
 The result says which signature went in and why: `signature`, `signatureSource` (`requested`,
 `accountDefault` or `none`), `signatureReason`, `signatureProfile`, and `signatureSuggestion`, the

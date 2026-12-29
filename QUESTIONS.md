@@ -1577,8 +1577,9 @@ building it raised these six (this log, "Q147 carried out", 2026-11-17).
 - **Q203 - a named signature on a reply from a shared or delegate mailbox.** Q160 said no signature
   there for now, and the result says so. As built, no default goes in, but a signature the AI names
   explicitly does. *"203 rec"*. **Decided: the recommendation**: (a), as built, now; then (d) - once
-  the shared test mailbox (Q109) exists, measure what Outlook does there and match it. `TODO.md`
-  holds (d).
+  the shared test mailbox (Q109) exists, measure what Outlook does there and match it. (d) was done
+  on 2026-12-29 without that mailbox: Outlook puts in the own signature of the account it answers
+  with, and OutlookAI now does too (runbook section 4.21).
 - **Q204 - how far an administrator's "no signatures" policy stops signature editing.** What is
   built is stricter than Q156 asked: while policy disables signatures, every signature change
   through OutlookAI is refused, and a signature the policy forces cannot be deleted. *"204 a"*.
@@ -2121,8 +2122,8 @@ signature", over the add-in's own copy of the server's signature catalog. Resear
 - **Q160 - replies from a delegate or shared mailbox, 2026-11-17.** For mail in a store no account
   delivers to, OutlookAI inserts no default, and what Outlook itself does there is unmeasured.
   *"your recommendation"*. **Decided:** no signature for now, and the result says so; once the
-  shared test mailbox exists (Q109), measure what Outlook does there and match it. `TODO.md` holds
-  it, with Q109.
+  shared test mailbox exists (Q109), measure what Outlook does there and match it. Done on
+  2026-12-29, without that mailbox: see Q203.
 - **Q162 - when the add-in's AI chooses, 2026-11-17.** *"b"*. **Decided:** when it writes or
   rewrites the body, and when a reply or forward opens, matching the language of the mail being
   answered. It never replaces a signature someone chose by hand, and never changes a mail as it is
