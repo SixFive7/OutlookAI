@@ -8872,7 +8872,7 @@ namespace OutlookAI.Core.Com
             // The raw markup, only on request (read include_html): the plain-text
             // rendering above collapses exactly the structure an agent needs to verify -
             // formatting, where the signature region starts, where the quote begins.
-            string? htmlBody = includeHtml ? (TryGetString(() => (string?)item.HTMLBody) ?? string.Empty) : null;
+            string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
 
             // Recipients with SMTP resolution (PR_SMTP_ADDRESS via PropertyAccessor).
             List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);

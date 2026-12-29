@@ -1530,9 +1530,8 @@ namespace OutlookAI.Core.Services
             string? bodyHtml = null;
             long? bodyHtmlTotalChars = null;
             bool? bodyHtmlTruncated = null;
-            if (includeHtml)
+            if (detail.HtmlBody is string html)
             {
-                string html = detail.HtmlBody ?? string.Empty;
                 bodyHtmlTotalChars = html.Length;
                 bodyHtmlTruncated = html.Length > maxHtmlChars;
                 bodyHtml = TextCut.Start(html, maxHtmlChars);
@@ -1571,12 +1570,27 @@ namespace OutlookAI.Core.Services
                 Attachments = attachments,
                 AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
                 AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
-                Advice = detail.ItemClass == OutlookComSession.ContactWork.OlContact || detail.ItemClass == OutlookComSession.ContactWork.OlDistributionList
-                    ? "This is a contact, not a mail: read_contacts gives its fields."
-                    : null,
+                Advice = ReadAdvice(detail, bodyOrigin, includeHtml),
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,
             };
+        }
+
+        /// <summary>What to do instead where this is no mail, or what of it Outlook did not give; null where there is nothing to say.</summary>
+        private static string? ReadAdvice(ComItemDetail detail, string bodyOrigin, bool includeHtml)
+        {
+            if (detail.ItemClass == OutlookComSession.ContactWork.OlContact || detail.ItemClass == OutlookComSession.ContactWork.OlDistributionList)
+            {
+                return "This is a contact, not a mail: read_contacts gives its fields.";
+            }
+
+            if (bodyOrigin == ComItemDetail.BodyUnreadable)
+            {
+                return "Outlook did not give the text of this mail, so it can have text that is not in this answer. Read it again; "
+                    + "open_in_outlook shows it in Outlook.";
+            }
+
+            return includeHtml && detail.HtmlBody == null ? "Outlook gave no HTML for this item, so there is no bodyHtml. Its text is in body." : null;
         }
 
         /// <summary>

@@ -513,7 +513,7 @@ namespace OutlookAI.Core.Services
         /// Stored HTML body (Outlook's own HTMLBody), only when include_html=true - the
         /// only way to see formatting, signature placement and quote boundaries, which the
         /// plain-text body collapses. Windowed from its start with the same max_body_chars
-        /// budget as the text body (batch B, B2).
+        /// budget as the text body (batch B, B2). Left out where Outlook gave none (<see cref="Advice"/>).
         /// </summary>
         public string? BodyHtml { get; set; }
 
@@ -554,7 +554,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Real attachment count before capping (present only when capped).</summary>
         public int? AttachmentsTotal { get; set; }
 
-        /// <summary>What to do instead, when this is no mail but a contact.</summary>
+        /// <summary>What to do instead, when this is no mail but a contact, or which text of it Outlook did not give.</summary>
         public string? Advice { get; set; }
 
         /// <summary>How the hit was located ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay", "directEntryId").</summary>

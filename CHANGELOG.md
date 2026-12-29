@@ -4100,9 +4100,11 @@ published under the MIT License and stay under it.
   anything was changed says that nothing was; it said that the outcome was unknown. An archive that ran
   out of time while the mail was read says that the mail was not moved, and one that ran out of time at
   the mailbox's Archive folder adds that Outlook may have made that folder. A mail whose text Outlook
-  refuses has `bodyOrigin: "unreadable"`; it was given as a mail without text. Behind it, a value
-  and a property of an Outlook object each have one reader now, shared by the add-in and the mail
-  server, where every file had its own (Q154).
+  refuses has `bodyOrigin: "unreadable"`, and its `advice` says that the mail can have text; it was
+  given as a mail without text. HTML asked for with `include_html` that Outlook does not give is left
+  out, and `advice` says that too, where `bodyHtml` was empty. Behind it, a value and a property of an
+  Outlook object each have one reader now, shared by the add-in and the mail server, where every file
+  had its own (Q154).
 
 - 🐛 **A mail is not moved into a folder whose place in the mailbox cannot be read.**
   Moving mail into Deleted Items, or into a folder under it, is refused, because that is deleting
