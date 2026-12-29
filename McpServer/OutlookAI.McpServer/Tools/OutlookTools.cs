@@ -243,8 +243,7 @@ public static partial class OutlookTools
         [Description("Recipient (To, Cc and Bcc): words of a name, an address whole or from its beginning, or a domain "
             + "(example.com).")]
         string? to = null,
-        [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")]
-        string? after = null,
+        [Description("Only mail received at/after this instant (ISO 8601, e.g. 2026-07-01 or 2026-07-01T08:00:00Z).")] string? after = null,
         [Description("Only mail received before this instant (ISO 8601).")] string? before = null,
         [Description("true = unread mail only.")] bool? unread_only = null,
         [Description("true = only mail with attachments, false = only mail without.")] bool? has_attachments = null,
@@ -453,10 +452,10 @@ public static partial class OutlookTools
         + "malformedLines, damagedLines and missingLines count lines that are damaged or gone: then an absence here proves "
         + "nothing. Read advice when it is there.")]
     public static async Task<CallToolResult> AuditLog(
-        [Description("Only entries at/after this instant (ISO 8601, e.g. 2026-10-03 or 2026-10-03T08:00:00Z; no offset "
-            + "means UTC).")]
+        [Description("Only entries at/after this instant (ISO 8601, e.g. 2026-10-03 or 2026-10-03T08:00:00Z; no offset means UTC).")]
         string? after = null,
-        [Description("Only entries before this instant (ISO 8601).")] string? before = null,
+        [Description("Only entries before this instant (ISO 8601).")]
+        string? before = null,
         [Description("Operation names, separated by commas, such as new_draft, update_draft, discard_draft, move_mail, "
             + "archive_mail, save_attachment, manage_signature, change_contacts. A trailing * matches a family: send* is "
             + "every step of a send, fix_search* every step of a search repair. When nothing matches, advice lists the "
@@ -1090,9 +1089,8 @@ public static partial class OutlookTools
     {
         if (string.IsNullOrEmpty(operationName))
         {
-            return "Outlook rejected the operation; check outlook_health. Which Outlook call failed could not be "
-                + "attributed, so whether anything was changed is NOT stated here - if this call changes mail (a draft, "
-                + "a move, a send, a saved file), check the current state before repeating it.";
+            return "Outlook refused, and whether anything was changed is not known: if this call changes something (a draft, "
+                + "a move, a send, a saved file), check the current state before repeating it. outlook_health says how Outlook is.";
         }
 
         return MutationOutcome.ForInterrupted(operationName) == MutationOutcome.Unchanged
@@ -1117,8 +1115,8 @@ public static partial class OutlookTools
     /// </summary>
     internal static string TimeoutAdvice(string? operationName)
     {
-        string tail = " The COM host was restarted, so the next call starts clean; Outlook itself may be busy, showing "
-            + "a dialog, or not responding - check outlook_health.";
+        string tail = " Outlook may be busy, showing a dialog, or not responding: outlook_health says which. The next call "
+            + "starts afresh.";
 
         return MutationOutcome.ForInterrupted(operationName) == MutationOutcome.Unknown
             ? MutationOutcome.DescribeInterrupted(operationName) + tail
@@ -1137,14 +1135,12 @@ public static partial class OutlookTools
     /// </summary>
     internal static string ResponseTooLargeAdvice(string? operationName)
     {
-        string tail = " outlook_health reports the largest message that has crossed and the ceiling it must fit under.";
-
         return MutationOutcome.ForCompleted(operationName) == MutationOutcome.Applied
             ? MutationOutcome.DescribeAnswerLost(operationName)
-                + " Read the item back to see the result instead of repeating the call." + tail
+                + " Read the item back to see the result instead of repeating the call."
             : MutationOutcome.DescribeAnswerLost(operationName)
-                + " Retrying the SAME request will refuse again - ask for less: a narrower time window, a single "
-                + "folder or store, or a smaller limit." + tail;
+                + " The SAME call will be refused again: ask for less, such as a shorter time, one folder or store, or a "
+                + "smaller limit.";
     }
 
     /// <summary>
@@ -1233,9 +1229,8 @@ public static partial class OutlookTools
         catch (ComHostUnresponsiveException ex)
         {
             return Error("OutlookUnresponsive", ex.Message,
-                "This answered immediately instead of waiting on a call that would not return. TELL THE USER Outlook is "
-                + "not responding and that restarting Outlook fixes it now. Outlook is re-checked automatically, so this "
-                + "also clears by itself. outlook_health shows the state.",
+                "TELL THE USER that Outlook is not responding and that restarting it would help: that is for them to decide. "
+                + "Outlook is looked at again by itself, so the same call can go through later. outlook_health shows the state.",
                 // Same reason as OutlookStarting: refused before anything is dispatched.
                 outcome: MutationOutcome.Unchanged,
                 retryAfterSeconds: ex.RetryAfterSeconds);
@@ -1255,7 +1250,8 @@ public static partial class OutlookTools
         catch (ComHostUnavailableException ex)
         {
             return Error("ComHostUnavailable", ex.Message,
-                "The Outlook COM host could not be started or stopped unexpectedly. outlook_health reports its state.",
+                "OutlookAI works with Outlook through a helper process (comHost), and that did not start or stopped. "
+                + "outlook_health says what happened to it.",
                 // Unchanged when there was no host to take the request; what the operation says when the host died
                 // over it. Only the raising site knew which.
                 outcome: ex.Outcome);
