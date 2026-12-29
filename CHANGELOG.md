@@ -3357,6 +3357,12 @@ published under the MIT License and stay under it.
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
 
+- 🐛 **A refused send gives its reason also when the audit log cannot be written.**
+  `send` wrote the refusal to the audit log first, and when that line could not be written the
+  assistant got an error about the log in place of the reason: a wrong code, a draft that changed, or
+  one that was no draft any more. A refusal sends nothing, so its line may now be missing, as it could
+  already for the draft tools. A send itself still goes out only when its own line is in the log.
+
 - 🐛 **A draft tool says when its list of the draft's recipients is not complete.**
   When Outlook refuses to give one of a draft's recipients, the answer of the four tools that make a
   draft and of `update_draft` left that person out with no sign of it. It now sets

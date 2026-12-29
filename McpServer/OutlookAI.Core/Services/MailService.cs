@@ -5645,7 +5645,7 @@ namespace OutlookAI.Core.Services
             {
                 if (earlier != null && string.Equals(openError, ItemNotFoundToken, StringComparison.Ordinal))
                 {
-                    AuditSendRepeat(entryId, null, null, hitId, "earlier_send_unconfirmed");
+                    AuditSendNotDone(entryId, null, null, hitId, "earlier_send_unconfirmed");
                     throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeEarlierSendUnconfirmed(earlier));
                 }
 
@@ -5718,14 +5718,22 @@ namespace OutlookAI.Core.Services
             string heldBackAs = HeldBackAs(state, contentHash);
             if (thrownAway != null && !codeApproved && !_heldBack.WasTold(heldBackAs))
             {
-                Audit.AuditLog.Append(
-                    "send_held_back",
-                    ("entryId", state.EntryId),
-                    ("store", state.StoreDisplayName),
-                    ("account", state.ResolvedAccountSmtp),
-                    ("reason", "in_deleted_items"),
-                    ("hitId", hitId),
-                    ("userDirection", direction));
+                try
+                {
+                    Audit.AuditLog.Append(
+                        "send_held_back",
+                        ("entryId", state.EntryId),
+                        ("store", state.StoreDisplayName),
+                        ("account", state.ResolvedAccountSmtp),
+                        ("reason", "in_deleted_items"),
+                        ("hitId", hitId),
+                        ("userDirection", direction));
+                }
+                catch (InvalidOperationException)
+                {
+                    // Nothing was sent, and the same call goes through next time: this answer must reach the agent.
+                }
+
                 throw new HeldBackException(
                     "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
                     + "the user if their words do not clearly mean this mail.");
@@ -5760,7 +5768,7 @@ namespace OutlookAI.Core.Services
                 // gone, a refusal of the arguments, a client that cancelled: once the send is with Outlook it is
                 // waited for, whoever has left. Nothing was sent; the line says so, so that a call repeated later
                 // does not read the start above as a mail that may be on its way.
-                AuditSendRepeat(
+                AuditSendNotDone(
                     state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, hitId, "send_not_dispatched", sendStarted: true);
                 throw;
             }
@@ -5947,7 +5955,7 @@ namespace OutlookAI.Core.Services
         private static SendOutcome AlreadySent(
             string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
         {
-            AuditSendRepeat(entryId, store, account, hitId, "already_sent");
+            AuditSendNotDone(entryId, store, account, hitId, "already_sent");
             int total = 0;
             bool truncated = false;
             string when = UtcText(earlier.TimestampUtc);
@@ -5980,13 +5988,7 @@ namespace OutlookAI.Core.Services
         private static SendRefusedException RefuseSend(
             string reason, string? entryId, string? store, string? account, string message, bool sendStarted = false)
         {
-            Audit.AuditLog.Append(
-                SendHistory.Refused,
-                ("entryId", entryId),
-                ("store", store),
-                ("account", account),
-                ("reason", reason),
-                (SendHistory.SendStartedField, sendStarted ? "true" : null));
+            AuditSendNotDone(entryId, store, account, hitId: null, reason, sendStarted);
             return new SendRefusedException(reason, message);
         }
 
@@ -6003,11 +6005,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The line a call that sent nothing leaves when it is no refusal of the request: best effort.
+        /// The line of a call that sent nothing, a refusal or not: best effort.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
         /// </summary>
-        private static void AuditSendRepeat(
-            string entryId, string? store, string? account, string? hitId, string reason, bool sendStarted = false)
+        private static void AuditSendNotDone(
+            string? entryId, string? store, string? account, string? hitId, string reason, bool sendStarted = false)
         {
             try
             {
@@ -6137,7 +6139,7 @@ namespace OutlookAI.Core.Services
             // open and the moment before Send(). "Nothing was sent" survives the audit
             // unchanged and is why the outcome is unchanged - Send() has its own catch above,
             // which is what makes the negative provable here rather than hoped for.
-            AuditSendRepeat(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
+            AuditSendNotDone(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unchanged,
                 "The send was abandoned before Outlook was asked to send (" + (sendError ?? "unknown")
