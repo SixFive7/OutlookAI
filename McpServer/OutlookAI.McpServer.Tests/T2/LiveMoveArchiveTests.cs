@@ -146,7 +146,7 @@ public sealed class LiveMoveArchiveTests
     /// <summary>A store's folder paths, walked from the root - a walk that creates nothing.</summary>
     private IReadOnlyList<string> FolderPathsOf(string store)
     {
-        ComFolderPathList paths = _fixture.VerifySession.ListFolderPaths(store, MailService.FolderWalkAbsoluteCap);
+        ComFolderPathList paths = _fixture.VerifySession.ListFolderPaths(store, null, MailService.FolderWalkAbsoluteCap);
         Assert.False(paths.Incomplete, $"store '{store}': the folder walk was cut short, so an unchanged list would prove nothing");
         return paths.Paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
     }

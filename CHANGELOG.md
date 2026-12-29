@@ -3837,6 +3837,32 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **With two mailboxes of one name, a reply and a sent draft use the account of their own mailbox.**
+  The account that a reply is written from, whose signature a draft gets and that `send` sends from
+  is the one that delivers into the mail's mailbox. It was the first account whose mailbox had the
+  same id or the same name. So with two data files of one name, a draft in the second went out from
+  the account of the first. The id decides now, over all accounts. The name counts only when no
+  account's mailbox has the id and one mailbox alone has the name; else a reply says that no account
+  was found (`accountResolved: false`), and `send` refuses the draft. v3.1.0.325 has the same fault.
+  Found by reading the code; no machine with two such mailboxes has run it.
+
+- 🐛 **A mail is archived in its own mailbox, also when another one has the same name.**
+  Outlook can show two mailboxes under one name: two data files, or a data file called as a shared
+  mailbox is. `archive_mail` asked for the Archive folder of the mailbox with the mail's mailbox's
+  name, and got that of the first of the two. So a mail in the other could not be archived, and in a
+  data file that had no Archive folder one was made. It goes by the mailbox's own id now. So does
+  opening, moving or saving from a hit in a shared mailbox, which looked for the mail in the first
+  mailbox of that name. Where a name is all that is known and two mailboxes have it, none is taken,
+  and the answer says so. v3.1.0.325 has the same fault. Found by reading the code; the tests have a
+  made-up profile with such mailboxes, and no machine with two of them has run it yet.
+
+- 🐛 **The mail server keeps no text of the mails it found in Outlook.**
+  Every hit stays known for the life of a chat, so that the AI can come back to it. A hit of new mail,
+  which the search index does not have yet, stayed there with the mail's whole text, up to 500,000
+  characters, and nothing read that text again. So a long chat with many searches held more and more
+  memory. Now a hit keeps what finds its mail again and no more. The list itself is not cut
+  short: an id that the AI was given would stop working. v3.1.0.325 has the same fault.
+
 - 🐛 **`goto_folder` says that a folder is shown only when Outlook's window shows it.**
   The answer was `displayed: true` as soon as Outlook had taken the request, and which folder its
   window then showed was not compared with the one asked for. It is now, for up to a second and a
@@ -4175,7 +4201,9 @@ published under the MIT License and stay under it.
   was saved before such a refusal was not named, so `discard_draft` could not reach it, and one
   folder that refused ended the check for new mail in every mailbox. It counts as a failed call now,
   and whatever else goes wrong with one mail of a batch, Outlook's helper program ending included,
-  is that mail's own result. Read in the code, not seen with a person's mail; v3.1.0.325 has the
+  is that mail's own result. That holds from the moment the mail of a search hit is looked for in
+  Outlook: a hang or an error there ended the whole call too, and that search took none of the time
+  the call has. Read in the code, not seen with a person's mail; v3.1.0.325 has the
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
 

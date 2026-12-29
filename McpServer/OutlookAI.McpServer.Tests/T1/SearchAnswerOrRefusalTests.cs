@@ -773,7 +773,7 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Null(service.Search(Request(inbox.Mailbox.Id)).NotSearched);
         SearchRefusedException refused = Refused(service, Request(archive.Id));
         Assert.Equal(("leftOut", "Archive", archive.Id), (refused.Refusal.Reason, refused.Refusal.Store, refused.Refusal.StoreId));
-        Assert.Contains("on 2026-06-28 after the user's yes: the index holds nothing of it", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("on 2026-06-28 after the user's yes: the index lacks most or all of its mail", refused.Message, StringComparison.Ordinal);
         Assert.Contains("OutlookAI Settings", refused.Message, StringComparison.Ordinal);
         Assert.Contains("undo=true", refused.Message, StringComparison.Ordinal);
         Assert.Equal("leftOut", Refused(service, Request(folderId: archive["Inbox"].Id)).Refusal.Reason);

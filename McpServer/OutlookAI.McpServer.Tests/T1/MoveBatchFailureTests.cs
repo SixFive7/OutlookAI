@@ -61,6 +61,67 @@ public sealed class MoveBatchFailureTests
     }
 
     [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHitWhoseMailIsNotFoundInTime_FailsAlone_AndTheOthersKeepTheirNewIds(bool archive)
+    {
+        foreach (Exception failure in new[]
+            { new TimeoutException("40 s"), FailureFor("no rights, over the pipe"), FailureFor("the host died"), FailureFor(nameof(OutlookNotRespondingException)) })
+        {
+            SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+            using MailService service = Searched(world, inbox, 3, out string[] hits);
+            world.Before = (step, nth) => _ = step == "find" && nth == 2 ? throw failure : true;
+
+            IReadOnlyList<MoveItemView> items = Move(service, world, inbox, hits, archive);
+
+            Assert.Equal(new[] { true, false, true }, items.Select(i => i.Ok));
+            Assert.All(new[] { items[0], items[2] }, i => Assert.NotNull(i.NewEntryId));
+            Assert.Equal(MutationOutcome.Unchanged, items[1].Outcome);
+            Assert.Equal(
+                failure is TimeoutException and not OutlookNotReadyException ? MailService.NotMovedInTimeMessage("40 s", archiveFolderAsked: false) : failure.Message,
+                items[1].Error);
+        }
+    }
+
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FindingTheMailOfAHit_TakesFromTheTimeOfTheBatch(bool archive)
+    {
+        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+        using MailService service = Searched(world, inbox, 1, out string[] hits);
+        world.Before = (step, _) => Thread.Sleep(step == "find" ? 200 : 0);
+        List<int> budgets = world.Gateway!.Budgets;
+        budgets.Clear();
+
+        Assert.True(Assert.Single(Move(service, world, inbox, hits, archive)).Ok);
+
+        Assert.Equal(archive ? 4 : 2, budgets.Count);
+        Assert.InRange(budgets[0], 1, MailService.MoveBatchBudgetMs);
+        Assert.InRange(budgets[1], 1, budgets[0] - 150);
+    }
+
+    /// <summary>So many mails that a search found, each of which Outlook is asked for only when a tool needs it.</summary>
+    private static MailService Searched(SearchWorld world, SearchWorld.Folder inbox, int mails, out string[] hits)
+    {
+        for (int i = 1; i <= mails; i++)
+        {
+            world.PutIndexed(inbox, SearchWorld.Word + " " + i, SearchWorld.Noon.AddHours(-i));
+        }
+
+        MailService service = world.Service();
+        hits = service.Search(SearchWorld.Request()).Hits.Select(h => h.Id).ToArray();
+        Assert.Equal(mails, hits.Length);
+        return service;
+    }
+
+    private static IReadOnlyList<MoveItemView> Move(MailService service, SearchWorld world, SearchWorld.Folder inbox, string[] hits, bool archive) => archive
+        ? service.ArchiveMail(hits).Items
+        : service.MoveMail(hits, inbox.Mailbox.Holding(world, "Filed", 0).Id).Items;
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AMovedMailWhoseAuditLineCannotBeWritten_SaysItMoved_AndTheRestIsNotAttempted(bool archive)
@@ -115,10 +176,10 @@ public sealed class MoveBatchFailureTests
         int moves = 0;
         DirectGateway gateway = Gateway(call => (moves = call) > 0, readsTakeMs: 200);
         using MailService service = new MailService(gateway);
-        Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> known = new();
+        Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? Created)> known = new();
         if (folderKnown)
         {
-            known["Work"] = (ArchiveFolder, null, null);
+            known["store-work"] = (ArchiveFolder, null, null);
         }
 
         // Private: through archive_mail a mail gets this little time only after minutes of others.

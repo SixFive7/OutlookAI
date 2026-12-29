@@ -4340,7 +4340,8 @@ namespace OutlookAI.Core.Services
         {
             IReadOnlyList<string> requestIds = ValidateMoveIds(ids);
 
-            Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> archiveByStore =
+            // By each store's own id: two mailboxes can have one name.
+            Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? Created)> archiveByStore =
                 new Dictionary<string, (ComArchiveFolderInfo?, string?, string?)>(StringComparer.OrdinalIgnoreCase);
             List<MoveItemView> items = MoveBatch(
                 requestIds,
@@ -4361,9 +4362,9 @@ namespace OutlookAI.Core.Services
                 .ToList();
 
             // Every folder a resolution CREATED, whether that store's items then moved or not.
-            List<string> created = archiveByStore
-                .Where(entry => entry.Value.CreatedPath != null)
-                .Select(entry => CreatedArchiveFolderLabel(entry.Key, entry.Value.CreatedPath!))
+            List<string> created = archiveByStore.Values
+                .Where(v => v.Created != null)
+                .Select(v => v.Created!)
                 .OrderBy(label => label, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -4480,18 +4481,23 @@ namespace OutlookAI.Core.Services
 
         private MoveItemView ArchiveOne(
             string id,
-            Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath)> archiveByStore,
+            Dictionary<string, (ComArchiveFolderInfo? Info, string? Error, string? Created)> archiveByStore,
             int itemBudgetMs,
             out bool auditFailed)
         {
-            // Up to three calls share the item's budget, so each gets what the ones before it left.
+            // Up to four calls share the item's budget, so each gets what the ones before it left.
             Stopwatch itemClock = Stopwatch.StartNew();
             int TimeLeft() => (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
             auditFailed = false;
-            MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
+            MoveItemView? unresolved = ResolveMoveId(id, itemBudgetMs, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
             {
                 return unresolved;
+            }
+
+            if (TimeLeft() < MinimumItemBudgetMs)
+            {
+                return FailedItem(id, BatchBudgetExhaustedMessage);
             }
 
             bool archiveFolderAsked = false;
@@ -4529,8 +4535,8 @@ namespace OutlookAI.Core.Services
                     return FailedItem(id, "The item could not be opened. Re-run search - it may have moved (EntryIDs change on moves).");
                 }
 
-                if (!archiveByStore.TryGetValue(
-                    info.StoreDisplayName, out (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath) archive))
+                string store = string.IsNullOrEmpty(info.StoreId) ? info.StoreDisplayName : info.StoreId!;
+                if (!archiveByStore.TryGetValue(store, out (ComArchiveFolderInfo? Info, string? Error, string? Created) archive))
                 {
                     if (TimeLeft() < MinimumItemBudgetMs)
                     {
@@ -4540,28 +4546,30 @@ namespace OutlookAI.Core.Services
                     // The create-allowed resolution (Q84 (c)): the one lookup that may make the
                     // Archive folder, because this call is moving mail into it.
                     archiveFolderAsked = true;
+                    string? madePath = null;
                     archive = _gateway.Run(
                         s =>
                         {
                             ComArchiveFolderInfo? resolvedInfo = s.TryResolveOrCreateArchiveFolder(
-                                info.StoreDisplayName, out string? createdPath, out string? resolveError);
-                            return (resolvedInfo, resolveError, createdPath);
+                                info.StoreDisplayName, info.StoreId, out string? createdPath, out string? resolveError);
+                            madePath = createdPath;
+                            return (resolvedInfo, resolveError, createdPath == null ? null : CreatedArchiveFolderLabel(info.StoreDisplayName, createdPath));
                         },
                         TimeLeft(),
                         allowConnectFloor: true);
-                    archiveByStore[info.StoreDisplayName] = archive;
-                    if (archive.CreatedPath != null)
+                    archiveByStore[store] = archive;
+                    if (archive.Created != null)
                     {
                         try
                         {
                             AuditCreatedFolder(
-                                info.StoreDisplayName, StoreIdForEntries(info.StoreId, archive.Info?.EntryId), null, null, archive.CreatedPath, archive.Info?.EntryId);
+                                info.StoreDisplayName, StoreIdForEntries(info.StoreId, archive.Info?.EntryId), null, null, madePath, archive.Info?.EntryId);
                         }
                         catch (InvalidOperationException ex)
                         {
                             auditFailed = true;
                             return FailedItem(
-                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(new[] { archive.CreatedPath }));
+                                id, "The item was not moved, because the audit log is unavailable: " + ex.Message + DescribeCreatedFolderResidue(new[] { archive.Created }));
                         }
                     }
                 }
@@ -4572,7 +4580,7 @@ namespace OutlookAI.Core.Services
                         id,
                         DescribeArchiveResolutionFailure(info.StoreDisplayName, archive.Error)
                             + DescribeCreatedFolderResidue(
-                                archive.CreatedPath == null ? null : new[] { archive.CreatedPath }));
+                                archive.Created == null ? null : new[] { archive.Created }));
                 }
 
                 if (TimeLeft() < MinimumItemBudgetMs)
@@ -4691,20 +4699,25 @@ namespace OutlookAI.Core.Services
         /// audited" and "nobody knows", and a boolean has room for two of those.
         /// </summary>
         /// <summary>
-        /// The EntryID, store and hit id one id of a move batch names - or, when it names no item, that id's
-        /// failed result. move_mail and archive_mail start each item here.
+        /// The EntryID, store and hit id one id of a move batch names - or, when it names no item or Outlook did not find it,
+        /// that id's failed result: nothing was asked to move yet, and the mails before it keep theirs. move_mail and archive_mail
+        /// start each item here, and finding the mail of a hit takes from the item's time.
         /// </summary>
-        private MoveItemView? ResolveMoveId(string id, out string entryId, out string? storeId, out string? hitId)
+        private MoveItemView? ResolveMoveId(string id, int itemBudgetMs, out string entryId, out string? storeId, out string? hitId)
         {
             entryId = string.Empty;
             storeId = null;
             hitId = null;
             try
             {
-                (entryId, storeId, _, _, hitId) = ResolveToEntryId(id);
+                (entryId, storeId, _, _, hitId) = ResolveToEntryId(id, itemBudgetMs);
                 return null;
             }
-            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            catch (TimeoutException ex) when (ex is not OutlookNotReadyException)
+            {
+                return FailedItem(id, NotMovedInTimeMessage(ex.Message, archiveFolderAsked: false));
+            }
+            catch (Exception ex) when (ex is not OutlookUnavailableException && ex is not OperationCanceledException && ex is not OutOfMemoryException)
             {
                 return FailedItem(id, ex.Message);
             }
@@ -4922,6 +4935,12 @@ namespace OutlookAI.Core.Services
                 return "Store '" + store + "': Outlook returned no Archive folder, and its top-level folders no longer "
                     + "list as they did before it was asked (or could not be listed again), so it may have CREATED one. "
                     + "Nothing was moved - check the store's top-level folders in Outlook before retrying.";
+            }
+
+            if (resolveError == StoreTwins.NameNotUnique)
+            {
+                return "More than one open mailbox is called '" + store + "', and Outlook did not say which one the mail is in. Nothing was "
+                    + "moved. Move the mail with move_mail, with the folderId of a folder in that mailbox.";
             }
 
             if (resolveError != null && resolveError.StartsWith("ArchiveFolderVerificationFailed", StringComparison.Ordinal))
@@ -6319,7 +6338,7 @@ namespace OutlookAI.Core.Services
         private HitSummary RegisterIndexHit(IndexHit hit, int snippetChars)
         {
             string hitId = NextHitId();
-            _hits[hitId] = new CachedHit { IndexHit = hit };
+            _hits[hitId] = new CachedHit { IndexHit = hit, ConversationId = hit.ConversationId };
             string? snippet = hit.AutoSummary;
             if (snippet != null)
             {
@@ -6335,7 +6354,9 @@ namespace OutlookAI.Core.Services
                 FromAddress = hit.FromAddress,
                 ReceivedUtc = hit.DateReceivedUtc,
                 Store = FreshMerge.ResolveHitStore(hit),
-                StoreId = OutlookIds.StoreIdOfEntryId(hit.EntryIdHex),
+
+                // The id in the address of a shared mailbox's hit is made with its owner's.
+                StoreId = hit.StoreType == 1 ? hit.StoreId : OutlookIds.StoreIdOfEntryId(hit.EntryIdHex),
                 Folder = DescribeHitFolder(hit),
                 Snippet = snippet,
                 SizeBytes = hit.SizeBytes,
@@ -6356,7 +6377,8 @@ namespace OutlookAI.Core.Services
             string hitId = NextHitId();
             _hits[hitId] = new CachedHit
             {
-                Live = item,
+                ConversationId = item.ConversationId,
+                WaitsToBeSent = WaitsToBeSent(item),
                 LocatedEntryId = item.EntryId,
                 LocatedStoreId = item.StoreId,
                 LocatedVia = source == "live" ? "sweep" : "conversation",
@@ -6421,12 +6443,14 @@ namespace OutlookAI.Core.Services
             {
                 mail.StoreDisplayName = attachment.StoreDisplayName;
                 mail.StoreEntryId = attachment.StoreEntryId;
+                mail.StoreId = attachment.StoreId;
             }
 
             return mail;
         }
 
-        private (string EntryId, string? StoreId, string? LocatedVia, long LocateMs, string? HitId) ResolveToEntryId(string id)
+        /// <param name="budgetMs">The time finding the mail of a hit may take, for a caller with a time of its own; null for that of any call.</param>
+        private (string EntryId, string? StoreId, string? LocatedVia, long LocateMs, string? HitId) ResolveToEntryId(string id, int? budgetMs = null)
         {
             if (_hits.TryGetValue(id, out CachedHit? cached))
             {
@@ -6442,7 +6466,10 @@ namespace OutlookAI.Core.Services
                 IndexHit hit = cached.IndexHit
                     ?? throw new InvalidOperationException("Hit cache entry is unlocatable.");
                 Stopwatch stopwatch = Stopwatch.StartNew();
-                HitLocationResult location = _gateway.Run(s => HitLocator.Locate(s, hit, () => MailOf(hit)));
+                HitLocationResult Locate(IOutlookSession s) => HitLocator.Locate(s, hit, () => MailOf(hit));
+                HitLocationResult location = budgetMs.HasValue
+                    ? _gateway.Run(Locate, budgetMs.Value, allowConnectFloor: true)
+                    : _gateway.Run(Locate);
                 stopwatch.Stop();
                 if (location.EntryId == null)
                 {
@@ -7040,8 +7067,9 @@ namespace OutlookAI.Core.Services
         /// same thing.
         /// </para>
         /// </summary>
-        private ComFolderPathList? TryGetFolderPaths(string store)
+        private ComFolderPathList? TryGetFolderPaths(string store, string? storeEntryId)
         {
+            string key = string.IsNullOrEmpty(storeEntryId) ? store : storeEntryId!;
             Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> kept;
             lock (_catalogLock)
             {
@@ -7051,7 +7079,7 @@ namespace OutlookAI.Core.Services
                 // MonotonicClock: the stamp is only ever subtracted from a later reading of
                 // the same clock to get the entry's age, never compared with anything outside
                 // this process.
-                if (kept.TryGetValue(store, out (ComFolderPathList Paths, DateTime FetchedUtc) cached)
+                if (kept.TryGetValue(key, out (ComFolderPathList Paths, DateTime FetchedUtc) cached)
                     && MonotonicClock.UtcNow - cached.FetchedUtc <= FolderPathCacheTtl)
                 {
                     return cached.Paths;
@@ -7061,7 +7089,7 @@ namespace OutlookAI.Core.Services
             ComFolderPathList paths;
             try
             {
-                paths = _gateway.Run(s => s.ListFolderPaths(store, FolderWalkAbsoluteCap));
+                paths = _gateway.Run(s => s.ListFolderPaths(store, storeEntryId, FolderWalkAbsoluteCap));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -7075,7 +7103,7 @@ namespace OutlookAI.Core.Services
 
             lock (_catalogLock)
             {
-                kept[store] = (paths, MonotonicClock.UtcNow);
+                kept[key] = (paths, MonotonicClock.UtcNow);
             }
 
             return paths;
@@ -7339,9 +7367,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Rewrites each hit's store name from the INDEX's name for the store to the name Outlook
-        /// gives it, and gives the hit that store's entry id, when the map ties the hit's
-        /// store prefix to a store. Delegate hits (store type 1) are left alone: their store is
-        /// named by their first folder segment, not by the prefix.
+        /// gives it, and gives the hit that store's ids, when the map ties the hit's
+        /// store prefix to a store. A shared mailbox's hit (store type 1) keeps its name, which is its first
+        /// folder segment: its prefix is its owner's.
         /// <para>
         /// Without this, a store whose own name differs from its profile name - named in a
         /// profile only, an ANSI PST, a name with <c>% * ?</c> in it, which the index spells
@@ -7366,18 +7394,25 @@ namespace OutlookAI.Core.Services
 
             foreach (IndexHit hit in hits)
             {
-                if (hit.StoreType == 1)
-                {
-                    continue;
-                }
-
-                StoreIndexIdentity? store = map.StoreForPrefix(hit.StorePrefix);
+                bool shared = hit.StoreType == 1;
+                StoreIndexIdentity? store = shared ? SharedMailboxOf(hit, map) : map.StoreForPrefix(hit.StorePrefix);
                 if (store != null)
                 {
-                    hit.StoreDisplayName = store.DisplayName;
+                    hit.StoreDisplayName = shared ? hit.StoreDisplayName : store.DisplayName;
                     hit.StoreEntryId = store.StoreEntryId;
+                    hit.StoreId = store.StoreId;
                 }
             }
+        }
+
+        /// <summary>The one open mailbox that a shared mailbox's hit can be of, by the name it stands under; null when two have it.</summary>
+        private static StoreIndexIdentity? SharedMailboxOf(IndexHit hit, StoreIndexMap map)
+        {
+            List<StoreIndexIdentity> named = map.Stores
+                .Select(m => m.Store)
+                .Where(s => s.SecondViewOf == null && s.SharedNames.Contains(hit.FolderSegments.FirstOrDefault(), StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            return named.Count == 1 ? named[0] : null;
         }
 
         /// <summary>
@@ -7594,9 +7629,16 @@ namespace OutlookAI.Core.Services
 
         private sealed class CachedHit
         {
+            /// <summary>
+            /// The index's entry; null for a mail that was read from Outlook. Of that only what is below is kept: a hit stays for the life of
+            /// the chat, and the mail's text can be half a million characters.
+            /// </summary>
             public IndexHit? IndexHit { get; set; }
 
-            public ComMailBrief? Live { get; set; }
+            public string? ConversationId { get; set; }
+
+            /// <summary>Whether it stood in the Outbox.</summary>
+            public bool WaitsToBeSent { get; set; }
 
             public string? LocatedEntryId { get; set; }
 

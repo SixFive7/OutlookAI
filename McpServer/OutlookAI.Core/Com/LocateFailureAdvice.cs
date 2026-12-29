@@ -50,6 +50,12 @@ namespace OutlookAI.Core.Com
         {
             string token = locateError ?? string.Empty;
 
+            if (Mentions(token, StoreTwins.NameNotUnique))
+            {
+                return "More than one open mailbox has the name of the one it is in, and nothing says which it is. Search each of them by "
+                    + "itself: pass its storeId from list_accounts as store_id. If the same hit comes back, it can be opened only by hand in Outlook.";
+            }
+
             if (Mentions(token, "StoreNotFound"))
             {
                 return "Its mailbox is not open in this Outlook profile, and the search index still knows it. Only the user can open "

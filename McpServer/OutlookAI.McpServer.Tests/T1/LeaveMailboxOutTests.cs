@@ -494,7 +494,7 @@ public sealed class LeaveMailboxOutTests
         service.LeftOut = new LeftOutInMemory(mailbox);
         SearchFixRefusedException refused = Refused(service, Asked(mailbox));
         Assert.Equal("alreadyLeftOut", refused.Reason);
-        Assert.Contains("already, since 2026-06-28, because the index holds nothing of it.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("already, since 2026-06-28, because the index lacks most or all of its mail.", refused.Message, StringComparison.Ordinal);
         Reads(refused.Message);
         Assert.Single(service.LeftOut.Read());
     }
