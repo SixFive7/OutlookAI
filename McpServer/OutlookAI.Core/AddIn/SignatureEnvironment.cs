@@ -570,7 +570,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            return Decide(officeVersion, OfficeBuildInfo.Read(registry), switchedOffAt);
+            return Decide(OfficeBuildInfo.Read(registry), switchedOffAt);
         }
 
         private static bool IsOne(object? value)
@@ -581,7 +581,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The decision from the settings alone. Pure.</summary>
-        public static SignatureRoaming Decide(string officeVersion, OfficeBuildInfo build, string? switchedOffAt)
+        public static SignatureRoaming Decide(OfficeBuildInfo build, string? switchedOffAt)
         {
             if (build == null)
             {
@@ -593,12 +593,6 @@ namespace OutlookAI.Core.AddIn
                 return new SignatureRoaming(SignatureRoamingState.Off,
                     "roaming signatures are switched off (" + switchedOffAt + " = 1); the signature files on this machine are authoritative",
                     switchedOffAt, build);
-            }
-
-            if (string.Equals(officeVersion, "15.0", StringComparison.Ordinal))
-            {
-                return new SignatureRoaming(SignatureRoamingState.Off,
-                    "Outlook 2013 predates roaming signatures; the signature files on this machine are authoritative", null, build);
             }
 
             if (build.Build is int number && number < FirstRoamingBuild)
@@ -836,7 +830,7 @@ namespace OutlookAI.Core.AddIn
             SignaturePolicy policy = Guard(() => SignaturePolicy.Read(settings, officeVersion), SignaturePolicy.None, "the signature policy", problems);
             SignatureRoaming roaming = Guard(
                 () => SignatureRoaming.Read(settings, officeVersion),
-                SignatureRoaming.Decide(officeVersion, OfficeBuildInfo.Unknown, null), "the roaming-signature settings", problems);
+                SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null), "the roaming-signature settings", problems);
             IReadOnlyList<SignatureInfo> signatures = Guard(
                 () => SignatureCatalog.ListSignatures(folder.Path), Array.Empty<SignatureInfo>(), "the signature folder", problems);
             roaming = roaming.WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));

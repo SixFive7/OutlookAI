@@ -278,7 +278,7 @@ $script:FolderIpmOutboxValid = 0x04
 $script:OlFolderOutbox = 4
 
 # The Office majors this product supports, in its probe order (OfficeVersions.Supported).
-$script:SupportedOfficeVersions = @('16.0', '17.0', '15.0')
+$script:SupportedOfficeVersions = @('16.0', '17.0')
 
 # =============================================================================================
 # PURE DECISIONS. No file, no registry, no process, no Outlook, no output: -SelfTest decides

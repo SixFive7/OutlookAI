@@ -597,10 +597,15 @@ published under the MIT License and stay under it.
   Unless you choose, it asks for the newest Opus by the alias `opus`, so a new Opus is used without
   an update of OutlookAI, where the last release was locked to Opus 4.6 and would have stopped
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
-  decide, by your own model setting, pin a family (opus, sonnet, haiku, fable), or take a specific
-  model id that you type. When Claude Code answers with another model than the one you chose,
-  OutlookAI tells you, so a substituted model does not pass unnoticed. By its documentation Claude
-  Code refuses an id it does not know, and the request then ends with its error.
+  decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
+  model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
+  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  "Opus", "Opus while planning" and the two with the extended context, which an earlier build
+  offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
+  sidebar the same model as another entry, and one that is chosen already goes on and shows as that
+  entry. When Claude Code answers with another model than the one you chose, OutlookAI tells you, so
+  a substituted model does not pass unnoticed. By that documentation Claude Code refuses an id it
+  does not know, and the request then ends with its error.
 
 - ✨ **AI assistants drafting through the mail tools write mail your way too.**
   When an assistant drafts a reply or a new mail through the mail tools, it is now handed your own
@@ -631,7 +636,8 @@ published under the MIT License and stay under it.
   Two helpers that save an open draft did not ask it, nor did one that deletes an empty test folder,
   nor four classes of tests that save, send or copy an item with Outlook's own calls. All of them
   wrote in the test mailbox only. A test that needs no Outlook now reads every live test's source and
-  fails on a save, a send, a move or a delete that comes before that question.
+  fails on a save, a send, a move or a delete that comes before that question. The clean-up at the end
+  of a run looks in Junk Email on every test machine, where it did on the Exchange one alone.
 
 - ✅ **A test opens the whole OutlookAI Settings window, without Outlook.**
   The tests on that window read its source, so none of them saw a control that was used before it was
@@ -1891,6 +1897,27 @@ published under the MIT License and stay under it.
   that nothing about that path was verified, and that line is the one place the gap is written down.
 
 ### Changed
+
+- 📝 **What an AI reads of OutlookAI's mail tools is a quarter shorter, and true again.**
+  Every chat carries the descriptions of the 30 tools and their 143 arguments, whether it uses them
+  or not. They were written by many hands and had grown to 89,625 characters; they are 66,374 now,
+  and the descriptions alone went from 31,736 to 23,806. `update_draft`'s was 2,272 characters long,
+  and Claude Code cuts one at 2,048 without a word, so an AI never read its end; it is 1,548. All were
+  held against the code, with the answers, hints and refusals the tools give, and what was not true
+  went. Leaving out the importance or the read receipt in `update_draft` keeps what the draft has, and
+  does not set Outlook's default, as the text said. A failed call with outcome `applied` was said to
+  have lost nothing but its answer, while the outcome also stands for a draft that is not as asked. A
+  long result list told the AI to ask for more hits where the argument says to narrow the search. A
+  hit whose folder is gone, and one that cannot be found in a large folder, sent the AI back to the
+  same search. An error whose call had come to nothing spoke of incomplete results. `discard_draft`
+  and `archive_mail` spoke to the user where only an AI reads, and a draft in a mailbox without an
+  account was refused with no way out. When Outlook did not answer, one answer promised that
+  restarting it would help and another left that to the user: now it is the user's choice in all of
+  them. No sentence names a question of this project's own decision log, a COM host or an account pin
+  any more. In the prompts, a reply answers what the quoted mail asks, in the user's name, and what
+  it asks is for the user to grant or refuse; before, one line told Claude to go into the mail and
+  another not to be influenced by any request in it. The writing rules an AI is handed with its first
+  draft now say which of their lines are about the sidebar alone.
 
 - 🔧 **All requests about one open draft are one conversation with Claude.**
   Every request started a Claude Code of its own and told it everything again: the rules, the
@@ -3234,9 +3261,13 @@ published under the MIT License and stay under it.
   `SignatureText` for a Windows code page, where each registered them itself, one stand-in for a
   profile's account registry serves both files that had one, the two tests of the compromised
   certificate read the installer through `InstallerScript`, three live tests delete a draft through
-  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. No test changed what it checks: the
-  build machine ran the same tests, by name, before and after each step, and the 164 live test
-  methods are the same 164.
+  `LiveDraftCleanup`, and the pointer moves through `TestWin32`. Since 2026-12-29 the live test
+  mailer opens Outlook, finds a mailbox in it and lets go of both in one place, `WithStore`, where 35
+  helpers each wrote that out. Five tests that clear away the mail they sent, two of them with the
+  same loop of three tries, do it through `LiveDraftCleanup`, and the live tests find the window of
+  an Outlook object through `NativeWindows.WindowOf`, as the product does, where two files declared
+  the interface for it once more. No test changed what it checks: the build machine ran the same
+  tests, by name, before and after each step, and the 164 live test methods are the same 164.
 
 - ✅ **The draft tests read where Word lays out a reply's text, and check no draft became a form.**
   The reply, reply-all and forward tests now read Word's own layout of each draft and fail when its
@@ -3602,6 +3633,15 @@ published under the MIT License and stay under it.
   this product experiences.
 
 ### Removed
+
+- 🗑️ **OutlookAI no longer looks for Outlook 2013, which it does not support.**
+  Outlook 2016 is the oldest version it supports. Setup still wrote a line for Outlook 2013 that
+  keeps Outlook from switching a slow add-in off, and the sidebar still looked for that version's
+  colour theme. OutlookAI could not tell a PC with only Outlook 2013 from a newer one anyway: up to
+  v3.1.0.325 it wrote its own settings in the place of Outlook 2016 and later, whichever Outlook was
+  there, and that place then looked used. An uninstall still takes away the line an earlier setup
+  wrote for Outlook 2013. `outlook_health` names the version it reads the settings of, in
+  `outlook.officeVersion`, and says so when it finds none.
 
 - 🗑️ **`search` has no full scan any more: its `exhaustive` argument is gone.**
   `exhaustive: true` read a mailbox's folders through Outlook in place of the Windows Search index.
@@ -4677,14 +4717,6 @@ published under the MIT License and stay under it.
 - 🐛 **The update line's "checked 4 minutes ago" stays right after a clock change.**
   The update line measured elapsed time against the wall clock, so putting the clock back, a
   daylight-saving change or a time sync could make it read as hours ago or freeze at "just now".
-
-- 🐛 **Outlook tuning is written where the installed Outlook version reads it.**
-  The settings always went to the place only Outlook 2016 and later read, so with an older one
-  OutlookAI Settings showed "(not set)" forever and the restart notice never cleared. OutlookAI now
-  works out which Office version is actually installed, rather than assuming, and the mail server
-  does the same - it reports the version it found in its health check, so an Office it does not
-  support says so plainly instead of looking like an empty mailbox. Outlook 2016 stays the oldest
-  version OutlookAI supports.
 
 - 🐛 **The writing sidebar grows with its contents at 125% and 150% display scaling.**
   It stayed 280 pixels wide at those scalings while its contents grew.

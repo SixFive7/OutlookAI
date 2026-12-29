@@ -277,8 +277,8 @@ public sealed class DraftValidationTests : IDisposable
             () => _service.DiscardDraft(new string('A', 96)));
 
         Assert.Equal("not_created_by_this_server", ex.Reason);
-        Assert.Contains("not created or last updated by this server session", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("Delete it in Outlook instead", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("not made or revised by this server session", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Ask the user to delete it in Outlook", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -302,8 +302,8 @@ public sealed class DraftValidationTests : IDisposable
             Assert.Equal("not_created_by_this_server", error.GetProperty("reason").GetString());
             Assert.Equal(MutationOutcome.Unchanged, error.GetProperty("outcome").GetString());
             string message = error.GetProperty("message").GetString()!;
-            Assert.Contains("not created or last updated by this server session", message, StringComparison.Ordinal);
-            Assert.Contains("Delete it in Outlook instead", message, StringComparison.Ordinal);
+            Assert.Contains("not made or revised by this server session", message, StringComparison.Ordinal);
+            Assert.Contains("Ask the user to delete it in Outlook", message, StringComparison.Ordinal);
         }
 
         Assert.True(OutlookAI.Core.Audit.AuditLog.IsRedirected, "not redirected - the refusal above went to the real log");

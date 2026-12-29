@@ -47,8 +47,6 @@ public sealed class SoakBatchCCiToolShapeTests
         Assert.Contains("no folder restriction", hint, StringComparison.Ordinal);
         // Fail-closed whole-set semantics must be advertised, not discovered.
         Assert.Contains("NOTHING is attached", hint, StringComparison.Ordinal);
-        // The send interlock must be discoverable from the parameter itself.
-        Assert.Contains("confirm_token", hint, StringComparison.Ordinal);
         // So must the paths Outlook crashes on or will not attach (Q157 (a), measured 2026-11-18).
         Assert.Contains(@"a path starting with \\?\", hint, StringComparison.Ordinal);
         Assert.Contains("named after a Windows device (CON", hint, StringComparison.Ordinal);
@@ -193,9 +191,8 @@ public sealed class SoakBatchCCiToolShapeTests
         // D47: signature images survive, and the one case that cannot is named together
         // with its remedy - a limitation an agent may not discover by accident.
         Assert.Contains("SIGNATURE IMAGES survive a revision", description, StringComparison.Ordinal);
-        Assert.Contains("inlineImagesDropped", description, StringComparison.Ordinal);
         Assert.Contains("older version of this server", description, StringComparison.Ordinal);
-        Assert.Contains("never silent", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("inlineImagesDropped reports it", description, StringComparison.Ordinal);
 
         // The retired admission ("images may be lost", with no remedy) must not come back.
         Assert.DoesNotContain("images are not preserved", description, StringComparison.OrdinalIgnoreCase);

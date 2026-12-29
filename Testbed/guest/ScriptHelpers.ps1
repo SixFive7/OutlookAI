@@ -877,7 +877,7 @@ Probed in this order: $($script:SupportedOfficeVersions -join ', ') - the order 
 probes in (OfficeVersions.Supported).
 
 Every one of them was either absent or held nothing but a '$script:InstallerFootprintSubKeyName'
-subkey, which this product writes under 15.0, 16.0 and 17.0 alike on every install - so a
+subkey, which this product writes under 16.0 and 17.0 alike on every install - so a
 present-but-empty key proves nothing. Either classic Outlook is not installed, or it has never
 been started.
 "@
