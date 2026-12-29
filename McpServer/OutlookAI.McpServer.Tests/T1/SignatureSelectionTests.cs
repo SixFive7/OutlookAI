@@ -150,7 +150,7 @@ public sealed class SignatureSelectionTests : IDisposable
 
         Assert.Null(decision.Name);
         Assert.Contains("delegate or shared mailbox", decision.Reason, StringComparison.Ordinal);
-        Assert.Contains("Q160", decision.Reason, StringComparison.Ordinal);
+        Assert.Contains("name one with signature to add it", decision.Reason, StringComparison.Ordinal);
         Assert.Null(decision.Refusal);
     }
 
