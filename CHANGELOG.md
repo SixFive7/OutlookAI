@@ -596,10 +596,15 @@ published under the MIT License and stay under it.
   Unless you choose, it asks for the newest Opus by the alias `opus`, so a new Opus is used without
   an update of OutlookAI, where the last release was locked to Opus 4.6 and would have stopped
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
-  decide, by your own model setting, pin a family (opus, sonnet, haiku, fable), or take a specific
-  model id that you type. When Claude Code answers with another model than the one you chose,
-  OutlookAI tells you, so a substituted model does not pass unnoticed. By its documentation Claude
-  Code refuses an id it does not know, and the request then ends with its error.
+  decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
+  model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
+  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  "Opus", "Opus while planning" and the two with the extended context, which an earlier build
+  offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
+  sidebar the same model as another entry, and one that is chosen already goes on and shows as that
+  entry. When Claude Code answers with another model than the one you chose, OutlookAI tells you, so
+  a substituted model does not pass unnoticed. By that documentation Claude Code refuses an id it
+  does not know, and the request then ends with its error.
 
 - ✨ **AI assistants drafting through the mail tools write mail your way too.**
   When an assistant drafts a reply or a new mail through the mail tools, it is now handed your own

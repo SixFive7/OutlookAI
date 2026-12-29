@@ -1451,25 +1451,7 @@ namespace OutlookAI.TaskPane
             _updating = true;
             try
             {
-                int index = 0;
-                if (stored != null)
-                {
-                    // Custom unless an alias claims it. Ordinal-ignore-case: the aliases are
-                    // lower case and a hand-edited registry value need not be.
-                    index = cmbModel.Items.Count - 1;
-                    for (int i = 0; i < cmbModel.Items.Count; i++)
-                    {
-                        var choice = cmbModel.Items[i] as ModelChoice;
-                        if (choice == null || choice.Alias == null)
-                            continue;
-                        if (string.Equals(choice.Alias, stored, StringComparison.OrdinalIgnoreCase))
-                        {
-                            index = i;
-                            break;
-                        }
-                    }
-                }
-
+                int index = ModelCatalog.EntryFor(stored);
                 cmbModel.SelectedIndex = index;
                 bool custom = index == cmbModel.Items.Count - 1;
                 ShowModelBox(custom);
