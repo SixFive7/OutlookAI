@@ -385,9 +385,10 @@ function Invoke-ChatUpdate {
         $open = @()
         foreach ($k in $kinds) {
             $c = Start-Chat $k
-            $open += $c
             $o = Invoke-QuestionUntilOk $c
             Add-Check "$($c.Label): the chat reads mail, before the update" $o.Ok $o.Text
+            # One that never did would say nothing about the update, and take minutes to say it.
+            if ($o.Ok) { $open += $c }
         }
         $old = @(Get-MailServers)
         $asked = Get-RuntimeRequests
@@ -882,9 +883,16 @@ function Invoke-MachineRuntime {
 function Invoke-OtherUser {
     Set-RuntimeAnswer 'served'
     $word = ConvertTo-SecureString ([System.IO.File]::ReadAllText($OtherUserFile)) -AsPlainText -Force
-    $who = New-Object System.Management.Automation.PSCredential "$env:COMPUTERNAME\$OtherUserName", $word
     $line = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Measure-ReleaseRehearsal.ps1')`" -Phase OtherUserRun -Dir `"$Dir`" -Execute -ExpectedUser `"$OtherUserName`""
-    $p = Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $line -Credential $who -LoadUserProfile -WorkingDirectory $Dir -PassThru
+    # Not Start-Process: with nothing said of variables Windows makes that user's own, and this script goes by them.
+    $start = New-Object System.Diagnostics.ProcessStartInfo "$PSHOME\powershell.exe", $line
+    $start.UseShellExecute = $false
+    $start.Domain = $env:COMPUTERNAME
+    $start.UserName = $OtherUserName
+    $start.Password = $word
+    $start.LoadUserProfile = $true
+    $start.WorkingDirectory = $Dir
+    $p = [System.Diagnostics.Process]::Start($start)
     $ended = $p.WaitForExit(1200000)
     if (-not $ended) { Save-Picture 'other-user-hangs' }
     $record = Join-Path $results 'OtherUserRun.json'
