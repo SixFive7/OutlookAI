@@ -22,8 +22,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// test guest: Windows Search is broken on purpose by the guest's own service (<see cref="SearchGuest"/>), and every step after
 /// that is the product's. A guest that did not get into the state fails the test with that, never as a repair that did not work.
 /// <para>
-/// What these do not show: the prompt of Windows for administrator rights, which nobody at a guest could answer, so Windows is
-/// set to give the rights without it (<c>Testbed/guest/Set-SearchRepairTestState.ps1</c>); and that eight minutes is the right
+/// What these do not show: a yes to the prompt of Windows for administrator rights, which nobody at a guest could give, so Windows is
+/// set to give the rights without it (<c>Testbed/guest/Set-SearchRepairTestState.ps1</c>), but in the one test where the prompt is
+/// left unanswered; and that eight minutes is the right
 /// time after which an index is called stuck, which was measured (<c>Docs/research/q260-search-truth</c>, section 3).
 /// </para>
 /// </summary>
@@ -394,6 +395,65 @@ public sealed class LiveSearchRepairTests
             DependentTestServices.LetStart(true);
             _fixture.CleanUpHub();
         }
+    }
+
+    /// <summary>
+    /// Windows asks for the rights, and nobody is there. Its prompt is on a screen of its own, which no program of the user can read or answer, so what is
+    /// watched is the program that shows it, and that it goes by itself.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "SearchIndex")]
+    [Trait("Requires", "PstStore")]
+    [Trait("Requires", "GeneratedPopulation")]
+    public async Task R4b_WhenNobodyAnswersWindowsQuestionForRights_NothingIsChanged_AndTheRepairSaysSo()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        DependentTestServices.Require();
+        using MailService service = LiveMailServices.CreateDefault();
+        TimeSpan ahead = TimeSpan.Zero;
+        service.SearchCheckClock = () => MonotonicClock.UtcNow + ahead;
+        NotedSearchService windows = Noted(service);
+        SearchRequest question = InTheHub(service, _fixture.Settings.ProbeTerm);
+        int hits = Healthy(service, question).Hits.Count;
+        try
+        {
+            AskedSearch refused = CalledStuck(service, question, () => ahead += WindowsSearchWatch.StuckAfter + TimeSpan.FromMinutes(1));
+            SearchFixRequest repair = RequestOf(refused.Refused!.Refusal.Repair, SearchFixNames.RestartWindowsSearch);
+            Assert.Contains("the person at this PC has to say yes to that too", HeldBack(service, repair), StringComparison.Ordinal);
+            int? stuck = SearchGuest.Indexer();
+
+            Say(SearchGuest.Do("ask-for-rights"));
+            Stopwatch stood = Stopwatch.StartNew();
+            Task<SearchFixRefusedException> asked = Task.Run(() => Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(repair)));
+            bool shown = false;
+            while (!asked.IsCompleted && stood.Elapsed < TimeSpan.FromMinutes(5))
+            {
+                shown |= HealthReporting.TryIsProcessRunning("consent") == true;
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+
+            Assert.True(asked.IsCompleted, "the prompt still stands after five minutes");
+            SearchFixRefusedException said = await asked;
+            Say("after " + stood.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s, Windows' prompt was " + (shown ? "there" : "NOT seen") + ": "
+                + said.Reason + ": " + said.Message + " (" + string.Join("; ", windows.Did) + ")");
+            Assert.True(shown, "Windows showed no prompt" + NothingShown);
+            Assert.Equal("promptRefused", said.Reason);
+            Assert.StartsWith("Nothing was changed: ", said.Message, StringComparison.Ordinal);
+            Assert.Equal(stuck, SearchGuest.Indexer());
+        }
+        finally
+        {
+            Say(SearchServiceRequests.Ask("give-rights") + "; let go: " + SearchServiceRequests.Ask("hang-off"));
+            _fixture.CleanUpHub();
+        }
+
+        AskedSearch after = AskUntil(service, question, a => a.Answer != null, CatchesUpWithin);
+        Assert.True(after.Answer != null, after.Describe());
+        Assert.Equal(hits, after.Answer!.Hits.Count);
     }
 
     [Fact]
