@@ -648,7 +648,7 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 - **`StressLines.cs` and `SearchCrawlScope.cs`** are one file each, compiled into a second project by a link in the `.csproj`. The guest also compiles `SearchCrawlScope.cs` itself, with `Add-Type`.
 - **Facts repeated in Pascal, Markdown, MSBuild and the guest installer** (Q171 (a)). Those languages cannot read a C# constant. `Tools/Checks/check-pinned-constants.ps1` fails when a copy differs, and so does the guest installer's own check of the text it looks for.
 - **The COM host's list of exception types** (`ComHostErrorMapper`), held to the server's by the same script, check 10.
-- **Starting a program in `ClaudeProcess` and in `RegisterAi`**: about 30 similar lines. They end the program differently on purpose, and each is a checked wrapper of its own for the build's rule on risky calls.
+- **Starting a program in `ClaudeRunning` and in `RegisterAi`**: about 30 similar lines. They end the program differently on purpose, and each is a checked wrapper of its own for the build's rule on risky calls.
 - **The guards that a script which travels alone uses on a test machine** (`# travels-alone:`). `Tools/Checks/check-powershell-51.ps1`, check 4, holds the copies equal.
 - **The `Pass` and `Fail` of the guards in `Tools/Checks`**: a guard's own output, a few lines each.
 - **Script functions with the same name and a different job**: `Invoke-Execute`, `Invoke-Verify`, `Show-Plan`, `Invoke-SelfTest`, `Resolve-Dotnet` (one says where it looked, one throws), `Show-Tail` (each its own log), `Invoke-Git` (one feeds text in, one throws).
