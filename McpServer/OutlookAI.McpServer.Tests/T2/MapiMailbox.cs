@@ -33,7 +33,7 @@ internal sealed class MapiMailbox : IServerCopy
     /// <param name="storeId">The store's id as Outlook gives it (<c>Store.StoreID</c>).</param>
     /// <param name="onServer">The server's copy of a cached mailbox; false opens the store as the profile has it.</param>
     /// <param name="forWriting">Whether <paramref name="work"/> deletes. Without it the server refuses every change.</param>
-    internal static T Use<T>(string profile, byte[] storeId, bool onServer, bool forWriting, Func<MapiMailbox, T> work)
+    internal static T Use<T>(string profile, byte[] storeId, bool onServer, bool forWriting, Func<IServerCopy, T> work)
     {
         return LiveOutlookTestMailer.RunSta(
             () =>
@@ -97,31 +97,6 @@ internal sealed class MapiMailbox : IServerCopy
                 ReadBelow(id, depth + 1);
             }
         }
-    }
-
-    /// <summary>
-    /// Every time that is kept with one folder at the top of the mailbox, by property, and its number of items. Asked of the machine's own copy it
-    /// shows whether Outlook brought that folder up to date: Microsoft documents no property for it, so all of them are read and compared.
-    /// </summary>
-    internal (IReadOnlyDictionary<uint, DateTime> Times, int? Items) FolderState(string name)
-    {
-        byte[] top = Properties((t, f, out c, out v) => _store.GetProps(t, f, out c, out v), IpmSubtree)[0] as byte[] ?? throw new InvalidOperationException("The mailbox names no top folder.");
-        List<object?[]> rows = With(OpenFolder(top, 0), folder =>
-        {
-            Check("GetHierarchyTable", folder.GetHierarchyTable(Unicode, out IMapiTable? table));
-            return Rows(table, EntryId, DisplayName);
-        });
-        byte[] id = rows.Single(r => string.Equals(r[1] as string, name, StringComparison.Ordinal))[0] as byte[] ?? throw new InvalidOperationException("The folder has no id.");
-        return With(OpenFolder(id, 0), folder =>
-        {
-            // An SPropTagArray, as Counted makes one.
-            Check("GetPropList", folder.GetPropList(Unicode, out IntPtr list));
-            uint[] times = Enumerable.Range(1, Marshal.ReadInt32(list)).Select(i => unchecked((uint)Marshal.ReadInt32(list, i * 4))).Where(t => (t & 0xFFFF) == 0x0040).ToArray();
-            _ = MAPIFreeBuffer(list);
-            object?[] values = Properties((t, f, out c, out v) => folder.GetProps(t, f, out c, out v), times.Append(ContentCount).ToArray());
-            Dictionary<uint, DateTime> read = times.Zip(values).Where(p => p.Second is DateTime).ToDictionary(p => p.First, p => (DateTime)p.Second!);
-            return ((IReadOnlyDictionary<uint, DateTime>)read, values[^1] as int?);
-        });
     }
 
     private List<ServerItem> Items(byte[] folderId)
@@ -432,8 +407,7 @@ internal interface IMapiFolder
     [PreserveSig]
     int GetProps([In, MarshalAs(UnmanagedType.LPArray)] uint[] tags, uint flags, out uint count, out IntPtr values);
 
-    [PreserveSig]
-    int GetPropList(uint flags, out IntPtr tags);
+    void GetPropList();
 
     void OpenProperty();
 

@@ -133,7 +133,8 @@ published under the MIT License and stay under it.
   Windows Search that somebody disabled or a period that a policy sets. Every repair is in the audit
   log. None of them promises a cure: the next search shows it. On a test machine Outlook had
   downloaded the older mail of an account that was set to keep all of it 155 seconds after the
-  restart, and the next time not within 45 minutes (question 260).
+  restart, and two more times not by itself, in 45 and in 15 minutes. When its folder was then shown
+  in Outlook, all of it came in 11 seconds, and the assistant is told so (question 260).
 
 - ✨ **A mailbox that cannot be searched can be left out, and comes back by itself.**
   A search refuses when it cannot find every mail, so one mailbox that Windows Search cannot index
@@ -720,8 +721,8 @@ published under the MIT License and stay under it.
   back and removes its mails. Without a restart nothing came in two minutes. After it all twelve
   were there after 155 seconds in one run, and none of them after 45 minutes in the next, with
   Outlook connected; the searches said meanwhile how many mails they did not cover. So when nothing
-  comes by itself the test does what a refused search tells the user to do, one step at a time, and
-  writes down after each whether Outlook had brought the folder up to date at all.
+  comes by itself the test shows their folder, as `goto_folder` does. In the third run nothing had
+  come after 15 minutes, and all twelve mails were there 11 seconds after their folder was shown.
 
 - ✅ **Two live tests check what only a real Outlook shows: a replaced attachment, a stopped sweep.**
   `update_draft` promises that attaching a file and naming one of the same name in

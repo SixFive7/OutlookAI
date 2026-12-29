@@ -1474,17 +1474,17 @@ and that the automapped online entry of the same mailbox is neither watched nor 
 (`T2/LiveMailboxIdentity.cs`). The runbook's §4.4a records what it found.
 
 **`T2/LiveOlderMailTests` measures what the repair `keep_all_mail` leads to** (question 260; on 2026-12-29 all twelve
-mails were here 155 seconds after the restart in one run, and none after 45 minutes in the next): after an account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does
-that take, and what do Outlook's folder counts show meanwhile. The test account keeps no mail, so the test sends itself
-twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
+mails were here 155 seconds after the restart in one run; in two more none came by itself in 45 and in 15 minutes, and in
+the second of these all twelve came 11 seconds after their folder was shown in Outlook): after an account is set to keep
+all its mail and Outlook was restarted, does the older mail come, how long does that take, and what do Outlook's folder
+counts show meanwhile. The test account keeps no mail, so the test sends itself twelve mails, dates them back ten to three hundred days, has Outlook drop them from the PC by the shortest period, and
 then writes "All", as the repair does and by the same writer. It asks the server itself what is there, because the
 automapped second entry showed none of the twelve under the shortest period while the server held them all (2026-12-29). It
 restarts Outlook three times, and at its end puts back the period it found. After each step
 every other account's offline settings are held to what they were before the first. It waits 15 minutes for them to come by
-themselves, and then does what a refused search tells the user to do, one step at a time: it shows the folder, chooses Update
-Folder, and restarts Outlook once more. That they do not come back even then is a result, "NOT SHOWN", and no failure. Mails that
-are on the server alone at the end go in the sweep that ends every run here, which deletes on the server too. A run that is
-cut off leaves them to the next run's, and can leave the shortest period: the next run then goes from `-Checkpoint`, which
+themselves, and then shows their folder as `goto_folder` does, which is what a refused search says. That they do not come back
+even then is a result, "NOT SHOWN", and no failure. Mails that are on the server alone at the end go in the sweep that ends
+every run here, which deletes on the server too. A run that is cut off leaves them to the next run's, and can leave the shortest period: the next run then goes from `-Checkpoint`, which
 brings the VM's profile back. It writes NOT RUN beside other tests, so select it alone:
 
 ```powershell

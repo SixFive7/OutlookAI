@@ -653,7 +653,7 @@ namespace OutlookAI.Core.SearchCheck
                         + "be missing.";
                 case MailboxObstacle.NotAllHereYet:
                     return "Outlook should fetch it by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
-                        + "folder in Outlook and choose Send/Receive > Update Folder.";
+                        + "folder in Outlook, or let goto_folder show it: Outlook then fetches the mail of that folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";

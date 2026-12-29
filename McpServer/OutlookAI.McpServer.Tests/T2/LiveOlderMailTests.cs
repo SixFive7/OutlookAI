@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
@@ -124,23 +125,16 @@ public sealed class LiveOlderMailTests
             int last = -1;
             bool came = false;
 
-            // By itself first: on 2026-12-29 it was all here after 155 s in one run, and none of it after 45 minutes in the next. Then what a refused search
-            // tells the user to do, one step at a time, so that the output says which of them brings it.
-            foreach ((string way, Func<string> take, int minutes) in new (string, Func<string>, int)[]
+            // By itself first: on 2026-12-29 it was all here after 155 s in one run, and none of it after 45 and after 15 minutes in the next two. Then what a
+            // refused search tells the user to do, showing the folder: that brought all of it in 11 s that day.
+            foreach ((string way, Action take) in new (string, Action)[]
             {
-                ("by itself", () => "nothing is done", 15),
-                ("after its folder is shown", () => OutlookAsks.ShowInbox(Hub, update: false), 5),
-                ("after Update Folder", () => OutlookAsks.ShowInbox(Hub, update: true), 10),
-                ("after one more restart", () =>
-                {
-                    Restart();
-                    return "Outlook was restarted";
-                }, 10),
+                ("by itself", () => { }),
+                ("after goto_folder", () => Using(service => service.GotoFolder(storeId: LiveIds.StoreId(service, Hub)))),
             })
             {
-                IReadOnlyDictionary<uint, DateTime> stood = Synchronised(server);
-                Say(Seconds(since) + " s after the restart, " + way + ": " + take());
-                came = Until(TimeSpan.FromMinutes(minutes), () =>
+                take();
+                came = Until(TimeSpan.FromMinutes(15), () =>
                 {
                     int here = InboxOf(Hub);
                     if (here != last)
@@ -152,7 +146,6 @@ public sealed class LiveOlderMailTests
                     return here == Mails;
                 });
                 Say(Seconds(since) + " s after the restart, " + way + ": " + (came ? "all" : InboxOf(Hub) + " of") + " " + Mails + " older mails are listed");
-                SayWhetherItSynchronised(way, stood, Synchronised(server));
                 await meanwhile.WaitAsync(TimeSpan.FromMinutes(10));
                 if (came)
                 {
@@ -175,6 +168,7 @@ public sealed class LiveOlderMailTests
 
                 // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are hits of their own.
                 Say("the hits: " + ByPlace(asked.Answer!));
+                Say("the entries of attachments: " + AttachmentsInTheIndex());
                 Assert.Equal(Mails, asked.Answer!.Hits.Count(h => !h.IsAttachmentHit && h.ReceivedUtc < DateTime.UtcNow.AddDays(-5)));
             });
         }
@@ -213,6 +207,24 @@ public sealed class LiveOlderMailTests
         .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
         .Select(g => g.Count() + " " + g.Key + string.Concat(g.GroupBy(h => h.Subject?[(h.Subject.LastIndexOf(' ') + 1)..]).Where(m => m.Count() > 1)
             .Select(m => ", " + m.Key + " " + m.Count() + " times"))));
+
+    /// <summary>
+    /// The entries of attachments the index holds for the run, by the mail their address names. In two runs of 2026-12-29 a mail in Sent Items had its one
+    /// attachment twice among the hits: this says whether both entries name one mail, and whether that is in the index itself.
+    /// </summary>
+    private string AttachmentsInTheIndex()
+    {
+        IndexSearchService index = IndexSearchService.CreateDefault(out _);
+        return string.Join("; ", index.Search(new IndexQuery
+        {
+            Scope = LiveIndexScopes.Require(index, Hub).StorePrefix,
+            Words = SearchWords.Parse(_fixture.RunMarker, "query"),
+            Admits = h => h.IsAttachmentHit,
+            Top = 50,
+        }).Hits.GroupBy(h => h.ParentItemUrl!, StringComparer.OrdinalIgnoreCase).Select(g =>
+            g.First().Subject + " in " + string.Join("/", g.First().FolderSegments) + ": " + string.Join(" and ", g.Select(h => h.ItemUrl[g.Key.Length..]))
+                + (index.FindItem(g.First().StorePrefix!, g.Key) == null ? ", and its mail is not in the index" : string.Empty)));
+    }
 
     /// <summary>Whether it was refused, or its answer says that mail is on the server alone or may be.</summary>
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null
@@ -286,33 +298,6 @@ public sealed class LiveOlderMailTests
     private IReadOnlyList<(string Label, string Id)> Listed(string entry) => OutlookAsks.Marked(entry, 6, _fixture.RunMarker);
 
     private int InboxOf(string entry) => Listed(entry).Count;
-
-    /// <summary>The times kept with the Inbox in this PC's copy, so that "nothing came" can be told apart from "the folder was not brought up to date".</summary>
-    private IReadOnlyDictionary<uint, DateTime> Synchronised(ServerMails server)
-    {
-        Say("Outlook's status bar: " + OutlookAsks.StatusBar());
-        try
-        {
-            (IReadOnlyDictionary<uint, DateTime> times, int? items) = MapiMailbox.Use(
-                server.Mailbox.Profile, server.Mailbox.StoreId, onServer: false, forWriting: false, m => m.FolderState(OutlookAsks.InboxName(Hub)));
-            Say("the Inbox's copy on this PC holds " + items + " items");
-            return times;
-        }
-        catch (InvalidOperationException ex)
-        {
-            // What this adds to the measurement is worth less than the measurement.
-            Say("the times of the Inbox's copy on this PC could not be read: " + ex.GetBaseException().Message);
-            return new Dictionary<uint, DateTime>();
-        }
-    }
-
-    private void SayWhetherItSynchronised(string way, IReadOnlyDictionary<uint, DateTime> before, IReadOnlyDictionary<uint, DateTime> after)
-    {
-        string[] moved = after.Where(t => !before.TryGetValue(t.Key, out DateTime stood) || stood != t.Value)
-            .Select(t => "0x" + t.Key.ToString("X8", CultureInfo.InvariantCulture) + " to " + t.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).ToArray();
-        Say(way + ", of the " + after.Count + " times kept with the Inbox " + (moved.Length == 0 ? "none moved" : "these moved: " + string.Join(", ", moved)) + ". It is "
-            + DateTime.UtcNow.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC");
-    }
 
     private string Counts(ServerMails server) =>
         InboxOf(Hub) + " of the older mails here and " + server.Older() + " on the server; the folders' own counts add up to " + OutlookAsks.FolderCounts(Hub).Values.Sum()
