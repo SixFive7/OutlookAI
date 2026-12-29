@@ -251,6 +251,14 @@ public sealed class ContactWorkTests
     }
 
     [Fact]
+    public void AnOutlookThatGoesAwayWhileAContactIsRead_GivesNoHalfContact()
+    {
+        Outlook outlook = OneMailbox();
+        outlook.Put(new Contact("C1") { FullName = "Jane Doe", Gone = true }, "F1");
+        Assert.Equal(NoOutlook().HResult, Assert.Throws<COMException>(() => Work(outlook).Read("C1", null, out _)).HResult);
+    }
+
+    [Fact]
     public void AGroup_IsReadWithItsMembers_AndOneThatDoesNotReadMakesTheListUnread()
     {
         Outlook outlook = OneMailbox();
