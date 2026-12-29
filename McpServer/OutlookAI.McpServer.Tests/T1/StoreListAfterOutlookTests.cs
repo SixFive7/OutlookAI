@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -6,44 +7,148 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The mailboxes Outlook lists are kept for five minutes, and the Outlook that comes after this one can run with another
-/// profile. The gateway said that Outlook had gone and nobody listened, so that for those minutes a tool looked for a mail in
-/// mailboxes that were not there any more, and knew nothing of the ones that were.
+/// Outlook's list of mailboxes, which one call reads and all others use for five minutes.
+/// <para>
+/// The Outlook that comes after this one can run with another profile. The gateway said that Outlook had gone and nobody
+/// listened, so that for those minutes a tool looked for a mail in mailboxes that were not there any more, and knew nothing
+/// of the ones that were.
+/// </para>
+/// <para>
+/// And whoever read the list held a lock that every other user of it took: when Outlook hung, outlook_health, which has 5
+/// seconds, stood behind a search for as long as that one waited.
+/// </para>
 /// </summary>
 public sealed class StoreListAfterOutlookTests
 {
+    private static readonly TimeSpan Ample = TimeSpan.FromSeconds(30);
+
     [Fact]
-    public async Task TheMailboxesAreAskedForAgain_OnceOutlookHasGone()
+    public void TheMailboxesAreAskedForAgain_OnceOutlookHasGone()
     {
-        int asked = 0;
-        DirectGateway gateway = new(ForwardingSession.Create(Answer, defaultsForTheRest: true));
-        using MailService service = new(gateway);
-        Move();
-        Assert.Equal(1, asked);
-        Move();
-        Assert.Equal(1, asked);
+        using Scene scene = new();
+        scene.Move();
+        scene.Move();
+        Assert.Equal(1, scene.Asked);
 
-        gateway.SayOutlookIsGone();
+        scene.Gateway.SayOutlookIsGone();
 
-        // Not on the thread that says it, so not at once.
-        using CancellationTokenSource tooLong = new(TimeSpan.FromSeconds(30));
-        while (asked == 1)
+        scene.Move();
+        scene.Move();
+        Assert.Equal(2, scene.Asked);
+    }
+
+    [Fact]
+    public async Task AListAskedForBeforeOutlookWent_IsOld_AlsoWhenItComesLater()
+    {
+        using Scene scene = new(waits: 1);
+        Task first = scene.StartMove();
+        scene.Gateway.SayOutlookIsGone();
+        scene.LetOutlookAnswer();
+        await first.WaitAsync(Ample);
+
+        scene.Move();
+        Assert.Equal(2, scene.Asked);
+    }
+
+    [Fact]
+    public async Task TwoCallsOfOneMoment_AskOnce()
+    {
+        using Scene scene = new(waits: 1);
+        Task first = scene.StartMove();
+        Task second = Task.Run(scene.Move);
+        await Task.Delay(200);
+        scene.LetOutlookAnswer();
+
+        await Task.WhenAll(first, second).WaitAsync(Ample);
+        Assert.Equal(1, scene.Asked);
+    }
+
+    [Fact]
+    public async Task ACallDoesNotWaitWithoutEnd_ForTheListAnotherOneReads()
+    {
+        using Scene scene = new(waits: 1);
+        Task first = scene.StartMove();
+
+        await Task.Run(scene.Move).WaitAsync(Ample);
+        Assert.Equal(2, scene.Asked);
+        Assert.False(first.IsCompleted, "the first call should still wait for its list; without that this test proves nothing");
+    }
+
+    [Fact]
+    public async Task WithAListThatDoesNotCome_OutlookHealthAnswers_AndSaysThatOutlookDoesNot()
+    {
+        using Scene scene = new(waits: int.MaxValue);
+        Task search = scene.StartMove();
+        scene.Service.OutlookRuns = () => true;
+        scene.Service.LookAtOutlook = () => new OutlookStartObservation(
+            DateTime.UtcNow, new OutlookLivenessSnapshot(OutlookLivenessState.Hung, "what a test saw", null, null, IntPtr.Zero, true), null,
+            AddInStartupStamp.Evaluate(null, null, null, null, null, null), connectLockHeldElsewhere: false, connectLockAbandoned: false, connect: null);
+
+        Stopwatch took = Stopwatch.StartNew();
+        HealthOutcome health = await Task.Run(scene.Service.Health).WaitAsync(Ample);
+
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(15), $"it took {took.Elapsed.TotalSeconds:F1} s");
+        Assert.False(search.IsCompleted, "the call before it should still wait for Outlook; without that this test proves nothing");
+        Assert.False(health.Outlook.Responding);
+        Assert.Equal("degraded", health.Status);
+        Assert.Contains(health.Problems!, p => p.Contains("not respond", StringComparison.Ordinal));
+        Assert.Equal(1, scene.Asked);
+    }
+
+    /// <summary>An Outlook with no mailbox beside the one it opens by itself, and a call that needs the list of them.</summary>
+    private sealed class Scene : IDisposable
+    {
+        private readonly ManualResetEventSlim _answers = new();
+        private readonly SemaphoreSlim _isAsked = new(0);
+        private readonly int _waits;
+        private int _asked;
+
+        /// <param name="waits">How many of the questions for the list wait for <see cref="LetOutlookAnswer"/>, from the first on.</param>
+        internal Scene(int waits = 0)
         {
-            await Task.Delay(20, tooLong.Token);
-            Move();
+            _waits = waits;
+            Gateway = new DirectGateway(ForwardingSession.Create(Answer, defaultsForTheRest: true));
+            Service = new MailService(Gateway, null, new StubIndexClient(Array.Empty<string>(), DateTime.UtcNow));
         }
 
-        Move();
-        Assert.Equal(2, asked);
+        internal DirectGateway Gateway { get; }
 
-        void Move() => _ = service.MoveMail(new[] { new string('A', 96) }, TestFolders.FolderId("Work", "Archive"));
+        internal MailService Service { get; }
 
-        object? Answer(MethodInfo method, object?[]? args)
+        /// <summary>How often Outlook was asked for its mailboxes.</summary>
+        internal int Asked => Volatile.Read(ref _asked);
+
+        internal void LetOutlookAnswer() => _answers.Set();
+
+        internal void Move() => _ = Service.MoveMail(new[] { new string('A', 96) }, TestFolders.FolderId("Work", "Archive"));
+
+        /// <summary>The same on a thread of its own, once Outlook has the question.</summary>
+        internal Task StartMove()
+        {
+            Task move = Task.Run(Move);
+            Assert.True(_isAsked.Wait(Ample), "Outlook was not asked for its mailboxes");
+            return move;
+        }
+
+        public void Dispose()
+        {
+            // The event outlives the call that still waits for it.
+            LetOutlookAnswer();
+            Service.Dispose();
+        }
+
+        private object? Answer(MethodInfo method, object?[]? args)
         {
             switch (method.Name)
             {
                 case nameof(IOutlookSession.GetStoreDetails):
-                    asked++;
+                    int asked = Interlocked.Increment(ref _asked);
+                    _isAsked.Release();
+                    if (asked <= _waits)
+                    {
+                        _answers.Wait();
+                    }
+
                     return TestFolders.WithRoots(Array.Empty<ComStoreDetail>());
                 case nameof(IOutlookSession.TryDescribeFolder):
                     return TestFolders.Describe(args);

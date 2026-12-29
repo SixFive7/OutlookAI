@@ -303,16 +303,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreListingNow(IOutlookSession session)
         {
-            lock (_catalogLock)
+            IReadOnlyList<ComStoreDetail>? last = LastKnownStoreListing();
+            if (last != null && session.CountStores() != last.Count)
             {
-                if (_storeListing != null && session.CountStores() != _storeListing.Count)
-                {
-                    _storeDetailsFetchedUtc = DateTime.MinValue;
-                    _storeIndexMapBuiltUtc = DateTime.MinValue;
-                }
-
-                return GetStoreListing(session);
+                ForgetMailboxLists();
             }
+
+            return GetStoreListing(session);
         }
 
         /// <summary>

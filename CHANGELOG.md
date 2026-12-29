@@ -3802,6 +3802,16 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **`outlook_health` answers in seconds when Outlook hangs, also while a search waits for it.**
+  OutlookAI keeps Outlook's list of mailboxes for five minutes at most, and whoever asked for a new one
+  kept every other call away from it until Outlook had answered. With an Outlook that hung and a search
+  that waited for it, `outlook_health` stood behind that search, for minutes, though its own question to
+  Outlook has 5 seconds. Outlook is now asked without keeping anyone else waiting. Calls of the same
+  moment still share one list: the second waits up to a second for the first one's, and then asks for
+  itself. And a list that was asked for before Outlook closed is no longer taken for a new one when it
+  comes in afterwards. v3.1.0.325 has the same fault, and there `outlook_health` had no time limit at all.
+  Found by reading the code. Tests with an Outlook whose list never comes hold it.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a
