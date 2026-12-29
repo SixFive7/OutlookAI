@@ -152,8 +152,8 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// The difference is made with a file OutlookAI can open and Outlook cannot copy: the far end of it is locked, and only
-    /// its beginning is read before Outlook is asked. The other ways a draft can differ are T1's.
+    /// The difference is made with a file of 21 MB, which Outlook does not take for an internet account ("bigger than the
+    /// server allows"), and put right with a smaller one of that name. The other ways a draft can differ are T1's.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -161,22 +161,13 @@ public sealed class LiveDraftAsAskedTests
     [Trait("Requires", "LocalSignatures")]
     public void ADraftThatIsNotWhatWasAsked_IsAnErrorThatNamesWhatDiffers_AndCanBePutRight()
     {
-        const int size = 256 * 1024;
-        const int locked = 64 * 1024;
         string file = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + _fixture.RunMarker + ".txt");
         try
         {
             Windowed();
-            File.WriteAllText(file, new string('x', size));
+            File.WriteAllBytes(file, new byte[21 * 1024 * 1024]);
             int logged = AuditLines.Count(AuditLog.EffectiveLogPath);
-            Exception? made;
-            using (FileStream held = new(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
-            {
-                held.Lock(size - locked, locked);
-                made = Record.Exception(() => MakeWith(file, "half"));
-                held.Unlock(size - locked, locked);
-            }
-
+            Exception? made = Record.Exception(() => MakeWith(file, "half"));
             _output.WriteLine("new_draft: " + (made == null ? "no error" : made.GetType().Name + ": " + made.Message));
             OperationOutcomeException error = Assert.IsType<OperationOutcomeException>(made);
             Assert.Equal(MutationOutcome.Applied, error.Outcome);
@@ -188,6 +179,7 @@ public sealed class LiveDraftAsAskedTests
 
             // Both remedies the message names: update_draft with what is missing, and discard_draft.
             string draft = id.Groups[1].Value;
+            File.WriteAllText(file, "half the size");
             _ = Assert.Single(Service.UpdateDraft(draft, attachments: new[] { file }, display: false).AttachmentsAdded ?? Array.Empty<string>());
             AssertInOrder("new", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft), Token("new", "half"), signature: null);
             Assert.Equal("discarded", Service.DiscardDraft(draft).Status);

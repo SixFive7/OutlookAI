@@ -19,7 +19,6 @@ public sealed class InstallerKeepsThePreviousVersionTests
     private static readonly string Iss = InstallerScript.Text();
     private static readonly string NewAppFolder = InstallerScript.Routine(Iss, "function", "NewAppFolder");
     private static readonly string SetAside = InstallerScript.Routine(Iss, "function", "SetAside");
-    private static readonly string AtTheEnd = InstallerScript.Routine(Iss, "procedure", "DeinitializeSetup");
 
     /// <summary>
     /// [Dirs] is the one place between Windows' closing of the programs and the first file where <c>Abort</c> ends setup:
@@ -45,8 +44,23 @@ public sealed class InstallerKeepsThePreviousVersionTests
     public void AFolderThatIsInUseEndsSetupWithTheOldVersionInPlace()
     {
         Assert.Matches(
-            @"(?s)while not SetAside\(App\) do\s+begin\s+IsRefused := WizardSilent;\s+if WizardSilent and not WasRefusedBefore then\s+begin\s+Log\([^)]*\);\s+Abort;\s+end;\s+if SuppressibleMsgBox\(.*?MB_RETRYCANCEL, IDCANCEL\) <> IDRETRY then\s+Abort;\s+IsRefused := False;\s+end;\s+PreviousIsAside := ",
+            @"(?s)while not SetAside\(App\) do\s+begin\s+if WizardSilent then\s+begin\s+WasRefusedBefore := FileExists\(RefusedCopy\);\s+CopyFile\(ExpandConstant\('\{srcexe\}'\), RefusedCopy, False\);\s+if not WasRefusedBefore then\s+begin\s+Log\([^)]*\);\s+Abort;\s+end;\s+end;\s+if not RetryIsWanted then\s+Abort;\s+end;\s+PreviousIsAside := ",
             NewAppFolder);
+    }
+
+    /// <summary>
+    /// While setup runs, OutlookAI opens no Outlook for an AI app, and an Outlook that is opened does not start OutlookAI's
+    /// own work. So the message of an update that nobody asked for does not wait for ever for somebody to come back.
+    /// </summary>
+    [Fact]
+    public void TheMessageOfASilentUpdateEndsByItself_LikeCancel()
+    {
+        string asks = InstallerScript.Routine(Iss, "function", "RetryIsWanted");
+
+        Assert.Contains("external 'MessageBoxTimeoutW@{#UserDll} stdcall setuponly delayload';", Iss, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)if not WizardSilent then\s+Result := MsgBox\(.*?MB_RETRYCANCEL\) = IDRETRY\s+else\s+Result := \(Pos\('/SUPPRESSMSGBOXES', Uppercase\(GetCmdTail\)\) = 0\) and\s+\(MessageBoxTimeout\(", asks);
+        // Any answer but Retry, the end of the time too.
+        Assert.Matches(@"(?s)ends by itself after five minutes\.',.*, 5 \* 60 \* 1000\) = IDRETRY\);", asks);
     }
 
     /// <summary>
@@ -71,49 +85,41 @@ public sealed class InstallerKeepsThePreviousVersionTests
     {
         Assert.Contains(@"DefaultDirName={localappdata}\{#MyAppName}\Setup", InstallerScript.Section(Iss, "Setup"));
         Assert.Equal("OutlookAI", InstallerScript.Define(Iss, "MyAppName"));
-        Assert.Contains("Result := ExpandConstant('{app}.update.exe');", InstallerScript.Routine(Iss, "function", "OwnCopy"), StringComparison.Ordinal);
-        Assert.Equal(Path.Combine(SharedState.Root, "Setup.update.exe"), UpdateInstaller.RefusedCopy);
+        Assert.Contains("Result := ExpandConstant('{app}.update.exe');", InstallerScript.Routine(Iss, "function", "RefusedCopy"), StringComparison.Ordinal);
+        Assert.EndsWith(@"\OutlookAI\Setup.update.exe", UpdateInstaller.RefusedCopy, StringComparison.Ordinal);
         // Inno Setup puts AppVersion in the installer's product version, unless a line here says otherwise.
         Assert.DoesNotContain(InstallerScript.Section(Iss, "Setup"), l => l.StartsWith("VersionInfo", StringComparison.Ordinal));
-        Assert.Matches(@"if IsRefused then\s+CancelNextSignIn\s+else\s+NothingLeftToFinish;", AtTheEnd);
+        // The next version that is complete, and an uninstall, take it away.
+        Assert.Matches(@"begin\s+DeleteFile\(RefusedCopy\);", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
+        Assert.Contains("Type: files; Name: \"{app}.update.exe\"", InstallerScript.Section(Iss, "UninstallDelete"));
     }
 
     /// <summary>
-    /// A setup ended by force left half an add-in, which Outlook cannot load, and with it no updater to repair that. Windows
-    /// runs the copy again at the user's next sign-in; the name is in the registry exactly as long as there is something to
-    /// finish.
+    /// A setup ended by force while it copies leaves half an add-in, and nothing repairs that by itself. So whatever can take
+    /// long comes after the last file, and an Outlook opened meanwhile finds OutlookAI whole.
     /// </summary>
     [Fact]
-    public void ASetupThatIsEndedByForceRunsAgainAtTheNextSignIn()
+    public void WhatTakesLongWaitsUntilTheNewVersionIsComplete()
     {
-        string first = InstallerScript.Routine(Iss, "procedure", "FinishAtNextSignIn");
-        string done = InstallerScript.Routine(Iss, "procedure", "NothingLeftToFinish");
+        IReadOnlyList<string> before = InstallerScript.StepsAt(InstallerScript.Routine(Iss, "procedure", "CurStepChanged"), "ssInstall");
+        string after = InstallerScript.Routine(Iss, "procedure", "CurStepChanged");
+        after = after[after.IndexOf("ssPostInstall", StringComparison.Ordinal)..];
 
-        Assert.Matches(@"begin\s+Result := App;\s+FinishAtNextSignIn;", NewAppFolder);
-        Assert.Contains("CopyFile(ExpandConstant('{srcexe}'), OwnCopy, False)", first, StringComparison.Ordinal);
-        // The name goes before the copy is written anew: half a program must never be started.
-        Assert.Matches(@"(?s)CancelNextSignIn;.*CopyFile\(.*RegWriteStringValue\(HKCU, AtNextSignIn, AtNextSignInSetup, '""' \+ OwnCopy \+ '"" /SILENT /NORESTART /NOCLOSEAPPLICATIONS'\);", first);
-
-        Assert.Contains("RegDeleteValue(HKCU, AtNextSignIn, AtNextSignInSetup);", InstallerScript.Routine(Iss, "procedure", "CancelNextSignIn"), StringComparison.Ordinal);
-        Assert.Contains("CancelNextSignIn;", done, StringComparison.Ordinal);
-        Assert.Matches(@"SwitchAddInOnAgain;\s+NothingLeftToFinish;\s+end;\s+end;", InstallerScript.Routine(Iss, "procedure", "CurStepChanged"));
-        // An uninstall: Windows would install OutlookAI again.
-        Assert.Contains("CancelNextSignIn", InstallerScript.StepsAt(InstallerScript.Routine(Iss, "procedure", "CurUninstallStepChanged"), "usUninstall"));
-        Assert.Contains("Type: files; Name: \"{app}.update.exe\"", InstallerScript.Section(Iss, "UninstallDelete"));
-        // Half a version, by whatever setup: the name stays.
-        Assert.Matches(@"(?s)if PreviousIsAside and not PreviousVersionIsBack then\s+exit;\s+if DirExists\(PreviousFolder\) and not FileExists\(.*?\) then\s+exit;\s+if IsRefused", AtTheEnd);
+        Assert.Equal(new[] { "PutSettingsBack", "StopRunningMcpServers" }, before);
+        foreach (string slow in new[] { "InstallVstoRuntime;", "SetUpServerRuntime;", "ReconcileClients;" })
+            Assert.InRange(after.IndexOf(slow, StringComparison.Ordinal), after.IndexOf("DropPreviousVersion;", StringComparison.Ordinal), after.Length);
     }
 
     [Fact]
     public void TheOldVersionGoesOnceTheNewOneIsComplete_AndComesBackWhenItIsNot()
     {
         string steps = InstallerScript.Routine(Iss, "procedure", "CurStepChanged");
-        string back = InstallerScript.Routine(Iss, "function", "PreviousVersionIsBack");
+        string back = InstallerScript.Routine(Iss, "procedure", "PutPreviousVersionBack");
 
         Assert.Matches(@"if CurStep = ssPostInstall then\s+begin\s+(//[^\r\n]*\s+)*DropPreviousVersion;", steps);
         // Inno Setup's last event, which every end of setup reaches but one by force.
-        Assert.Contains("if PreviousIsAside and not PreviousVersionIsBack then", AtTheEnd, StringComparison.Ordinal);
-        Assert.Matches(@"begin\s+if not PreviousIsAside then\s+exit;\s+PreviousIsAside := False;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
+        Assert.Matches(@"if PreviousIsAside then\s+PutPreviousVersionBack;", InstallerScript.Routine(Iss, "procedure", "DeinitializeSetup"));
+        Assert.Matches(@"if not PreviousIsAside then\s+exit;\s+PreviousIsAside := False;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
         // When that fails too, the person hears it, also in a silent update: Outlook would come up without OutlookAI.
         Assert.Matches(@"(?s)MoveFolder\(PreviousFolder, App\).*else\s+begin.*SuppressibleMsgBox\('OutlookAI was not updated,", back);
     }
@@ -129,7 +135,8 @@ public sealed class InstallerKeepsThePreviousVersionTests
         string last = InstallerScript.Section(Iss, "Files").Last(l => l.Contains("DestDir:", StringComparison.Ordinal));
 
         Assert.StartsWith(@"Source: ""publish\McpServer\OutlookAI.McpServer.exe""; DestDir: ""{app}\McpServer"";", last, StringComparison.Ordinal);
-        Assert.Matches(@"else if FileExists\(App \+ '\\McpServer\\OutlookAI\.McpServer\.exe'\) then\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\)\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", SetAside);
+        Assert.Contains("Result := FileExists(App + '\\McpServer\\OutlookAI.McpServer.exe');", InstallerScript.Routine(Iss, "function", "IsWhole"), StringComparison.Ordinal);
+        Assert.Matches(@"else if IsWhole\(App\) then\s+begin\s+MoveAcross\(PreviousFolder, App\);\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\);\s+end\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", SetAside);
         Assert.Contains("PreviousIsAside := DirExists(PreviousFolder);", NewAppFolder, StringComparison.Ordinal);
     }
 
@@ -140,7 +147,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
     [Fact]
     public void AnAddInThatOutlookSwitchedOffMeanwhileIsSwitchedOnAgain_AndAPersonsChoiceStays()
     {
-        string back = InstallerScript.Routine(Iss, "function", "PreviousVersionIsBack");
+        string back = InstallerScript.Routine(Iss, "procedure", "PutPreviousVersionBack");
 
         Assert.Single(InstallerScript.Section(Iss, "Registry"), l => l.Contains("ValueName: \"LoadBehavior\"; ValueData: \"3\"; Flags: uninsdeletekey; Check: AddInGoesOn", StringComparison.Ordinal));
         Assert.Contains("Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;", InstallerScript.Routine(Iss, "function", "AddInGoesOn"), StringComparison.Ordinal);
@@ -160,10 +167,19 @@ public sealed class InstallerKeepsThePreviousVersionTests
         Assert.Contains("WizardForm.CancelButton.Enabled := False;", InstallerScript.Routine(Iss, "procedure", "AllFilesAreThere"), StringComparison.Ordinal);
     }
 
-    /// <summary>Setup never deleted a file of the person's from its folder, nor one that only an earlier version had there.</summary>
+    /// <summary>
+    /// Setup never deleted a file of the person's from its folder, nor one that only an earlier version had there. After a
+    /// setup that was ended by force they stand in the folder it had set aside, and an uninstall puts them back first.
+    /// </summary>
     [Fact]
     public void WhatTheNewVersionDoesNotHaveStaysInTheFolder()
     {
-        Assert.Contains("RenameFile(Old + '\\' + Found.Name, ExpandConstant('{app}\\') + Found.Name)", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"), StringComparison.Ordinal);
+        string back = InstallerScript.Routine(Iss, "procedure", "TakeBackPreviousVersion");
+
+        Assert.Contains("RenameFile(Source + '\\' + Found.Name, Target + '\\' + Found.Name)", InstallerScript.Routine(Iss, "procedure", "MoveAcross"), StringComparison.Ordinal);
+        Assert.Matches(@"DelTree\(Old \+ '\\is-\*\.tmp', False, True, False\);\s+MoveAcross\(Old, ExpandConstant\('\{app\}'\)\);\s+DeleteUnwanted;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
+        // The uninstaller is there from the first moment. Inno Setup replaces one that is there only at its very end.
+        Assert.Contains("CreateDir(App) and FindFirst(PreviousFolder + '\\unins0*', Found) then", NewAppFolder, StringComparison.Ordinal);
+        Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+exit;\s+if not IsWhole\(App\) then\s+MoveAcross\(App, UnwantedPlace\);\s+MoveAcross\(PreviousFolder, App\);", back);
     }
 }

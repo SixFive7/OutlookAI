@@ -207,7 +207,7 @@ The add-in checks for updates automatically:
 - When a new version is found, downloads the installer to a temp directory
 - Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
 - Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time). An update that a program keeps from installing changes nothing; the second time it says which program is in the way
-- An update that is cut off half-way, by a power cut for example, is finished the next time you sign in to Windows
+- An update that a power cut stops in the second or two in which it copies its files leaves Outlook without OutlookAI, and nothing says why: run the installer again (see [Troubleshooting](#troubleshooting))
 - The version label at the bottom of the sidebar, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
 - **check for updates** in the sidebar, or **Check for updates** on the **Updates** tab, checks at once
 - Click the "update error" link (if visible) to see error details
@@ -686,12 +686,22 @@ You've hit Claude's rate limit for your subscription tier. Wait a moment and try
 <details>
 <summary><strong>Upgrade fails or add-in doesn't update</strong></summary>
 
-The installer replaces the whole install directory and re-registers the add-in on every run. It stops the mail servers that run from there first, so an active agent session does not block an upgrade. It cannot stop the mail server of an AI app that runs as administrator, and it changes nothing while Outlook, such a server, or a window that shows one of its folders keeps the directory in use. An automatic update then tries again after the next Outlook, and says what is in the way when that is refused too: close that program and click **Retry**. If an upgrade still seems stuck:
+The installer replaces the whole install directory and re-registers the add-in on every run. It stops the mail servers that run from there first, so an active agent session does not block an upgrade. It cannot stop the mail server of an AI app that runs as administrator, and it changes nothing while Outlook, such a server, or a window that shows one of its folders keeps the directory in use. An automatic update then tries again after the next Outlook, and says what is in the way when that is refused too: close that program and click **Retry**. Without an answer that message closes by itself after five minutes, and the update after it asks again. If an upgrade still seems stuck:
 
 1. Close Outlook
 2. Delete the install directory: `%LOCALAPPDATA%\OutlookAI\Setup`
 3. Delete the registry key: `HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI`
 4. Run the installer again
+</details>
+
+<details>
+<summary><strong>OutlookAI is gone after an update that was cut off</strong></summary>
+
+**Symptom:** a power cut, or an "End task" in Task Manager, stopped an update while it copied its files. Outlook then opens without the **AI Assistant** button and without the sidebar, your AI apps cannot start the mail server, and nothing says why.
+
+Download the installer from the [Releases page](../../releases/latest) and run it. It finds what the cut-off update left and puts a whole OutlookAI in its place; your settings, prompts and sign-ins are as they were. Outlook cannot do this for you, because the part that looks for updates is in the add-in itself.
+
+This can only happen in the second or two in which the files are copied. An update that you cancel, or that ends for any other reason, puts the version you had back by itself.
 </details>
 
 <details>

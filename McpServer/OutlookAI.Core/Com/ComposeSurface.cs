@@ -749,6 +749,18 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// Shows a minimized window again as it was before, maximized or not. Outlook's own <c>WindowState</c> takes one of the
+        /// two, and does not say which it was. Any other window stays as it is.
+        /// </summary>
+        internal static void ShowAgainWhereItStood(IntPtr window)
+        {
+            if (NativeWindows.IsIconic(window))
+            {
+                _ = NativeWindows.ShowWindow(window, NativeWindows.SW_RESTORE);
+            }
+        }
+
+        /// <summary>
         /// True when <paramref name="window"/> still exists, belongs to the OUTLOOK.EXE with <paramref name="outlookPid"/>
         /// and is not visible - what a lifetime pin's window is.
         /// </summary>

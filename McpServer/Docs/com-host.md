@@ -153,7 +153,7 @@ What the kill does cost is the caller's certainty, and that is answered where th
   `already_sent` for a mail that went out instead of sending it twice (Q257).
 - **An orderly teardown** closes the pipe and waits before it terminates, so that the child can leave
   on EOF: `CleanExitGraceMilliseconds` (250 ms) when the child is replaced, with a caller waiting, and
-  `ShutdownExitGraceMilliseconds` (2000 ms) when the server ends (**Lifetime**). On the deadline path
+  `ShutdownExitGraceMilliseconds` (2000 ms) when it still has Outlook to release (**Lifetime**). On the deadline path
   the process is already gone, and the wait costs nothing.
 
 **There is no polite stop request, because a wedged child could not read it.** `ComHostServer.ServeAsync`
@@ -223,7 +223,8 @@ since it started (next section). What the gate finds:
 - **Starting, settling or closing** - a warm-up connects in the background, and a tool's call waits
   here, before a child has it, and looks again every half second (`InvokeWhenReadyAsync`, question 267).
   A start that hangs or fails ends the wait with its reason. `outlook_health` does not wait: it says that
-  Outlook is starting.
+  Outlook is starting. To an Outlook that is closing nothing connects, and what is connected lets go of it
+  (**Lifetime**).
 - **Not running** - that warm-up starts Outlook, at most once per 20 s
   (`AutostartCooldownMilliseconds`), and the call waits for it in the same way. While OutlookAI's setup
   runs nothing is started, and the answer is `OutlookUnavailable`. Reading a folder mail by mail
@@ -280,7 +281,13 @@ start log.
 `OutlookStartPolicy.StartingLimitMilliseconds` (120 s) an Outlook still without windows is reported as
 not responding, and so is a connection that has waited that long in one start-up step. An Outlook that
 responds but has not met every settle condition by then is used anyway: there is no start-up left to
-race. An Outlook that had windows and has none is closing, not stuck.
+race. An Outlook that had windows and has none is closing. It has the same 120 s to end, and is reported
+after that, because no new Outlook opens before it has.
+
+**Two clocks.** Windows says at what time Outlook started, and the record since when a connection is in its
+step, both on the PC's clock. Set back by an hour, that clock made a running Outlook "0 s old" for an hour,
+and no tool reached it. So each server also counts for how long it has seen this Outlook, this step and
+this closing, on `MonotonicClock`, and the longer of the two holds (`OutlookSeenClock`).
 
 The per-user record (`OutlookStartRecord`, `HKCU\Software\OutlookAI\OutlookStart`) holds the connection's
 step and since when, which server started the running Outlook, and when it was first seen not responding
@@ -349,7 +356,7 @@ terminated. So `Program` ends the server in a `finally` around `RunAsync`, in th
    have had their answer before this.
 2. `ServerRuntime.ReleaseOutlookResources` disposes the gateway, and never makes one that no call had
    asked for. `ComHostSupervisor.Dispose` closes the pipe, gives the child its 2000 ms to release Outlook
-   and leave, and then terminates it. This is the one teardown that meets a child with a live session.
+   and leave, and then terminates it.
 
 That covers stdin closing, which is how an MCP stdio server normally ends (the SDK calls
 `StopApplication` on EOF, not `Environment.Exit`), Ctrl-C and SIGTERM, and an exception escaping the
@@ -365,6 +372,27 @@ open was gone within 0.3 s of File > Exit or `Application.Quit()`.
 What does survive a kill is a hidden pin `Explorer`, and that keeps Outlook up (below). So the orderly
 exit buys the session's leave of the session registry, with a `Close()` on the pin when it is the last
 session out, and an `Unadvise` of the event sink, the one reference only we can retract.
+
+### When a child has to let go of Outlook while the server goes on
+
+Two cases, one act (`ComHostSupervisor.LetGoOfOutlook`): the child is ended in the background, with the
+2000 ms of a shutdown to release Outlook, and the next request that needs Outlook starts another.
+
+- **Another program told Outlook to quit** (`Application.Quit()`) while the child was connected. Outlook then
+  does not end before the last program that uses it has let go, and its Quit event does not come (measured
+  2026-07-23). The gate sees it closing and does it, at the first request that finds no other at work in the
+  child; a server whose chat is idle lets go only at its next call. A person's close is not this case: the
+  child hears the Quit event while no call runs, lets go by itself, and Outlook is gone in a second or two
+  (`T2/LiveDisconnectRecoveryTests`; 11 of 11 runs of 26 and 28 December 2026).
+- **A connection gave up on Outlook** (`OutlookNotRespondingException`). It holds objects that it cannot
+  release, because a release is a call into the Outlook that does not answer. Ending the process does.
+
+### When a child ends by itself
+
+A crash is counted as a restart, stands in `outlook_health` with its exit code and the operation it was at,
+and has a line in the start log (`host.ended`). The request that was with it gets that cause, and nothing
+that failed before it. Whenever a child is gone, or says that Outlook is, the server also drops its lists of
+mailboxes and folders (`IComGateway.OutlookGone`): the next Outlook can run with another profile.
 
 ### One pin, shared, closed by the last session out (Q118 (a), Q175 (b), Q208 B; 2026-11-18)
 

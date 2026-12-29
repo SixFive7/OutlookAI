@@ -379,6 +379,46 @@ public sealed class RunningCallsTests
         Assert.Equal((0, 0), _calls.Held);
     }
 
+    /// <summary>
+    /// The window it opened may be closed by now, and what the second call wants is that it stands there. It was told that the
+    /// first had shown it, and nothing was on the screen.
+    /// </summary>
+    [Theory]
+    [InlineData("open_in_outlook")]
+    [InlineData("goto_folder")]
+    [InlineData("show_search_results")]
+    public async Task ACallThatOnlyShowsSomething_JoinsOneThatRuns_AndShowsItAgainWhenThatHasEnded(string tool)
+    {
+        (string value, Work work) = await SlowCall(tool);
+        Task<CallToolResult> joined = Ask(tool, work);
+        CallToolResult first = Result("{\"status\":\"shown\"}");
+        work.Finish(first);
+        Assert.Equal(ItIsTheEarlierCall("00:00:45", tool) + "\"status\":\"shown\"}", Text(await Ends(joined)));
+        Assert.Equal(1, work.Runs);
+
+        // Its result is still there for whoever has the value, and for nobody else.
+        CallToolResult again = Result("shown again");
+        Assert.Same(again, await Ends(Ask(tool, Done(again))));
+        Assert.Same(first, await Ends(_calls.WaitAsync(value, default)));
+        Assert.Equal((0, 0), _calls.Held);
+    }
+
+    [Fact]
+    public async Task ACallThatOnlyShowsSomething_IsDoneAgain_WhenItsCallerHadLeft()
+    {
+        var work = new Work { GoesOnWhenStopped = true };
+        using var gaveUp = new CancellationTokenSource();
+        Task<CallToolResult> call = Ask("open_in_outlook", work, cancellationToken: gaveUp.Token);
+        await work.Started;
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(call));
+        work.Finish(Result("{\"status\":\"shown\"}"));
+        await Until(() => _calls.Held == (0, 0));
+
+        CallToolResult again = Result("shown again");
+        Assert.Same(again, await Ends(Ask("open_in_outlook", Done(again))));
+    }
+
     [Fact]
     public async Task ACallWhoseResultWasFetched_RunsAnew()
     {

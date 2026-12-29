@@ -210,6 +210,8 @@ published under the MIT License and stay under it.
   1 hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random
   bits, so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two
   agents that ask the same at once each get a value of their own, and each fetches the result by it.
+  Opening an item, going to a folder and showing search results are done again when they are asked
+  again: they change nothing, and you may have closed the window since.
   Of 19,188 answered calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds.
   BrowserAI is to do the same with the same words and numbers: the contract between the two, in
   eleven points and decided by the maintainer on 2026-12-28 (question 267), stands in
@@ -424,8 +426,12 @@ published under the MIT License and stay under it.
   Outlook does nothing until it is ended. The advice tells the assistant to tell the user and to end
   Outlook only if the user asks; OutlookAI never ends it (Q177 (a)). An Outlook that hangs before it
   has created its windows is reported as stuck past 120 seconds, and so is a connection that has
-  waited that long in one start-up step, while an Outlook that had windows and closed them is
-  shutting down, not stuck (Q176 (c)). `outlook_health` gains an `outlook.start` block: the process
+  waited that long in one start-up step. An Outlook that had windows and closed them is shutting
+  down, and is reported when its process still runs 120 seconds later (Q176 (c)): no new Outlook
+  opens before it has ended. OutlookAI lets go of a closing Outlook at the first call that finds it
+  so, because Outlook, told to quit by another program, waits for whoever still uses it; and it lets
+  go of one that gave no answer as soon as it has said so. The two minutes hold on a PC whose clock
+  is set back, too: they are also counted on a clock nobody can set. `outlook_health` gains an `outlook.start` block: the process
   and its start time, whether OutlookAI started it and for which server, whether it ever showed a
   window, since when it has not responded, the start-up step of the last connection, whether the
   add-in has started, and the start log's path (Q178 (e)). Decided by the maintainer on 2026-11-18,
@@ -435,7 +441,9 @@ published under the MIT License and stay under it.
 - ✨ **A start log records every step of starting Outlook and every hang, with no mail content.**
   `%LOCALAPPDATA%\OutlookAI\outlook-start.log`, beside the audit log, gets a line for each step a
   connection takes into Outlook, each wait for it to settle and why the wait ended, each change of
-  the verdict in front of a request, and each COM host ended at its deadline. Keys are constants and
+  the verdict in front of a request, and each COM host that ended: at its deadline, to let go of
+  Outlook, or by itself, with its exit code and what it was doing. A crash like that is counted in
+  `outlook_health` too, and the call it cut off is told that cause. Keys are constants and
   every value is reduced to a token, so no sentence, subject or store name can be written; a failure
   is logged by exception type and HRESULT, never by its message. About 1 MB is kept. A per-user
   record, `HKCU\Software\OutlookAI\OutlookStart`, holds which server started the running Outlook,
@@ -769,7 +777,7 @@ published under the MIT License and stay under it.
   uninstalls, and installs again. Five more cases follow on the restored guest: an uninstall broken
   off halfway; the candidate on a PC that never had OutlookAI; an update that finds a file in use and
   one that a mail server run as administrator keeps out, one that is cancelled, one that is ended by
-  force and made good when the person signs in again, an Outlook opened while the files are not there,
+  force and run again, a message that nobody answers, an Outlook opened while the files are not there,
   and an uninstall while Outlook is open; and an update while Microsoft's .NET runtime is refused or
   its download hangs. The guest has no network: a server inside it answers for GitHub and Microsoft,
   with GitHub's own answer for the latest release and the candidate in its place, under a certificate
@@ -2503,7 +2511,9 @@ published under the MIT License and stay under it.
   AI never has to make a call again only because Outlook was not ready yet; an answer that takes long
   comes as described under "Every tool answers within 45 seconds". When Outlook cannot be
   started, or hangs while it starts, the answer says why and what has to happen first, and that
-  nothing was changed, for a draft, a send and each mail of a batch of moves alike.
+  nothing was changed, for a draft, a send and each mail of a batch of moves alike. That holds also
+  when Windows does not connect OutlookAI to Outlook, as when only one of the two runs as
+  administrator, and then the answer says that this is what to look at.
   While OutlookAI's setup runs, Outlook stays closed: a tool that needs it says that OutlookAI is
   being updated and to try again when setup has finished, which v3.1.0.325 said in the name of an
   internal lock. When setup begins halfway through a batch of moves, the answer still says which
@@ -3869,6 +3879,8 @@ published under the MIT License and stay under it.
   and what to do: "Edit selection only" still works, or start the reply again with Outlook's own Reply.
   It puts no signature in such a reply either, because that would go below the quoted mail. A reply
   that carries none of those marks is not known, and there a new text still replaces the quoted mail.
+  That goes too for one begun in Gmail, Thunderbird or Apple Mail once you changed it in Outlook and
+  Outlook saved it, because Outlook takes their marks out then. The mark of the Outlook apps stays.
   `update_draft` also refuses, and names the part, when the stored draft has a quoted mail or a
   signature that Word's editor shows no mark for. Outlook itself always marked them in the
   measurements of question 223. In a draft you have open a missing mark of Outlook's own refuses
@@ -3884,13 +3896,13 @@ published under the MIT License and stay under it.
   the answer says why. `discard_draft` refuses as long as the window holds what is not saved, and
   tells the assistant to ask you. A draft that is sent or thrown away takes its window along.
 
-- 🐛 **A file Outlook cannot attach no longer leaves a half-made draft that nobody hears of.**
-  Outlook says "Cannot find this file" when it cannot read a file to its end, for example because
-  another program has locked a part of it. The mail server did not know that answer for one of
-  Outlook's: the tool failed with those words alone, and the draft it had already saved stayed in
-  Drafts, with its text and without a subject, a recipient or the file. Now that draft is finished,
-  saved and reported as one that is not what was asked, with its entryId. Seen on Office LTSC 2021
-  and 2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
+- 🐛 **A file that cannot be read to its end no longer leaves a half-made draft that nobody hears of.**
+  The mail server tried a file by its first byte alone. When another program had locked a part
+  further on, Outlook said "Cannot find this file" and could not save the mail any more: the tool
+  failed with those words, and the draft it had already saved stayed in Drafts, with its text and
+  without a subject, a recipient or the file. Now a file is read to its end first, and one that
+  cannot be is refused by name before any draft is made or changed. Seen on Office LTSC 2021 and
+  2024 with a file whose far end was locked; v3.1.0.325 has the same code. When Outlook fails at
   another point, after the draft was saved for the first time, the error names that draft by its
   entryId too. An assistant that repeats a change whose files are on the draft already is told to
   leave them out, so that none is attached twice.
@@ -3964,6 +3976,17 @@ published under the MIT License and stay under it.
   v3.1.0.325 one mail with a date still to come, in any mailbox, counted as that newest one. The
   check then began in the future, found nothing in any mailbox, and nothing said so. Only mail dated
   up to this moment counts now. Found by reading the code; nobody reported it.
+
+- 🐛 **After Outlook closes, its list of mailboxes is read again from the Outlook that comes next.**
+  The server keeps that list and the lists of a shared mailbox's folders for five minutes. When you
+  closed Outlook and opened it with another profile within that time, a tool still looked in the
+  mailboxes of the first one and did not know those of the second. They are dropped now as soon as
+  Outlook ends, or the process that talks to it does. `T1/StoreListAfterOutlookTests` holds it.
+
+- 🐛 **A maximized Outlook window that was minimized comes back maximized.**
+  When you were shown a folder or search results while Outlook was minimized, its window came back at
+  its smaller size, whatever it was before. Windows itself now puts it back as it stood, which it
+  already did for the window of a draft.
 
 - 🐛 **A search or a thread never returns mail of another Outlook profile.**
   Windows keeps one index for all Outlook profiles of a Windows user, and a search over all mail
@@ -4084,21 +4107,24 @@ published under the MIT License and stay under it.
   Setup wrote the new files over the old ones, so an update that you cancelled, or that met a file in
   use, ended with files of two versions. It now gives the installed version's folder another name
   before it writes its first file, and that folder goes only when the new version is complete. A setup
-  that ends earlier puts it back. One that is ended by force, by a power cut for example, could leave
-  an OutlookAI that Outlook cannot load, and with it nothing that would fetch the next update; so
-  setup keeps a copy of itself beside the folder while it works, and Windows runs that once, the next
-  time you sign in. An Outlook that you open in the second in which the folder is empty finds no
-  OutlookAI and switches it off for good; setup now switches it on again. While setup writes, the disk
-  holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
+  that ends earlier puts it back. Only one that is ended by force while it copies, by a power cut for
+  example, still leaves an OutlookAI that Outlook cannot load, and nothing says so: run the installer
+  again then, and OutlookAI is whole, with your settings as they were. The copying took 0.6 to 2.3
+  seconds in twelve setups on the test machines, everything that can take longer comes after it, and
+  Windows waits for setup before it shuts down. An Outlook that you open in the second in which the
+  folder is empty finds no OutlookAI and switches it off for good; setup now switches it on again.
+  While setup writes, the disk holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
 
 - 🐛 **An update that a program keeps from installing says which one, the second time.**
   Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows
   that before it has changed anything. An update that installs by itself then ends without a message,
   and is tried again after the next Outlook. When that one is refused too, it says what is in the way
-  and waits for Retry or Cancel, as a setup you run yourself does at once. It can be an AI app that
-  runs as administrator: Windows does not let setup stop the mail server of such an app, and setup
-  names it. A refused update leaves its installer beside OutlookAI's folder, so the next one does not
-  download the same 48 MB again; v3.1.0.325 still does.
+  and waits for Retry or Cancel, as a setup you run yourself does at once. With no answer in five
+  minutes it ends as with Cancel, because until then OutlookAI opens no Outlook for an AI app. What is
+  in the way can be an AI app that runs as administrator: Windows does not let setup stop the mail
+  server of such an app, and setup then says that it is one. A refused update leaves its installer
+  beside OutlookAI's folder, so the next one does not download the same 48 MB again; v3.1.0.325 still
+  does.
 
 - 🐛 **The uninstaller asks you to close Outlook first, so that every program file goes.**
   While Outlook is open Windows does not delete the add-in's files. The uninstaller took everything

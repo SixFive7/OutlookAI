@@ -170,6 +170,9 @@ namespace OutlookAI.Core.Com
                 case OutlookStuckKind.ConnectStuck:
                     text.Append("Outlook is not answering OutlookAI: ").Append(facts.Reason).Append('.');
                     break;
+                case OutlookStuckKind.NotClosed:
+                    text.Append("Outlook was closed and has not ended: ").Append(facts.Reason).Append('.');
+                    break;
                 default:
                     text.Append(windowless
                         ? "Outlook is running without a window and has stopped responding: "
@@ -191,7 +194,8 @@ namespace OutlookAI.Core.Com
                 text.Append('.');
             }
 
-            if (facts.NotRespondingSinceUtc is DateTime since)
+            // The note is made of every kind, and only of this one is it Windows that says so.
+            if (facts.Kind == OutlookStuckKind.Hung && facts.NotRespondingSinceUtc is DateTime since)
             {
                 text.Append(" Windows has reported it not responding since ").Append(Utc(since))
                     .Append(", ").Append(Ago(facts.NowUtc - since)).Append(" ago.");
@@ -227,7 +231,7 @@ namespace OutlookAI.Core.Com
 
             if (windowless)
             {
-                text.Append(facts.EverShowedWindow
+                text.Append(facts.EverShowedWindow || facts.Kind == OutlookStuckKind.NotClosed
                     ? " No window of it is on screen now, so the user cannot close it,"
                     : " It has never shown a window, so the user cannot see or close it,");
                 text.Append(" and starting Outlook does nothing until it is ended: Windows hands every new start to this "

@@ -370,6 +370,10 @@ namespace OutlookAI.Core.Services
                 : new Lazy<IndexSearchService>(
                     () => new IndexSearchService(indexClient),
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+
+            // Not on the thread that tells it: the lists are read from Outlook under the lock this waits for, and that thread
+            // is the one that brings the answer.
+            _gateway.OutlookGone += () => System.Threading.Tasks.Task.Run(ForgetOutlook);
         }
 
         /// <summary>Creates the default production instance (autostart per D17 enabled).</summary>
@@ -5175,7 +5179,7 @@ namespace OutlookAI.Core.Services
             {
                 problems.Add("The helper process that drives Outlook was restarted "
                     + comHost.RestartCount.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) this session, because Outlook stopped answering.");
+                    + " time(s) this session.");
             }
 
             if (!string.IsNullOrEmpty(comHost.LastFailure))
@@ -7407,6 +7411,19 @@ namespace OutlookAI.Core.Services
                 _storeDetailsFetchedUtc = DateTime.MinValue;
                 _storeIndexMapBuiltUtc = DateTime.MinValue;
                 _storeIndexMapFailedUtc = DateTime.MinValue;
+            }
+        }
+
+        /// <summary>
+        /// Outlook has gone, and the next one can run with another profile: what it said of its mailboxes and folders is asked
+        /// again. The old lists were used for up to five minutes.
+        /// </summary>
+        private void ForgetOutlook()
+        {
+            lock (_catalogLock)
+            {
+                ForgetMailboxLists();
+                _folderPaths.Clear();
             }
         }
 

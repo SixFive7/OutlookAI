@@ -164,6 +164,10 @@ public sealed class OpenedWindowsTests
         int raise = body.IndexOf("OpenedWindows.Raise(", StringComparison.Ordinal);
         int activate = body.IndexOf(".Activate()", StringComparison.Ordinal);
         Assert.True(raise >= 0 && activate > raise, "EnsureVisibleExplorer must bring the window to the front inside OpenedWindows.Raise");
+
+        // Minimized, it comes back as it stood; Outlook's own WindowState made a maximized one a normal one.
+        Assert.Contains("ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer))", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(".WindowState", body, StringComparison.Ordinal);
     }
 
     [Fact]

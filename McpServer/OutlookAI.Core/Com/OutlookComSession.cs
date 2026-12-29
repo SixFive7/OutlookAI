@@ -3393,16 +3393,7 @@ namespace OutlookAI.Core.Com
             dynamic e = explorer!;
             OpenedWindows.Raise(() =>
             {
-                try
-                {
-                    if ((int)e.WindowState == 1) // olMinimized
-                    {
-                        e.WindowState = 2; // olNormalWindow
-                    }
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
+                ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer));
 
                 try
                 {
@@ -5755,8 +5746,10 @@ namespace OutlookAI.Core.Com
                     // A draft the person has open is changed in his window, through the mail in it, and the window stays open.
                     // It is a window of the draft's own, or the main one with the draft in its reading pane.
                     object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
+                    DraftBefore? stored = null;
                     if (inWindow != null)
                     {
+                        stored = DraftBefore.Read(item!);
                         Release(item);
                         item = inWindow;
                     }
@@ -5771,6 +5764,7 @@ namespace OutlookAI.Core.Com
 
                     // What the draft holds now, for the read-back at the end.
                     DraftBefore before = DraftBefore.Read(item!);
+                    before.QuotedByAnotherProgram |= stored?.QuotedByAnotherProgram == true;
                     DraftExpectation expected = new DraftExpectation();
                     DraftAsOpened? opened = null;
                     bool bodyReplaced = false;
@@ -6030,10 +6024,7 @@ namespace OutlookAI.Core.Com
                             }
                             else
                             {
-                                if (NativeWindows.IsIconic(openWindow))
-                                {
-                                    _ = NativeWindows.ShowWindow(openWindow, NativeWindows.SW_RESTORE);
-                                }
+                                ComposeSurface.ShowAgainWhereItStood(openWindow);
 
                                 // Shown by itself, a reply in the reading pane would leave it for a window of its own.
                                 object? main = mainWindow;
@@ -6932,12 +6923,11 @@ namespace OutlookAI.Core.Com
                         attachment = collection.Add(path);
                         added.Add(Path.GetFileName(path));
                     }
-                    catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
+                    catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                        // IOException: .NET makes a FileNotFoundException of Outlook's "Cannot find this file", its answer for
-                        // a file it cannot read to the end, such as one that another program has locked a part of.
                         // A COM refusal here is rare (every path was existence- and
-                        // readability-checked pre-COM), but it must NOT abort a draft that
+                        // readability-checked pre-COM; what is left is a file over the 20 MB
+                        // an internet account takes), but it must NOT abort a draft that
                         // already exists - that would leave the caller with a saved draft
                         // and an error claiming nothing happened. Report the file instead,
                         // loudly, in the outcome and the audit line.
