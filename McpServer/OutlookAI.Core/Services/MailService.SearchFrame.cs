@@ -267,7 +267,7 @@ namespace OutlookAI.Core.Services
 
                     List<string> notComplete = cannot.SelectMany(m => m.FoldersNotComplete).ToList();
                     if (askedAgain || outlook == null || notComplete.Count == 0 || notComplete.Count > MostFoldersAskedAgain
-                        || cannot.Any(m => m.Compared.Mailbox.Obstacles.Count > 0 || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
+                        || cannot.Any(m => m.Obstacle != null || m.MailsMissing > SweepPerFolderCap || m.LookedAt != null
                             || m.ReadAgainInSeconds != null || m.UnreadableIn != null)
                         || cannot.All(m => m.Verdict == SearchVerdict.UnreadableMails))
                     {

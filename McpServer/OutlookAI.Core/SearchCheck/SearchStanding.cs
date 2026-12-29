@@ -13,6 +13,7 @@ namespace OutlookAI.Core.SearchCheck
             Folder = folder;
             Missing = missing;
             Remedy = remedy;
+            Obstacle = compared.Mailbox.Obstacles.Count == 0 ? (MailboxObstacle?)null : compared.Mailbox.Obstacles[0];
         }
 
         /// <summary>The mailbox and its numbers.</summary>
@@ -23,6 +24,9 @@ namespace OutlookAI.Core.SearchCheck
         /// never stands here, because that look tells whether a mail is missing behind the entries too many.
         /// </summary>
         internal SearchVerdict Verdict { get; }
+
+        /// <summary>What stands against the mailbox as a whole; null when its folders say how it stands.</summary>
+        internal MailboxObstacle? Obstacle { get; set; }
 
         /// <summary>The first folder that has this verdict; null when the mailbox has an obstacle or is complete.</summary>
         internal FolderVerdict? Folder { get; }

@@ -398,7 +398,9 @@ others lost not one entry, and searches in them answered in 0.6 to 1.8 seconds a
 
 **Nor does asking for its mails by their addresses** (run 20261229-123311, the same mailbox). Windows Search took the request for one of
 the 68 and held none 130 seconds later; it took the request for all 68, and held none another 130 seconds later. In a mailbox
-it never lost, the same request brought back 16 of 16 mails (section 3). So a rebuild of the index is the one way that is left.
+it never lost, the same request brought back 16 of 16 mails, which its fetcher had passed over and its log named (section 3). So the
+request seems to reach only what Windows Search still knows by its address: not measured, but both results fit it. A rebuild of the index is
+the one way that is left.
 
 **Follows from section 3:** Windows offers no question about one address, so a leftover and a missing mail cannot be told apart by
 asking Windows. The folder's count says only the difference of the two. Comparing the lists of a folder whose counts differ

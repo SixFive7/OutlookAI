@@ -36,6 +36,9 @@ internal sealed record WireMail(string Label, string Subject)
     /// <summary>What the sender's program says the mail is written in: the Content-Language header.</summary>
     public string? Language { get; init; }
 
+    /// <summary>When the sender's program says it was sent; null for the moment it is handed in.</summary>
+    public DateTime? SentUtc { get; init; }
+
     public IReadOnlyList<(string Name, string Content)> Attachments { get; init; } = Array.Empty<(string, string)>();
 
     /// <summary>The whole message, every body base64 in UTF-8, so no line-length rule can touch the HTML.</summary>
@@ -50,7 +53,7 @@ internal sealed record WireMail(string Label, string Subject)
         }
 
         sb.Append("Subject: ").Append(Word(Subject)).Append("\r\n");
-        sb.Append("Date: ").Append(utcNow.ToString("ddd, dd MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)).Append(" +0000\r\n");
+        sb.Append("Date: ").Append((SentUtc ?? utcNow).ToString("ddd, dd MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)).Append(" +0000\r\n");
         sb.Append("Message-ID: <").Append(Guid.NewGuid().ToString("N")).Append("@example.com>\r\n");
         sb.Append("MIME-Version: 1.0\r\n");
         if (Language != null)
