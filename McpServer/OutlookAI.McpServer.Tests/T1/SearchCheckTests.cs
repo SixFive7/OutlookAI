@@ -484,11 +484,14 @@ public sealed class SearchCheckTests
         /// <summary>Its properties are asked of the folder itself.</summary>
         public WalkedFolder PropertyAccessor => this;
 
-        /// <summary>Name, count, whether it has folders, id and container class.</summary>
+        /// <summary>Whether programs are asked not to show it.</summary>
+        public bool IsHidden { get; init; }
+
+        /// <summary>Name, count, whether it has folders, id, container class and whether it is hidden.</summary>
         public object[] GetProperties(object[] names)
         {
             _whenRead?.Invoke();
-            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note" };
+            return new object[] { _name, 3, Folders.Count > 0, "0" + _name, "IPF.Note", IsHidden };
         }
     }
 
@@ -505,6 +508,18 @@ public sealed class SearchCheckTests
 
         /// <summary>One of them.</summary>
         public WalkedFolder this[int position] => _folders[position - 1];
+    }
+
+    [Fact]
+    public void AFolderProgramsAreAskedNotToShow_IsNotCounted_NorWhatIsBelowIt()
+    {
+        WalkedFolder top = new(
+            "top", null, new WalkedFolder("Inbox"), new WalkedFolder("Quick Step Settings", null, new WalkedFolder("below")) { IsHidden = true });
+
+        ComFolderCounts counts = OutlookComSession.CountFrom(top, null, true, 100, untilMail: false, timeBudgetMs: 0);
+
+        Assert.True(counts.AllRead);
+        Assert.Equal("Inbox", Assert.Single(counts.Folders).Path);
     }
 
     [Fact]

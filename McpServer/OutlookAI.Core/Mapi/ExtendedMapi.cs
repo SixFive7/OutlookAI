@@ -136,8 +136,7 @@ namespace OutlookAI.Core.Mapi
 
         void GetIDsFromNames(); // 13
 
-        [PreserveSig]
-        int GetContentsTable(uint flags, out IMapiTable? table); // 14
+        void GetContentsTable(); // 14
 
         [PreserveSig]
         int GetHierarchyTable(uint flags, out IMapiTable? table); // 15
@@ -172,8 +171,7 @@ namespace OutlookAI.Core.Mapi
 
         void FindRow(); // 13
 
-        [PreserveSig]
-        int Restrict(IntPtr restriction, uint flags); // 14
+        void Restrict(); // 14
 
         void CreateBookmark(); // 15
 
@@ -320,42 +318,6 @@ namespace OutlookAI.Core.Mapi
             return bytes;
         }
 
-        /// <summary>
-        /// Leaves in the table the rows of which one of these times is <paramref name="sinceUtc"/> or later: an SRestriction with RES_OR,
-        /// the parts of it with RES_PROPERTY and RELOP_GE, and an SPropValue for each, in one buffer.
-        /// </summary>
-        internal static void RestrictToSince(IMapiTable table, DateTime sinceUtc, params uint[] times)
-        {
-            int part = 4 * IntPtr.Size;
-            int value = 8 + (2 * IntPtr.Size);
-            byte[] empty = new byte[((1 + times.Length) * part) + (times.Length * value)];
-            IntPtr whole = Marshal.AllocHGlobal(empty.Length);
-            try
-            {
-                Marshal.Copy(empty, 0, whole, empty.Length);
-                Marshal.WriteInt32(whole, 1);
-                Marshal.WriteInt32(whole + IntPtr.Size, times.Length);
-                Marshal.WriteIntPtr(whole + (2 * IntPtr.Size), whole + part);
-                for (int i = 0; i < times.Length; i++)
-                {
-                    IntPtr thisPart = whole + ((1 + i) * part);
-                    IntPtr thisValue = whole + ((1 + times.Length) * part) + (i * value);
-                    Marshal.WriteInt32(thisPart, 4);
-                    Marshal.WriteInt32(thisPart + IntPtr.Size, 3);
-                    Marshal.WriteInt32(thisPart + IntPtr.Size + 4, unchecked((int)times[i]));
-                    Marshal.WriteIntPtr(thisPart + IntPtr.Size + 8, thisValue);
-                    Marshal.WriteInt32(thisValue, unchecked((int)times[i]));
-                    Marshal.WriteInt64(thisValue + 8, sinceUtc.ToFileTimeUtc());
-                }
-
-                Check("Restrict", table.Restrict(whole, 0));
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(whole);
-            }
-        }
-
         /// <summary>All rows, each with its values in the order of <paramref name="columns"/>; null for one a row does not have.</summary>
         internal static List<object?[]> Read(IMapiTable table, OutlookMapiLibrary mapi, params uint[] columns)
         {
@@ -370,16 +332,6 @@ namespace OutlookAI.Core.Mapi
             }
             while (rows.Count > before);
             return rows;
-        }
-
-        /// <summary>Whether the table has a row.</summary>
-        internal static bool HasRows(IMapiTable table, OutlookMapiLibrary mapi, uint column)
-        {
-            Check("SetColumns", table.SetColumns(Tags(new[] { column }), 0));
-            Check("QueryRows", table.QueryRows(1, 0, out IntPtr set));
-            List<object?[]> rows = new List<object?[]>();
-            Take(set, 1, rows, mapi);
-            return rows.Count > 0;
         }
 
         /// <summary>SPropTagArray: how many, then the tags.</summary>
