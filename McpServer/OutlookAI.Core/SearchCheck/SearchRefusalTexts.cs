@@ -640,7 +640,7 @@ namespace OutlookAI.Core.SearchCheck
                 case MailboxObstacle.KeptOnlyPartly when noAccountOfItsOwn:
                     return "It is a shared mailbox, which has no setting of its own: how much of it Outlook keeps goes by the account that opened it. In OutlookAI Settings "
                         + "the user can set " + Quote(CachedModeSettings.Setting(CachedModeSettings.DisableSyncSliderForSharedMailbox).Caption)
-                        + " to On, and then restart Outlook, which downloads the rest. That can take hours.";
+                        + " to On, and then restart Outlook, which should download the rest. That can take hours.";
                 case MailboxObstacle.SyncedWithItsServer:
                     return "Of an IMAP or Outlook.com mailbox Outlook keeps as much here as the account's setting \"Mail to keep offline\" says, and OutlookAI cannot "
                         + "read that setting.";
@@ -648,15 +648,15 @@ namespace OutlookAI.Core.SearchCheck
                     return "The mail of an account that was just added comes in over minutes to hours. A search answers from the first of it on, and says that older mail can still "
                         + "be missing.";
                 case MailboxObstacle.NotAllHereYet:
-                    return "Outlook fetches it by itself while it is open and connected, which can take hours. When the number does not go down, the user can select that "
+                    return "Outlook should fetch it by itself while it is open and connected, which can take hours, but it does not always start on it. When the number does not go down, the user can select that "
                         + "folder in Outlook and choose Send/Receive > Update Folder.";
                 case MailboxObstacle.KeptOnlyPartly when byPolicy:
                     return "A policy on this PC sets how much mail Outlook keeps, for every account, so the account's own setting does nothing. An organization sets such a "
                         + "policy, and an earlier version of OutlookAI did. Whoever manages this PC can change it.";
                 case MailboxObstacle.KeptOnlyPartly:
-                    return "After the change and a restart Outlook downloads the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
+                    return "After the change and a restart Outlook should download the rest, which can take hours. By hand: " + CachedModeSettings.KeepAllMailSteps;
                 case MailboxObstacle.OutlookNotRestarted:
-                    return "The user has to restart Outlook. " + CanRunUnseen + " It then downloads the rest, which can take hours, and it does not say when it is done.";
+                    return "The user has to restart Outlook. " + CanRunUnseen + " It should then download the rest, which can take hours, and it does not say when it is done.";
                 case MailboxObstacle.HeadersOnly:
                     return "In Outlook, Send/Receive > Download Preferences > Download Full Items changes that.";
                 case MailboxObstacle.LeftOutOfWindowsSearch:
