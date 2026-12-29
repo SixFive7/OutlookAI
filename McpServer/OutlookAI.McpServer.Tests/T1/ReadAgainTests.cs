@@ -399,8 +399,24 @@ public sealed class ReadAgainTests
         Func<string, string?> address = MissingMails.AddressesIn(new[] { held }, new[] { EntryOf(held) }, "mapi16://written/otherwise");
         Assert.Equal(EntryOf(missing).ItemUrl, address(missing));
         Assert.True(EntryIdCodec.TryDecodeMessageEntryId(address(missing)!.Split('/')[^1], out DecodedEntryId? decoded));
-        Assert.Equal((missing, (byte)0xEF), (decoded!.EntryIdHex, decoded.RawFirstByte));
+        Assert.Equal((missing, (byte)0), (decoded!.EntryIdHex, decoded.RawFirstByte));
         Assert.Null(address(missing + "00"));
+    }
+
+    /// <summary>
+    /// The four bytes in front of the id are Windows Search's own. By them no address came out for any mail beside others, on a real index, and none was
+    /// asked for (measured 2026-12-29).
+    /// </summary>
+    [Theory]
+    [InlineData(0xEF, 0x00, 0x00, 0x00)]
+    [InlineData(0xEF, 0x01, 0x02, 0x03)]
+    [InlineData(0x00, 0x00, 0x00, 0x00)]
+    public void WhatTheIndexWritesInFrontOfAnId_DoesNotMatter(params int[] front)
+    {
+        string held = Id("24010000"), missing = Id("44010000");
+        string tail = EntryIdCodec.EncodeBytes(front.Select(b => (byte)b).Concat(Convert.FromHexString(held).Skip(front.Length)).ToArray());
+        IndexFolderRow[] entries = { EntryOf(Id("84010000")), new("Offer", 100, null, null, Folder1 + "/" + tail) };
+        Assert.Equal(EntryOf(missing).ItemUrl, MissingMails.AddressesIn(new[] { held }, entries, null)(missing));
     }
 
     /// <summary>Outlook gives a mail one id and the index files it under another: then no address made from Outlook's is right.</summary>
