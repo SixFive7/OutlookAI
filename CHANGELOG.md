@@ -3940,12 +3940,14 @@ published under the MIT License and stay under it.
   took the place of the quoted mail too, from the AI pane and from `update_draft`; v3.1.0.325 has
   the same fault. Now both refuse it and leave the draft as it was. They know such a reply by the
   marks that Outlook on the web and on a phone, Gmail, Thunderbird and Apple Mail put on the mail
-  they quote, and in plain text by lines that begin with ">". The pane says so before it asks Claude,
-  and what to do: "Edit selection only" still works, or start the reply again with Outlook's own Reply.
-  It puts no signature in such a reply either, because that would go below the quoted mail. A reply
-  that carries none of those marks is not known, and there a new text still replaces the quoted mail.
-  That goes too for one begun in Gmail, Thunderbird or Apple Mail once you changed it in Outlook and
-  Outlook saved it, because Outlook takes their marks out then. The mark of the Outlook apps stays.
+  they quote, and in plain text by lines that begin with ">". Once you changed such a reply in Outlook
+  some of those marks are gone, and it goes by the indented block they put the mail in, when the title
+  begins like "Re:" or "Fwd:". The pane says so before it asks Claude, and what to do: "Edit selection
+  only" still works, or start the reply again with Outlook's own Reply. It puts no signature in such a
+  reply either, because that would go below the quoted mail. A reply that shows none of this is not
+  known, and there a new text still replaces the quoted mail; a mail you began to forward in Gmail and
+  changed in Outlook is one. And a reply from which you took the quoted mail out is refused too when
+  its own text has an indented quotation.
   `update_draft` also refuses, and names the part, when the stored draft has a quoted mail or a
   signature that Word's editor shows no mark for. Outlook itself always marked them in the
   measurements of question 223. In a draft you have open a missing mark of Outlook's own refuses
