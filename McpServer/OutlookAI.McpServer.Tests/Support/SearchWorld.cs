@@ -603,8 +603,7 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
             s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
             s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(MailboxOf((string)args![0]!, (string?)args[1], out args[3]), out args[2]));
-            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => new ComFolderPathList(
-                (MailboxOf((string)args![0]!, (string?)args[1], out _)?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList()));
+            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => PathsOf(MailboxOf((string)args![0]!, (string?)args[1], out _)));
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
             s.Answering(nameof(IOutlookSession.CountMailboxes), args => TablesOf((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));
@@ -624,6 +623,13 @@ internal sealed class SearchWorld
                 (string?)args[7], (IReadOnlyCollection<string>?)args[8]));
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => Connection ?? new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
         });
+    }
+
+    /// <summary>A mailbox's folders by path and by their names one below the other, as the session's walk gives both.</summary>
+    private static ComFolderPathList PathsOf(Mailbox? mailbox)
+    {
+        List<string> paths = (mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path).ToList();
+        return new ComFolderPathList(paths, segments: paths.Select(p => p.Split('/')).ToList());
     }
 
     private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComMailboxToCount> mailboxes)
