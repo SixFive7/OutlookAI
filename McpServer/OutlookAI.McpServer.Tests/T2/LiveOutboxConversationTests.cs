@@ -5,13 +5,14 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2: which conversation a mail waiting in the Outbox belongs to, from the list of the folder (question 260). The
-/// product opens no mail there, because that can stop it from being sent, so for <c>thread</c> the list's column for the
-/// conversation's ID is the only answer there is. Nothing but a run says whether Outlook gives that column and fills it.
+/// T2: what the product knows of a mail waiting in the Outbox, from the list of the folder alone (question 260): the beginning
+/// of its text, for a search, and which conversation it belongs to, for <c>thread</c>. It opens no mail there, because that can
+/// stop it from being sent. Nothing but a run says whether Outlook gives a column and fills it.
 /// <para>
-/// The first run (2026-12-28) did not find the mail in any folder the product read, and nothing said whether it was in the
-/// Outbox. So a mail that the product does not show there is looked for: in Outlook's own list of the Outbox, column by column,
-/// and by the numbers of every folder of every mailbox, before and after.
+/// The first runs did not find the mail in any folder the product read: Outlook took the column "Body" and then refused every
+/// row (2026-12-29). The product reads the folder without a refused column since, so a mail it shows proves no column: each of
+/// its list is asked for here by itself. And a mail that it does not show is looked for by the numbers of every folder of every
+/// mailbox, before and after.
 /// </para>
 /// <para>
 /// Writes: one self-mail on the hub that Outlook is told to hold back for two hours, taken back from the Outbox by the
@@ -43,34 +44,35 @@ public sealed class LiveOutboxConversationTests
     [Fact]
     [Trait("Requires", "Transport")]
     [Trait("Requires", "PstStore")]
-    public void TheListOfTheOutbox_GivesTheConversationOfAWaitingMail()
+    public void TheListOfTheOutbox_GivesTheConversationAndTheBeginningOfTheTextOfAWaitingMail()
     {
         string subject = _fixture.TaggedSubject("outboxconversation lapwing");
+
+        // Longer than a list gives, with letters that take two and three bytes: a list that cut by bytes would give fewer of them.
+        string text = string.Join(" ", Enumerable.Range(1, 60).Select(i => "caf\u00E9 \u20AC" + i));
         string? entryId = null;
         IReadOnlyDictionary<string, int> before = CountsOfEveryMailbox();
         try
         {
-            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "A mail that waits.", attachmentPath: null, heldFor: HeldFor);
+            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, text, attachmentPath: null, heldFor: HeldFor);
             ComMailBrief waiting = WaitUntilItWaits(subject, sentUtc, before);
             entryId = waiting.EntryId;
 
-            (bool isThere, string? columnRefused, string? inTheList, string? ofTheMail) = LiveOutlookTestMailer.ReadConversationInTheOutbox(Hub, subject);
+            IReadOnlyList<string> refused = ColumnsRefused(Hub, subject);
+            (string? ConversationId, string? Text)? itself = LiveOutlookTestMailer.OpenInTheOutbox(Hub, subject);
             _output.WriteLine(
-                $"the column: {columnRefused ?? "given"}; in the list: {inTheList ?? "empty"}; from the mail itself: {ofTheMail ?? "none"}; "
-                + $"through the product: {waiting.ConversationId ?? "none"}, made {waiting.CreatedTime:u}");
+                $"conversation: from the list {waiting.ConversationId ?? "none"}, from the mail itself {itself?.ConversationId ?? "none"}; text: from the list "
+                + $"{waiting.Body?.Length ?? -1} characters, from the mail itself {itself?.Text?.Length ?? -1}; made {waiting.CreatedTime:u}");
 
-            Assert.True(isThere, "the mail was no longer in the list of the Outbox when its conversation was read");
-            Assert.True(
-                columnRefused == null,
-                $"the column is ABSENT: Outlook refuses the list of the Outbox a column for a conversation's ID ({columnRefused}), so thread cannot say of any "
-                + $"waiting mail which conversation it belongs to; the mail itself gives {ofTheMail ?? "none"}");
-            Assert.True(
-                inTheList != null,
-                $"the column is EMPTY: Outlook takes a column for a conversation's ID and gives this mail none; the mail itself gives {ofTheMail ?? "none"}");
-            Assert.Equal(ofTheMail, inTheList, ignoreCase: true);
+            Assert.True(refused.Count == 0, "Outlook refuses the product's list of the Outbox, so the product reads that folder without a part of it: " + string.Join("; ", refused));
+            Assert.True(itself != null, "the mail was no longer in the list of the Outbox when it was opened");
+            Assert.False(string.IsNullOrEmpty(itself.Value.ConversationId));
+            Assert.Equal(itself.Value.ConversationId, waiting.ConversationId, ignoreCase: true);
 
-            // And the product reads what the list gives.
-            Assert.Equal(inTheList, waiting.ConversationId, ignoreCase: true);
+            // The beginning of the text, as long as the product takes a cut one to be. A shorter one it would take for the whole text.
+            Assert.StartsWith(text, itself.Value.Text, StringComparison.Ordinal);
+            Assert.Equal(text[..OutlookComSession.TableTextLimit], waiting.Body);
+            Assert.True(waiting.BodyTruncated);
             Assert.NotNull(waiting.CreatedTime);
         }
         finally
@@ -121,21 +123,18 @@ public sealed class LiveOutboxConversationTests
             .Select(folder => $"{folder.Key} from {before.GetValueOrDefault(folder.Key)} to {folder.Value}").ToList();
         _output.WriteLine("folders with another number of mails than before it was sent: " + (changed.Count == 0 ? "none" : string.Join("; ", changed)));
 
-        IReadOnlyList<string> list = LiveOutlookTestMailer.DescribeTheListOfTheOutbox(
-            Hub, subject, OutlookComSession.WaitingMailColumns.Concat(OutlookComSession.WaitingMailTexts).ToList());
-        foreach (string line in list)
-        {
-            _output.WriteLine("Outlook's list of the Outbox with " + line);
-        }
-
-        (bool isThere, string? columnRefused, string? inTheList, string? ofTheMail) = LiveOutlookTestMailer.ReadConversationInTheOutbox(Hub, subject);
-        string conversation = $"the column of its conversation: {columnRefused ?? "given"}; in the list: {inTheList ?? "empty"}; from the mail itself: {ofTheMail ?? "none"}";
-        _output.WriteLine(conversation);
-        return isThere
-            ? $"Outlook's own list of the Outbox has it, so the product's reading of that folder is at fault; {conversation}. The output says which column Outlook refuses"
+        IReadOnlyList<string> refused = ColumnsRefused(Hub, subject);
+        return LiveOutlookTestMailer.OpenInTheOutbox(Hub, subject) != null
+            ? "Outlook's own list of the Outbox has it, so the product's reading of that folder is at fault. Lists that Outlook refuses: "
+                + (refused.Count == 0 ? "none" : string.Join("; ", refused))
             : "Outlook's own list of the hub's Outbox does not have it either. Folders with another number of mails than before it was sent: "
                 + (changed.Count == 0 ? "none, in any mailbox" : string.Join("; ", changed));
     }
+
+    /// <summary>Which of the product's columns Outlook does not give this mail's row with, each by itself and all of them together.</summary>
+    private static IReadOnlyList<string> ColumnsRefused(string hub, string subject) =>
+        LiveOutlookTestMailer.TheListOfTheOutbox(hub, subject, OutlookComSession.WaitingMailColumns)
+            .Where(list => list.Wrong != null).Select(list => list.Columns + ": " + list.Wrong).ToList();
 
     /// <summary>How many mails each folder of each mailbox holds, by the mailbox's name and the folder's path.</summary>
     private IReadOnlyDictionary<string, int> CountsOfEveryMailbox() =>
