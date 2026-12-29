@@ -197,21 +197,22 @@ published under the MIT License and stay under it.
   `wait_for_result` gives that call's own result as soon as it is there, or says after another 45
   seconds that it still runs. The same call made again after that answer joins the first one: while
   it runs, and also when it has ended, its result was not fetched and no other call came in between.
-  The answer then says that nothing ran twice, and that sending the call once more runs it anew. Two
-  equal calls sent side by side both run, because both can be meant. A draft, a move or a send that
-  finished after the app had given up, or after an Esc, gives the repeated call its result and is
-  not done a second time. A call nobody waits for any more stops at its next step: what Outlook is
-  already working on runs to its end, and other calls wait for it. A slow call's result can be fetched
-  once, stays in memory for at most an hour and is never written to disk, by the maintainer's answer
-  to question 269: "the result stay in mem for max 1 hour. And can only be fetched once. Once
-  fetched the mem is released." The value is 128 random bits, so that no other chat can guess it,
-  and appears nowhere but in the answer to the caller. Two agents that ask the same at once each get
-  a value of their own, and each fetches the result by it. Of 19,188 answered calls in the logs of
-  one PC on v3.1.0.325, one took longer than 45 seconds. BrowserAI is to do the same with the same
-  words and numbers: the contract between the two, in eleven points and decided by the maintainer on
-  2026-12-28 (question 267), stands in `McpServer/README.md`. The tests in `T1/RunningCallsTests`
-  hold the rules on a clock of their own, and `T3/SlowCallCiTests` runs the server with a stand-in
-  for Outlook that is slow or hangs.
+  The answer then says that nothing ran twice, and that sending the call once more runs it anew. It
+  also says at what time that result was made, and of a search or another tool that only reads that
+  mail which came in after that is not in it. Two equal calls sent side by side both run, because
+  both can be meant. A draft, a move or a send that finished after the app had given up, or after an
+  Esc, gives the repeated call its result and is not done a second time. A call nobody waits for any
+  more stops at its next step: what Outlook is already working on runs to its end, and other calls
+  wait for it. A slow call's result can be fetched once, stays in memory for at most an hour and is
+  never written to disk, by the maintainer's answer to question 269: "the result stay in mem for max
+  1 hour. And can only be fetched once. Once fetched the mem is released." The value is 128 random
+  bits, so that no other chat can guess it, and appears nowhere but in the answer to the caller. Two
+  agents that ask the same at once each get a value of their own, and each fetches the result by it.
+  Of 19,188 answered calls in the logs of one PC on v3.1.0.325, one took longer than 45 seconds.
+  BrowserAI is to do the same with the same words and numbers: the contract between the two, in
+  eleven points and decided by the maintainer on 2026-12-28 (question 267), stands in
+  `McpServer/README.md`. The tests in `T1/RunningCallsTests` hold the rules on a clock of their own,
+  and `T3/SlowCallCiTests` runs the server with a stand-in for Outlook that is slow or hangs.
 
 - ✨ **Claude writes the title of a new mail, and keeps that of a reply or a forward as it is.**
   The wish "Add email title to the AI for new emails" (GitHub issue 1), built as the maintainer

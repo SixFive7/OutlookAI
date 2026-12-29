@@ -176,7 +176,8 @@ internal sealed class RunningCalls
                     // Off this thread, since the work may do something before its first wait - and not at all once
                     // its caller has gone, because the request it belongs to is then over.
                     CancellationToken stop = call.Stop.Token;
-                    call.Work = Task.Run(() => WorkAsync(served, before, work, stop), stop);
+                    Call started = call;
+                    call.Work = Task.Run(() => TimedAsync(started, WorkAsync(served, before, work, stop)), stop);
                 }
 
                 call.Waiting++;
@@ -316,7 +317,15 @@ internal sealed class RunningCalls
         }
 
         CallToolResult result = await call.Work.ConfigureAwait(false);
-        return joined ? OutlookTools.OfAnEarlierCall(result) : result;
+        return joined ? OutlookTools.OfAnEarlierCall(result, call.EndedAt, call.IsRead) : result;
+    }
+
+    /// <summary>Notes when the work of a call was done, before anybody can have its result.</summary>
+    private async Task<CallToolResult> TimedAsync(Call call, Task<CallToolResult> work)
+    {
+        CallToolResult result = await work.ConfigureAwait(false);
+        call.EndedAt = _time.GetUtcNow();
+        return result;
     }
 
     /// <summary>
@@ -343,7 +352,7 @@ internal sealed class RunningCalls
             if (isItsRepeat)
             {
                 before.Served.Answered();
-                return OutlookTools.OfAnEarlierCall(await before.Work.ConfigureAwait(false));
+                return OutlookTools.OfAnEarlierCall(await before.Work.ConfigureAwait(false), before.EndedAt, before.IsRead);
             }
         }
 
@@ -457,6 +466,9 @@ internal sealed class RunningCalls
         internal ServedCall Served { get; } = served;
 
         internal Task<CallToolResult> Work { get; set; } = null!;
+
+        /// <summary>When its result was made. Written by the work itself, so it stands once that is completed.</summary>
+        internal DateTimeOffset EndedAt { get; set; }
 
         /// <summary>Whether a caller was answered still_running.</summary>
         internal bool SaidStillRunning { get; set; }
