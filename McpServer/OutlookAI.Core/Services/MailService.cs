@@ -786,10 +786,10 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderEntryId = null;
             request.ScopeFolderPathShared = false;
             ForgetMailboxLists();
-            OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
+            IReadOnlyList<ComStoreDetail> stores = OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
 
             string? folderFoundVia = null;
-            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
+            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, stores, out folderFoundVia));
             bool indexAddressable = folderScope == null || folderScope.IndexAddressable;
             StoreIndexMap? map = request.ScopeStoreName == null ? TryGetStoreIndexMap(SearchIndexTimeoutSeconds) : null;
             return new SearchGround

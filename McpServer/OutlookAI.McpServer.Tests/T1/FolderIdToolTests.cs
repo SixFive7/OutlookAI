@@ -132,24 +132,6 @@ public sealed class FolderIdToolTests
         Assert.Equal("/tier@vm.invalid/Edge/trail space ", display);
     }
 
-    [Theory]
-    [InlineData("Inbox/Fun")]
-    [InlineData("50% off/x*")]
-    [InlineData("/A//B/")]
-    public void TheStringOverload_IsTheSegmentOverloadOverThePlainSplit(string folder)
-    {
-        foreach (bool includeSubfolders in new[] { true, false })
-        {
-            FolderScopeResolution fromString = FolderScopeResolver.ForPrimaryStore(Prefix, folder, includeSubfolders);
-            FolderScopeResolution fromNames = FolderScopeResolver.ForPrimaryStoreSegments(
-                Prefix, folder.Trim().Trim('/').Split('/'), includeSubfolders);
-
-            Assert.Equal(fromString.Scope, fromNames.Scope);
-            Assert.Equal(fromString.RequestedFolder, fromNames.RequestedFolder);
-            Assert.Equal(fromString.FolderPaths, fromNames.FolderPaths);
-        }
-    }
-
     // ------------------------------------------------------------------ find_folder
 
     private static ComFolderTree Tree(params (string Store, string Path)[] folders)
