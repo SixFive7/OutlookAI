@@ -73,8 +73,9 @@ namespace OutlookAI.TaskPane
             };
             _leftOutRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _leftOutRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            _leftOutRows.SizeChanged += (s, e) => FitLeftOut();
             _leftOutScroller = NewScroller("leftOutScroller", _leftOutRows);
+            // Not before the scroller is there, which FitLeftOut sizes: the rows change size as they are put into it.
+            _leftOutRows.SizeChanged += (s, e) => FitLeftOut();
             _leftOutScroller.Dock = DockStyle.Top;
             // The scroll bar takes its width from the lines, and it comes while they are being measured: once more after that.
             _leftOutScroller.ClientSizeChanged += (s, e) => UiThread.Post(this, _disposedCustom, ReflowWrappedLabels);
