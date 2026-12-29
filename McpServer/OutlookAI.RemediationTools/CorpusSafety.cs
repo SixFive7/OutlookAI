@@ -1,3 +1,5 @@
+using OutlookAI.Core.Com;
+
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace OutlookAI.RemediationTools;
 /// </summary>
 /// <param name="DisplayName">Store.DisplayName.</param>
 /// <param name="IsDataFileStore">Store.IsDataFileStore - true only for a store not tied to an account.</param>
-/// <param name="ExchangeStoreType">Raw OlExchangeStoreType (0 primary, 1 delegate, 2 public folders, 3 not Exchange).</param>
+/// <param name="ExchangeStoreType">What kind of store it is, one of <see cref="StoreTypes"/>.</param>
 /// <param name="FilePath">Store.FilePath - the backing file, when there is one.</param>
 public sealed record CorpusStoreFacts(
     string? DisplayName,
@@ -129,9 +131,6 @@ public enum CorpusStoreRefusal
 /// </summary>
 public static class CorpusSafety
 {
-    /// <summary>OlExchangeStoreType value meaning "not an Exchange store" - the only acceptable one.</summary>
-    public const int NotExchangeStoreType = 3;
-
     /// <summary>The extension a corpus target must have.</summary>
     public const string PstExtension = ".pst";
 
@@ -180,7 +179,7 @@ public static class CorpusSafety
             return CorpusStoreRefusal.NotADataFileStore;
         }
 
-        if (facts.ExchangeStoreType != NotExchangeStoreType)
+        if (facts.ExchangeStoreType != StoreTypes.NotExchange)
         {
             return CorpusStoreRefusal.ExchangeStore;
         }

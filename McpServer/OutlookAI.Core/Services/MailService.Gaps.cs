@@ -159,7 +159,7 @@ namespace OutlookAI.Core.Services
 
             return (newMail?.Seen ?? new List<ComMailBrief>())
                 .Where(m => !OutlookComSession.IsReadWhole(m.FolderKind) && string.Equals(m.StoreId, mailbox.StoreEntryId, StringComparison.OrdinalIgnoreCase))
-                .Select(m => ToUtc(m.ReceivedTime))
+                .Select(m => m.ReceivedTime)
                 .Where(received => received < now)
                 .Append(inTheIndex)
                 .Max();

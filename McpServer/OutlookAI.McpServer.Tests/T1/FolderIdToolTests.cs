@@ -156,7 +156,7 @@ public sealed class FolderIdToolTests
     {
         return new ComFolderTree(
             folders.Select(f => new ComFolderInfo(
-                f.Store, f.Path, f.Path.Split('/')[^1], 3, 1, 0, TestFolders.FolderEntryId(f.Store, f.Path))).ToList(),
+                f.Store, f.Path, f.Path.Split('/')[^1], 3, 1, TestFolders.FolderEntryId(f.Store, f.Path))).ToList(),
             stores: folders.Select(f => f.Store).Distinct()
                 .Select(s => new ComStoreRoot(s, "store-" + s, TestFolders.RootEntryId(s))).ToList());
     }
@@ -230,7 +230,7 @@ public sealed class FolderIdToolTests
     private static ComFolderInfo Folder(string store, IReadOnlyList<string> names)
     {
         string entryId = TestFolders.FolderEntryIdOfNames(store, names);
-        return new ComFolderInfo(store, string.Join("/", names), names[^1], 1, 0, 0, entryId);
+        return new ComFolderInfo(store, string.Join("/", names), names[^1], 1, 0, entryId);
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public sealed class FolderIdToolTests
     public void AStoreTheProfileListsWithoutItsRoot_IsShownTheWayListAccountsShowsIt()
     {
         ComFolderTree tree = new ComFolderTree(
-            new[] { new ComFolderInfo("Archive", "Old", "Old", 1, 0, 0, TestFolders.FolderEntryId("Archive", "Old")) },
+            new[] { new ComFolderInfo("Archive", "Old", "Old", 1, 0, TestFolders.FolderEntryId("Archive", "Old")) },
             stores: new[] { new ComStoreRoot("Archive", "0000000038A1BB1005E5101AA1BB08002B2A56C2AABBCCDD", TestFolders.RootEntryId("Archive")) });
         ComStoreDetail uncached = new ComStoreDetail("Archive", "0000000038A1BB1005E5101AA1BB08002B2A56C2AABBCCDD", 0, false);
 
@@ -273,8 +273,8 @@ public sealed class FolderIdToolTests
         ComFolderTree tree = new ComFolderTree(
             new[]
             {
-                new ComFolderInfo("Work", Name, Name, 0, 0, 0, TestFolders.FolderEntryId("Work", Name + "#1")),
-                new ComFolderInfo("Work", Name, Name, 0, 0, 0, TestFolders.FolderEntryId("Work", Name + "#2")),
+                new ComFolderInfo("Work", Name, Name, 0, 0, TestFolders.FolderEntryId("Work", Name + "#1")),
+                new ComFolderInfo("Work", Name, Name, 0, 0, TestFolders.FolderEntryId("Work", Name + "#2")),
             },
             stores: new[] { new ComStoreRoot("Work", "store-work", TestFolders.RootEntryId("Work")) });
 
@@ -337,6 +337,7 @@ public sealed class FolderIdToolTests
     [InlineData("ParentFolderNotFound", "unchanged", "find_folder")]
     [InlineData("CreateFailed:COMException 0x80004005", "unchanged", "no folder of that name is there")]
     [InlineData("SiblingsUnreadable:the number of its folders: COMException 0x80040115", "unchanged", "could not all be read")]
+    [InlineData("NotStarted:COMException 0x800706BA", "unchanged", "before the folder was made (COMException 0x800706BA). Nothing was created.")]
     [InlineData("CreateUnconfirmed:COMException 0x80004005", "unknown", "WHETHER A FOLDER NAMED 'New' WAS CREATED IS UNKNOWN")]
     [InlineData("COMException 0x80004005", "unknown", "find_folder")]
     public void EveryCreateFolderFailure_StatesItsOutcome(string error, string outcome, string fragment)

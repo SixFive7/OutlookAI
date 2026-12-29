@@ -527,10 +527,10 @@ public sealed class ComHostProtocolTests
         // is, and a bound that reads as false in the parent puts the payload back to
         // reporting a cut-off tree as a complete answer.
         ComFolderTree original = new ComFolderTree(
-            new[] { new ComFolderInfo("alice@example.com", "Inbox", "Inbox", 12, 3, 0) },
+            new[] { new ComFolderInfo("alice@example.com", "Inbox", "Inbox", 12, 3) },
             walkCapReached: true,
-            depthLimitReached: true,
-            storesUnnamed: 2);
+            storesUnnamed: 2,
+            notRead: new[] { new ComNotRead("alice@example.com", "Inbox", "it did not open") });
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderTree? read = JsonSerializer.Deserialize<ComFolderTree>(json, ComHostProtocol.Json);
@@ -538,7 +538,7 @@ public sealed class ComHostProtocolTests
         Assert.NotNull(read);
         Assert.Single(read!.Folders);
         Assert.True(read.WalkCapReached);
-        Assert.True(read.DepthLimitReached);
+        Assert.Equal(("alice@example.com", "Inbox", "it did not open"), read.NotRead.Select(n => (n.StoreDisplayName, n.FolderPath, n.Reason)).Single());
         Assert.Equal(2, read.StoresUnnamed);
     }
 
@@ -549,15 +549,13 @@ public sealed class ComHostProtocolTests
         // listing (gap G4): a delegate folder scope is an OR of folder names taken from this
         // list, so the parent has to know the list is short of the mailbox's real folder set.
         ComFolderPathList original = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024" }, walkCapReached: true, depthLimitReached: false);
+            new[] { "Archive", "Archive/2024" }, incomplete: true);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
 
         Assert.NotNull(read);
         Assert.Equal(2, read!.Paths.Count);
-        Assert.True(read.WalkCapReached);
-        Assert.False(read.DepthLimitReached);
         Assert.True(read.Incomplete);
     }
 
@@ -629,13 +627,16 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void ALocatedHitsStore_CrossesTheWire()
+    public void TheMailsAHitCanStandFor_CrossTheWireWhole()
     {
-        // Question 243 (c): the StoreID of the folder a hit was found in is what the hit is re-opened with.
-        ComOpenResult read = RoundTrip(new ComOpenResult("ENTRY", "subject", null, 43, storeId: "STOREID"));
+        // A size or a sender that gets lost here tells two mails apart no longer, and a store that does leaves a later open to search for it
+        // (question 243 (c)). A time without its kind is an hour or more off in whoever compares it.
+        ComMailMarks marks = new("subject", new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc), 1234, new[] { "Bob" }, new[] { "bob@example.com" });
+        ComMailCandidate read = Assert.Single(RoundTrip<IReadOnlyList<ComMailCandidate>>(new[] { new ComMailCandidate("ENTRY", "STOREID", marks) }));
 
-        Assert.Equal("STOREID", read.StoreId);
-        Assert.Equal("ENTRY", read.EntryId);
+        Assert.Equal(("ENTRY", "STOREID", "subject", 1234L), (read.EntryId, read.StoreId, read.Marks.Subject, read.Marks.SizeBytes));
+        Assert.Equal((marks.TimeUtc, DateTimeKind.Utc), (read.Marks.TimeUtc, read.Marks.TimeUtc!.Value.Kind));
+        Assert.Equal(("Bob", "bob@example.com"), (Assert.Single(read.Marks.SenderNames), Assert.Single(read.Marks.SenderAddresses)));
     }
 
     [Fact]

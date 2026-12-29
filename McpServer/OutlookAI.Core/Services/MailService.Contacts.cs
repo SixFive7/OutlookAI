@@ -97,9 +97,7 @@ namespace OutlookAI.Core.Services
                 Offset = offset > 0 ? offset : (int?)null,
                 NextOffset = nextOffset,
                 Folders = folders,
-                NotRead = notRead.Count == 0
-                    ? null
-                    : notRead.Select(n => new ContactNotReadView { Store = n.StoreDisplayName, Folder = n.FolderPath, Reason = n.Reason }).ToList(),
+                NotRead = NotReadView.Of(notRead),
                 Advice = notRead.Count == 0 ? null : ContactsNotReadAdvice,
             };
         }

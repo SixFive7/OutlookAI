@@ -701,15 +701,9 @@ namespace OutlookAI.Core.AddIn
         {
             foreach (Func<string?> name in new Func<string?>[] { () => (string?)((dynamic)attachment).FileName, () => (string?)((dynamic)attachment).DisplayName })
             {
-                try
-                {
-                    string? said = name();
-                    if (!string.IsNullOrWhiteSpace(said))
-                        return said!;
-                }
-                catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-                {
-                }
+                string? said = ComObjects.TryGetString(name);
+                if (!string.IsNullOrWhiteSpace(said))
+                    return said!;
             }
 
             return "attachment " + Number(index);
@@ -726,20 +720,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>A property of an attachment; null when it has none, which Outlook answers with an error.</summary>
         private static object? Property(object attachment, string name)
         {
-            object? properties = null;
-            try
-            {
-                properties = ((dynamic)attachment).PropertyAccessor;
-                return ((dynamic)properties!).GetProperty(name);
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return null;
-            }
-            finally
-            {
-                ComObjects.Release(properties);
-            }
+            return ComObjects.TryRead(() => ComObjects.GetProperty(attachment, name), out object? value) ? value : null;
         }
 
         /// <summary>

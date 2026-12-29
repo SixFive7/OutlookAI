@@ -44,7 +44,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
     public void AFolderThatIsInUseEndsSetupWithTheOldVersionInPlace()
     {
         Assert.Matches(
-            @"(?s)while not SetAside\(App\) do\s+begin\s+if WizardSilent then\s+begin\s+WasRefusedBefore := FileExists\(RefusedCopy\);\s+CopyFile\(ExpandConstant\('\{srcexe\}'\), RefusedCopy, False\);\s+if not WasRefusedBefore then\s+begin\s+Log\([^)]*\);\s+Abort;\s+end;\s+end;\s+if not RetryIsWanted then\s+Abort;\s+end;\s+PreviousIsAside := ",
+            @"(?s)while \(not RoomIsThere\) or \(not SetAside\(App\)\) do\s+begin\s+if WizardSilent and RoomIsThere then\s+begin\s+WasRefusedBefore := FileExists\(RefusedCopy\);\s+CopyFile\(ExpandConstant\('\{srcexe\}'\), RefusedCopy, False\);\s+if not WasRefusedBefore then\s+begin\s+Log\([^)]*\);\s+Abort;\s+end;\s+end;\s+if not RetryIsWanted then\s+Abort;\s+end;\s+PreviousIsAside := ",
             NewAppFolder);
     }
 
@@ -61,6 +61,19 @@ public sealed class InstallerKeepsThePreviousVersionTests
         Assert.Matches(@"(?s)if not WizardSilent then\s+Result := MsgBox\(.*?MB_RETRYCANCEL\) = IDRETRY\s+else\s+Result := \(Pos\('/SUPPRESSMSGBOXES', Uppercase\(GetCmdTail\)\) = 0\) and\s+\(MessageBoxTimeout\(", asks);
         // Any answer but Retry, the end of the time too.
         Assert.Matches(@"(?s)ends by itself after five minutes\.',.*, 5 \* 60 \* 1000\) = IDRETRY\);", asks);
+    }
+
+    /// <summary>
+    /// Inno Setup asks what to do about a disk that is full, in a silent setup too, and waits for the answer with OutlookAI's
+    /// folder set aside and every mail call refused. So setup looks before it touches anything, and says what is wrong.
+    /// </summary>
+    [Fact]
+    public void AFullDiskStopsSetupBeforeItTouchesAnything()
+    {
+        string asks = InstallerScript.Routine(Iss, "function", "RetryIsWanted");
+
+        Assert.Contains("GetSpaceOnDisk64(ExpandConstant('{localappdata}'), Free, Total)) or (Free div (1024 * 1024) >= MegabytesNeeded)", InstallerScript.Routine(Iss, "function", "RoomIsThere"), StringComparison.Ordinal);
+        Assert.Matches(@"(?s)if RoomIsThere then\s+Text := InUseText\s+else\s+Text := 'Drive '.*' MB free\.'.*Please make room there, then click Retry\.", asks);
     }
 
     /// <summary>

@@ -72,7 +72,7 @@ public sealed class WaitingMailTests
             ("AB01", "Offer", "Alice", Store, "Outbox", "Outbox", 1234L),
             (mail.EntryId, mail.Subject, mail.SenderName, mail.SenderAddress, mail.FolderPath, mail.FolderName, mail.SizeBytes));
         Assert.Equal((OutlookComSession.WholeSweptFolderKind, Outbox, "AA10"), (mail.FolderKind, mail.FolderEntryId, mail.StoreId));
-        Assert.Equal(Noon.ToLocalTime(), mail.ReceivedTime);
+        Assert.Equal(Noon, mail.ReceivedTime);
         Assert.Equal((false, null), (mail.HasAttachments, mail.BodyTruncated));
 
         // Everyone it goes to can be searched for: names as they stand, and addresses where the name is one.
@@ -99,10 +99,10 @@ public sealed class WaitingMailTests
         byte[] id = { 0xAB, 0x01, 0xC0 };
         List<ComMailBrief?> mails = Page(Waiting("AB01", conversation: id), Waiting("AB02"), Waiting("AB03", conversation: Array.Empty<byte>()));
         Assert.Equal(new[] { "AB01C0", null, null }, mails.Select(m => m!.ConversationId));
-        Assert.All(mails, m => Assert.Equal((Noon.AddHours(-1).ToLocalTime(), null), (m!.CreatedTime, m.BodyTruncated)));
+        Assert.All(mails, m => Assert.Equal((Noon.AddHours(-1), null), (m!.CreatedTime, m.BodyTruncated)));
 
         ComMailBrief mail = Assert.Single(PageWithout(OutlookComSession.WaitingMailConversation, Waiting("AB04", conversation: id)))!;
-        Assert.Equal((null, Noon.AddHours(-1).ToLocalTime(), "See you tomorrow."), (mail.ConversationId, mail.CreatedTime, mail.Body));
+        Assert.Equal((null, Noon.AddHours(-1), "See you tomorrow."), (mail.ConversationId, mail.CreatedTime, mail.Body));
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public sealed class WaitingMailTests
         {
             List<ComMailBrief> waiting = PageOf(kind, OutlookComSession.WaitingMailColumns, Waiting("AB01"), Waiting("AB02"), Waiting("AB03")).Select(m => m!).ToList();
             NewMailRead Read(IReadOnlyList<ComMailBrief> mails, params string[] whole) =>
-                NewMailRead.Of(new ComSweepResult(mails, 1, 0, foldersReadWhole: whole), _ => Noon.AddDays(5), time => time);
+                NewMailRead.Of(new ComSweepResult(mails, 1, 0, foldersReadWhole: whole), _ => Noon.AddDays(5));
             NewMailRead read = Read(waiting, Outbox);
             Assert.Equal(3, read.CountReadWhole(Outbox));
             Assert.Null(read.CountReadWhole(TestFolders.FolderEntryId(Store, "Inbox")));

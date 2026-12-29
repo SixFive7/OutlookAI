@@ -16,8 +16,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// GetItemFromID rejects the 24-byte OST-internal id decoded from the index URL
 /// (0x80040107) in every store. The decode still yields the correct 16-byte store UID
 /// (asserted below against the real EntryID bytes 4..19), and mapping goes through
-/// <see cref="HitLocator"/>: URL folder segments -> narrow folder probe (primary),
-/// ItemPathDisplay derivation (fallback). Every located item is then re-opened by its
+/// <see cref="HitLocator"/>: the id itself on a data file, URL folder segments -> narrow folder probe on
+/// Exchange (both primary), ItemPathDisplay derivation (fallback). Every located item is then re-opened by its
 /// REAL EntryID via GetItemFromID as the verify-on-open step.
 ///
 /// May start Outlook (S7/D17); never stops it. Logging is content-free (S4): counts,
@@ -28,7 +28,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class LiveDecodeVerifyTests
 {
     private const int SampleTarget = 25;
-    private const int TimeToleranceSeconds = 5;
 
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -60,8 +59,6 @@ public sealed class LiveDecodeVerifyTests
         int verifiedOpens = 0;
         int uidConfirmed = 0;
         int uidMismatchNonDelegate = 0;
-        int utcInterpretation = 0;
-        int rawLocalInterpretation = 0;
         var perStoreCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var locateMillis = new List<long>();
 
@@ -71,17 +68,17 @@ public sealed class LiveDecodeVerifyTests
                 perStoreCounts.TryGetValue(hit.StoreDisplayName!, out int n) ? n + 1 : 1;
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit, TimeToleranceSeconds);
+            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit);
             stopwatch.Stop();
             locateMillis.Add(stopwatch.ElapsedMilliseconds);
 
-            if (location.Tier == HitLocationTier.Failed || location.Located == null)
+            if (location.EntryId == null)
             {
                 _output.WriteLine($"locate FAILED shortId={hit.EntryIdHex} error={location.Error}");
                 continue;
             }
 
-            if (location.Tier == HitLocationTier.UrlSegments)
+            if (location.Tier is HitLocationTier.EntryId or HitLocationTier.UrlSegments)
             {
                 primary++;
             }
@@ -92,7 +89,7 @@ public sealed class LiveDecodeVerifyTests
 
             // v3.MD section-4 store-UID claim: the real EntryID carries the decoded
             // 16-byte store UID at bytes 4..19 (hex chars 8..39).
-            string realId = location.Located.EntryId;
+            string realId = location.EntryId;
             if (hit.StoreUidHex != null && realId.Length >= 40
                 && string.Equals(realId.Substring(8, 32), hit.StoreUidHex, StringComparison.OrdinalIgnoreCase))
             {
@@ -110,12 +107,12 @@ public sealed class LiveDecodeVerifyTests
                     uidMismatchNonDelegate++;
                 }
 
-                _output.WriteLine($"UID mismatch storeType={hit.StoreType} store={location.StoreDisplayName} "
+                _output.WriteLine($"UID mismatch storeType={hit.StoreType} "
                     + $"shortUid={hit.StoreUidHex} realUid={(realId.Length >= 40 ? realId.Substring(8, 32) : realId)}");
             }
 
             // Verify-on-open: re-open by the REAL EntryID and compare against the index row.
-            string storeId = _fixture.GetComStoreId(location.StoreDisplayName!);
+            string storeId = location.StoreId ?? _fixture.GetComStoreId(hit.StoreDisplayName!);
             ComOpenResult? opened = _fixture.Session.TryOpenItem(realId, storeId, out string? openError);
             if (opened == null)
             {
@@ -124,7 +121,7 @@ public sealed class LiveDecodeVerifyTests
             }
 
             bool subjectMatches = string.Equals(opened.Subject ?? string.Empty, hit.Subject ?? string.Empty, StringComparison.Ordinal);
-            bool timeMatches = ClassifyTimeMatch(opened.ReceivedTime, hit.DateReceivedUtc, ref utcInterpretation, ref rawLocalInterpretation);
+            bool timeMatches = opened.ReceivedTime == null ? hit.DateReceivedUtc == null : SameMail.AtOneTime(opened.ReceivedTime, hit.DateReceivedUtc);
             if (subjectMatches && timeMatches)
             {
                 verifiedOpens++;
@@ -136,13 +133,12 @@ public sealed class LiveDecodeVerifyTests
         }
 
         _output.WriteLine("sampled per store: " + string.Join(", ", perStoreCounts.Select(kv => $"{kv.Key}={kv.Value}")));
-        _output.WriteLine($"primary(UrlSegments)={primary} fallback(ItemPathDisplay)={fallback} "
+        _output.WriteLine($"primary(id or UrlSegments)={primary} fallback(ItemPathDisplay)={fallback} "
             + $"verifiedOpens={verifiedOpens}/{SampleTarget} uidConfirmed={uidConfirmed}");
-        _output.WriteLine($"receivedTime interpretation: utc={utcInterpretation} rawLocal={rawLocalInterpretation}");
         _output.WriteLine($"locate ms: avg={locateMillis.Average():F0} max={locateMillis.Max()}");
 
         Assert.True(primary >= SampleTarget - 1,
-            $"only {primary}/{SampleTarget} hits mapped via the primary URL-segment path");
+            $"only {primary}/{SampleTarget} hits mapped by their id or via the primary URL-segment path");
         Assert.Equal(SampleTarget, primary + fallback);
         Assert.Equal(SampleTarget, verifiedOpens);
         // Store-UID correspondence must hold for every NON-delegate hit; delegate-subtree
@@ -314,16 +310,17 @@ public sealed class LiveDecodeVerifyTests
         {
             Assert.NotNull(hit.ParentItemUrl); // parent mapping = strip the /at= segment
 
-            HitLocationResult location = HitLocator.Locate(_fixture.Session, hit, toleranceSeconds: 120);
-            if (location.Tier == HitLocationTier.Failed || location.Located == null)
+            HitLocationResult location = HitLocator.Locate(
+                _fixture.Session, hit, () => _fixture.Service.FindItem(hit.StorePrefix!, hit.ParentItemUrl!));
+            if (location.EntryId == null)
             {
                 _output.WriteLine($"parent locate failed ({location.Error})");
                 continue;
             }
 
-            string storeId = _fixture.GetComStoreId(location.StoreDisplayName!);
+            string storeId = location.StoreId ?? _fixture.GetComStoreId(hit.StoreDisplayName!);
             IReadOnlyList<string>? names = _fixture.Session.TryGetAttachmentFileNames(
-                location.Located.EntryId, storeId, out string? error);
+                location.EntryId, storeId, out string? error);
             if (names == null)
             {
                 _output.WriteLine($"parent open failed ({error})");
@@ -341,40 +338,6 @@ public sealed class LiveDecodeVerifyTests
         }
 
         Assert.True(verified > 0, "no attachment hit could be mapped to a parent message carrying that file name");
-    }
-
-    private static bool ClassifyTimeMatch(
-        DateTime? comReceivedLocal,
-        DateTime? indexUtc,
-        ref int utcInterpretation,
-        ref int rawLocalInterpretation)
-    {
-        if (!indexUtc.HasValue && !comReceivedLocal.HasValue)
-        {
-            return true;
-        }
-
-        if (!indexUtc.HasValue || !comReceivedLocal.HasValue)
-        {
-            return false;
-        }
-
-        DateTime local = comReceivedLocal.Value;
-        double utcDelta = Math.Abs((DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime() - indexUtc.Value).TotalSeconds);
-        double rawDelta = Math.Abs((DateTime.SpecifyKind(local, DateTimeKind.Utc) - indexUtc.Value).TotalSeconds);
-        if (utcDelta <= TimeToleranceSeconds)
-        {
-            utcInterpretation++;
-            return true;
-        }
-
-        if (rawDelta <= TimeToleranceSeconds)
-        {
-            rawLocalInterpretation++;
-            return true;
-        }
-
-        return false;
     }
 
     /// <summary>

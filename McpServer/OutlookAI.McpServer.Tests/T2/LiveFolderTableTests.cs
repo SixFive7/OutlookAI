@@ -33,13 +33,13 @@ public sealed class LiveFolderTableTests
     [Trait("Requires", "CachedExchange")]
     [Trait("Writes", "Nothing")]
     public void TheTableOfAMailboxKeptHere_SaysWhatOutlookSays_FolderByFolder()
-        => Compare(s => s.ExchangeStoreType != SpecialFolders.OlNotExchange && s.IsCachedExchange == true);
+        => Compare(s => s.ExchangeStoreType != StoreTypes.NotExchange && s.IsCachedExchange == true);
 
     [Fact]
     [Trait("Requires", "PstStore")]
     [Trait("Writes", "Nothing")]
     public void TheTableOfADataFile_SaysWhatOutlookSays_FolderByFolder()
-        => Compare(s => s.ExchangeStoreType == SpecialFolders.OlNotExchange);
+        => Compare(s => s.ExchangeStoreType == StoreTypes.NotExchange);
 
     private void Compare(Func<ComStoreDetail, bool> which) => LiveHelperProcess.Run(_output, outlook =>
     {

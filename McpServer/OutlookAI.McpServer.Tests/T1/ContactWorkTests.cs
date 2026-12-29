@@ -545,6 +545,12 @@ public sealed class ContactWorkTests
         Assert.Null(Work(outlook).Restore(copy.MessageFile, "FM", out _, out error));
         Assert.Equal("TargetNotAContactsFolder", error);
 
+        // Outlook is asked before the save where it would put it.
+        Outlook astray = new(new Mailbox("M1", 3, new Folder("F1", "Contacts")), new Mailbox("M2", 3, new Folder("B1", "Contacts"))) { MakesInto = "F1" };
+        Assert.Null(Work(astray).Restore(copy.MessageFile, "B1", out made, out error));
+        Assert.Equal((null, "NotWritten:it would go to another folder"), (made, error));
+        Assert.DoesNotContain("Save", ((Contact)astray.GetItemFromID("made of a file")).Written);
+
         // Not made whole is not made: a name that is taken, and notes Outlook does not give.
         Assert.Null(Work(outlook).Copy("C1", null, run, "0001", out error));
         Assert.Equal("CopyFailed:IOException", error);

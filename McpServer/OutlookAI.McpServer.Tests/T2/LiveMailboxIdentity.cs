@@ -1,12 +1,13 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>One store entry of the profile and the mailbox it is - content-free.</summary>
 /// <param name="DisplayName">The profile's name for the entry (<c>Store.DisplayName</c>).</param>
-/// <param name="ExchangeStoreType">Raw <c>OlExchangeStoreType</c>: 0 primary, 1 delegate, 2 public folders, 3 not Exchange, 4 an additional account's mailbox.</param>
+/// <param name="ExchangeStoreType">What kind of store it is, one of <see cref="StoreTypes"/>.</param>
 /// <param name="IsCachedExchange"><c>Store.IsCachedExchange</c>.</param>
 /// <param name="RecordKeyHex">The store's <c>PR_STORE_RECORD_KEY</c> in hex - the MAILBOX, however many entries the profile holds for it.</param>
 public sealed record MailboxStoreEntry(string DisplayName, int? ExchangeStoreType, bool? IsCachedExchange, string? RecordKeyHex);
@@ -79,9 +80,6 @@ public static class LiveMailboxIdentity
 {
     /// <summary>The phrase every refusal carries.</summary>
     public const string Refused = "MAILBOX IDENTITY REFUSED";
-
-    /// <summary>The value of <c>OlExchangeStoreType.olExchangeMailbox</c>: a delegate - another user's mailbox opened through this profile.</summary>
-    public const int DelegateEntry = 1;
 
     private static readonly object Gate = new();
     private static MailboxIdentityReport? _current;
@@ -182,7 +180,7 @@ public static class LiveMailboxIdentity
             return Refuse("the store entry named '" + hub + "' is not the mailbox account '" + hub + "' delivers to (their record keys differ)");
         }
 
-        if (hubEntry.ExchangeStoreType == DelegateEntry)
+        if (hubEntry.ExchangeStoreType == StoreTypes.DelegateMailbox)
         {
             return Refuse("the store entry named '" + hub + "' is a delegate entry (ExchangeStoreType 1) - writes go only through the account's own store");
         }

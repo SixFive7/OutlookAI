@@ -21,16 +21,6 @@ namespace OutlookAI.Core.AddIn
         internal static bool HasNoMarkers(int format) => format == Plain || format == RichText;
 
         /// <summary>The item's format, 0 when Outlook would not say.</summary>
-        internal static int Of(object item)
-        {
-            try
-            {
-                return (int)((dynamic)item).BodyFormat;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return 0;
-            }
-        }
+        internal static int Of(object item) => ComObjects.TryGetValue(() => (int)((dynamic)item).BodyFormat) ?? 0;
     }
 }

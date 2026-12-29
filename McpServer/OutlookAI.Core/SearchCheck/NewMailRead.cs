@@ -29,9 +29,8 @@ namespace OutlookAI.Core.SearchCheck
         /// Reads what a sweep handed back. <paramref name="sinceUtc"/> gives the moment the sweep looked back to in a
         /// mailbox, by its entry id. A folder in which the sweep stopped before the last mail, at its limit or because its time was
         /// up, was read newest first and whole from the oldest of those on.
-        /// <paramref name="toUtc"/> turns the wall-clock time Outlook gives a mail into UTC.
         /// </summary>
-        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc, Func<DateTime?, DateTime?> toUtc)
+        public static NewMailRead Of(ComSweepResult sweep, Func<string?, DateTime> sinceUtc)
         {
             if (sweep == null)
             {
@@ -41,11 +40,6 @@ namespace OutlookAI.Core.SearchCheck
             if (sinceUtc == null)
             {
                 throw new ArgumentNullException(nameof(sinceUtc));
-            }
-
-            if (toUtc == null)
-            {
-                throw new ArgumentNullException(nameof(toUtc));
             }
 
             var byFolder = new Dictionary<string, FolderArrivals>(StringComparer.OrdinalIgnoreCase);
@@ -69,7 +63,7 @@ namespace OutlookAI.Core.SearchCheck
                     continue;
                 }
 
-                List<DateTime> arrived = folder.Select(m => toUtc(m.ReceivedTime)).Where(t => t.HasValue).Select(t => t!.Value).OrderBy(t => t).ToList();
+                List<DateTime> arrived = folder.Select(m => m.ReceivedTime).OfType<DateTime>().OrderBy(t => t).ToList();
                 if (folder.Key == null || arrived.Count == 0)
                 {
                     continue;

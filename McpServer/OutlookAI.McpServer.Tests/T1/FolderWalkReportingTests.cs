@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// WHAT THE TWO LOOKED LIKE BEFORE. <b>G2</b>: a store whose <c>DisplayName</c> read threw
 /// was dropped from <c>list_folders</c> outright - its whole folder tree simply absent.
-/// <b>G3</b>: <c>CollectFolders</c> / <c>CollectFolderPaths</c> stopped
+/// <b>G3</b>: the folder walks stopped
 /// at the 10 000-folder walk cap and at depth 64 with no flag, and <c>FoldersOutcome.Truncated</c>
 /// was computed as "is this page short of the LIST" - a list the walk had already truncated -
 /// so the only truncation it could not see was the one that lost folders rather than deferring
@@ -139,7 +139,7 @@ public sealed class FolderWalkReportingTests
 
         Assert.True(outcome.Truncated);
         Assert.True(outcome.WalkCapReached);
-        Assert.Null(outcome.DepthLimitReached);
+        Assert.Null(outcome.FoldersNotRead);
     }
 
     [Fact]
@@ -161,18 +161,24 @@ public sealed class FolderWalkReportingTests
     }
 
     [Fact]
-    public void ADepthGuardHit_IsReportedApartFromTheCap()
+    public void AFolderThatDidNotOpen_IsNamed_InTheListingAndInFindFolder()
     {
-        // Two different holes with two different meanings: a cap means the profile is huge,
-        // a depth guard hit means the tree is pathological or cyclic.
-        using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, depthLimitReached: true));
+        ComFolderTree tree = new ComFolderTree(
+            new[] { Folder(NamedStore, "Inbox") }, notRead: new[] { new ComNotRead(NamedStore, "Projects", "Outlook does not open a folder in it") });
+        using MailService service = Service(tree);
 
         FoldersOutcome outcome = service.ListFolders();
-
         Assert.True(outcome.Truncated);
-        Assert.True(outcome.DepthLimitReached);
+        Assert.Null(outcome.NextOffset);
         Assert.Null(outcome.WalkCapReached);
-        Assert.Contains(outcome.Advice!, a => a.Contains("deeper than 64 levels", StringComparison.Ordinal));
+        NotReadView named = Assert.Single(outcome.FoldersNotRead!);
+        Assert.Equal((NamedStore, "Projects", "Outlook does not open a folder in it"), (named.Store, named.Folder, named.Reason));
+        Assert.Contains(outcome.Advice!, a => a.Contains("INCOMPLETE LISTING", StringComparison.Ordinal) && a.Contains("did not open a folder", StringComparison.Ordinal));
+
+        FindFolderOutcome found = service.FindFolder("2026");
+        Assert.Equal("Projects", Assert.Single(found.FoldersNotRead!).Folder);
+        Assert.Contains(found.Advice!, a => a.Contains("can be missing here", StringComparison.Ordinal));
+        Assert.Null(MailService.MatchFolders(new ComFolderTree(tree.Folders), "2026", null).FoldersNotRead);
     }
 
     [Fact]
@@ -186,7 +192,7 @@ public sealed class FolderWalkReportingTests
 
         Assert.False(outcome.Truncated);
         Assert.Null(outcome.WalkCapReached);
-        Assert.Null(outcome.DepthLimitReached);
+        Assert.Null(outcome.FoldersNotRead);
         Assert.Null(outcome.StoresUnnamed);
         Assert.Null(outcome.Advice);
     }
@@ -212,9 +218,9 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void TheListingAdvice_IsPureAndSaysOneThingPerHole()
     {
-        Assert.Null(MailService.DescribeFolderListingCoverage(false, false, 0));
+        Assert.Null(MailService.DescribeFolderListingCoverage(false, 0, 0));
 
-        IReadOnlyList<string> all = MailService.DescribeFolderListingCoverage(true, true, 2)!;
+        IReadOnlyList<string> all = MailService.DescribeFolderListingCoverage(true, 1, 2)!;
         Assert.Equal(3, all.Count);
     }
 
@@ -276,16 +282,15 @@ public sealed class FolderWalkReportingTests
 
     private static ComFolderInfo Folder(string store, string path)
     {
-        return new ComFolderInfo(store, path, path, 1, 0, 0);
+        return new ComFolderInfo(store, path, path, 1, 0);
     }
 
     private static ComFolderTree Tree(
         IReadOnlyList<ComFolderInfo> folders,
         bool walkCapReached = false,
-        bool depthLimitReached = false,
         int storesUnnamed = 0)
     {
-        return new ComFolderTree(folders, walkCapReached, depthLimitReached, storesUnnamed);
+        return new ComFolderTree(folders, walkCapReached, storesUnnamed);
     }
 
     private static MailService Service(ComFolderTree tree)

@@ -62,16 +62,16 @@ namespace OutlookAI.Core.Com
         public const string DraftsFolderUnavailable = "DraftsFolderUnavailable";
 
         /// <summary>
-        /// discard_draft failed BEFORE its delete was issued - so the draft was NOT deleted (Q96
-        /// question 4 (b), 2026-10-03). Written as <c>DiscardNotStarted:&lt;COM failure&gt;</c>.
+        /// A call whose change is one step failed BEFORE that step - so nothing was changed (Q96
+        /// question 4 (b), 2026-10-03). Written as <c>NotStarted:&lt;COM failure&gt;</c>.
         /// <para>
-        /// The line it marks is <c>MailItem.Delete()</c>, the one call that moves the draft: above
-        /// it the discard only reads the draft, its folder and its store, and looks up Deleted
-        /// Items. A failure there used to share the catch-all's "whether the draft was deleted is
-        /// UNKNOWN", which cannot be true of it, and its advice to go looking in Deleted Items.
+        /// The step is <c>MailItem.Delete()</c> of discard_draft, <c>MailItem.Move()</c> of move_mail
+        /// and archive_mail, and <c>Folders.Add()</c> of create_folder: above it the call only reads.
+        /// A failure there used to share the catch-all's "whether it happened is UNKNOWN", which
+        /// cannot be true of it.
         /// </para>
         /// </summary>
-        public const string DiscardNotStarted = "DiscardNotStarted";
+        public const string NotStarted = "NotStarted";
 
         /// <summary>
         /// Outlook would not hand over a compose inspector's Word editor, even after the invisible

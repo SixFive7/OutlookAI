@@ -37,7 +37,7 @@ public sealed class LiveServerCountTests
     public void EveryFolderOfTheMailbox_IsFoundOnItsServer_WithItsNumber() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] kept = outlook.Run(s => s.GetStoreDetails())
-            .Where(s => s.OpenFailure == null && s.ExchangeStoreType != SpecialFolders.OlNotExchange && s.IsCachedExchange == true).ToArray();
+            .Where(s => s.OpenFailure == null && s.ExchangeStoreType != StoreTypes.NotExchange && s.IsCachedExchange == true).ToArray();
         IReadOnlyList<ComServerFolders> answers = Ask(outlook, kept);
 
         for (int i = 0; i < kept.Length; i++)
@@ -71,11 +71,11 @@ public sealed class LiveServerCountTests
     public void ADataFile_IsAnsweredInWords_AndOutlookWorksOn() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] files = outlook.Run(s => s.GetStoreDetails())
-            .Where(s => s.OpenFailure == null && s.ExchangeStoreType == SpecialFolders.OlNotExchange).ToArray();
+            .Where(s => s.OpenFailure == null && s.ExchangeStoreType == StoreTypes.NotExchange).ToArray();
         IReadOnlyList<ComServerFolders> answers = Ask(outlook, files);
 
         Assert.All(answers, a => _output.WriteLine($"{a.Folders.Count} folders; {a.NotReadBecause ?? "read"}"));
-        Assert.Equal(files.Length, outlook.Run(s => s.GetStoreDetails()).Count(s => s.OpenFailure == null && s.ExchangeStoreType == SpecialFolders.OlNotExchange));
+        Assert.Equal(files.Length, outlook.Run(s => s.GetStoreDetails()).Count(s => s.OpenFailure == null && s.ExchangeStoreType == StoreTypes.NotExchange));
     });
 
     private IReadOnlyList<ComServerFolders> Ask(RemoteComGateway outlook, ComStoreDetail[] stores)

@@ -32,7 +32,7 @@ public static partial class OutlookTools
         + "It returns CANDIDATES, each with its folderId, store, path and item counts: exact names first, then folders "
         + "whose path ends with the text ('Projects/2026' finds 2026 in Projects), then names that contain it. Capitals "
         + "make no difference. When several match, pick by store and path; if that does not settle it, ASK THE USER, never "
-        + "guess. No match means no such folder, unless storesUnopened names a store Outlook could not open: list_folders "
+        + "guess. No match means no such folder, unless storesUnopened or foldersNotRead names what Outlook could not open: list_folders "
         + "shows the whole tree, and create_folder makes a new one.")]
     public static async Task<CallToolResult> FindFolder(
         [Description("The folder's name, a part of it, or the end of its path ('2026', 'Projects/2026'). A space at either "

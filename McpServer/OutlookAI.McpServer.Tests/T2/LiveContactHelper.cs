@@ -372,11 +372,11 @@ internal sealed class LiveContacts
         return new TestContactCensus(items, totals);
     }
 
-    /// <summary>How many items a store's own Contacts, Calendar or Deleted Items holds, whatever they are called.</summary>
-    internal int Holds(string store, int folder)
+    /// <summary>How many items a folder holds, whatever they are called.</summary>
+    internal int Holds(string store, string folderId)
     {
         using ComScope com = new();
-        return DefaultFolderId(store, folder) is string id ? (int)com.Keep(com.Keep(Folder(store, id)).Items).Count : 0;
+        return (int)com.Keep(com.Keep(Folder(store, folderId)).Items).Count;
     }
 
     /// <summary>This run's appointments: the birthdays and anniversaries Outlook made of its contacts.</summary>

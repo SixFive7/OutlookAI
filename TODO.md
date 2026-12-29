@@ -32,20 +32,6 @@
   first call. If it comes back, put two things to the maintainer: Outlook started in a visible window, as he does it,
   and a reproduction with a stand-in add-in on the Exchange VM. Gone after a month without a hang.
 
-- [ ] **One copy of code, piece A: what the server reads of a mail and a folder tree (Q154).** Pieces A to E are what
-  is left of the refactor of Q154; no file is in two of them. A folder that does not open is left out of
-  `list_folders` and of a search's folders without a word, while the new-mail check and the search check count it; and
-  one failed call gives an empty field in one reader and ends the whole read in another. Wanted: one folder walk that
-  names every folder it could not open, with a bound of each caller's own; one text reader and one property reader
-  that know the failures `ComObjects.IsCallFailure` names, where an Outlook that is gone still comes out as an error;
-  one helper for a count that may fail; one table of store types; and last the calls to piece B's cut and piece C's
-  installer check. The walk and the readers each in a commit of their own.
-  Files: `OutlookComSession.cs`, `OutlookComSession.SearchCheck.cs`, `IOutlookSession.cs`, `DraftBefore.cs`,
-  `SpecialFolders.cs`, `ComErrorTokens.cs`, `MailRecipients.cs`, `MailService.cs`, `MailModels.cs`. After:
-  `stream/s2-search-check`, `stream/s4-search-refusals`, `stream/w-word-message-page`, `stream/e-embedded-objects`,
-  and pieces B and C. Held by: T1 on drafts, folder walks and `AtomicityClaimsTests`, new T1 tests for a folder that
-  does not open and for an Outlook that goes in the middle of a read, and a live run on both Outlook guests.
-
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing

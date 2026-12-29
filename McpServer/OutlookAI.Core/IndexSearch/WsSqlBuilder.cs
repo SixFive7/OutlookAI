@@ -456,6 +456,13 @@ namespace OutlookAI.Core.IndexSearch
                 + ValidateScope(scope) + "'";
         }
 
+        /// <summary>Statement for all the index has of one item, by its address (<see cref="IndexHit.ItemUrl"/>), in the store it is in.</summary>
+        public static string BuildItemLookup(string storeScope, string itemUrl)
+        {
+            return "SELECT " + string.Join(", ", SelectColumns) + " FROM SystemIndex WHERE SCOPE='" + ValidateScope(storeScope)
+                + "' AND System.ItemUrl='" + ValidateScope(itemUrl) + "'";
+        }
+
         /// <summary>
         /// Statement finding the rows under a scope whose <c>System.ProviderItemID</c> is
         /// <paramref name="providerItemId"/> - <c>N</c> and a node id in ten decimal digits, the only

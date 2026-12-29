@@ -69,7 +69,7 @@ Design rules, binding:
 - **Hold what a COM collection's `Add` returns, and release it.** Dropped, it is released by the garbage collector after its parent is gone. That was the one difference found between a build that crashed Outlook five times in six and one that never did. `T1/ComChildObjectReleaseTests` reads the sources for it.
 - **Watch no file.** An AI app starts the server in the folder of the project at hand, and .NET's host by default watches that whole folder: up to 0.9 of a processor core per server, measured. `ServerHost` turns that off and keeps the server to its own folder; `T1/ServerHostWatchesNothingTests` holds it.
 - **Measure how long something lasted with `MonotonicClock`**, a cache's age above all. `DateTime.UtcNow` jumps when the clock is set, and is for a moment that is compared with a mail's date or written in a log.
-- **A change is never run twice.** After a broken connection a read runs once more and a change does not (`ComSessionOperations`, `ComSessionRecovery`). An empty answer is asked again in one place, the folders of a shared mailbox, because a busy Outlook gives an empty list there and no error (`HitLocator.DelegateLeafWalkAttempts`). Before you write a second walk over folders or stores, look for the one that was made already.
+- **A change is never run twice.** After a broken connection a read runs once more and a change does not (`ComSessionOperations`, `ComSessionRecovery`). A walk that did not read every folder is made again in one place, for a hit in a shared mailbox, because a busy Outlook refuses some of its many calls (`HitLocator.DelegateLeafWalkAttempts`).
 
 ## Tools
 
@@ -267,13 +267,17 @@ defaults are Outlook's to change. The signature data in the mailbox is never rea
   already has, whose `folderId` it then gives. No tool renames or deletes a folder.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or
-the walk itself stopped, at 10,000 folders (`walkCapReached`) or 64 levels deep
-(`depthLimitReached`), and `folderTotal` is only a lower bound. Paging does not get past that, since
-every call walks again and stops at the same place. Against the 10,000, ask for one store at a time.
+not everything was read, and `folderTotal` is only a lower bound: the walk stopped at 10,000 folders
+(`walkCapReached`), or `foldersNotRead` names what did not open. Paging does not get past the
+10,000, since every call walks again and stops at the same place: ask for one store at a time.
 
-**A store Outlook cannot open** is named, and nothing else fails for it (question 243). Every walk
-over the profile's stores goes through `StoreWalker`, which goes on to the next one: write no loop
-of your own. Such a store has no name and no ID to read. Its label is its place in the profile,
+**A folder Outlook does not open** is named with the reason, and nothing else fails for it. Every
+walk over a store's folders is a `FolderWalk`, which goes on to the next one: write no loop of your
+own. `list_folders` and `find_folder` name such a folder in `foldersNotRead`, one more than 64
+levels deep too, `list_contacts` in `notRead`, and a search refuses (`foldersNotAllRead`).
+
+**A store Outlook cannot open** is named as well (question 243). Every walk over the profile's
+stores goes through `StoreWalker`. Such a store has no name and no ID to read. Its label is its place in the profile,
 `(store 3, would not open)`, and `storesUnopened` says what it answered (`StoreOpenFailures`).
 
 **A store that opens and will not give its name** is listed as `(unnamed store 3)`, with
@@ -286,6 +290,11 @@ new mail too.
 with `body_offset` cuts its window from that same copy, which `BodyCache` keeps for 15 minutes. Its
 `folder` is written as every tool writes one: the names from the top of the store down, joined by
 `/`.
+
+**A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
+`bodyOrigin: "unreadable"`. An Outlook that goes away in the middle of a read is an error, and never a
+mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`), so write no `try` of
+your own around one value.
 
 ### How a draft is composed
 
@@ -556,7 +565,8 @@ For whoever changes this code:
 `move_mail` moves 1 to 50 items into the folder that `folder_id` names, and `archive_mail` each into the
 Archive folder of its own mailbox. An item moves only within its mailbox, and its content stays as it is.
 Each has its own line in the audit log and its own result: `move_mail` with `newEntryId` and `fromFolderId`
-undoes the move. The EntryID changes (fact 14), and a hit id of this session goes along with it.
+undoes the move. The EntryID changes (fact 14), and a hit id of this session goes along with it. A hit that
+may stand for another mail is not moved (fact 1).
 
 **A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`); the mails left are
 answered as not attempted. A move that Outlook already has runs on to its own deadline of 300 seconds, so
@@ -589,11 +599,13 @@ making it (Q84), but for `archive_mail`, which reports the Archive folder it had
 |---|---|---|
 | before the first save | no draft exists, `unchanged` | `DraftsFolderUnavailable`, `DraftNotStarted` |
 | after it | `unknown`, with the draft's EntryID where that is known | |
-| in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `DiscardNotStarted` |
+| in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `NotStarted` |
 | from that delete on | `unknown` | |
 
-The token goes with a failure only up to the first step that can change something:
-`ComposeReopened`, which saves the draft, and the delete. Put a new step on the right side of it.
+`NotStarted` also says that `move_mail` and `archive_mail` failed before the move, and `create_folder`
+before the folder was made. A token goes with a failure only up to the first step that can change
+something: `ComposeReopened`, which saves the draft, the delete, the move, and `Folders.Add`. Put a new
+step on the right side of it.
 
 ## Search
 
@@ -845,8 +857,15 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
 - **The new-mail check stops by itself after 585 s** (`SweepWorkBudgetMs`) and hands back what it read. At 600 s
   (`SweepBudgetMs`) the Outlook helper is ended ([The COM host](Docs/com-host.md), "Supervision").
 - **Every search pays for its counts anew**, one with `folder_id` or `store_id` for those folders alone. Outlook's
-  side of all whole mailboxes is one question (`CountMailboxes`). Where that does not work, Outlook is asked folder
-  by folder, at 6 to 9 ms each.
+  side of all whole mailboxes is one question (`CountMailboxes`). For a search with `folder_id`, and for a mailbox
+  that question does not work for, Outlook is asked folder by folder. The first question of a new COM host takes
+  0.8 to 2.2 s, because MAPI starts in it.
+
+  | Outlook's numbers of all folders (measured 2026-12-29) | One question | Folder by folder |
+  |---|---|---|
+  | five data files, 55 folders | 10 to 19 ms | 554 ms |
+  | two Exchange mailboxes, 77 folders | 18 to 31 ms | 705 ms |
+  | the same two, with every processor at work | 172 to 238 ms | 3.9 s |
 
 ### Which items, and which place in the index
 
@@ -1062,6 +1081,9 @@ running program be replaced. Setup therefore does three things:
    server's own program is the last file of it (`[Files]`): an app that starts a server before that finds none.
 3. `DropPreviousVersion` removes the old folder once the new one is complete. When setup ends before that,
    the old folder comes back.
+
+Before that setup looks whether the drive has 64 MB free (`MegabytesNeeded`). Inno Setup by itself finds a
+full disk only half-way, and then asks what to do and waits, in a silent update too.
 
 Windows refuses that rename while a program runs from the folder, and setup cannot end a server of an app
 that runs as administrator (measured 2026-12-29). A silent update then changes nothing and leaves its
@@ -1286,17 +1308,24 @@ says "Phase-2 fact 9" or the like counts by an old plan that is not in this repo
 are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The runbook" is
 `Docs/live-tier-on-the-vm.md`.
 
-1. **The 24-byte EntryID in an index address does not open a mail of a cached Exchange mailbox**
-   (0x80040107). What the address does give is the store, the folder names and a time. `HitLocator` goes to
-   the folder with them and finds the item by its subject and a time window, 5 s for a mail and 120 s for an
-   attachment, first in `Folder.GetTable` and then with `Items.Restrict`. **Two folders of one name** can
-   share a path, and the index keeps one path for both, so when the first folder does not have the item the
-   others are looked in too (`Com/FolderPathCandidates.cs`). **An item without a `ReceivedTime`**, an
-   appointment for one, is matched on its `CreationTime`, which the index takes for its date, and of several
-   the nearest in time wins (`Com/ClosestByTime.cs`): items made in one batch sit tenths of a second apart.
-2. **The index gives a time in UTC, Outlook's object model in local time.** Convert between
-   `System.Message.DateReceived` and `ReceivedTime`, and never compare them raw. **A date out of an Outlook
-   `Table` is in the zone its column's NAME asks for**: local time under an explicit name (`ReceivedTime`,
+1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst) and in an IMAP mailbox,
+   and not in a cached Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered
+   with 0x8004010F, and then no other mail is it. For an Exchange mailbox `HitLocator` reads the table of the
+   folder that the address names, and looks for mails with the hit's subject and its time to the second
+   (`FindMails`). It takes one only when no other has the index's size and sender too (`Com/SameMail.cs`):
+   with an hourly report, the next one looks the same. Otherwise the hit is refused, and the message gives
+   the ids of the mails it could be.
+   - **A hit of an attachment** goes by the index's row of the mail it is in, because the subject and the
+     size of its own row are not the mail's.
+   - **Two folders of one name** can stand side by side, and the index keeps one path for both. So when the
+     first does not have such a mail, the others are looked in too (`Com/FolderPathCandidates.cs`).
+   - **An item that never came in**, an appointment for one, goes by when it was made, which the index takes
+     for its date. Items made in one batch sit tenths of a second apart.
+2. **The index gives a time in UTC, Outlook's `ReceivedTime` in local time**, in which one hour comes twice
+   when summer time ends. So every time that leaves `OutlookComSession` is UTC, read from the property itself
+   (`PR_MESSAGE_DELIVERY_TIME`), and the local one is asked only for an item without that. Never compare the
+   two raw, and never read a time both ways and take the nearer: an hourly report then passes for the one an
+   hour earlier. **A date out of an Outlook `Table` is in the zone its column's NAME asks for**: local time under an explicit name (`ReceivedTime`,
    `SentOn`), UTC under a namespace name (`urn:schemas:httpmail:datereceived`) - the same row, measured
    2026-10-03. `Com/ComDateValue` reads both: `FromTableValue(value, column)` for a table, `FromItemValue`
    for an item.
@@ -1310,8 +1339,9 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    (`WsSqlBuilder`). A `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact
    16).
 5. **A failed late-bound call is often no `COMException`.** E_INVALIDARG arrives as an `ArgumentException`,
-   and a failure of the binder as a `RuntimeBinderException`. Every COM call that may fail uses the one test
-   there is, `AddIn/ComObjects.IsCallFailure`; `OutlookComSession.IsComCallFailure` passes it on.
+   and a failure of the binder as a `RuntimeBinderException`. Use the tests in `AddIn/ComObjects`: `IsRefusal`
+   for a call that Outlook refused and that is passed over, `IsCallFailure` where an Outlook that went away has
+   to be caught too, as after a change.
 6. **A busy Outlook rejects calls** (`RPC_E_CALL_REJECTED`), for example right after `Explorer.Search`. The
    STA thread registers an `IMessageFilter` that tries again every 250 ms for up to 30 s
    (`PumpedStaRunner`), so every call of the gateway has that.
@@ -1351,8 +1381,8 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
 12. **The index can hold entries of mail that was deleted**, for weeks (110 entries where Outlook held 87
     mails, measured 2026-12-29). A search leaves out those it knows of (`SearchCheck/SearchedPlaces`). A
     statement of your own gets them all, so a live test that takes samples from the index leaves out the
-    test tag. A mail that was deleted a moment ago can still be a hit; opening it fails with the advice to
-    search again (`LocateFailureAdvice`).
+    test tag. A mail that was deleted a moment ago can still be a hit; opening it is refused, and
+    `LocateFailureAdvice` says what to do.
 13. **A change that failed has usually changed something already.** A draft is in the mailbox from its first
     `Save()`, before its text, its recipients and its files are; `archive_mail` can have made an Archive
     folder before it refuses; a save of an attachment can leave half a file. The failure names what is left:

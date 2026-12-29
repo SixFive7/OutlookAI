@@ -72,7 +72,7 @@ public static class LiveLatencyTarget
 
     /// <summary>
     /// A store's size from its folder walk: the sum of every folder's item count. A walk that stopped
-    /// at the cap or the depth guard is marked incomplete, and <see cref="Largest"/> refuses it; a
+    /// at the cap or came to a folder that did not open is marked incomplete, and <see cref="Largest"/> refuses it; a
     /// store the walk returned no folder of has no size at all. Pure.
     /// </summary>
     public static LiveStoreSize SizeOf(string store, ComFolderTree tree)
@@ -82,7 +82,7 @@ public static class LiveLatencyTarget
             .Where(f => string.Equals(f.StoreDisplayName, store, StringComparison.OrdinalIgnoreCase))
             .ToList();
         long? items = folders.Count == 0 ? null : folders.Sum(f => f.ItemCount ?? 0);
-        return new LiveStoreSize(store, items, !tree.WalkCapReached && !tree.DepthLimitReached);
+        return new LiveStoreSize(store, items, !tree.WalkCapReached && tree.NotRead.Count == 0);
     }
 
     /// <summary>

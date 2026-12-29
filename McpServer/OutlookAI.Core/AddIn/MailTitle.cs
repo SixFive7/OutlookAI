@@ -72,20 +72,14 @@ namespace OutlookAI.Core.AddIn
 
         private static bool TrySetProperty(object item, string name, object value)
         {
-            object? accessor = null;
             try
             {
-                accessor = ((dynamic)item).PropertyAccessor;
-                ((dynamic)accessor!).SetProperty(name, value);
+                ComObjects.SetProperty(item, name, value);
                 return true;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 return false;
-            }
-            finally
-            {
-                ComObjects.Release(accessor);
             }
         }
     }

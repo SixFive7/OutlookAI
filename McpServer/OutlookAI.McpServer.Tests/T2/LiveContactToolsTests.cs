@@ -339,18 +339,24 @@ public sealed class LiveContactToolsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The contact is in a folder that is not the one Outlook would choose for a contact: what goes astray would go to the
+    /// profile's default mailbox.
+    /// </summary>
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     public void AContactAndAGroup_ThatAreGoneForGood_AreMadeAgainFromTheirCopies()
     {
         bool dated = _fixture.Settings.MachineProfile == LiveMachineProfile.Portable;
-        Look(contacts =>
+        string people = Look(contacts =>
         {
-            Samples.MakeFull(contacts, Hub, dated ? [("Birthday", "1980-04-12"), ("Anniversary", "2005-06-18")] : []);
-            return contacts.Create(
+            string folder = contacts.MakeFolder(Hub, "People");
+            _ = contacts.Move(Hub, Samples.MakeFull(contacts, Hub, dated ? [("Birthday", "1980-04-12"), ("Anniversary", "2005-06-18")] : []), Hub, folder);
+            _ = contacts.Create(
                 Hub,
                 Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "Anna Voorbeeld <anna@example.com>\nberta@example.com"), ("Categories", "One")),
                 beforeSave: LiveContactSamples.FormatNotes);
+            return folder;
         });
         static bool IsGroup(FullContact contact) => contact.Contact.Values.ContainsKey(ContactFields.GroupName);
         Dictionary<bool, FullContact> before = Own().ToDictionary(IsGroup);
@@ -360,7 +366,7 @@ public sealed class LiveContactToolsTests : IDisposable
         ContactChangesOutcome deleted = Change(Entry("delete", Read(Row("maria").Id)), Entry("delete", Read(Row("voorbeelden").Id)));
 
         // Outlook made nothing else of them.
-        Assert.Equal((held.Contacts - 2, held.Deleted + 2), Held());
+        Assert.Equal((held.Contacts - 1, held.Deleted + 2), Held());
 
         // Deleted Items is emptied. The days in the calendar stay, as they do for a person.
         foreach (FullContact gone in Own())
@@ -369,18 +375,16 @@ public sealed class LiveContactToolsTests : IDisposable
         }
 
         Assert.Empty(Own());
-        Assert.All(Undo(deleted).Entries, back =>
-        {
-            Assert.True(back.MadeAgain);
-            Assert.Equal(ContactsFolder(), Read(back.Id!).FolderId);
-        });
+        Assert.All(Undo(deleted).Entries, back => Assert.True(back.MadeAgain));
         Dictionary<bool, FullContact> after = Own().ToDictionary(IsGroup);
         Assert.Equal(before.Count, after.Count);
         AsBefore(before[false], after[false]);
         AsBefore(before[true], after[true]);
+        Assert.Equal(people, after[false].FolderId);
 
         // Each is there once, and so is each of its days.
         Assert.Equal(held, Held());
+        Assert.Equal(1, Look(contacts => contacts.Holds(Hub, people)));
         Assert.Equal(days, Look(contacts => contacts.Appointments().Items.Count));
     }
 
@@ -598,7 +602,11 @@ public sealed class LiveContactToolsTests : IDisposable
     // ------------------------------------------------------------------ past the product
 
     /// <summary>How many items the hub's Contacts and Deleted Items hold in all.</summary>
-    private (int Contacts, int Deleted) Held() => Look(contacts => (contacts.Holds(Hub, LiveContacts.ContactsFolder), contacts.Holds(Hub, LiveContacts.DeletedItemsFolder)));
+    private (int Contacts, int Deleted) Held() => Look(contacts =>
+    {
+        int Holds(int folder) => contacts.Holds(Hub, contacts.DefaultFolderId(Hub, folder)!);
+        return (Holds(LiveContacts.ContactsFolder), Holds(LiveContacts.DeletedItemsFolder));
+    });
 
     private T Look<T>(Func<LiveContacts, T> look) => LiveContacts.Run(_fixture.Settings, Marker, look);
 

@@ -143,8 +143,8 @@ namespace OutlookAI.Core.Com
         /// <summary>Lower ranks first: kept locally, then not a delegate's. Ties go to the earlier entry.</summary>
         private static int Rank(ComStoreDetail store)
         {
-            bool local = store.IsCachedExchange == true || store.ExchangeStoreType == 3;
-            bool delegateEntry = store.ExchangeStoreType == 1;
+            bool local = store.IsCachedExchange == true || store.ExchangeStoreType == StoreTypes.NotExchange;
+            bool delegateEntry = store.ExchangeStoreType == StoreTypes.DelegateMailbox;
             return (local ? 0 : 2) + (delegateEntry ? 1 : 0);
         }
 

@@ -503,7 +503,10 @@ namespace OutlookAI.Core.Services
         /// <summary>True when more body exists BEYOND the returned window.</summary>
         public bool BodyTruncated { get; set; }
 
-        /// <summary>"text" (Outlook's own plain-text rendering), "html-converted", or "none".</summary>
+        /// <summary>
+        /// "text" (Outlook's own plain-text rendering), "html-converted", "none" for a mail without text, or "unreadable" when Outlook
+        /// did not give it.
+        /// </summary>
         public string BodyOrigin { get; set; } = "text";
 
         /// <summary>
@@ -554,7 +557,7 @@ namespace OutlookAI.Core.Services
         /// <summary>What to do instead, when this is no mail but a contact.</summary>
         public string? Advice { get; set; }
 
-        /// <summary>How the hit was located ("cached", "urlSegments", "itemPathDisplay", "directEntryId").</summary>
+        /// <summary>How the hit was located ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay", "directEntryId").</summary>
         public string? LocatedVia { get; set; }
 
         /// <summary>Locate cost for this call (0 when served from cache).</summary>
@@ -785,7 +788,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Cached Exchange Mode state; false = server-only.</summary>
         public bool? IsCachedExchange { get; set; }
 
-        /// <summary>Raw OlExchangeStoreType (0 primary, 1 additional/delegate, 2 public folders, 3 not Exchange).</summary>
+        /// <summary>What kind of store it is, one of <see cref="Com.StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; set; }
 
         /// <summary>True for a store Outlook reads from its server and does not keep on this PC, as an Online Archive - invisible to local search (D22/D25). Never a data file.</summary>
@@ -1257,8 +1260,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Total folders in the full traversal (all pages) - a LOWER BOUND when
-        /// <see cref="WalkCapReached"/> or <see cref="DepthLimitReached"/> is set, since the
-        /// walk that produced it stopped before the tree did.
+        /// <see cref="WalkCapReached"/> or <see cref="FoldersNotRead"/> is set, since the
+        /// walk that produced it did not see the whole tree.
         /// </summary>
         public int FolderTotal { get; set; }
 
@@ -1268,7 +1271,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// True when this answer is not the whole tree - either more folders exist beyond
         /// this page (continue with <see cref="NextOffset"/>) or the walk itself was cut
-        /// short (<see cref="WalkCapReached"/> / <see cref="DepthLimitReached"/>, gap G3).
+        /// short (<see cref="WalkCapReached"/>, gap G3) or could not open a folder (<see cref="FoldersNotRead"/>).
         /// <para>
         /// It used to mean only the first of those, and it was computed against the list the
         /// walk had ALREADY truncated - so the one case it could not see was the one that
@@ -1292,12 +1295,10 @@ namespace OutlookAI.Core.Services
         public bool? WalkCapReached { get; set; }
 
         /// <summary>
-        /// True when the walk refused a folder deeper than
-        /// <c>OutlookComSession.FolderWalkDepthGuard</c> (64), so that subtree is missing.
-        /// Null when the walk stayed inside the guard, which every real tree does - the
-        /// guard is what stops a cyclic tree taking the process down.
+        /// The folders Outlook would not open, or whose folders it would not list, so that something in them is missing here. Null
+        /// when every folder opened.
         /// </summary>
-        public bool? DepthLimitReached { get; set; }
+        public IReadOnlyList<NotReadView>? FoldersNotRead { get; set; }
 
         /// <summary>
         /// Stores listed under a <c>Com.StoreNaming</c> label because Outlook would not

@@ -164,9 +164,9 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// True when a swept item is the same message as an index hit: same store, same
         /// leaf folder (Sent vs Inbox copies of a self-send must stay distinct), same
-        /// subject, received within <paramref name="toleranceSeconds"/>.
+        /// subject, received at the same time.
         /// </summary>
-        public static bool IsDuplicate(ComMailBrief item, IndexHit hit, int toleranceSeconds)
+        public static bool IsDuplicate(ComMailBrief item, IndexHit hit)
         {
             if (item == null)
             {
@@ -194,24 +194,16 @@ namespace OutlookAI.Core.Services
                 return false;
             }
 
-            if (!string.Equals(item.Subject ?? string.Empty, hit.Subject ?? string.Empty, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            if (!hit.DateReceivedUtc.HasValue)
-            {
-                return item.ReceivedTime == null;
-            }
-
-            return OutlookComSession.ReceivedTimeMatches(item.ReceivedTime, hit.DateReceivedUtc.Value, toleranceSeconds);
+            return string.Equals(item.Subject ?? string.Empty, hit.Subject ?? string.Empty, StringComparison.Ordinal)
+                && (hit.DateReceivedUtc == null ? item.ReceivedTime == null : SameMail.AtOneTime(item.ReceivedTime, hit.DateReceivedUtc));
         }
 
         /// <summary>
         /// Filters swept items down to the ones NOT already present among the index
         /// hits. <paramref name="duplicateCount"/> reports how many were dropped. A mail in the index stands for one mail
         /// and no more: a program that sends the same mail twice in a few seconds makes two, and when the index has one of
-        /// them the other is new. The two closest in time belong together, and of those alike in that the two of one size.
+        /// them the other is new. The two of one size belong together, and of those alike in that the two closest in time: that comes last, because a
+        /// time can be cut off at its second (<see cref="SameMail.AtOneTime"/>).
         /// <paramref name="alsoRead"/> is mail that was read beside them and is not known to be a hit: the index can have found one of it, by the text
         /// of an attachment for one, and that hit then stands for no mail of <paramref name="sweptItems"/>. Where nothing tells the two apart the hit is
         /// taken for that one, because a mail that is shown twice is better than one that is not shown.
@@ -219,7 +211,6 @@ namespace OutlookAI.Core.Services
         public static IReadOnlyList<ComMailBrief> SelectFreshOnly(
             IReadOnlyList<ComMailBrief> sweptItems,
             IReadOnlyList<IndexHit> indexHits,
-            int toleranceSeconds,
             out int duplicateCount,
             IReadOnlyList<ComMailBrief>? alsoRead = null)
         {
@@ -240,14 +231,14 @@ namespace OutlookAI.Core.Services
             // The rows of a mail's attachments are that mail's, and have a size of their own. The order of equals stays.
             var pairs = others.Concat(items)
                 .SelectMany(item => indexHits
-                    .Where(hit => IsDuplicate(item, hit, toleranceSeconds))
+                    .Where(hit => IsDuplicate(item, hit))
                     .Select(hit => (
                         Item: item,
                         Mail: hit.ParentItemUrl ?? hit.ItemUrl,
-                        Apart: hit.DateReceivedUtc.HasValue ? HitLocator.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc.Value) ?? 0 : 0,
+                        Apart: SameMail.SecondsApart(item.ReceivedTime, hit.DateReceivedUtc) ?? 0,
                         OfOneSize: hit.ParentItemUrl == null && item.SizeBytes != null && item.SizeBytes == hit.SizeBytes)))
-                .OrderBy(pair => pair.Apart)
-                .ThenBy(pair => pair.OfOneSize ? 0 : 1);
+                .OrderBy(pair => pair.OfOneSize ? 0 : 1)
+                .ThenBy(pair => pair.Apart);
             HashSet<ComMailBrief> indexed = new HashSet<ComMailBrief>();
             HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach ((ComMailBrief item, string mail, _, _) in pairs)

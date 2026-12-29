@@ -2025,12 +2025,13 @@ published under the MIT License and stay under it.
   search of that folder. An organization's public folders, which Outlook reads from their server,
   are named as not searched, and a search of them alone is refused. Every search asks Outlook anew:
   v3.1.0.325 kept what its check for new mail had read for ten seconds, and a mail that came in
-  between two searches could be missing. A search over everything asks Outlook for the number of
-  every folder, which takes 2 to 3 seconds for 320 folders (computed from the measured 6 to 9 ms a
-  folder); one with `folder_id` or `store_id` counts those folders alone. Unless you name a folder,
-  new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email, Drafts and the Outbox, so
-  after a rule files mail elsewhere a search can take some 20 seconds, the time Windows Search needs
-  for it. The fields that said an answer was incomplete are gone, because no such answer is given
+  between two searches could be missing. A search over everything needs the number of mails in every
+  folder, and gets those of all mailboxes in one question. That took 18 to 31 ms for two mailboxes
+  with 77 folders on a test machine, and 0.7 seconds folder by folder; with every processor at work
+  it was 0.2 seconds against 3.9. One with `folder_id` or `store_id` counts those folders alone.
+  Unless you name a folder, new mail is read from the Inbox, Sent Items, Deleted Items, Junk Email,
+  Drafts and the Outbox, so after a rule files mail elsewhere a search can take some 20 seconds, the
+  time Windows Search needs for it. The fields that said an answer was incomplete are gone, because no such answer is given
   any more: `staleness`, `scope.widened`, and in `sweep` `cached`, `cacheAgeSeconds`,
   `folderCapReached`, `depthLimitReached` and `timeBudgetExceeded`. This is the maintainer's
   decision 260 of 2026-12-26: "a simple system that always works perfectly or clearly refuses an
@@ -2212,7 +2213,8 @@ published under the MIT License and stay under it.
   beside the installer is used instead, checked the same way. Setup shows how many megabytes are in,
   also during a silent update. A download that breaks off half-way, or brings nothing for 30 seconds,
   is asked for again, four times in all; one that never begins is given up after two minutes, and one
-  that takes longer than 20 minutes too. The server looks for its own copy first and then for a .NET
+  that takes longer than 20 minutes too. When the disk is full, setup and OutlookAI Settings say
+  that. The server looks for its own copy first and then for a .NET
   11 installed for the whole machine, and uninstalling removes its copy. If setup could not put the
   runtime in place, OutlookAI Settings says so and what to do. When a later release brings a newer
   .NET 11 that cannot be fetched, or cannot take the place of one a server runs on, the server goes on
@@ -2539,7 +2541,7 @@ published under the MIT License and stay under it.
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
   back as somebody new to the project would, with the code beside them, and once more after the last large changes to
   the mail server had landed. What was false or gone was corrected or taken out, what stood twice stands once, and how a
-  thing came to be is left to the history. The README of the mail server went from 34,400 words to 22,500 with every tool
+  thing came to be is left to the history. The README of the mail server went from 34,400 words to 22,900 with every tool
   in it, the document on the COM host from 6,200 to 4,400, and the table of numbers from 180 KB to 77. Among what was
   false: when Outlook counts as stuck, which paths of a file are refused, which failed changes go without a line in the
   audit log, what ends the pause after two timeouts, and that every refused change of a draft had changed nothing. New in
@@ -2986,7 +2988,10 @@ published under the MIT License and stay under it.
   each kept a copy. Since S6, Core declares each Win32 call once: the audit log's opening of its
   file and the attachment writer's of a folder or a file were one declaration written twice, as were
   the session registry's and the start observer's closing of a handle, and the audit log declared
-  the current process's id beside the one the add-in's window calls declare.
+  the current process's id beside the one the add-in's window calls declare. The kinds of store
+  Outlook names - the user's own mailbox, another person's, public folders, a data file - were bare
+  numbers in nine files and constants in six more: they are one table, `StoreTypes`. How many a list
+  of Outlook's holds, where Outlook may refuse to say, is read by one `ComObjects.TryCount`.
 
 - ♻️ **The live tests end and restart Outlook through one shared helper.**
   The compose measurement's stop in `LiveComposeProbe`, whose `Application.Quit()` from a client
@@ -3162,7 +3167,9 @@ published under the MIT License and stay under it.
   `Testbed/host/TestbedPool.ps1`, beside the narrow queries they ask, and the build-VM runner waits
   for its heartbeat through the same function. So the probe now saves a running guest before it
   restores a checkpoint over it, as the live runner has since 2026-11-18, and asks for a heartbeat
-  with one narrow query where it asked 23 WMI operations. `Restart-Guest.ps1` and
+  with one narrow query where it asked 23 WMI operations. `Restart-Guest.ps1` looks for a running
+  setup of OutlookAI under the one name setup claims, and no longer under a second that no setup ever
+  had. `Restart-Guest.ps1` and
   `Set-GuestClockFrozen.ps1`, which print what a heartbeat reads, share `Get-VmHeartbeatStatus`.
   Check 4 now holds the host's pool and lease files, `TestbedPool.ps1` and `TestbedLeasePath.ps1`,
   to one copy as well. The guest guard went the same way: whether a session is a test guest's - its
@@ -3748,6 +3755,33 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
+  A hit was found again in its folder by its title and the time its mail came in, and a time of
+  Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a
+  report that comes every hour, another one fitted too: in Amsterdam in winter the one of an hour
+  earlier, in New York the one of five hours later. When the hit's own mail had been moved or
+  deleted, `move_mail`, `archive_mail`, `save_attachment`, `open_in_outlook` and `read` took that
+  other mail, and said that it went well. A hit of an attachment took any mail with that title from
+  the same two minutes. Now a hit in a data file (.pst) or an IMAP mailbox is opened by the id of the
+  mail itself, and when that mail is gone, no other can be it. An Exchange mailbox does not take that
+  id. There a mail is the hit's only when its title, its time to the second, its size and its sender
+  are what the search index has, and when it is the only one. Otherwise nothing is done, and the
+  answer gives the ids of the mails it could be, so that the AI can read them and choose. A hit of an
+  attachment goes by the mail it is in. v3.1.0.325 has the same fault. Found by reading the code.
+
+- 🐛 **A new mail is not left out because one with its title came in whole hours before or after it.**
+  A search and `thread` read from Outlook what the search index does not have yet, and leave out what
+  the index has as well. That was decided by the same reading of a time in two ways, so the newest of
+  a report that comes every hour could be missing, and nothing said so. Now both times are UTC, and
+  two mails are one only when they came in at the same second. v3.1.0.325 has the same fault. Found
+  by reading the code.
+
+- 🐛 **The time a mail came in is right in the night that summer time ends.**
+  In that night one hour comes twice, and Outlook gives a time as the clock on the wall shows it. A
+  mail from the first of the two was taken for one from the second: `receivedUtc` was an hour late,
+  and its hit said "moved or deleted" and could never be opened. OutlookAI now reads the time from the
+  mail's own property, which is in UTC. v3.1.0.325 has the same fault. Found by reading the code.
+
 - 🐛 **A signature whose name ends in a full stop, such as `Example B.V.`, can be chosen by the AI.**
   The AI names the signature it chose, and the quotes and full stop it may put around a name were
   taken off its answer before that was compared with your signatures. So a name that ends in one
@@ -3979,6 +4013,20 @@ published under the MIT License and stay under it.
   now. Tests over a made-up profile with two data files of one name cover each of these; no machine
   with two such files has run it yet.
 
+- 🐛 **A mail read while Outlook goes away ends in an error, never in a mail with empty fields.**
+  When Outlook closed or crashed in the middle of `read`, of a thread, of the check for new mail or
+  of a draft's preview, the calls that failed counted as fields the mail does not have. The answer had
+  no sender, no recipients or no text, and looked whole. The read now ends there and is done once
+  more, and when Outlook is still away the answer says so. The other way round, a value Outlook
+  refused for lack of rights left one empty field in some readers and ended the whole read in others:
+  it now costs its own field and nothing else. A move, an archive or a new folder that failed before
+  anything was changed says that nothing was; it said that the outcome was unknown. An archive that ran
+  out of time while the mail was read says that the mail was not moved, and one that ran out of time at
+  the mailbox's Archive folder adds that Outlook may have made that folder. A mail whose text Outlook
+  refuses has `bodyOrigin: "unreadable"`; it was given as a mail without text. Behind it, a value
+  and a property of an Outlook object each have one reader now, shared by the add-in and the mail
+  server, where every file had its own (Q154).
+
 - 🐛 **A mail is not moved into a folder whose place in the mailbox cannot be read.**
   Moving mail into Deleted Items, or into a folder under it, is refused, because that is deleting
   it. To see whether a folder stands there, OutlookAI goes up from it to the top of its mailbox.
@@ -4076,7 +4124,10 @@ published under the MIT License and stay under it.
   seconds in twelve setups on the test machines, everything that can take longer comes after it, and
   Windows waits for setup before it shuts down. An Outlook that you open in the second in which the
   folder is empty finds no OutlookAI and switches it off for good; setup now switches it on again.
-  While setup writes, the disk holds both versions, about 18 MB each. v3.1.0.325 has the same faults.
+  While setup writes, the disk holds both versions, about 18 MB each. So setup first looks whether the
+  drive has 64 MB free, and says so when it has not: a disk that was full half-way made even an update
+  that installs by itself ask what to do, and wait for the answer without end. v3.1.0.325 has the same
+  faults.
 
 - 🐛 **An update that a program keeps from installing says which one, the second time.**
   Windows refuses to rename OutlookAI's folder while a program has a file in it open, so setup knows
@@ -4186,9 +4237,10 @@ published under the MIT License and stay under it.
 - 🐛 **A text that OutlookAI cuts short no longer ends in half an emoji.**
   An emoji counts as two characters in .NET, and a cut between the two leaves one that shows as a box
   or a question mark. The AI pane could do so with an error of Claude Code, and the tools with the first
-  lines of a signature and with a signature too long to give whole. One piece of code now makes every
-  such cut and leaves that emoji out, as the name of a saved attachment and the user's words in the
-  audit log already did.
+  lines of a signature, a signature too long to give whole, the snippet of a hit, the HTML of a mail and
+  each piece of a long mail that `read` gives. One piece of code now makes every such cut and leaves that
+  emoji out, as the name of a saved attachment and the user's words in the audit log already did. A long
+  mail loses nothing by it: the next piece starts with the emoji that did not fit.
 
 - 🐛 **`list_accounts` no longer calls a data file or a cached mailbox online only.**
   A store the Windows index holds nothing of was listed as `onlineOnly`, which an Online Archive is
@@ -4819,11 +4871,19 @@ published under the MIT License and stay under it.
   (`storesUnnamed`), and `list_accounts` gives its store ID, which narrows a search to it like any
   other account's.
 
-- 🐛 **The folder listing says when it is not the whole tree.**
+- 🐛 **The folder listing says when it is not the whole tree, and names each folder it could not open.**
   Walking the folders stops at built-in safety limits (10,000 folders, 64 levels deep) and the
   answer used to report itself as complete anyway, because "is there more" was worked out from the
-  already-shortened list. It now reports that the listing is short, which limit stopped it, and that
-  paging cannot reach the rest - list one account at a time instead.
+  already-shortened list. It now reports that the listing is short, and that paging cannot reach the
+  rest - list one account at a time instead. v3.1.0.325 also left out a folder Outlook did not open,
+  with everything below it, and never said so; an Outlook that went away during the walk gave a tree
+  with less in it. `list_folders` and `find_folder` now name each such folder with Outlook's reason in
+  `foldersNotRead`, a mailbox whose top folder does not open and a folder too deep to read included,
+  and an Outlook that went away is an error. A search's refusal over folders that were not all read
+  names them too. A mail in a shared mailbox's subfolder that is not found while folders did not open
+  is no longer called gone: the answer says that this is not known. Behind it, seven walks over
+  Outlook's folders, each with its own idea of a failure, are one (Q154), held by T1
+  `FolderWalkTests`.
 
 - 🐛 **A failed read, reply, open, save, send or archive is not tried again in every other account.**
   Only a mail that genuinely was not found where the assistant looked is now searched for elsewhere.
@@ -4843,8 +4903,8 @@ published under the MIT License and stay under it.
   mail. The rows the index keeps for the folders themselves are left out. What a search returns can
   be opened too: read, thread and the other tools that open a search hit matched it to its item by
   the time it was received, which an appointment or a task in the results does not have. The index
-  gives such an item its creation time, so that is what it is matched on now, and when several items
-  share the subject, the nearest in time wins: on the Exchange test machine, holiday appointments of
+  gives such an item its creation time, so that is what it is matched on now. Of several with one
+  subject it is the one of that very moment: on the Exchange test machine, holiday appointments of
   one name were created tenths of a second apart.
 
 - 🐛 **Asking for the folders of an account that does not exist says the account was not found.**
