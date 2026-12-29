@@ -35,6 +35,7 @@ public sealed partial class LivePaneTests
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "The mail to reply to. " + quoted, attachmentPath: null);
         ComMailBrief seed = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
         ReadingPaneReply reply = LiveOutlookTestMailer.ReplyInReadingPane(Hub, seed.EntryId, Marker);
+        _output.WriteLine("begun by " + reply.Begun);
         try
         {
             IntPtr prompt = WaitForWindow("the pane's instruction box", () => PaneControls.Find(reply.Window, "WindowsForms10.EDIT", null));

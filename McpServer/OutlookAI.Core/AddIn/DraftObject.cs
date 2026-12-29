@@ -26,6 +26,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>An equation, as Insert &gt; Equation makes one.</summary>
         Equation,
+
+        /// <summary>
+        /// A link, or another of Word's fields, that runs over more than one line, holds another field or shows nothing. Only
+        /// where an answer is compared with the draft line by line, which such a field is no part of a line for.
+        /// </summary>
+        Link,
     }
 
     /// <summary>One object of a draft: where it stands in the document, and what it is.</summary>
@@ -171,6 +177,7 @@ namespace OutlookAI.Core.AddIn
                 case DraftObjectKind.Chart: return "chart";
                 case DraftObjectKind.Table: return "table";
                 case DraftObjectKind.Equation: return "equation";
+                case DraftObjectKind.Link: return "link";
                 default: return "drawing";
             }
         }
@@ -178,16 +185,16 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// The tokens that stand in a text for what the text cannot hold: <c>[[picture:3]]</c>, <c>[[object:1]]</c>,
-    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[equation:6]]</c>, <c>[[table:5]]</c>. A signature's RTF names its pictures the same way
-    /// (<see cref="SignatureRtf"/>, Q147). Anything between the number and the closing brackets is a note for the
-    /// reader and is ignored.
+    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[equation:6]]</c>, <c>[[table:5]]</c>, <c>[[link:7]]</c>. A signature's
+    /// RTF names its pictures the same way (<see cref="SignatureRtf"/>, Q147). Anything between the number and the closing
+    /// brackets is a note for the reader and is ignored.
     /// </summary>
     public static class ObjectTokens
     {
         internal const string PictureWord = "picture";
 
         /// <summary>The word of every kind a draft holds, as a pattern has them.</summary>
-        internal const string Words = PictureWord + "|object|chart|drawing|equation|table";
+        internal const string Words = PictureWord + "|object|chart|drawing|equation|table|link";
 
         /// <summary>A token of any kind a draft holds.</summary>
         internal static readonly Regex Any = For(Words);
@@ -234,7 +241,7 @@ namespace OutlookAI.Core.AddIn
         private const string Shortened = " (and more)";
 
         /// <summary>
-        /// The note the token of a table or an equation carries: its text as Word gives it, a table's with <c>|</c> after a
+        /// The note the token of a table, an equation or a link carries: its text as Word gives it, a table's with <c>|</c> after a
         /// cell and <c>/</c> after a row, without the bracket that would end the token. (An empty cell reads as the end of a
         /// row.) No longer than <paramref name="limit"/>. Word writes a cell's end as <c>\r\a</c>, and in a mail with a
         /// content control in it as <c>\a</c> alone.
@@ -291,6 +298,7 @@ namespace OutlookAI.Core.AddIn
                 case DraftObjectKind.Chart: return "chart";
                 case DraftObjectKind.Table: return "table";
                 case DraftObjectKind.Equation: return "equation";
+                case DraftObjectKind.Link: return "link";
                 default: return "drawing";
             }
         }

@@ -464,6 +464,10 @@ public sealed class ExchangeWritePathTests
                     ProxyArgs.SetOut(method, args, "error", null);
                     return Draft;
 
+                case nameof(IOutlookSession.TrySaveOpenDraft) when Draft != null:
+                    ProxyArgs.SetOut(method, args, "error", null);
+                    return false; // no window shows it
+
                 case nameof(IOutlookSession.TrySendDraft) when Draft != null:
                     SendRequests.Add(new SendRequest(
                         (string)Arg(method, args, "entryIdHex")!,

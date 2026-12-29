@@ -159,7 +159,8 @@ namespace OutlookAI.Core.AddIn
                 "\r\n",
                 "The draft holds things that are not text. Each stands in it as a marker in double square brackets: [[picture:1 320x200]] is "
                 + "a picture and its size in pixels, [[object:2 480x120]] an Office object, [[chart:3 480x300]] a chart, [[drawing:4 90x90]] a "
-                + "drawing, [[table:5 holding: a | b / c | d]] a table with the text of its cells, and [[equation:6 holding: x=1]] an equation. "
+                + "drawing, [[table:5 holding: a | b / c | d]] a table with the text of its cells, [[equation:6 holding: x=1]] an equation, and "
+                + "[[link:7 holding: a b]] a link over more than one line, with its text. "
                 + "They stay where they are, and your text is written around them:",
                 repeat,
                 "- Do not write a table's cells out as text, and do not describe what a marker stands for.",

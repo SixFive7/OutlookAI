@@ -40,6 +40,7 @@ public sealed class LiveDraftObjectProbeTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void WhatWordMakesOfTheObjectsInADraft_AndWhatIsLeftOfThem()
     {
         using TestSignature signature = TestSignature.Create(Marker);

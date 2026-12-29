@@ -643,6 +643,13 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
+    public bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error)
+    {
+        RefuseItem(entryIdHex, storeId, "send", addressesMail: false);
+        return _inner.TrySaveOpenDraft(entryIdHex, storeId, out error);
+    }
+
+    /// <inheritdoc/>
     public ComSendResult? TrySendDraft(string entryIdHex, string? storeId, string expectedContentHash, string? sentOnBehalfOfName, out string? error)
     {
         // The draft as it stands now, the moment before it goes: its own recipients decide, not what a
