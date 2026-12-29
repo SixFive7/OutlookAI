@@ -50,10 +50,9 @@ namespace OutlookAI.Core.Services
         private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top)
         {
             CachedHit? referenced = null;
-            bool waits = id != null && _hits.TryGetValue(id, out referenced)
-                && referenced.Live != null && WaitsToBeSent(referenced.Live);
+            bool waits = id != null && _hits.TryGetValue(id, out referenced) && referenced.WaitsToBeSent;
             string? conversationAskedFor = conversationId;
-            conversationId ??= referenced?.IndexHit?.ConversationId ?? referenced?.Live?.ConversationId;
+            conversationId ??= referenced?.ConversationId;
             if (waits && conversationId == null)
             {
                 throw new ArgumentException(
@@ -82,7 +81,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.Live?.EntryId ?? id, storeId);
+            request.HeldBackAs = SameThread(conversationAskedFor, askedFor ?? referenced?.LocatedEntryId ?? id, storeId);
             conversationId ??= walk?.ConversationId;
 
             // Without an ID nothing is looked for, not in the Outbox either: that Outlook did not give that folder would be untrue.

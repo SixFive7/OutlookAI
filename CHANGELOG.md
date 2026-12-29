@@ -3819,6 +3819,13 @@ published under the MIT License and stay under it.
   and the answer says so. v3.1.0.325 has the same fault. Found by reading the code; the tests have a
   made-up profile with such mailboxes, and no machine with two of them has run it yet.
 
+- 🐛 **The mail server keeps no text of the mails it found in Outlook.**
+  Every hit stays known for the life of a chat, so that the AI can come back to it. A hit of new mail,
+  which the search index does not have yet, stayed there with the mail's whole text, up to 500,000
+  characters, and nothing read that text again. So a long chat with many searches held more and more
+  memory. Now a hit keeps what finds its mail again and no more. The list itself is not cut
+  short: an id that the AI was given would stop working. v3.1.0.325 has the same fault.
+
 - 🐛 **A search hit whose mail has left its folder never opens or moves another mail in its place.**
   A hit was found again in its folder by its title and the time its mail came in, and a time of
   Outlook's was read in two ways: as the clock on this PC, and as if that clock showed UTC. So of a

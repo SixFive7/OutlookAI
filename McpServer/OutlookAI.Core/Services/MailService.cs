@@ -6317,7 +6317,7 @@ namespace OutlookAI.Core.Services
         private HitSummary RegisterIndexHit(IndexHit hit, int snippetChars)
         {
             string hitId = NextHitId();
-            _hits[hitId] = new CachedHit { IndexHit = hit };
+            _hits[hitId] = new CachedHit { IndexHit = hit, ConversationId = hit.ConversationId };
             string? snippet = hit.AutoSummary;
             if (snippet != null)
             {
@@ -6356,7 +6356,8 @@ namespace OutlookAI.Core.Services
             string hitId = NextHitId();
             _hits[hitId] = new CachedHit
             {
-                Live = item,
+                ConversationId = item.ConversationId,
+                WaitsToBeSent = WaitsToBeSent(item),
                 LocatedEntryId = item.EntryId,
                 LocatedStoreId = item.StoreId,
                 LocatedVia = source == "live" ? "sweep" : "conversation",
@@ -7502,9 +7503,16 @@ namespace OutlookAI.Core.Services
 
         private sealed class CachedHit
         {
+            /// <summary>
+            /// The index's entry; null for a mail that was read from Outlook. Of that only what is below is kept: a hit stays for the life of
+            /// the chat, and the mail's text can be half a million characters.
+            /// </summary>
             public IndexHit? IndexHit { get; set; }
 
-            public ComMailBrief? Live { get; set; }
+            public string? ConversationId { get; set; }
+
+            /// <summary>Whether it stood in the Outbox.</summary>
+            public bool WaitsToBeSent { get; set; }
 
             public string? LocatedEntryId { get; set; }
 
