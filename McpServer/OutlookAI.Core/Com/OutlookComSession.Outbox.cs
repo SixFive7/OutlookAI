@@ -222,7 +222,7 @@ namespace OutlookAI.Core.Com
                             object draft = item!;
                             drafts.Add(SnapshotBrief(
                                 _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, tally, folderEntryId, folderPath,
-                                TryGetDateTime(() => (DateTime)((dynamic)draft).LastModificationTime)));
+                                MomentOf(draft, LastChangeColumn, () => (DateTime)((dynamic)draft).LastModificationTime)));
                         }
                         catch (Exception ex) when (IsRefusal(ex))
                         {
@@ -300,7 +300,7 @@ namespace OutlookAI.Core.Com
                     At("Subject") as string,
                     senderName,
                     senderAddress,
-                    WallClock(ComDateValue.FromTableValue(At(LastChangeColumn))),
+                    ComDateValue.FromTableValue(At(LastChangeColumn)),
                     isRead: true,
                     hasAttachments,
                     At(MessageSizeColumn) is int size ? size : (long?)null,
@@ -315,7 +315,7 @@ namespace OutlookAI.Core.Com
                         AllHaveAnAddress((senderName, senderAddress, null), (At(FromNameColumn) as string, At(FromAddressColumn) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
                     conversationId: IdText(At(WaitingMailConversation)),
-                    createdTime: WallClock(ComDateValue.FromTableValue(At(WaitingMailMade)))));
+                    createdTime: ComDateValue.FromTableValue(At(WaitingMailMade))));
             }
 
             return mails;

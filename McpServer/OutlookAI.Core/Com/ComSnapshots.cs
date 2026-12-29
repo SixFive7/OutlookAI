@@ -118,10 +118,10 @@ namespace OutlookAI.Core.Com
         /// <summary>Sender SMTP address when resolvable.</summary>
         public string? SenderAddress { get; }
 
-        /// <summary>ReceivedTime (local wall time as COM reports it).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
-        /// <summary>SentOn (local wall time as COM reports it).</summary>
+        /// <summary>When it was sent, in UTC.</summary>
         public DateTime? SentTime { get; }
 
         /// <summary>To/Cc/Bcc recipients.</summary>
@@ -668,7 +668,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Sender SMTP address when resolvable.</summary>
         public string? SenderAddress { get; }
 
-        /// <summary>ReceivedTime (local wall time as COM reports it).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>Read state.</summary>
@@ -689,7 +689,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public string? ConversationId { get; }
 
-        /// <summary>When it was made (local wall time), for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
+        /// <summary>When it was made, in UTC, for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
         public DateTime? CreatedTime { get; }
 
         /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>

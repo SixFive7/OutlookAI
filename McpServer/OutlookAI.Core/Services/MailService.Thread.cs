@@ -122,7 +122,7 @@ namespace OutlookAI.Core.Services
             List<HitSummary> hits = indexed
                 .Select(hit => (Received: hit.DateReceivedUtc, Register: (Func<HitSummary>)(() => RegisterIndexHit(hit, SnippetCharsDefault))))
                 .Concat(added.Select(item => (
-                    Received: ToUtc(item.ReceivedTime),
+                    Received: item.ReceivedTime,
                     Register: (Func<HitSummary>)(() => RegisterLiveHit(item, SnippetCharsDefault, walked.Contains(item) ? "com" : "live")))))
                 .OrderByDescending(member => member.Received ?? DateTime.MinValue)
                 .Take(top)
@@ -135,7 +135,7 @@ namespace OutlookAI.Core.Services
             advice.AddRange(proven.StandingApart);
             advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
             advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
-                proven.WaitingInDoubt.Select(m => ToUtc(m.CreatedTime)).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
+                proven.WaitingInDoubt.Select(m => m.CreatedTime).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
             return new ThreadOutcome
             {
@@ -340,7 +340,7 @@ namespace OutlookAI.Core.Services
                 "the index's answer to the search",
                 () => _index.Value.Search(AskForConversation(conversationId, mailbox.IndexStore.StorePrefix, WsSqlBuilder.MaxTop), SearchIndexTimeoutSeconds));
             UseOutlookStoreNames(held.Hits);
-            DateTime? oldest = walk.More ? walk.Members.Min(m => ToUtc(m.ReceivedTime)) : null;
+            DateTime? oldest = walk.More ? walk.Members.Min(m => m.ReceivedTime) : null;
             bool IsSearched(string path) => SearchCompleteness.BelongsTo(mailbox, path) && !mailbox.LeavesOut(path);
             return !held.CandidatesExhausted && held.Hits
                 .Where(r => IsSearched(FolderScopeResolver.JoinNames(r.FolderSegments)) && !standing.LeftoverUrls.Contains(r.ItemUrl))

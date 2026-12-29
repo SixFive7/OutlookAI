@@ -1264,7 +1264,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static bool? IsAsked(ComMailBrief item, SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient)
         {
-            DateTime? receivedUtc = ToUtc(item.ReceivedTime);
+            DateTime? receivedUtc = item.ReceivedTime;
             if (!FreshMerge.MayMatch(item, words, request.SearchIn, sender, recipient)
                 || (request.BeforeUtc.HasValue && receivedUtc >= request.BeforeUtc.Value)
                 || (request.AfterUtc.HasValue && receivedUtc < request.AfterUtc.Value)
@@ -1552,8 +1552,8 @@ namespace OutlookAI.Core.Services
                 Subject = detail.Subject,
                 FromName = detail.SenderName,
                 FromAddress = detail.SenderAddress,
-                ReceivedUtc = ToUtc(detail.ReceivedTime),
-                SentUtc = ToUtc(detail.SentTime),
+                ReceivedUtc = detail.ReceivedTime,
+                SentUtc = detail.SentTime,
                 Recipients = recipients,
                 RecipientsTruncated = recipientsTruncated || !detail.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = recipientsTruncated ? recipientTotal : (int?)null,
@@ -6278,7 +6278,7 @@ namespace OutlookAI.Core.Services
                 Subject = item.Subject,
                 FromName = item.SenderName,
                 FromAddress = item.SenderAddress,
-                ReceivedUtc = ToUtc(item.ReceivedTime),
+                ReceivedUtc = item.ReceivedTime,
                 Store = item.StoreDisplayName,
                 StoreId = OutlookIds.StoreIdOfEntryId(item.FolderEntryId ?? item.EntryId),
 
@@ -7343,16 +7343,6 @@ namespace OutlookAI.Core.Services
             }
 
             return hit.FolderSegments.Count > 0 ? string.Join("/", hit.FolderSegments) : null;
-        }
-
-        private static DateTime? ToUtc(DateTime? comLocal)
-        {
-            if (!comLocal.HasValue)
-            {
-                return null;
-            }
-
-            return DateTime.SpecifyKind(comLocal.Value, DateTimeKind.Local).ToUniversalTime();
         }
 
         private static int Clamp(int value, int min, int max)

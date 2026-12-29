@@ -47,7 +47,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Item subject (null when the property is absent).</summary>
         public string? Subject { get; }
 
-        /// <summary>ReceivedTime as reported by COM (local wall time, Kind=Unspecified).</summary>
+        /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>OlObjectClass value (43 = olMail); null when unavailable.</summary>
@@ -87,7 +87,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Plain-text body. Only request walks with bodies on the designated test store (v3.MD S2/S4).</summary>
         public string? Body { get; }
 
-        /// <summary>ReceivedTime (local wall time) or null (e.g. drafts).</summary>
+        /// <summary>When it came in, in UTC; null for one that never did, such as a draft.</summary>
         public DateTime? ReceivedTime { get; }
 
         /// <summary>Store-relative folder path, segments joined with '/'.</summary>
@@ -8880,7 +8880,6 @@ namespace OutlookAI.Core.Com
             // it is plainly fine and needs no measurement of its own.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
             bool subjectRead = ComObjects.TryRead(() => (string?)item.Subject, out string? subject);
-            DateTime? received = receivedHint ?? TryGetDateTime(() => (DateTime)item.ReceivedTime);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
             bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
@@ -8944,6 +8943,7 @@ namespace OutlookAI.Core.Com
             string? body = null;
             bool? bodyTruncated = null;
             ComSearchFields? searchFields = null;
+            DateTime? deliveredUtc = null;
             if (includeBody)
             {
                 bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out body);
@@ -8951,10 +8951,7 @@ namespace OutlookAI.Core.Com
                 IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
                     ? Array.Empty<ComAttachmentInfo>()
                     : SnapshotAttachments(itemObject, out attachmentsRead);
-                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out DateTime? deliveredUtc);
-
-                // A bounce, a receipt and a task request have no ReceivedTime of their own.
-                received ??= WallClock(deliveredUtc);
+                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out deliveredUtc);
                 if (bodyBudget != null)
                 {
                     body = bodyBudget.SpendOnBody(body, out bool cut);
@@ -8971,7 +8968,7 @@ namespace OutlookAI.Core.Com
                 subject,
                 senderName,
                 senderAddress,
-                received,
+                receivedHint ?? deliveredUtc ?? ReceivedUtc(itemObject),
                 isRead,
                 hasAttachments,
                 size,
@@ -8984,10 +8981,28 @@ namespace OutlookAI.Core.Com
                 TryGetNonEmptyString(() => (string?)item.ConversationID));
         }
 
-        /// <summary>A moment by the clock on the wall, as an opened item gives its times.</summary>
-        private static DateTime? WallClock(DateTime? utc)
+        /// <summary>When a mail came in, in UTC; null for one that never did.</summary>
+        private static DateTime? ReceivedUtc(object item) => MomentOf(item, DeliveryTimeColumn, () => (DateTime)((dynamic)item).ReceivedTime);
+
+        /// <summary>
+        /// A moment of an opened item in UTC, from the property itself. The names Outlook has for it give the clock on the wall, which shows
+        /// one hour twice when summer time ends: <paramref name="onTheClock"/> is asked only when the item does not have the property.
+        /// </summary>
+        private static DateTime? MomentOf(object item, string property, Func<DateTime> onTheClock)
         {
-            return utc.HasValue ? DateTime.SpecifyKind(utc.Value.ToLocalTime(), DateTimeKind.Unspecified) : (DateTime?)null;
+            object? accessor = null;
+            try
+            {
+                return ComDateValue.FromTableValue(TryGetDateTime(() =>
+                {
+                    accessor = ((dynamic)item).PropertyAccessor;
+                    return (DateTime)((dynamic)accessor!).GetProperty(property);
+                })) ?? ComDateValue.FromItemValue(TryGetDateTime(onTheClock));
+            }
+            finally
+            {
+                Release(accessor);
+            }
         }
 
         internal static ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
@@ -8996,8 +9011,8 @@ namespace OutlookAI.Core.Com
             string entryId = (string)item.EntryID;
             int? itemClass = ComObjects.TryGetValue(() => (int)item.Class);
             string? subject = TryGetString(() => (string?)item.Subject);
-            DateTime? received = TryGetDateTime(() => (DateTime)item.ReceivedTime);
-            DateTime? sent = TryGetDateTime(() => (DateTime)item.SentOn);
+            DateTime? received = ReceivedUtc(itemObject);
+            DateTime? sent = MomentOf(itemObject, SubmitTimeProperty, () => (DateTime)item.SentOn);
             string? senderName = TryGetString(() => (string?)item.SenderName);
             string? senderAddress = TryGetSenderSmtp(item);
             string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
@@ -9839,8 +9854,7 @@ namespace OutlookAI.Core.Com
                         string entryId = (string)mail.EntryID;
                         string? subject = TryGetString(() => (string?)mail.Subject);
                         string? body = TryGetString(() => (string?)mail.Body);
-                        DateTime? received = TryGetDateTime(() => (DateTime)mail.ReceivedTime);
-                        result.Add(new ComWalkedItem(entryId, subject, body, received, folder.Path, OlMailItemClass));
+                        result.Add(new ComWalkedItem(entryId, subject, body, ReceivedUtc(item), folder.Path, OlMailItemClass));
                     }
                     finally
                     {

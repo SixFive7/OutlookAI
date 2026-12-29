@@ -481,7 +481,7 @@ namespace OutlookAI.Core.Services
                 FolderVerdict folder = FolderWith(mailbox, inFolder.Key)!;
                 ComMailBrief first = inFolder.First();
                 List<ComFolderRow> mails = inFolder
-                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, ToUtc(m.ReceivedTime)))
+                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, m.ReceivedTime))
                     .ToList();
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the mails in '" + folder.Path + "'", () => EntriesOf(mailbox, folder));
@@ -571,7 +571,7 @@ namespace OutlookAI.Core.Services
 
                 FolderVerdict folder = FolderWith(mailbox, inFolder.Key)!;
                 List<ComFolderRow> mails = inFolder
-                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, ToUtc(m.ReceivedTime), null))
+                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, m.ReceivedTime, null))
                     .ToList();
 
                 // The two sides round a fraction of a second their own way. A mail without a time pairs with an entry without one, and
