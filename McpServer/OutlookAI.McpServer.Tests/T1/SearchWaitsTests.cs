@@ -262,9 +262,10 @@ public sealed class SearchWaitsTests
         world.DuringAPause = () => { };
         using MailService service = world.Service();
 
-        SearchFixOutcome shown = service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.MoveUnreadableMail, FolderId = inbox.Id });
+        string would = RepairAsks.HeldBack(service, new SearchFixRequest { Fix = SearchFixNames.MoveUnreadableMail, FolderId = inbox.Id });
 
-        Assert.Equal(("needs_yes", "Damaged offer"), (shown.Status, Assert.Single(shown.Mails!).Subject));
+        Assert.StartsWith("1 mail in 'Inbox' of 'alice@example.com' that Windows Search cannot read would be moved", would, StringComparison.Ordinal);
+        Assert.Contains("'Damaged offer'", would, StringComparison.Ordinal);
         Assert.Equal((UntilItIsUnreadable, 0), (world.Pauses.Sum(), world.Times("move")));
     }
 

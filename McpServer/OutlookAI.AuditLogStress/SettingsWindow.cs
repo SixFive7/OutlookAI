@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+using OutlookAI.Core.AddIn;
+using OutlookAI.TaskPane;
+
+namespace OutlookAI
+{
+    /// <summary>What OutlookAI Settings asks of the add-in itself, where no Outlook runs: it does not know the profile.</summary>
+    internal static class ThisAddIn
+    {
+        internal static string? RunningProfile()
+        {
+            return null;
+        }
+    }
+}
+
+namespace OutlookAI.AuditLogStress
+{
+    /// <summary>
+    /// Opens OutlookAI Settings as a click on its button does, from the add-in's own files, which this program's .NET
+    /// Framework build compiles: a control that is used before it is made keeps the whole window away, and the add-in
+    /// itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). HKEY_CURRENT_USER is an empty key of this
+    /// process's own meanwhile, so the window finds no installed OutlookAI and changes nothing.
+    /// </summary>
+    internal static class SettingsWindow
+    {
+        private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
+
+        /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
+        internal static int Open(int leftOut, Action<string> say)
+        {
+            string name = @"Software\OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N");
+            using (RegistryKey own = Registry.CurrentUser.CreateSubKey(name))
+            {
+                Redirect(own.Handle);
+            }
+
+            try
+            {
+                for (int i = 1; i <= leftOut; i++)
+                {
+                    new LeftOutMailboxesRegistry().LeaveOut(new LeftOutMailbox
+                    {
+                        StoreEntryId = "AA" + i.ToString("X2", CultureInfo.InvariantCulture),
+                        Name = "Archive " + i.ToString(CultureInfo.InvariantCulture),
+                        Reason = "keptOnlyPartly",
+                        SinceUtc = DateTime.UtcNow,
+                    });
+                }
+
+                return OnAThreadForWindows(() => Show(say));
+            }
+            finally
+            {
+                using (SafeRegistryHandle back = new SafeRegistryHandle(IntPtr.Zero, false))
+                {
+                    Redirect(back);
+                }
+
+                Registry.CurrentUser.DeleteSubKeyTree(name, false);
+            }
+        }
+
+        private static int Show(Action<string> say)
+        {
+            Swallowed swallowed = new Swallowed();
+            Debug.Listeners.Add(swallowed);
+            string? problem = SettingsDialog.ShowSettings();
+            if (problem == null)
+            {
+                Form window = Application.OpenForms.OfType<SettingsDialog>().Single();
+                TabControl tabs = Find(window, "tab control", c => c is TabControl) as TabControl ?? throw new InvalidOperationException();
+                Panel rows = (Panel)Find(window, "leftOutScroller", c => c.Name == "leftOutScroller");
+                Application.DoEvents();
+                say("opened: rows of mailboxes left out " + (rows.Visible ? "shown, " + rows.Controls[0].Controls.OfType<TableLayoutPanel>().Count() : "hidden")
+                    + ", room for them " + (rows.Visible && rows.Height > 0 ? "yes" : "no"));
+                foreach (TabPage page in tabs.TabPages)
+                {
+                    tabs.SelectedTab = page;
+                    Application.DoEvents();
+                    say("tab: " + page.Text);
+                }
+
+                SettingsDialog.CloseIfOpen();
+            }
+
+            foreach (string line in swallowed.Lines)
+            {
+                say("written to the debugger: " + line);
+            }
+
+            say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
+            return problem == null ? 0 : 1;
+        }
+
+        private static Control Find(Control parent, string what, Func<Control, bool> isIt)
+        {
+            return Below(parent).FirstOrDefault(isIt) ?? throw new InvalidOperationException("the window has no " + what);
+        }
+
+        private static IEnumerable<Control> Below(Control parent)
+        {
+            return parent.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(Below(c)));
+        }
+
+        /// <summary>Windows Forms wants a single-threaded apartment, which this program's own thread is not.</summary>
+        private static int OnAThreadForWindows(Func<int> work)
+        {
+            int result = 0;
+            ExceptionDispatchInfo? failed = null;
+            Thread thread = new Thread(() =>
+            {
+                try
+                {
+                    result = work();
+                }
+                catch (Exception ex)
+                {
+                    failed = ExceptionDispatchInfo.Capture(ex);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            failed?.Throw();
+            return result;
+        }
+
+        private static void Redirect(SafeRegistryHandle to)
+        {
+            int error = RegOverridePredefKey(CurrentUser, to);
+            if (error != 0)
+            {
+                throw new Win32Exception(error);
+            }
+        }
+
+        [DllImport("advapi32.dll")]
+        private static extern int RegOverridePredefKey(IntPtr key, SafeRegistryHandle newKey);
+
+        /// <summary>What the add-in's guarded blocks write to the debugger where they catch a failure: a part of the window that is missing.</summary>
+        private sealed class Swallowed : TraceListener
+        {
+            internal List<string> Lines { get; } = new List<string>();
+
+            public override void Write(string? message)
+            {
+                WriteLine(message);
+            }
+
+            public override void WriteLine(string? message)
+            {
+                lock (Lines)
+                {
+                    Lines.Add((message ?? string.Empty).Replace("\r\n", " | "));
+                }
+            }
+        }
+    }
+}

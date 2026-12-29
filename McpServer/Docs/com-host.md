@@ -226,7 +226,9 @@ since it started (next section). What the gate finds:
   Outlook is starting.
 - **Not running** - that warm-up starts Outlook, at most once per 20 s
   (`AutostartCooldownMilliseconds`), and the call waits for it in the same way. While OutlookAI's setup
-  runs nothing is started, and the answer is `OutlookUnavailable`.
+  runs nothing is started, and the answer is `OutlookUnavailable`. Reading a folder mail by mail
+  (`ReadFolderRows`) starts nothing either and waits for no start
+  (`ComSessionOperations.NeverStartsOutlook`): it can run beside the searches with nobody waiting for it.
 - **Ready** - the request goes on, to the breaker and then to the child.
 
 Measured on 2026-08-16 against a wedged Outlook, first call: `outlook_health` 0.6 s, `search` 0.2 s,
@@ -321,7 +323,9 @@ comes from the failure itself (`IOutlookAway`): its one next step for the user, 
 passes by itself. A start that failed is said with its
 reason and with "Start Outlook, then ask again", until a new one is tried 20 seconds later; before
 question 260 every call was told that Outlook was being started. When only the check of new mail
-fails, what it missed shows in the numbers, and the search refuses there.
+fails, the search refuses as well: for the mails that are missing where the numbers show them, and
+else with `newMailNotRead`, because a draft that was changed or a mail that took the place of another
+changes no number.
 
 ## Lifetime
 

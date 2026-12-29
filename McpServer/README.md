@@ -42,7 +42,7 @@ with one process, an Outlook that hung meant 1800 s of silence in 19 of 21 tools
 | `OutlookAI.RuntimeSetup` | net48 and net11.0-windows | Setup's helper: fetches the server's .NET runtime and runs the registration. The net48 build ships, the other is for the tests |
 | `OutlookAI.McpServer.Tests` | net11.0-windows | The three [test tiers](#test-tiers) |
 | `OutlookAI.RemediationTools` | net11.0-windows x64 | Console that builds, checks and removes the generated mail of the test machines. Never ships |
-| `OutlookAI.AuditLogStress` | net48 and net11.0-windows | Processes that write one audit log together, and one that makes a signature as its first act, for the T1 tests. Never ships |
+| `OutlookAI.AuditLogStress` | net48 and net11.0-windows | What needs a process of its own, for the T1 tests: some that write one audit log together, one that makes a signature as its first act, and one that opens OutlookAI Settings from the add-in's own files. Never ships |
 
 What stands in `OutlookAI.Core.AddIn` also runs inside Outlook's own process. So it attaches to no Outlook,
 starts no COM thread, opens no MAPI session and no index, and names no other part of Core:
