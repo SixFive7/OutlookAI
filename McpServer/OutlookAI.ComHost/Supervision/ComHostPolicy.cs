@@ -608,8 +608,8 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             // When the test override is set it governs EVERY class, including connect.
-            // Otherwise the cold-start floor below would silently reimpose the 90 s
-            // allowance and any test of the timeout path would take 90 s to observe it.
+            // Otherwise the cold-start floor below would silently reimpose its own
+            // allowance, and any test of the timeout path would take minutes to observe it.
             if (ConfiguredDefaultDeadline is > 0)
             {
                 return ConfiguredDefaultDeadline.Value;
@@ -627,7 +627,7 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>
         /// Environment override for the ordinary operation budget. Its purpose is testing:
         /// the timeout path is only observable by waiting out a deadline, and waiting out
-        /// the real two-minute budget in every such test would make the suite unusable.
+        /// the real budget of minutes in every such test would make the suite unusable.
         /// Unset in production.
         /// </summary>
         internal const string DeadlineVariable = "OUTLOOKAI_COMHOST_DEADLINE_MS";

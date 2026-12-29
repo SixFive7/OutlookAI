@@ -17,8 +17,8 @@ namespace OutlookAI.Core.Com
     /// DECIDED 2026-11-18 under the maintainer's Q131/Q132 delegation ("most stable"): an ID never resolves
     /// to two stores or two folders. Such a mailbox is listed and resolved ONCE, through its cached (indexed)
     /// entry; its other entry is not listed again by list_folders or find_folder, and no ID resolves into it
-    /// while the cached entry exists. How list_accounts and outlook_health describe the other entry is the
-    /// maintainer's open decision 207, so they still show it as they did.
+    /// while the cached entry exists. list_accounts and outlook_health show the other entry as a second view of
+    /// the mailbox (decision 207 (b)).
     /// </para>
     /// <para>
     /// Pure, and in one place, because both sides need it: the COM host's folder walk skips the other entry,

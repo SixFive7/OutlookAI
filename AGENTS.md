@@ -139,8 +139,9 @@ ships (`11.0-all` since Q172, 2026-11-18), each finding a build error:
 (imported by `OutlookAI.csproj`) for the add-in, which says how and why. Fix a real finding;
 suppress a false positive only at its site, with
 `[SuppressMessage(..., Justification = "<why it is safe>")]`. And every release runs
-`Tools/Test-VulnerablePackages.ps1` (no NuGet package with a known vulnerability) - step 7 below,
-and it runs alone at any time.
+`Tools/Test-VulnerablePackages.ps1` (no NuGet package with a known vulnerability, and no security
+release of .NET after the runtime the mail server is pinned to) - step 7 below, and it runs alone at
+any time.
 
 **Risky calls happen only inside vetted wrappers, and anywhere else the build fails (Q173 (b),
 decided by the maintainer 2026-11-18).** This took the place of the CodeQL scan the release ran
@@ -189,7 +190,8 @@ everything except publishing; `-Execute` publishes. In order, it:
 5. runs the six guards under `pwsh` and `powershell.exe`, then `check-pinned-constants.ps1` against
    that certificate;
 6. runs **D7 (c)** (below), and refuses to release if either comparison fails;
-7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1` - anything but exit 0 refuses;
+7. runs the security step (Q125): `Tools/Test-VulnerablePackages.ps1` - anything but exit 0 refuses,
+   so also a security release of .NET after the pinned runtime, or no answer about one;
 8. builds through `Testbed/host/Publish-AddInPayload.ps1 -ReleaseSigningThumbprint` - so the Q81
    guards hold for a release too - with the MCP server, RegisterAI and the VSTO runtime in the
    installer; it refuses a program file of another maker that `THIRD-PARTY-NOTICES.txt` does not
