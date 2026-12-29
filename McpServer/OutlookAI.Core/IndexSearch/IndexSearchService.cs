@@ -399,12 +399,13 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Probes the newest indexed DateReceived (optionally scoped to one store/folder)
+        /// Probes the newest indexed DateReceived up to now (optionally scoped to one store/folder)
         /// against the current clock.
         /// </summary>
         public IndexStalenessReport GetStaleness(string? scope = null, int? commandTimeoutSeconds = null)
         {
-            string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope);
+            DateTime now = DateTime.UtcNow;
+            string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope, now);
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, 1, commandTimeoutSeconds);
 
             DateTime? newest = null;
@@ -414,7 +415,7 @@ namespace OutlookAI.Core.IndexSearch
                 newest = dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt.ToUniversalTime();
             }
 
-            return new IndexStalenessReport(newest, DateTime.UtcNow);
+            return new IndexStalenessReport(newest, now);
         }
 
         /// <summary>True when at least one indexed item exists under <paramref name="scope"/>.</summary>

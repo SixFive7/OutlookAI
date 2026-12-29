@@ -70,19 +70,21 @@ public sealed class SearchedPlacesTests
             "/alice@example.com/Inbox", "/alice@example.com/Empty in Outlook", "/alice@example.com/Gone from Outlook", "/alice@example.com/Not searchable",
             "/alice@example.com/Inbox/Not searchable",
         };
-        MailboxToJudge box = Box(Alice, Folder("Inbox"), Folder("Empty in Outlook", 0), Folder("Inbox/Not searchable"));
+        MailboxToJudge box = Box(Alice, Folder("Inbox"), Folder("Empty in Outlook", 0), Folder("Not searchable"), Folder("Inbox/Not searchable"));
         SearchedPlaces places = Places(true, inTheIndex, Standing(box, leftovers: new[] { Hit(Alice + "/0/Inbox", 7).ItemUrl }));
 
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox")));
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox", 1, "offer.pdf", "document")));
         Assert.True(places.Admits(Hit(Alice + "/0/Inbox/Not searchable")));
 
-        // The entries of mail that is gone, with their attachments; of a folder that is empty, or gone; of one set aside.
+        // What Windows Search could read after a mail was moved there.
+        Assert.True(places.Admits(Hit(Alice + "/0/Not searchable")));
+
+        // The entries of mail that is gone, with their attachments; of a folder that is empty, or gone.
         Assert.False(places.Admits(Hit(Alice + "/0/Inbox", 7)));
         Assert.False(places.Admits(Hit(Alice + "/0/Inbox", 7, "offer.pdf", "document")));
         Assert.False(places.Admits(Hit(Alice + "/0/Empty in Outlook")));
         Assert.False(places.Admits(Hit(Alice + "/0/Gone from Outlook")));
-        Assert.False(places.Admits(Hit(Alice + "/0/Not searchable")));
 
         // Another index store: of no open mailbox, or of one that is left out.
         Assert.False(places.Admits(Hit(Archive + "/0/Inbox")));

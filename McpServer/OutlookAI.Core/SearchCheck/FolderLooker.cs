@@ -10,6 +10,26 @@ using OutlookAI.Core.Services;
 
 namespace OutlookAI.Core.SearchCheck
 {
+    /// <summary>A look at one folder beside the searches, under way or waiting for its turn.</summary>
+    internal sealed class LookUnderWay
+    {
+        internal LookUnderWay(string folder, int number, int seconds)
+        {
+            Folder = folder;
+            Number = number;
+            Seconds = seconds;
+        }
+
+        /// <summary>The folder's key.</summary>
+        internal string Folder { get; }
+
+        /// <summary>Which look it is, of all this server took.</summary>
+        internal int Number { get; }
+
+        /// <summary>In how many seconds it is done, as far as is known.</summary>
+        internal int Seconds { get; }
+    }
+
     /// <summary>
     /// Looks beside the searches at the folders a search needs mail by mail and that are too large to look at while somebody waits:
     /// 88,037 mails took 67 seconds (measured 2026-12-28). One folder at a time, on a thread of its own below normal priority, and in
@@ -20,7 +40,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>The mails one second of looking covers. It was 1,300 when it was measured.</summary>
         internal const int MailsASecond = 1_000;
 
-        /// <summary>The shortest and the longest a caller is told to wait before it asks again.</summary>
+        /// <summary>The shortest and the longest time a look is said to take, and so the longest a search waits before it looks whether it goes on.</summary>
         internal const int FewestSeconds = 10;
 
         /// <summary>See <see cref="FewestSeconds"/>.</summary>
@@ -29,10 +49,13 @@ namespace OutlookAI.Core.SearchCheck
         private readonly object _lock = new object();
         private readonly List<Job> _waiting = new List<Job>();
         private readonly Dictionary<string, Exception> _failed = new Dictionary<string, Exception>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<Caller> _callers = new HashSet<Caller>();
+        private readonly AsyncLocal<Caller?> _caller = new AsyncLocal<Caller?>();
         private Job? _running;
         private bool _working;
         private bool _disposed;
-        private int _callers;
+        private int _begun;
+        private int _done;
 
         /// <summary>Runs the work beside the caller, which a test replaces.</summary>
         internal Action<Action> Start { get; set; } = StartThread;
@@ -49,23 +72,80 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>For as long as somebody waits for an answer of this server: no step of a look begins until this is disposed.</summary>
         internal IDisposable StandAside()
         {
+            Caller caller = new Caller(this);
             lock (_lock)
             {
-                _callers++;
+                _callers.Add(caller);
             }
 
-            return new Caller(this);
+            return _caller.Value = caller;
+        }
+
+        /// <summary>How many looks have ended.</summary>
+        internal int Done
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _done;
+                }
+            }
         }
 
         /// <summary>
-        /// Looks at a folder, and says in how many seconds that is done as far as is known. The look is started once however often
+        /// Has the caller wait for up to <paramref name="most"/>, and no longer than until more looks have ended than <paramref name="done"/>. Meanwhile it
+        /// does not count as one that waits for an answer, so that a look can go on. False when the mail server is closing.
+        /// </summary>
+        /// <exception cref="OperationCanceledException">The caller went away.</exception>
+        internal bool Wait(TimeSpan most, int done, CancellationToken cancelled)
+        {
+            using (cancelled.Register(WakeAll))
+            {
+                lock (_lock)
+                {
+                    Caller? caller = _caller.Value;
+                    bool counted = caller != null && _callers.Remove(caller);
+                    Monitor.PulseAll(_lock);
+                    try
+                    {
+                        DateTime until = MonotonicClock.UtcNow + most;
+                        for (TimeSpan left = most; left > TimeSpan.Zero && done == _done && !_disposed && !cancelled.IsCancellationRequested; left = until - MonotonicClock.UtcNow)
+                        {
+                            Monitor.Wait(_lock, TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)));
+                        }
+
+                        cancelled.ThrowIfCancellationRequested();
+                        return !_disposed;
+                    }
+                    finally
+                    {
+                        if (counted && !caller!.Gone)
+                        {
+                            _callers.Add(caller);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void WakeAll()
+        {
+            lock (_lock)
+            {
+                Monitor.PulseAll(_lock);
+            }
+        }
+
+        /// <summary>
+        /// Looks at a folder, and says which look that is and in how many seconds it is done. The look is started once however often
         /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook was closed, was closing or did not answer did not fail:
         /// the next call starts it anew.
         /// </summary>
         /// <param name="folder">The folder's key.</param>
         /// <param name="mails">How many mails it holds.</param>
         /// <param name="look">The look itself. It calls what it is given before each step, and ends when that throws.</param>
-        internal int Ask(string folder, long mails, Action<Action> look)
+        internal LookUnderWay Ask(string folder, long mails, Action<Action> look)
         {
             lock (_lock)
             {
@@ -78,13 +158,14 @@ namespace OutlookAI.Core.SearchCheck
                 Job? job = IsAbout(_running, folder) ? _running : _waiting.FirstOrDefault(j => IsAbout(j, folder));
                 if (job == null)
                 {
-                    _waiting.Add(job = new Job(folder, mails, look));
+                    _waiting.Add(job = new Job(folder, ++_begun, mails, look));
                 }
 
                 Go();
                 double before = _waiting.TakeWhile(j => job != _running && j != job).Sum(j => SecondsFor(j.Mails));
                 double running = _running == null ? 0 : Math.Max(0, SecondsFor(_running.Mails) - (MonotonicClock.UtcNow - _running.StartedUtc).TotalSeconds);
-                return (int)Math.Ceiling(Math.Min(MostSeconds, Math.Max(FewestSeconds, before + running + (job == _running ? 0 : SecondsFor(job.Mails)))));
+                double seconds = Math.Min(MostSeconds, Math.Max(FewestSeconds, before + running + (job == _running ? 0 : SecondsFor(job.Mails))));
+                return new LookUnderWay(folder, job.Number, (int)Math.Ceiling(seconds));
             }
         }
 
@@ -129,6 +210,8 @@ namespace OutlookAI.Core.SearchCheck
                 lock (_lock)
                 {
                     _running = null;
+                    _done++;
+                    Monitor.PulseAll(_lock);
                     if (failure != null && !(failure is IOutlookAway) && !ComGateway.IsDisconnectException(failure))
                     {
                         _failed[job.Folder] = failure;
@@ -158,7 +241,7 @@ namespace OutlookAI.Core.SearchCheck
         {
             lock (_lock)
             {
-                while (_callers > 0 && !_disposed)
+                while (_callers.Count > 0 && !_disposed)
                 {
                     Monitor.Wait(_lock);
                 }
@@ -172,36 +255,40 @@ namespace OutlookAI.Core.SearchCheck
 
         private sealed class Caller : IDisposable
         {
-            private FolderLooker? _looker;
+            private readonly FolderLooker _looker;
 
             internal Caller(FolderLooker looker)
             {
                 _looker = looker;
             }
 
+            /// <summary>Whether it has its answer, which a caller that is cancelled can have before its search has ended.</summary>
+            internal bool Gone { get; private set; }
+
             public void Dispose()
             {
-                if (Interlocked.Exchange(ref _looker, null) is FolderLooker looker)
+                lock (_looker._lock)
                 {
-                    lock (looker._lock)
-                    {
-                        looker._callers--;
-                        Monitor.PulseAll(looker._lock);
-                    }
+                    Gone = true;
+                    _looker._callers.Remove(this);
+                    Monitor.PulseAll(_looker._lock);
                 }
             }
         }
 
         private sealed class Job
         {
-            internal Job(string folder, long mails, Action<Action> look)
+            internal Job(string folder, int number, long mails, Action<Action> look)
             {
                 Folder = folder;
+                Number = number;
                 Mails = mails;
                 Look = look;
             }
 
             internal string Folder { get; }
+
+            internal int Number { get; }
 
             internal long Mails { get; }
 

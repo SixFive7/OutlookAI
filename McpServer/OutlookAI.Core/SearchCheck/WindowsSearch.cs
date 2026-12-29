@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 using OutlookAI.Core.Services;
 using OutlookAI.Testbed.SearchScope;
@@ -95,7 +97,10 @@ namespace OutlookAI.Core.SearchCheck
             || PausedReason == 7 || PausedReason == 8 || PausedReason == 10;
     }
 
-    /// <summary>Windows Search as the check asks it. Read-only and without administrator rights.</summary>
+    /// <summary>
+    /// Windows Search as the check asks it, without administrator rights. All of it only reads, but for <see cref="ReadAgain"/>, which
+    /// makes Windows Search read a mail once more and changes no mail.
+    /// </summary>
     public interface IWindowsSearch
     {
         /// <summary>
@@ -112,6 +117,12 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether Windows Search is told to index what stands under this URL; null when it does not say.</summary>
         bool? Indexes(string url);
+
+        /// <summary>
+        /// Asks Windows Search to read the mails at these addresses again, with their attachments, whether or not it has an entry for
+        /// them. Says of each whether it took that; none when it could not be asked. Never throws.
+        /// </summary>
+        IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls);
     }
 
     /// <summary>The Windows Search service of this PC, through its documented API.</summary>
@@ -174,6 +185,20 @@ namespace OutlookAI.Core.SearchCheck
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
+            }
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls)
+        {
+            try
+            {
+                // The star takes in the attachments, whose addresses begin with that of their mail.
+                return CrawlScope.ReindexMatchingUrls(urls.Select(url => url + "*").ToArray()).Select(hr => hr >= 0).ToList();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return urls.Select(url => false).ToList();
             }
         }
     }

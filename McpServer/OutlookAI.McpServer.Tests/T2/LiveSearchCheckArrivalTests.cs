@@ -142,7 +142,7 @@ public sealed class LiveSearchCheckArrivalTests
                 + $"waiting={check.WindowsSearch?.Waiting}";
             if (line != last)
             {
-                _output.WriteLine($"{stage} +{clock.Elapsed.TotalSeconds:F1} s: {line} askAgainIn={check.AskAgainInSeconds} ms={check.ElapsedMs}");
+                _output.WriteLine($"{stage} +{clock.Elapsed.TotalSeconds:F1} s: {line} ms={check.ElapsedMs}");
                 last = line;
             }
 

@@ -42,8 +42,11 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Mails the index counts there.</summary>
         public long? InIndex { get; set; }
 
-        /// <summary>After how many seconds the same search is worth asking again; null when waiting does not help.</summary>
-        public int? AskAgainInSeconds { get; set; }
+        /// <summary>Whether nothing but time helps. How long that takes is not known, or the search has waited for it already.</summary>
+        internal bool TimeHelps { get; set; }
+
+        /// <summary>What comes by itself in a time that is known, one for each mailbox that cannot answer: the search waits for it before it refuses. Empty when one of them needs more.</summary>
+        internal IReadOnlyList<SearchWait> Waits { get; set; } = Array.Empty<SearchWait>();
 
         /// <summary>The mails Windows Search cannot read, the first few of them.</summary>
         public IReadOnlyList<MissingMailView>? Mails { get; set; }

@@ -42,6 +42,13 @@ namespace OutlookAI.Core.Services
             }
 
             Stopwatch stopwatch = Stopwatch.StartNew();
+            ThreadOutcome answer = WaitingForWhatComes(() => ThreadNow(conversationId, id, storeId, top));
+            answer.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            return answer;
+        }
+
+        private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top)
+        {
             CachedHit? referenced = null;
             bool waits = id != null && _hits.TryGetValue(id, out referenced)
                 && referenced.Live != null && WaitsToBeSent(referenced.Live);
@@ -130,7 +137,6 @@ namespace OutlookAI.Core.Services
             advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
                 proven.WaitingInDoubt.Select(m => ToUtc(m.CreatedTime)).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
-            stopwatch.Stop();
             return new ThreadOutcome
             {
                 NotOnThisPc = notOnThisPc,
@@ -142,7 +148,6 @@ namespace OutlookAI.Core.Services
                 NotSearched = proven.NotSearched,
                 Live = live,
                 Advice = advice.Count == 0 ? null : advice,
-                ElapsedMs = stopwatch.ElapsedMilliseconds,
             };
         }
 
@@ -279,7 +284,7 @@ namespace OutlookAI.Core.Services
 
             NewMailCheck members = new NewMailCheck(new SweepInfo());
             members.Seen.AddRange(walk.Members.Where(
-                m => IsMailTheIndexTakes(m) && answered.Mailboxes.Any(b => FolderWith(b, m.FolderEntryId)?.ReadWhole == false)));
+                m => OutlookComSession.IsMailItemClass(m.MessageClass) && answered.Mailboxes.Any(b => FolderWith(b, m.FolderEntryId)?.ReadWhole == false)));
             members.Doubtful.AddRange(members.Seen);
             return AlsoInTheIndex(members, answered).Count > 0;
         }
@@ -342,12 +347,6 @@ namespace OutlookAI.Core.Services
                 .All(r => r.DateReceivedUtc <= oldest
                     || walk.FoldersApart.Any(f => string.Equals(f.Name, r.FolderSegments.ElementAtOrDefault(mailbox.FiledAs == null ? 0 : 1), StringComparison.OrdinalIgnoreCase))
                     || walk.Members.Any(m => FreshMerge.IsDuplicate(m, r, DedupeToleranceSeconds)));
-        }
-
-        /// <summary>Whether the index has to hold this member: a contact or an appointment it may leave out, and a mail in "Not searchable" it cannot read.</summary>
-        private static bool IsMailTheIndexTakes(ComMailBrief member)
-        {
-            return OutlookComSession.IsMailItemClass(member.MessageClass) && !NotSearchableFolder.Holds(member.FolderPath);
         }
 
         /// <summary>

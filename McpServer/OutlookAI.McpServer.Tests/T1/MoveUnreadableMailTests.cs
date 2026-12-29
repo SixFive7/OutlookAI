@@ -23,12 +23,12 @@ public sealed class MoveUnreadableMailTests
     private static SearchFixRefusedException NotMoved(MailService service, SearchFixRequest request) =>
         Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(request));
 
-    /// <summary>A server whose search refused, and refused for so long that what is missing cannot be read any more.</summary>
+    /// <summary>A server whose search refused, and refused for so long that what is missing is called unreadable.</summary>
     private static MailService Refusing(SearchWorld world)
     {
         MailService service = world.Service();
         Assert.Equal("behind", Refused(service).Refusal.Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         return service;
     }
 
@@ -128,7 +128,7 @@ public sealed class MoveUnreadableMailTests
         SearchFixOutcome done = service.FixSearch(Move(inbox, words: Words));
 
         Assert.Equal("done", done.Status);
-        Assert.Contains("at the top of the same mailbox. Searches", done.Message, StringComparison.Ordinal);
+        Assert.Contains("at the top of the same mailbox. What Windows Search", done.Message, StringComparison.Ordinal);
         Assert.Equal(new[] { "Damaged offer" }, InOutlook(there));
         Assert.False(AsideExists(inbox));
     }
@@ -206,7 +206,7 @@ public sealed class MoveUnreadableMailTests
         Aside(inbox).InOutlook.Clear();
         inbox.InOutlook.Add(damaged);
         Assert.Equal("behind", NotMoved(service, Move(inbox)).Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
 
         HeldBack(service, Move(inbox));
         Assert.Equal(1, world.Times("move"));
@@ -220,10 +220,11 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
+        int before = world.Times("mails");
         world.Before = (step, nth) =>
         {
             // The first look says what is missing for certain, the second is taken right before the move. Each reads the folder twice.
-            if (step == "mails" && nth == 3)
+            if (step == "mails" && nth == before + 3)
             {
                 world.Put(inbox, "A mail that has just come in");
             }
@@ -248,7 +249,7 @@ public sealed class MoveUnreadableMailTests
 
         NothingHappened(world, inbox, refused, "behind");
         Assert.Contains("this repair does not help with what is wrong now: mail in 'Inbox' of 'alice@example.com' has just changed", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Search again in 20 seconds", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" Search again later: a refusal names the repair, if one is needed.", refused.Message, StringComparison.Ordinal);
         Assert.Null(refused.Instead);
     }
 
@@ -260,7 +261,7 @@ public sealed class MoveUnreadableMailTests
         HeldBack(service, Move(inbox));
         world.Put(inbox, "Another one", Noon.AddDays(-8));
         Assert.Equal("behind", NotMoved(service, Move(inbox)).Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
 
         Assert.StartsWith("2 mails in 'Inbox'", HeldBack(service, Move(inbox)), StringComparison.Ordinal);
         Assert.Equal(0, world.Times("move"));
@@ -316,9 +317,10 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "Damaged offer");
         using MailService service = Refusing(world);
+        int before = world.Times("entries");
         world.Before = (step, nth) =>
         {
-            if (step == "entries" && nth == 3)
+            if (step == "entries" && nth == before + 3)
             {
                 world.Index(inbox, inbox.InOutlook.Single(m => m.Subject == "Damaged offer"));
             }
@@ -384,6 +386,8 @@ public sealed class MoveUnreadableMailTests
         Assert.Empty(service.Search(Request()).Hits);
         Assert.Equal("behind", NotMoved(service, Move(drafts, words: Words)).Reason);
         world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("behind", NotMoved(service, Move(drafts, words: Words)).Reason);
+        world.Now += MailsReadAgain.Time;
 
         NothingHappened(world, drafts, NotMoved(service, Move(drafts, words: Words)), "mailToSend");
     }
@@ -393,7 +397,8 @@ public sealed class MoveUnreadableMailTests
     {
         SearchWorld world = WithUnreadable(out Folder folder, "Damaged offer");
         using MailService service = Refusing(world);
-        world.Before = (step, nth) => folder.HoldsMailToSend = step == "mails" && nth == 4 ? true : folder.HoldsMailToSend;
+        int before = world.Times("mails");
+        world.Before = (step, nth) => folder.HoldsMailToSend = step == "mails" && nth == before + 4 ? true : folder.HoldsMailToSend;
 
         NothingHappened(world, folder, NotMoved(service, Move(folder, words: Words)), "mailToSend");
     }
@@ -536,7 +541,10 @@ public sealed class MoveUnreadableMailTests
         SearchRefusedException behind = Refused(service);
         Assert.Equal(("behind", 7L, 6L), (behind.Refusal.Reason, behind.Refusal.InOutlook, behind.Refusal.InIndex));
         Assert.Contains("mail in 'Inbox/Offers' or 'Old/Offers' of 'Sales' has just changed", behind.Message, StringComparison.Ordinal);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
+
+        // The index files a shared mailbox's folder at an address of its own kind, which the entries of the folder tell.
+        Assert.Equal(AddressOf(second, second.InOutlook[^1]), Assert.Single(world.ReadAgain));
 
         SearchRefusedException refused = Refused(service);
         Assert.Equal(("unreadableMails", "Old/Offers", second.Id), (refused.Refusal.Reason, refused.Refusal.Folder, refused.Refusal.FolderId));
@@ -581,7 +589,7 @@ public sealed class MoveUnreadableMailTests
 
         // The numbers are others now, and Windows Search gets its time for them.
         Assert.Equal("behind", Refused(service).Refusal.Reason);
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         refused = Refused(service);
         Assert.Equal((second.Id, 1), (refused.Refusal.Repair!.Arguments["folder_id"], refused.Refusal.MailsInAll));
         Assert.Equal(second.Id, Assert.Single(service.FixSearch(Move(second, words: Words)).Moved!).FromFolderId);

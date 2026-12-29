@@ -163,7 +163,10 @@ namespace OutlookAI.Core.Services.SearchFixes
                     may == LeavingOut.WhenTheRepairIsRefused
                         ? "Only when the user says no to that, or it cannot be done, call this again with other_fix_refused=true."
                         : null),
-                wrong.Repair);
+                wrong.Repair)
+            {
+                Waits = wrong.Waits,
+            };
         }
 
         /// <summary>A refusal goes on after a colon there, and starts a sentence here.</summary>
