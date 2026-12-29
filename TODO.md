@@ -20,12 +20,6 @@
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
 
-- [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
-  test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
-  sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
-  `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
-  Done when that run's line `sweep[..., on the server]` says it removed them.
-
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
   nothing found afterwards and no commit lost; the rules and the script are in `.work/history-rewrite/` of his
