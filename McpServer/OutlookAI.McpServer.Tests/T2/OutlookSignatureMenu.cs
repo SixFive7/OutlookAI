@@ -20,6 +20,7 @@ internal static class OutlookSignatureMenu
 
     private const string Picker = """
         $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         $element = [System.Windows.Automation.AutomationElement]
         $scope = [System.Windows.Automation.TreeScope]
@@ -29,11 +30,36 @@ internal static class OutlookSignatureMenu
         $outlook = $window.Current.ProcessId
         $byName = { param($name) New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $name) }
         $patternOf = { param($e, $pattern) $p = $null; if ($e.TryGetCurrentPattern($pattern, [ref]$p)) { $p } }
-        $button = $null
-        foreach ($e in $window.FindAll($scope::Descendants, (& $byName 'Signature'))) { if (& $patternOf $e $expand) { $button = $e; break } }
+        $places = { @($window) + @($element::RootElement.FindAll($scope::Children, (New-Object System.Windows.Automation.PropertyCondition($element::ProcessIdProperty, $outlook)))) }
+        $find = {
+            foreach ($place in (& $places)) {
+                foreach ($e in $place.FindAll($scope::Descendants, (& $byName 'Signature'))) { if (& $patternOf $e $expand) { return $e } }
+            }
+        }
+        $button = & $find
+        $behind = @()
+        if ($null -eq $button) {
+            # A narrow window's one-line ribbon keeps what does not fit behind its 'More Commands' buttons.
+            foreach ($more in $window.FindAll($scope::Descendants, (& $byName 'More Commands'))) {
+                $open = & $patternOf $more $expand
+                if ($null -eq $open) { continue }
+                $open.Expand()
+                $deadline = (Get-Date).AddSeconds(5)
+                while ($null -eq $button -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300; $button = & $find }
+                if ($null -ne $button) { break }
+                $popups = New-Object System.Windows.Automation.PropertyCondition($element::ClassNameProperty, 'Net UI Tool Window')
+                foreach ($popup in $element::RootElement.FindAll($scope::Children, $popups)) {
+                    if ($popup.Current.ProcessId -eq $outlook) {
+                        $behind += @($popup.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { $_.Current.Name }
+                    }
+                }
+                $open.Collapse()
+            }
+        }
         if ($null -eq $button) {
             $menus = New-Object System.Windows.Automation.PropertyCondition($element::IsExpandCollapsePatternAvailableProperty, $true)
-            'NO-SIGNATURE-BUTTON among: ' + ((@($window.FindAll($scope::Descendants, $menus)) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 60) -join ', ')
+            'NO-SIGNATURE-BUTTON among: ' + ((@($window.FindAll($scope::Descendants, $menus)) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 60) -join ', ') +
+                '; behind More Commands: ' + ((@($behind) | Where-Object { $_ } | Select-Object -Unique -First 60) -join ', ')
             exit
         }
         (& $patternOf $button $expand).Expand()
@@ -41,8 +67,7 @@ internal static class OutlookSignatureMenu
         $entry = $null
         while ($null -eq $entry -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
-            $places = @($window) + @($element::RootElement.FindAll($scope::Children, (New-Object System.Windows.Automation.PropertyCondition($element::ProcessIdProperty, $outlook))))
-            foreach ($place in $places) { $entry = $place.FindFirst($scope::Descendants, (& $byName '{NAME}')); if ($null -ne $entry) { break } }
+            foreach ($place in (& $places)) { $entry = $place.FindFirst($scope::Descendants, (& $byName '{NAME}')); if ($null -ne $entry) { break } }
         }
         if ($null -eq $entry) { 'NO-ENTRY: the menu opened and named no {NAME}'; (& $patternOf $button $expand).Collapse(); exit }
         $press = & $patternOf $entry $invoke

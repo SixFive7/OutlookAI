@@ -125,6 +125,7 @@ public sealed class LiveSharedMailboxTests
         _output.WriteLine("before: " + before);
 
         List<string> unread = new();
+        List<string> otherwise = new();
         string Read(string what, string store, string? account, OutlookComposeKind kind, string? source, string? byHand = null)
         {
             OutlookOwnSignatureReading reading = LiveOutlookTestMailer.ReadOutlookOwnSignature(
@@ -136,6 +137,18 @@ public sealed class LiveSharedMailboxTests
             if (reading.Error != null || inserted == LiveSignatureSettingsStep.NotRead)
             {
                 unread.Add(what + ": " + (reading.Error ?? "nothing to read"));
+            }
+            else if (kind != OutlookComposeKind.New)
+            {
+                // What reply_draft and forward_draft decide for the same mail: nothing may be saved here to see it done.
+                SignatureDecision ours = SignatureSelector.Decide(
+                    SignatureEnvironment.ReadCurrent(), SignatureRequest.AccountDefault,
+                    reading.SendingAccount == null ? null : new SignatureSendingAccount(reading.SendingAccount, null), replyOrForward: true, running);
+                _output.WriteLine($"DECIDED {what}: OutlookAI puts in {(ours.Name == null ? "none" : Role(ours.Name, ownNew, ownReply))}");
+                if (ours.Name != inserted)
+                {
+                    otherwise.Add(what);
+                }
             }
 
             if (byHand != null)
@@ -166,6 +179,7 @@ public sealed class LiveSharedMailboxTests
         Assert.True(unread.Count == 0, "could not be read: " + string.Join("; ", unread));
         Assert.True(control == ownNew, "the control does not hold: a new mail of the user's own account carries "
             + Role(control, ownNew, ownReply) + ", not that account's own default, so the other readings say nothing");
+        Assert.True(otherwise.Count == 0, "OutlookAI puts another signature in than Outlook: " + string.Join("; ", otherwise));
     }
 
     /// <summary>What must be the same before and after: what stands in both mailboxes' Drafts, and the tagged mails there.</summary>
