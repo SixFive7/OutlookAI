@@ -277,7 +277,7 @@ public sealed class ContactWorkTests
     // ------------------------------------------------------------------ writing
 
     [Fact]
-    public void AChange_SetsInTheOrderOfTheFieldList_SavesOnce_AndReadsBack()
+    public void AChange_SetsInTheOrderOfTheFieldList_KeepsTheNameShownWithAnAddress_AndReadsBack()
     {
         string run = ContactCopyFilesTests.NewRun();
         Directory.CreateDirectory(run);
@@ -298,19 +298,26 @@ public sealed class ContactWorkTests
             new[]
             {
                 "FullName", "FirstName", "Email1Address", "Email1DisplayName", "Birthday", "Children", "Gender", "Keywords", "Journal", "Body", "RTFBody",
-                @"AddPicture C:\pictures\jane.png", "Save",
+                @"AddPicture C:\pictures\jane.png", "Save", "Email1DisplayName", "Save",
             },
             contact.Written);
         Assert.Equal(new byte[] { 1, 2 }, (byte[])contact.RTFBody!);
         Assert.Equal("Tom\nAnn", changed.Values["Children"]);
-        Assert.Equal(("Jane Doe", "Work\nFriends, old", "One\nTwo", Noon.AddMinutes(1)), (changed.Values["FullName"], changed.Values["Categories"], changed.Values["Body"], changed.ModifiedUtc));
+        Assert.Equal(("Jane Doe", "Work\nFriends, old", "One\nTwo", Noon.AddMinutes(2)), (changed.Values["FullName"], changed.Values["Categories"], changed.Values["Body"], changed.ModifiedUtc));
         Assert.DoesNotContain("FirstName", changed.Values.Keys);
+        Assert.Equal("Jane", changed.Values["Email1DisplayName"]);
 
         // Emptied: the categories by their own name, because Outlook takes no empty list by the other, and the picture by its own call.
         contact.Written.Clear();
         Assert.NotNull(Work(outlook).Change("C1", null, changed.ModifiedUtc, Values(("Photo", string.Empty), ("Categories", string.Empty), ("Birthday", string.Empty)), out _));
         Assert.Equal(new[] { "Birthday", "Categories", "RemovePicture", "Save" }, contact.Written);
         Assert.Equal(new DateTime(4501, 1, 1), contact.Birthday);
+
+        // An address that goes takes the name shown with it along.
+        contact.Written.Clear();
+        changed = Work(outlook).Change("C1", null, changed.ModifiedUtc!.Value.AddMinutes(1), Values(("Email1Address", string.Empty)), out _)!;
+        Assert.Equal(new[] { "Email1Address", "Email1DisplayName", "Save" }, contact.Written);
+        Assert.DoesNotContain("Email1DisplayName", changed.Values.Keys);
     }
 
     [Fact]

@@ -17,6 +17,12 @@ namespace OutlookAI.Core.Com
             private const int OlContactItem = 2;
             private const int OlDistributionListItem = 7;
 
+            /// <summary>The three e-mail addresses of a contact, each with the field of the name Outlook shows with it.</summary>
+            private static readonly (string Address, string ShownName)[] EmailAddresses =
+            {
+                ("Email1Address", "Email1DisplayName"), ("Email2Address", "Email2DisplayName"), ("Email3Address", "Email3DisplayName"),
+            };
+
             /// <summary>Copies the contact with this id to files.</summary>
             internal ComContactCopy? Copy(string entryId, string? storeId, string directory, string name, out string? error)
             {
@@ -90,6 +96,7 @@ namespace OutlookAI.Core.Com
                     ((dynamic)item!).Save();
                     stage = WriteStage.Done;
                     savedEntryId = (string)((dynamic)item!).EntryID;
+                    KeepShownNames(item!, writes);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -130,6 +137,7 @@ namespace OutlookAI.Core.Com
                     stage = WriteStage.Under;
                     ((dynamic)item!).Save();
                     stage = WriteStage.Done;
+                    KeepShownNames(item!, writes);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -427,7 +435,46 @@ namespace OutlookAI.Core.Com
                     writes.Add(given.Key, value);
                 }
 
+                // Outlook leaves the name behind when the address goes.
+                foreach ((string address, string shownName) in EmailAddresses)
+                {
+                    if (writes.TryGetValue(address, out object? text) && (string)text == string.Empty && !writes.ContainsKey(shownName))
+                    {
+                        writes.Add(shownName, string.Empty);
+                    }
+                }
+
                 return null;
+            }
+
+            /// <summary>
+            /// Outlook makes the name shown with an e-mail address itself when it saves a new address, over one that was set with it.
+            /// So a name that was asked for is set once more on the saved contact. When Outlook refuses that, the contact is
+            /// written all the same, and what is read back says which name it has.
+            /// </summary>
+            private static void KeepShownNames(object item, IReadOnlyDictionary<string, object> writes)
+            {
+                try
+                {
+                    bool set = false;
+                    foreach ((_, string shownName) in EmailAddresses)
+                    {
+                        if (writes.TryGetValue(shownName, out object? asked) && (string)asked != string.Empty
+                            && !Equals(InvokeByName(item, shownName, BindingFlags.GetProperty), asked))
+                        {
+                            InvokeByName(item, shownName, BindingFlags.SetProperty, asked);
+                            set = true;
+                        }
+                    }
+
+                    if (set)
+                    {
+                        ((dynamic)item).Save();
+                    }
+                }
+                catch (Exception ex) when (IsRefusal(ex))
+                {
+                }
             }
 
             /// <summary>

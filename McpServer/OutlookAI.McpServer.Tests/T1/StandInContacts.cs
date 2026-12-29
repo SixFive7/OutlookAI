@@ -312,6 +312,7 @@ public static class StandInContacts
     public sealed class Contact
     {
         private readonly Dictionary<string, object?> _fields = new();
+        private string? _savedAddress;
 
         /// <summary>Creates a contact.</summary>
         public Contact(string id)
@@ -433,7 +434,9 @@ public static class StandInContacts
             Written.Add("-" + ((Part)member).Address);
         }
 
-        /// <summary>Saves it, a minute later than the last time.</summary>
+        /// <summary>
+        /// Saves it, a minute later than the last time. With a new address the name shown with it becomes Outlook's own.
+        /// </summary>
         public void Save()
         {
             if (SaveFails)
@@ -441,6 +444,12 @@ public static class StandInContacts
                 throw Failed();
             }
 
+            if (Email1Address != _savedAddress && !string.IsNullOrEmpty(Email1Address))
+            {
+                _fields[nameof(Email1DisplayName)] = FullName + " (" + Email1Address + ")";
+            }
+
+            _savedAddress = Email1Address;
             PropertyAccessor.Values[LastChange] = ((DateTime)PropertyAccessor.Values[LastChange]).AddMinutes(1);
             Written.Add("Save");
         }
