@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
@@ -307,7 +308,31 @@ public sealed class DraftReadBackTests
         Assert.Contains("What differs: quoted mail.", error.Message, StringComparison.Ordinal);
         Assert.Equal(MutationOutcome.Applied, OutlookTools.DraftRefusalOutcome(error.Reason));
         Assert.DoesNotContain("Nothing was changed", OutlookTools.DraftRefusalAdvice(error.Reason), StringComparison.Ordinal);
+
+        // The body and the recipients are replaced, and a file is added: the whole call again put each file on the draft twice.
+        Assert.Contains("the files this call attached are on the draft already", error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>A file that a new text took along was not missed: only the files the call itself attached were counted.</summary>
+    [Theory]
+    [InlineData("terms.pdf;image001.png", "image001.png", 1)]
+    [InlineData("terms.pdf;notes.txt", "", 2)]
+    [InlineData("terms.pdf;logo.png", "terms.pdf;image001.png", 0)]
+    [InlineData("terms.pdf;image001.png;image002.png;oledata.mso", "terms.pdf;image001.png", 0)]
+    [InlineData("terms.pdf", "terms.pdf;image001.png", 0)]
+    [InlineData("terms.pdf", null, 0)]
+    public void AFileTheDraftHad_IsMissedWhenItIsGone_AndAPictureOfTheTextIsNot(string had, string? has, int lost)
+    {
+        static FakeOutlookList Files(string names) => FakeOutlookList.Of(
+            names.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(n => (object)new NamedFile(n)).ToArray());
+        DraftBefore before = DraftBefore.Read(new FakeOutlookItem { Attachments = Files(had) });
+        FakeOutlookItem now = new() { Attachments = has == null ? Files(had).Refusing(0) : Files(has) };
+
+        Assert.Equal(lost, before.FilesLostIn(OutlookComSession.AttachmentFileNames(now)));
+    }
+
+    /// <summary>Public, because the code that reads it binds late.</summary>
+    public sealed record NamedFile(string FileName);
 
     [Theory]
     [InlineData(null)]

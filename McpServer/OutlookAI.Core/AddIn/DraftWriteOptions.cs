@@ -124,14 +124,14 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The token of <paramref name="found"/>: a shape's with its size, a table's with what else its cells hold and with
-        /// their text, up to <paramref name="noteLimit"/> of it, and an equation's with its text.
+        /// their text, up to <paramref name="noteLimit"/> of it, and an equation's or a link's with its text.
         /// </summary>
         internal static string TokenOf(DraftObject found, Func<DraftObject, string> textOf, int noteLimit) =>
             ObjectTokens.Write(found.Kind, found.Number, NoteOf(found, textOf, noteLimit));
 
         private static string NoteOf(DraftObject found, Func<DraftObject, string> textOf, int limit)
         {
-            if (found.Kind != DraftObjectKind.Table && found.Kind != DraftObjectKind.Equation)
+            if (found.Kind != DraftObjectKind.Table && found.Kind != DraftObjectKind.Equation && found.Kind != DraftObjectKind.Link)
             {
                 return found.Size.Length == 0 ? string.Empty : " " + found.Size;
             }

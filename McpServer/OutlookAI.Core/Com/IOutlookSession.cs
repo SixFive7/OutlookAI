@@ -289,6 +289,15 @@ namespace OutlookAI.Core.Com
             string? storeId,
             out string? error);
 
+        /// <summary>
+        /// Saves the mail in the window the person has a draft open in, when that window holds something that is not saved, so
+        /// that what is read of the draft next is what stands there. True when that was needed and done.
+        /// </summary>
+        /// <param name="error">
+        /// Null when nothing is left unsaved, also when no window shows the draft; else why Outlook would not save it.
+        /// </param>
+        bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error);
+
         /// <summary>Reads the state a draft must be in before it may be sent, including its content hash.</summary>
         ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error);
 

@@ -49,6 +49,19 @@ public sealed class UnmarkedSignatureTests
     }
 
     /// <summary>
+    /// A signature file that holds a first name alone, and a mail somebody ended with that name: it is his text, and an update
+    /// that took it for the signature left it standing below the new text.
+    /// </summary>
+    [Fact]
+    public void AFirstNameAtTheEnd_IsTextOfTheMail()
+    {
+        string[] known = { DraftCharacters.Of("Jan"), DraftCharacters.Of("Kind regards, Jan") };
+
+        Assert.Null(UnmarkedSignature.Find("On Monday.\r\rJan\r", 16, known));
+        Assert.Equal((12, 29), UnmarkedSignature.Find("On Monday.\r\rKind regards,\rJan\r", 30, known));
+    }
+
+    /// <summary>
     /// A signature with a picture, and a draft with it as its mail left Outlook on 2026-12-28 (mail 47 of run
     /// 20261228-083605-indexed-50bc5e0d3bf8): in plain text empty lines are all that is left of the picture. An update that
     /// did not know it for a signature replaced it, 3 of 3.
@@ -61,7 +74,7 @@ public sealed class UnmarkedSignatureTests
             + "<p><img width=\"1\" height=\"1\" src=\"J_files/logo.png\" alt=\"logo\"></p></body></html>");
         FakeWordDocument draft = FakeWordDocument.Draft("Line one.|Line two.||Met vriendelijke groet,|J. Voorbeeld||");
 
-        Assert.True(UnmarkedSignature.Mark(draft, new[] { known }));
+        Assert.True(UnmarkedSignature.Mark(draft, () => new[] { known }));
         Write(draft, "The second.");
 
         Assert.Equal("The second.\r\rMet vriendelijke groet,\rJ. Voorbeeld\r\r\r", draft.Content.Text);
@@ -78,7 +91,7 @@ public sealed class UnmarkedSignatureTests
         FakeWordDocument reply = FakeWordDocument.Draft(draft + Quoted);
 
         Assert.True(UnmarkedQuote.MarkFromItsHeader(reply));
-        Assert.Equal(draft.Contains("Voorbeeld", StringComparison.Ordinal), UnmarkedSignature.Mark(reply, Signatures));
+        Assert.Equal(draft.Contains("Voorbeeld", StringComparison.Ordinal), UnmarkedSignature.Mark(reply, () => Signatures));
         Write(reply, "The second.");
 
         Assert.Equal((updated + Quoted).Replace('|', '\r') + "\r", reply.Content.Text);
@@ -90,11 +103,11 @@ public sealed class UnmarkedSignatureTests
         // A link above it, and one in it, take positions their text does not show.
         FakeWordDocument draft = FakeWordDocument.Draft("See {L https://www.example.com/ the page}.||Met vriendelijke groet,|J. Voorbeeld|{L https://www.example.com/ www.example.com}|");
 
-        Assert.True(UnmarkedSignature.Mark(draft, Signatures));
+        Assert.True(UnmarkedSignature.Mark(draft, () => Signatures));
         Assert.Equal("Met vriendelijke groet,\rJ. Voorbeeld\rwww.example.com", ComposeDocument.ReadSignatureText(draft));
         Assert.Equal("See the page.", ComposeDocument.ReadDraftText(draft));
         string marked = draft.Everything;
-        Assert.False(UnmarkedSignature.Mark(draft, Signatures));
+        Assert.False(UnmarkedSignature.Mark(draft, () => Signatures));
         Assert.Equal(marked, draft.Everything);
     }
 

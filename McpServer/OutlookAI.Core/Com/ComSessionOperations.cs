@@ -81,6 +81,8 @@ namespace OutlookAI.Core.Com
         /// <item><description><see cref="IOutlookSession.TrySendDraft"/> - a duplicate send
         /// cannot be recalled. This is the one that made the whole classification
         /// necessary.</description></item>
+        /// <item><description><see cref="IOutlookSession.TrySaveOpenDraft"/> - a re-run finds the window
+        /// saved and answers that nothing had changed there, over a change that had.</description></item>
         /// <item><description><see cref="IOutlookSession.TryCreateNewDraft"/>,
         /// <see cref="IOutlookSession.TryCreateDerivedDraft"/> - a re-run leaves a second
         /// draft in the mailbox, and the caller only learns the id of the second one, so
@@ -129,6 +131,7 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryCreateDerivedDraft),
             nameof(IOutlookSession.TryUpdateDraft),
             nameof(IOutlookSession.TryDiscardDraft),
+            nameof(IOutlookSession.TrySaveOpenDraft),
             nameof(IOutlookSession.TrySendDraft),
             nameof(IOutlookSession.TryCopyContact),
             nameof(IOutlookSession.TryCreateContact),

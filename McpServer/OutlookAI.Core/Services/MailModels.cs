@@ -1705,7 +1705,7 @@ namespace OutlookAI.Core.Services
         /// <summary>True when the mail has gone out - by this call ("sent") or an earlier one ("already_sent").</summary>
         public bool Sent { get; set; }
 
-        /// <summary>What the caller must do with this answer (the preview, and a mail already sent).</summary>
+        /// <summary>What the caller must do with this answer (the preview, a mail already sent, and one that went out with changes the user had not saved).</summary>
         public string? Warning { get; set; }
 
         /// <summary>The confirm code that sends this draft as it is now (preview only).</summary>

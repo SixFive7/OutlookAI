@@ -780,6 +780,11 @@ namespace OutlookAI.TaskPane
                 read: doc =>
                 {
                     region = ComposeDocument.ReadSignatureText(doc);
+                    if (region.Length == 0 && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoSignature, true);
+                        return false;
+                    }
                     if (!MayReplaceSignature(region, signatures))
                         return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
@@ -1179,6 +1184,13 @@ namespace OutlookAI.TaskPane
                         }
                     }
 
+                    // A selection is the person's own choice of what may change; the whole draft is not.
+                    if (selection == null && WithTheMail(item => UnmarkedDraft.QuoteIsNotTold(doc, item)))
+                    {
+                        ShowStatus(UnmarkedDraft.NoNewText, true);
+                        return false;
+                    }
+
                     string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft) : null;
                     if (whyNot != null)
                     {
@@ -1568,43 +1580,25 @@ namespace OutlookAI.TaskPane
         // === Word Object Model helpers ===
 
         /// <summary>
-        /// The draft's Word document. In a reply to a plain-text mail Outlook marks no quoted mail, so it is marked
-        /// here (<see cref="UnmarkedQuote"/>): what the pane writes then goes above it, as in any other reply. In an HTML
-        /// draft Outlook marks it itself, and a mark of ours would be stored with the mail.
+        /// The draft's Word document. A plain-text mail holds no mark of its quoted mail, and once saved none of its
+        /// signature, so both are marked here as the mail server marks them (<see cref="UnmarkedDraft.Mark"/>): what the pane
+        /// writes then goes above them, and a signature it puts in takes the place of the one that is there.
         /// </summary>
         private object GetWordDocument()
         {
             object doc = FindWordDocument();
             try
             {
-                if (doc != null && !IsHtmlDraft())
-                    UnmarkedQuote.MarkFromItsHeader(doc);
+                if (doc != null)
+                    WithTheMail<object>(item => { UnmarkedDraft.Mark(doc, item); return null; });
             }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is System.IO.IOException || ex is UnauthorizedAccessException)
             {
-                Debug.WriteLine("GetWordDocument, marking the quoted mail: " + ex.Message);
+                // A signature folder that cannot be read tells no signature; the text can still be written.
+                Debug.WriteLine("GetWordDocument, marking the quoted mail and the signature: " + ex.Message);
             }
 
             return doc;
-        }
-
-        /// <summary>Whether the draft is an HTML one; true too when Outlook will not say.</summary>
-        private bool IsHtmlDraft()
-        {
-            object item = null;
-            try
-            {
-                item = GetCurrentMailItem();
-                return item == null || (int)((dynamic)item).BodyFormat == (int)Outlook.OlBodyFormat.olFormatHTML;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return true;
-            }
-            finally
-            {
-                ThisAddIn.ReleaseCom(item);
-            }
         }
 
         private object FindWordDocument()

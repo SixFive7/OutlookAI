@@ -900,7 +900,8 @@ gets none of this: the COM host dies with it, and a change made just then has no
 `%LOCALAPPDATA%\OutlookAI\audit.log` is one file for all servers of the user. Every change has a line, with
 the time and, but for signatures, the item's EntryID. So have the steps of a send, a refused send or draft
 call (`send_refused`, `update_draft_refused`, `discard_draft_refused`), a send held back once
-(`send_held_back`), an outcome that stayed unknown and `open_in_outlook`. No line holds a subject or a body; the one free text is a send's `userDirection`, the
+(`send_held_back`), a draft saved in the user's own window before it was shown or sent (`draft_window_saved`), an
+outcome that stayed unknown and `open_in_outlook`. No line holds a subject or a body; the one free text is a send's `userDirection`, the
 user's words that let a mail go out without a question (Q257). A line:
 
 ```

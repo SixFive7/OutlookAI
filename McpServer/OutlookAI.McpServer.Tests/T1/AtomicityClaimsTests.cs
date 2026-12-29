@@ -64,6 +64,7 @@ public sealed class AtomicityClaimsTests
     [InlineData("drafts_folder_unreadable")]
     [InlineData("item_folder_unreadable")]
     [InlineData("compose_surface_unavailable")]
+    [InlineData("open_with_unsaved_changes")]
     [InlineData("edit_not_kept")]
     [InlineData("signature_file_missing")]
     [InlineData("not_created_by_this_server")]
@@ -1316,6 +1317,9 @@ public sealed class AtomicityClaimsTests
                     return new ComSendableDraftState(
                         ItemId, "store-work", "Work", "Drafts", "A subject", false, "body",
                         "me@example.com", Array.Empty<ComRecipientInfo>());
+
+                case nameof(IOutlookSession.TrySaveOpenDraft):
+                    return false; // no window shows it
 
                 case nameof(IOutlookSession.TrySendDraft):
                     ProxyArgs.SetOut(method, args, "error", SendRefusal);

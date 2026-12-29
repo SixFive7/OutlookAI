@@ -60,7 +60,8 @@ namespace OutlookAI.Core.Services
         {
             return "The draft was changed and saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: "
                 + parts + ". Read it, then repeat update_draft with what is missing or wrong; the body and the lists of "
-                + "recipients are replaced whole, so giving those again doubles nothing." + NotAThirdTime;
+                + "recipients are replaced whole, so giving those again doubles nothing. Attachments are not: the files this call "
+                + "attached are on the draft already, so give only those it does not have." + NotAThirdTime;
         }
 
         private const string NotAThirdTime = " Ask the user before trying a third time.";

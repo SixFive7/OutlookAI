@@ -1,9 +1,8 @@
 using System;
 using System.Net;
 using System.Text;
-using OutlookAI.Core.AddIn;
 
-namespace OutlookAI.Core.Com
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>A stored HTML body, cut at the first of Outlook's two markers.</summary>
     internal sealed class StoredBody

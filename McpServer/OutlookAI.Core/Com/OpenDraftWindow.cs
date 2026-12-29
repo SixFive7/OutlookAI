@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -95,6 +98,75 @@ namespace OutlookAI.Core.Com
             finally
             {
                 OutlookComSession.Release(all);
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="inWindow"/>, the mail of the window that shows <paramref name="stored"/>, holds something that
+        /// is not saved. Outlook says so of what a person does there. What a program wrote in the window's text it does not count
+        /// as a change (<see cref="DraftEdit"/>), so the two are compared as well. An Outlook that does not say counts as yes.
+        /// </summary>
+        internal static bool HoldsUnsaved(object stored, object inWindow)
+        {
+            try
+            {
+                if (!(bool)((dynamic)inWindow).Saved)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return true;
+            }
+
+            return Reads(stored) != Reads(inWindow);
+        }
+
+        private static string Reads(object mail) => Reads(
+            OutlookComSession.TryGetString(() => (string?)((dynamic)mail).Subject),
+            OutlookComSession.TryGetString(() => (string?)((dynamic)mail).Body),
+            MailRecipients.Read(mail),
+            OutlookComSession.SnapshotAttachments(mail, out _));
+
+        /// <summary>
+        /// What a person reads of a mail, to compare with a second reading of it: the title, the words of the text, to whom it
+        /// goes and the files it carries. Not how the text looks, nor the pictures in it, which Outlook names anew.
+        /// </summary>
+        internal static string Reads(
+            string? subject, string? body, IEnumerable<ComRecipientInfo> recipients, IEnumerable<ComAttachmentInfo> attachments)
+        {
+            IEnumerable<string> to = recipients.Select(r => r.Kind + ":" + (r.Address ?? r.Name));
+            IEnumerable<string> files = attachments.Select(a => a.FileName ?? a.DisplayName ?? string.Empty).Where(n => !IsNamedForTheText(n));
+            return string.Join("\n", new[] { subject, DraftCharacters.Of(body) }
+                .Concat(to.OrderBy(l => l, StringComparer.Ordinal)).Concat(files.OrderBy(n => n, StringComparer.Ordinal)));
+        }
+
+        /// <summary>
+        /// Whether Outlook gave an attachment this name, for something in the text of the mail: a picture, counted from 1 at each
+        /// save, or what it keeps of the Office objects.
+        /// </summary>
+        internal static bool IsNamedForTheText(string name) => NameForTheText.IsMatch(name);
+
+        private static readonly Regex NameForTheText =
+            new Regex(@"^(image\d{3}\.\w+|oledata\.mso)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        /// <summary>Saves the mail of a person's window as it stands there. Null when that was done, else why not.</summary>
+        internal static string? Save(object inWindow)
+        {
+            try
+            {
+                string? error = DraftEdit.MarkMailChanged(inWindow);
+                if (error == null)
+                {
+                    ((dynamic)inWindow).Save();
+                }
+
+                return error;
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                return OutlookComSession.DescribeComFailure(ex);
             }
         }
 
