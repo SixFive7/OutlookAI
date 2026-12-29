@@ -5,6 +5,7 @@ using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
+using static OutlookAI.McpServer.Tests.RepairAsks;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -59,8 +60,10 @@ public sealed class KeepAllMailTests
         internal string? StillComing(Mailbox? of = null) =>
             Service.Search(Request((of ?? Account).Id)).Advice?.SingleOrDefault(a => a.Contains("still be fetching", StringComparison.Ordinal));
 
-        internal SearchFixOutcome Fix(string? token = null, string? words = null, Mailbox? of = null) =>
-            Service.FixSearch(new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, ConfirmToken = token, UserDirection = words });
+        internal SearchFixRequest Ask(string? words = null, Mailbox? of = null) =>
+            new() { Fix = SearchFixNames.KeepAllMail, StoreId = (of ?? Account).Id, UserDirection = words };
+
+        internal SearchFixOutcome Fix(string? words = null, Mailbox? of = null) => Service.FixSearch(Ask(words, of));
 
         internal SearchFixRefusedException NotSet(string? words = Words, Mailbox? of = null) =>
             Assert.Throws<SearchFixRefusedException>(() => Fix(words: words, of: of));
@@ -86,20 +89,19 @@ public sealed class KeepAllMailTests
     // ================================================================ what it does
 
     [Fact]
-    public void TheLook_SaysWhatTheUserHasToDoAndWhatIsNotKnown_AndWritesNothing()
+    public void HeldBack_ItSaysWhatTheUserHasToDoAndWhatIsNotKnown_AndWritesNothing()
     {
         using Scene scene = new();
         SearchRefusal refusal = Refused(scene.Service).Refusal;
         Assert.Equal("keptOnlyPartly", refusal.Reason);
         Assert.Equal((SearchFixNames.KeepAllMail, scene.Account.Id), (refusal.Repair!.Arguments["fix"], refusal.Repair.Arguments["store_id"]));
 
-        SearchFixOutcome shown = scene.Fix();
+        string would = HeldBack(scene.Service, scene.Ask());
 
-        Assert.Equal("needs_yes", shown.Status);
-        Assert.StartsWith("Nothing was changed yet. The account of 'alice@example.com' would be set to keep all its mail on this PC", shown.Message, StringComparison.Ordinal);
-        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", shown.Message, StringComparison.Ordinal);
-        Assert.Contains(KeepAllMail.NotMeasured, shown.Message, StringComparison.Ordinal);
-        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", shown.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The account of 'alice@example.com' would be set to keep all its mail on this PC", would, StringComparison.Ordinal);
+        Assert.Contains("The user then has to restart Outlook. Until Outlook has been restarted, every search that covers this mailbox still refuses.", would, StringComparison.Ordinal);
+        Assert.Contains(KeepAllMail.NotMeasured, would, StringComparison.Ordinal);
+        Assert.Contains("for three days after the restart every answer says that older mail can still be missing from it.", would, StringComparison.Ordinal);
         Assert.Equal(TimeSpan.FromDays(3), OfflinePeriodHistory.OlderMailComesFor);
         scene.NothingHappened();
     }
@@ -111,7 +113,7 @@ public sealed class KeepAllMailTests
 
         // Another server that looks between the two steps must not find a whole mailbox.
         scene.World.PeriodNotes.WhenWritten = () => Assert.Empty(scene.World.Profile.Writes);
-        SearchFixOutcome done = scene.Fix(scene.Fix().ConfirmToken);
+        SearchFixOutcome done = AfterTheYes(scene.Service, scene.Ask());
         scene.World.PeriodNotes.WhenWritten = null;
 
         Assert.Equal("done", done.Status);
@@ -423,15 +425,14 @@ public sealed class KeepAllMailTests
     public void AYes_IsForThePeriodThatWasSetThen_AndForOnce()
     {
         using Scene scene = new();
-        string? token = scene.Fix().ConfirmToken;
+        HeldBack(scene.Service, scene.Ask());
         scene.SetByHand(3);
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        HeldBack(scene.Service, scene.Ask());
         scene.NothingHappened();
 
-        token = scene.Fix().ConfirmToken;
-        Assert.Equal("done", scene.Fix(token).Status);
+        Assert.Equal("done", scene.Fix().Status);
         scene.SetByHand(3);
-        Assert.Equal("stateChanged", Assert.Throws<SearchFixRefusedException>(() => scene.Fix(token)).Reason);
+        HeldBack(scene.Service, scene.Ask());
         Assert.Single(scene.World.WrittenProfiles);
     }
 
