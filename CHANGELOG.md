@@ -533,7 +533,8 @@ published under the MIT License and stay under it.
   period offers the eleven periods Microsoft documents, 3 days to All, 3 and 5 years among them, and
   nothing else (Q143). A value your organization sets by policy, through Microsoft 365 Cloud Policy
   or Group Policy, comes first in Outlook, so the row says "Set by your organization" and cannot be
-  changed. None of it needs administrator rights (Q145 (a)).
+  changed. None of it needs administrator rights (Q145 (a)). A choice is stored at once, so the mouse
+  wheel leaves a closed list as it is and scrolls the page; the list of Claude models does the same.
 
 - ✨ **Your AI assistant can read OutlookAI's audit log, so it can tell you what it did.**
   The new `audit_log` tool returns the record OutlookAI keeps of every change it makes - drafts
@@ -580,6 +581,8 @@ published under the MIT License and stay under it.
   stored, which means anything you leave alone keeps following the built-in default and still
   improves with updates, while anything you edit stays exactly as you wrote it. Changes apply to
   your next action without restarting Outlook, and every open compose window picks them up at once.
+  Closing the window with changes you did not apply asks you first. When Outlook or Windows closes it,
+  the changes are saved.
   The sidebar gives the buttons as many rows as they need. Everything in it now takes its width from
   the sidebar's own width of that moment, at any display scale and beside a scroll bar. While this
   was being built, Windows could remember a distance from before Outlook had given the sidebar its
@@ -643,7 +646,9 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It also fails on what the window catches and only tells a debugger.
+  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
+  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
+  catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -3901,8 +3906,9 @@ published under the MIT License and stay under it.
 - 🐛 **An Outlook opened while an update installs gets its AI pane as soon as setup is done.**
   The add-in saw that setup ran, did nothing, and did not look again until Outlook was closed and
   opened once more: no pane by itself, no update check, and no mail server registered. It now looks
-  every two seconds and starts up when setup has finished. v3.1.0.325 has the same fault. Found by
-  reading the code before the release.
+  every two seconds and starts up when setup has finished. Another program can open OutlookAI Settings
+  meanwhile, as the button in Outlook does. v3.1.0.325 has the same fault. Found by reading the code
+  before the release.
 
 - 🐛 **Setup, the uninstaller, a mail server and Outlook no longer get in each other's way.**
   Setup and the uninstaller now take turns: an uninstall that begins while an update installs says so
