@@ -3570,7 +3570,8 @@ published under the MIT License and stay under it.
   tests use for it. `Testbed/MEDIA.md` and the runbook call the Office configuration the workstation
   was built from `Workstation.xml`. On 2026-12-29 the counts that were still exact were rounded to
   two digits as well: in the documents, in remarks in the code, and in what four test classes of the
-  mailbox count check put into a folder.
+  mailbox count check put into a folder. The same day two senders' names that a measurement had
+  searched for, the kind of alert mail one mailbox gets and that mailbox's own name went out too.
 
 - ✅ **Tests use placeholder stores, names and addresses instead of real ones.**
   Twelve tests named their example stores (Q189) after the maintainer's own Outlook profile: his
