@@ -11,7 +11,7 @@ namespace OutlookAI.Core.AddIn
     ///
     /// <para>
     /// Q151 (a), decided by the maintainer: the policy values OutlookAI 3.0.0.319 to 3.1.0.325 wrote
-    /// under <c>HKCU\Software\Policies\Microsoft\Office\&lt;major&gt;\Outlook\Cached Mode</c> - where
+    /// under <c>HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Cached Mode</c> - where
     /// the user's token could write them - STAY, labelled "Set by an earlier OutlookAI" in OutlookAI
     /// Settings, until he asks for their removal. This is that removal, built and tested so it is
     /// ready, and run nowhere: no startup, no reconcile, no button calls it. Wiring it to something
@@ -48,12 +48,12 @@ namespace OutlookAI.Core.AddIn
     public static class EarlierPolicyRemoval
     {
         /// <summary>The values an earlier OutlookAI wrote as Group Policy and that still hold its number, in catalog order.</summary>
-        public static List<string> Plan(ITuningStore store, string officeVersion)
+        public static List<string> Plan(ITuningStore store)
         {
             var names = new List<string>();
             foreach (string name in CachedModeSettings.ValueNames)
             {
-                if (CachedModeSettings.Read(store, officeVersion, name).GroupPolicyIsEarlierOutlookAI)
+                if (CachedModeSettings.Read(store, name).GroupPolicyIsEarlierOutlookAI)
                     names.Add(name);
             }
             return names;
@@ -63,12 +63,12 @@ namespace OutlookAI.Core.AddIn
         /// Removes what <see cref="Plan"/> names, after every account has it as its own; <paramref name="everyProfile"/> is the
         /// accounts of each Outlook profile (<see cref="ExistingAccounts.OfEveryProfile"/>). Never throws.
         /// </summary>
-        public static EarlierPolicyRemovalResult Remove(ITuningStore store, string officeVersion, IEnumerable<ExistingAccounts> everyProfile)
+        public static EarlierPolicyRemovalResult Remove(ITuningStore store, IEnumerable<ExistingAccounts> everyProfile)
         {
             var result = new EarlierPolicyRemovalResult();
             try
             {
-                List<string> plan = Plan(store, officeVersion);
+                List<string> plan = Plan(store);
                 if (plan.Count == 0)
                 {
                     result.Refusal = "No Cached Mode policy value here holds what an earlier OutlookAI wrote, so there is nothing to remove.";
@@ -81,9 +81,9 @@ namespace OutlookAI.Core.AddIn
                     ? true : (bool?)null;
                 if (period != null || sharedFolders != null)
                 {
-                    bool isHereAlready = CachedModeSettings.CatalogEntries(officeVersion)
+                    bool isHereAlready = CachedModeSettings.CatalogEntries()
                         .Where(entry => plan.Contains(entry.ValueName))
-                        .All(entry => CachedModeSettings.Read(store, officeVersion, entry.ValueName).Effective == entry.DefaultDesired);
+                        .All(entry => CachedModeSettings.Read(store, entry.ValueName).Effective == entry.DefaultDesired);
                     List<string> notDone = everyProfile.SelectMany(accounts => accounts.Set(period, sharedFolders, isHereAlready).NotDone).ToList();
                     if (notDone.Count > 0)
                     {
@@ -93,7 +93,7 @@ namespace OutlookAI.Core.AddIn
                     }
                 }
 
-                string policyKey = CachedModeSettings.Keys(officeVersion).GroupPolicy;
+                string policyKey = CachedModeSettings.Keys().GroupPolicy;
                 foreach (string name in plan)
                 {
                     try

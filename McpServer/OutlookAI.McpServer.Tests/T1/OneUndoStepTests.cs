@@ -61,6 +61,31 @@ public sealed class OneUndoStepTests
         Assert.Equal(before, draft.Everything);
     }
 
+    /// <summary>
+    /// The pictures Word links to a signature's folder are embedded, so that they leave with the mail. Until 2026-12-29 every
+    /// linked picture of the document was, the quoted mail's too, which are another person's and may be on the web.
+    /// </summary>
+    [Fact]
+    public void ThePicturesEmbedded_AreTheOnesOfTheSignature_AndNeverTheQuotedMails()
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        string dutch = folder.Write("NL.htm", "<html><body><p>Jane</p></body></html>", Encoding.ASCII);
+        FakeWordDocument draft = FakeWordDocument.Draft("See {P 40x40}.|", Signature, "From: A.|{P 20x20}|");
+        draft.Linked.UnionWith(new[] { 1, 2 });
+
+        Assert.Equal((true, null), ComposeDocument.ApplySignatureAsOneStep(draft, dutch, out _));
+        Assert.Equal(new[] { 1, 2 }, draft.Linked);
+
+        // The mail server writes the draft's text anew, which Word drops a linked picture from: what stands there is embedded.
+        Assert.Equal(1, ComposeDocument.EmbedLinkedPictures(draft));
+        Assert.Equal(new[] { 2 }, draft.Linked);
+        Assert.Equal(0, ComposeDocument.EmbedLinkedPictures(draft));
+
+        FakeWordDocument alone = FakeWordDocument.Draft("See {P 40x40}.|", "Jane|{P 30x30}");
+        alone.Linked.UnionWith(new[] { 1, 2 });
+        Assert.Equal(2, ComposeDocument.EmbedLinkedPictures(alone));
+    }
+
     /// <summary>A change that threw is taken back, and what the person types afterwards is a step of their own.</summary>
     [Fact]
     public void TheRecordEndsWithTheChange_AlsoWhenItThrows()

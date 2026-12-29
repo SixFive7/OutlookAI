@@ -251,7 +251,7 @@ namespace OutlookAI.Core.AddIn
                 return all;
 
             Regions regions = Regions.Of(document);
-            IReadOnlyList<DraftObject> named = DraftObjectScan.Find(document, 0, regions.DraftEnd, selected: false);
+            IReadOnlyList<DraftObject> named = DraftObjectScan.Find(document, 0, regions.DraftEnd, selected: false, links: true);
             var inTables = new Dictionary<int, int>();
             int quoted = 0;
             int beside = 0;

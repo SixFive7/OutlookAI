@@ -107,8 +107,15 @@ namespace OutlookAI.Core.AddIn
             return string.Join("\n", lines);
         }
 
+        /// <summary>
+        /// How many characters after its <c>&amp;</c> the end of a letter's code is looked for: the longest name .NET knows has
+        /// 8, and a number may have zeros in front of it. Without an end the look would run on through the whole mail at every
+        /// <c>&amp;</c> in it.
+        /// </summary>
+        private const int LongestEntity = 32;
+
         /// <summary>The text with every letter HTML spells by a name or a number as that letter, and a no-break space as a plain one.</summary>
-        private static string DecodeEntities(string text)
+        internal static string DecodeEntities(string text)
         {
             StringBuilder sb = new StringBuilder(text.Length);
             int i = 0;
@@ -122,8 +129,8 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                int semicolon = text.IndexOf(';', i + 1);
-                if (semicolon < 0 || semicolon - i > 10)
+                int semicolon = text.IndexOf(';', i + 1, Math.Min(LongestEntity, text.Length - i - 1));
+                if (semicolon < 0)
                 {
                     sb.Append(c);
                     i++;

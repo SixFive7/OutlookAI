@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using OutlookAI.Core.Mapi;
+
 namespace OutlookAI.Core.Com
 {
     /// <summary>How Outlook is connected to Exchange, for the profile and for each account (COM-free data).</summary>
@@ -207,11 +209,11 @@ namespace OutlookAI.Core.Com
         public DateTime? ModifiedUtc { get; }
     }
 
-    /// <summary>A mailbox whose server is asked how many items each folder holds, by the ids Outlook has for it.</summary>
-    public sealed class ComServerQuestion
+    /// <summary>A mailbox whose folders are asked for in one table, by the ids Outlook has for it.</summary>
+    public sealed class ComMailboxToCount
     {
         /// <summary>Creates a question.</summary>
-        public ComServerQuestion(string storeEntryId, string? topFolderEntryId)
+        public ComMailboxToCount(string storeEntryId, string? topFolderEntryId)
         {
             StoreEntryId = storeEntryId;
             TopFolderEntryId = topFolderEntryId;
@@ -241,6 +243,9 @@ namespace OutlookAI.Core.Com
         public string? NotReadBecause { get; }
 
         internal static ComServerFolders NotRead(string because) => new ComServerFolders(Array.Empty<ComServerFolder>(), because);
+
+        internal static ComServerFolders Of(MailboxTable table) => new ComServerFolders(
+            table.Folders.Select(f => new ComServerFolder(f.Key, f.Path, f.Items, f.IsMailFolder, f.IsHidden)).ToList(), table.NotReadBecause);
     }
 
     /// <summary>One folder on the server and the number of items in it.</summary>

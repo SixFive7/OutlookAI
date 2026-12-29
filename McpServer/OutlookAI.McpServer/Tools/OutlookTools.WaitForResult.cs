@@ -69,13 +69,17 @@ public static partial class OutlookTools
 
     /// <summary>
     /// The result of an earlier call, for a repeat that joined it. The sentence that says so is the first field of
-    /// the result, because an app may show an agent only an answer's first text, or only its structured copy.
+    /// the result, because an app may show an agent only an answer's first text, or only its structured copy. It goes on
+    /// with when the result was made, because it is kept for up to an hour: <paramref name="madeUtc"/>, and of a call that
+    /// only reads (<paramref name="isRead"/>) that what came later, new mail for one, is not in it.
     /// </summary>
-    internal static CallToolResult OfAnEarlierCall(CallToolResult result)
+    internal static CallToolResult OfAnEarlierCall(CallToolResult result, DateTimeOffset madeUtc, bool isRead)
     {
+        string earlierCall = EarlierCall + " It was made at " + madeUtc.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            + (isRead ? ", and what came in or changed after that is not in it." : ".");
         if (result.Content is not [TextContentBlock { Text: ['{', '"', ..] text }, ..])
         {
-            return new CallToolResult { IsError = result.IsError, Content = [new TextContentBlock { Text = EarlierCall }, .. result.Content] };
+            return new CallToolResult { IsError = result.IsError, Content = [new TextContentBlock { Text = earlierCall }, .. result.Content] };
         }
 
         const string field = "{\"earlierCall\":";
@@ -85,7 +89,7 @@ public static partial class OutlookTools
             return result;
         }
 
-        string noted = field + JsonSerializer.Serialize(EarlierCall, Json) + "," + text[1..];
+        string noted = field + JsonSerializer.Serialize(earlierCall, Json) + "," + text[1..];
         return new CallToolResult
         {
             IsError = result.IsError,

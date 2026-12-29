@@ -1131,7 +1131,7 @@ public sealed class SearchCheckTests
     [InlineData(6, 0, null, false)]
     public void TheOfflinePeriod_IsTheStrongestPolicys(int? cloud, int? group, int? user, bool all)
     {
-        OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+        OfficeSettingKeys keys = CachedModeSettings.Keys();
         FakeTuningStore store = new();
         foreach ((string key, int? months) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
         {

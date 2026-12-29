@@ -38,16 +38,6 @@ namespace OutlookAI.Services
         /// </summary>
         internal const string TuningKeyPath = AddInServerContract.TuningKeyPath;
 
-        /// <summary>
-        /// The Office major version whose hives these values are written into, detected once
-        /// per session. It used to be the literal "16.0" in all four paths below, which meant
-        /// that on Outlook 2013 (15.0) or a future 17.0 every write landed in a hive Outlook
-        /// never reads: the settings dialog showed every value as "(not set)" for ever,
-        /// RestartNeeded never cleared, and the user was told to restart Outlook indefinitely.
-        /// <see cref="OfficeVersions"/> is the one list of versions the whole add-in agrees on.
-        /// </summary>
-        private static readonly string OfficeVersion = OfficeVersions.DetectOutlookVersion();
-
         internal const string GroupSearch = TuningReconciler.GroupSearch;
         internal const string GroupCaching = TuningReconciler.GroupCaching;
         internal const string GroupOst = TuningReconciler.GroupOst;
@@ -62,7 +52,7 @@ namespace OutlookAI.Services
         /// Which value lives in which key, and its default - OutlookAI.Core's (<see cref="TuningCatalog"/>), where the test
         /// suite reaches it: nothing builds this project but Visual Studio's own build.
         /// </summary>
-        private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries(OfficeVersion);
+        private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries();
 
         internal static IReadOnlyList<TuningEntry> Entries
         {
@@ -165,7 +155,7 @@ namespace OutlookAI.Services
                 try
                 {
                     bool managed = snapshot.MasterEnabled && snapshot.CachingEnabled;
-                    return CachedModeSettings.ReadStates(Store, OfficeVersion, managed, snapshot.NeedsAdministrator);
+                    return CachedModeSettings.ReadStates(Store, managed, snapshot.NeedsAdministrator);
                 }
                 catch (Exception ex)
                 {
@@ -235,7 +225,7 @@ namespace OutlookAI.Services
             EarlierPolicyRemovalResult result;
             lock (_gate)
             {
-                result = EarlierPolicyRemoval.Remove(Store, OfficeVersion, ExistingAccounts.OfEveryProfile());
+                result = EarlierPolicyRemoval.Remove(Store, ExistingAccounts.OfEveryProfile());
             }
             if (result.Removed.Count > 0)
                 ReconcileFromUi();

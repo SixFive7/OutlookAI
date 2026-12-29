@@ -1555,6 +1555,42 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// READ-ONLY: the ids and names of a mailbox's default folders as Outlook gives them, by Outlook's numbers. One the mailbox does not
+    /// have is not there, and none is made.
+    /// </summary>
+    public static IReadOnlyDictionary<int, (string Id, string Name)> DefaultFoldersOf(string storeEntryId, IReadOnlyList<int> folderIds)
+    {
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            object? store = null;
+            Dictionary<int, (string Id, string Name)> found = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = ns.GetStoreFromID(storeEntryId);
+                foreach (int id in folderIds)
+                {
+                    if (ResolveWithoutCreating((object)ns, store!, id, out object? folder, out _) == OutlookComSession.DefaultFolderResolution.Resolved)
+                    {
+                        found.Add(id, ((string)((dynamic)folder!).EntryID, (string)((dynamic)folder!).Name));
+                        Release(folder);
+                    }
+                }
+
+                return found;
+            }
+            finally
+            {
+                Release(store);
+                Release((object?)ns);
+                Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>
     /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
     /// quote and the wildcard a DASL LIKE restriction would read as its own.
     /// </summary>
@@ -4993,14 +5029,29 @@ public static partial class LiveOutlookTestMailer
 
     /// <summary>
     /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window that is on the
-    /// screen shows the mail's folder with its reading pane, the mail is selected, and the ribbon's own Reply is run. Nothing is
-    /// saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again and gives the window back what it showed.
+    /// screen shows the mail's folder with its reading pane, the mail is selected, and Outlook's own Reply is run
+    /// (<see cref="BeginInReadingPane"/>). Nothing is saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again
+    /// and gives the window back what it showed.
     /// </summary>
     internal static ReadingPaneReply ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(ReplyInReadingPane));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReplyInReadingPane));
+        try
+        {
+            return BeginReplyInReadingPane(storeDisplayName, entryIdHex, uniqueMarker);
+        }
+        catch (InvalidOperationException)
+        {
+            // It may have come up in a window of its own.
+            _ = WorkInTaggedWindows(storeDisplayName, uniqueMarker, (inspector, _, _) => ((dynamic)inspector).Close(1)); // olDiscard
+            throw;
+        }
+    }
+
+    private static ReadingPaneReply BeginReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
         return RunSta(() => WithOpenStore(storeDisplayName, "the mail to reply to", (app, ns, store) =>
         {
             object? mail = null;
@@ -5008,7 +5059,6 @@ public static partial class LiveOutlookTestMailer
             object? explorer = null;
             object? shown = null;
             object? shownIn = null;
-            object? bars = null;
             try
             {
                 mail = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
@@ -5020,7 +5070,13 @@ public static partial class LiveOutlookTestMailer
                 shown = window.CurrentFolder;
                 shownIn = ((dynamic)shown!).Store;
                 ReadingPaneReply reply = new(
-                    NativeWindows.WindowOf(explorer), (string)((dynamic)shown).EntryID, (string)((dynamic)shownIn!).StoreID, (bool)window.IsPaneVisible(ReadingPane));
+                    NativeWindows.WindowOf(explorer), (string)((dynamic)shown).EntryID, (string)((dynamic)shownIn!).StoreID,
+                    (bool)window.IsPaneVisible(ReadingPane), Begun: string.Empty);
+
+                if (NativeWindows.IsIconic(reply.Window))
+                {
+                    _ = NativeWindows.ShowWindow(reply.Window, NativeWindows.SW_RESTORE);
+                }
 
                 window.CurrentFolder = folder;
                 window.ShowPane(ReadingPane, true);
@@ -5029,20 +5085,11 @@ public static partial class LiveOutlookTestMailer
                 WaitForOutlook("the mail in the main window's list", () => (bool)window.IsItemSelectableInView(listed));
                 window.ClearSelection();
                 window.AddToSelection(listed);
-                Thread.Sleep(2000); // the pane loads the mail, and the ribbon's Reply is for what it shows
-                bars = window.CommandBars;
-                ((dynamic)bars!).ExecuteMso("Reply");
-                WaitForOutlook("the reply in the reading pane", () =>
-                {
-                    object? begun = window.ActiveInlineResponse;
-                    Release(begun);
-                    return begun != null;
-                });
-                return reply;
+                Thread.Sleep(2000); // the pane loads the mail, and Reply is for what it shows
+                return reply with { Begun = BeginInReadingPane((object)app, explorer, reply.Window) };
             }
             finally
             {
-                Release(bars);
                 Release(shownIn);
                 Release(shown);
                 Release(explorer);
@@ -5050,6 +5097,96 @@ public static partial class LiveOutlookTestMailer
                 Release(mail);
             }
         }));
+    }
+
+    /// <summary>
+    /// Runs Reply for the selected mail and says by which of a person's ways the reply came up in the reading pane: the ribbon's
+    /// button, or Ctrl+R in the window that has the keyboard. When neither brings one, the failure says what each left behind.
+    /// </summary>
+    private static string BeginInReadingPane(object app, object explorer, IntPtr window)
+    {
+        const ushort ControlKey = 0x11;
+        const ushort RKey = 0x52;
+        List<string> tried = new();
+        foreach ((string way, Func<bool> reply) in new (string, Func<bool>)[]
+        {
+            ("the ribbon's Reply", () => OfTheRibbon(explorer, bars =>
+            {
+                bars.ExecuteMso("Reply");
+                return true;
+            })),
+            ("Ctrl+R", () => Q149ForegroundHolder.BringForward(window) && TestInput.Press(ControlKey, RKey)),
+        })
+        {
+            bool ran = reply();
+            System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
+            while (ran && waited.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                if (Said(() => HoldsAReply(explorer)) == bool.TrueString)
+                {
+                    return way;
+                }
+
+                Thread.Sleep(250);
+            }
+
+            tried.Add(way + (ran ? " ran" : " could not be run") + ", and then " + StateForAReply(app, explorer, window));
+        }
+
+        throw new TimeoutException("No reply came up in the reading pane. " + string.Join(". ", tried));
+    }
+
+    /// <summary>What decides where a reply comes up, in one line: the window, its reading pane, what is selected and what is open.</summary>
+    private static string StateForAReply(object app, object explorer, IntPtr window)
+    {
+        object? selection = null;
+        object? inspectors = null;
+        try
+        {
+            selection = ((dynamic)explorer).Selection;
+            inspectors = ((dynamic)app).Inspectors;
+            object? selected = selection;
+            object? open = inspectors;
+            return "minimized=" + NativeWindows.IsIconic(window)
+                + ", in front=" + (TestWin32.GetForegroundWindow() == window)
+                + ", reading pane=" + Said(() => ((dynamic)explorer).IsPaneVisible(ReadingPane))
+                + ", selected=" + Said(() => ((dynamic)selected!).Count)
+                + ", Reply enabled=" + Said(() => OfTheRibbon(explorer, bars => (bool)bars.GetEnabledMso("Reply")))
+                + ", item windows=" + Said(() => ((dynamic)open!).Count)
+                + ", windows: " + string.Join(" | ", Q149Native.DescribeVisibleOutlookWindows());
+        }
+        finally
+        {
+            Release(inspectors);
+            Release(selection);
+        }
+    }
+
+    /// <summary>What Outlook answers, as text; what it said against the question when it does not.</summary>
+    private static string Said(Func<object?> read)
+    {
+        try
+        {
+            return Convert.ToString(read(), CultureInfo.InvariantCulture) ?? "nothing";
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            return ex.GetType().Name;
+        }
+    }
+
+    private static bool OfTheRibbon(object explorer, Func<dynamic, bool> work)
+    {
+        object? bars = null;
+        try
+        {
+            bars = ((dynamic)explorer).CommandBars;
+            return work(bars!);
+        }
+        finally
+        {
+            Release(bars);
+        }
     }
 
     /// <summary>
@@ -5679,4 +5816,4 @@ public sealed record OpenDraftReading(
 /// Outlook's main window with a reply in its reading pane, and what it showed before
 /// (<see cref="LiveOutlookTestMailer.ReplyInReadingPane"/>).
 /// </summary>
-internal sealed record ReadingPaneReply(IntPtr Window, string FolderId, string FolderStoreId, bool HadReadingPane);
+internal sealed record ReadingPaneReply(IntPtr Window, string FolderId, string FolderStoreId, bool HadReadingPane, string Begun);

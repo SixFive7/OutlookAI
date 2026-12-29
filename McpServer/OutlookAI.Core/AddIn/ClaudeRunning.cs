@@ -195,6 +195,13 @@ namespace OutlookAI.Core.AddIn
             var running = new ClaudeRunning(start, turn);
             try
             {
+#if NETFRAMEWORK
+                // Start opens the input as text in this encoding and at once writes that encoding's byte order mark, which
+                // Claude Code would read in front of our first line. UTF-8 has one, and is the input encoding where Windows'
+                // "Beta: Use Unicode UTF-8" is on. UTF-16 is the one encoding .NET only notes down, in this application domain
+                // - the add-in's own - where every other would be set on the console. Nothing is written as text here.
+                Console.InputEncoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: false);
+#endif
                 running._process.Start();
             }
             catch (Win32Exception ex)

@@ -561,17 +561,18 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// Writes the drafts. Buttons are validated FIRST and nothing at all is written if that
-        /// fails, so a rejected name cannot leave half the form applied. Returns whether
-        /// everything asked for landed.
+        /// fails, so a rejected name cannot leave half the form applied - except when the window is
+        /// <paramref name="closing"/> with Outlook or Windows, where everything that can be saved is
+        /// and the rest is said. Returns whether everything asked for landed.
         /// </summary>
-        private bool Commit()
+        private bool Commit(bool closing = false)
         {
             var proposed = new List<PromptButton>(_buttons.Count);
             foreach (ButtonDraft draft in _buttons)
                 proposed.Add(new PromptButton(draft.Name, draft.Prompt));
 
             PromptValidationResult validation = PromptStore.ValidateButtons(proposed);
-            if (!validation.Succeeded)
+            if (!validation.Succeeded && !closing)
             {
                 // Validation only ever rejects buttons, so put the user in front of them.
                 ShowPage(_tabButtons);
@@ -614,8 +615,9 @@ namespace OutlookAI.TaskPane
 
             if (problems.Count > 0)
             {
-                SetStatus("Some changes were not saved.", StatusKind.Failed);
-                MessageBox.Show(this, string.Join(Environment.NewLine, problems.ToArray()),
+                const string notSaved = "Some changes were not saved.";
+                SetStatus(notSaved, StatusKind.Failed);
+                MessageBox.Show(this, notSaved + Environment.NewLine + string.Join(Environment.NewLine, problems.ToArray()),
                                 "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }

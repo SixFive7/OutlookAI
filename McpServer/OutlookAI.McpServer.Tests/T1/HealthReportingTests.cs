@@ -136,6 +136,24 @@ public sealed class HealthReportingTests
         }
     }
 
+    /// <summary>Outlook 2016 is the oldest version OutlookAI supports, and all newer ones carry the same first number.</summary>
+    [Theory]
+    [InlineData("15.0.5603.1000", true)]
+    [InlineData("16.0.4266.1001", false)]
+    [InlineData("16.0.17932.20884", false)]
+    [InlineData("unreadable", false)]
+    [InlineData(null, false)]
+    public void AnOutlookOlderThan2016_IsReportedAsNotSupported_ByItsOwnVersion(string? version, bool reported)
+    {
+        string? problem = HealthReporting.UnsupportedOutlook(version);
+
+        Assert.Equal(reported, problem != null);
+        if (reported)
+        {
+            Assert.Contains(version!, problem, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void MachineProbes_NeverThrow()
     {

@@ -35,11 +35,12 @@ public sealed class HtmlBodyCiToolShapeTests
         Assert.True(properties.TryGetProperty("body", out JsonElement body), $"{toolName} must still expose body");
 
         // Exactly-one-of cannot be expressed in the schema, so NEITHER may be required -
-        // otherwise an agent sending only body_html would be rejected by the client.
+        // otherwise an agent sending only body_html would be rejected by the client. update_draft takes neither, too:
+        // it then keeps the text.
         AssertOptional(schema, toolName, "body", "body_html");
 
         string hint = bodyHtml.GetProperty("description").GetString()!;
-        Assert.Contains("exactly one of body or body_html", hint, StringComparison.Ordinal);
+        Assert.Contains(toolName == "update_draft" ? "at most one of body and body_html" : "exactly one of body or body_html", hint, StringComparison.Ordinal);
         Assert.Contains("REAL HTML", hint, StringComparison.Ordinal);
 
         string bodyHint = body.GetProperty("description").GetString()!;

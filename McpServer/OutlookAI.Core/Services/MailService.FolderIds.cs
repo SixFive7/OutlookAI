@@ -655,8 +655,8 @@ namespace OutlookAI.Core.Services
                 if (rows.Count != 1)
                 {
                     miss = rows.Count == 0
-                        ? "the search index has no row for the folder itself"
-                        : rows.Count.ToString(CultureInfo.InvariantCulture) + " index rows carry the folder's node id";
+                        ? "the search index does not hold the folder itself"
+                        : rows.Count.ToString(CultureInfo.InvariantCulture) + " entries in the search index have the folder's number";
                     return null;
                 }
 
@@ -739,10 +739,8 @@ namespace OutlookAI.Core.Services
                     + "), and Outlook did not answer when it was asked for it. " + OutlookHasToAnswer;
             }
 
-            return "folder_id '" + folderId + "' is a folder of an Exchange mailbox (or of another store that is not a "
-                + "local data file), and searching one folder of such a mailbox needs Outlook: the search index keeps no "
-                + "number that an Exchange folder's ID leads to (measured, Q132), so the folder cannot be found in the "
-                + "index without Outlook naming it, and Outlook did not answer. " + OutlookHasToAnswer;
+            return "folder_id '" + folderId + "' is a folder of an Exchange mailbox, or of another mailbox that is not a local data "
+                + "file. Only Outlook can say which folder of the search index that is, and Outlook did not answer. " + OutlookHasToAnswer;
         }
 
         /// <summary>

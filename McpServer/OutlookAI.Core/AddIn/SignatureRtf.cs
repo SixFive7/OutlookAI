@@ -58,11 +58,11 @@ namespace OutlookAI.Core.AddIn
     public sealed class SignatureTextReplacement
     {
         /// <summary>Creates the result.</summary>
-        public SignatureTextReplacement(string content, int replaced, bool foundButSplit)
+        public SignatureTextReplacement(string content, int replaced, int leftSplit)
         {
             Content = content;
             Replaced = replaced;
-            FoundButSplit = foundButSplit;
+            LeftSplit = leftSplit;
         }
 
         /// <summary>The rendition after the replacement (unchanged when nothing was replaced).</summary>
@@ -72,11 +72,14 @@ namespace OutlookAI.Core.AddIn
         public int Replaced { get; }
 
         /// <summary>
-        /// True when the visible text DOES contain the phrase but formatting splits it in the source
-        /// (a bold word in the middle, a spelling mark): nothing is replaced, because replacing across
-        /// the formatting would move or drop it.
+        /// How many more the visible text shows that formatting splits in the source (a bold word in the
+        /// middle, a spelling mark): none of those is replaced, because replacing across the formatting
+        /// would move or drop it.
         /// </summary>
-        public bool FoundButSplit { get; }
+        public int LeftSplit { get; }
+
+        /// <summary>True when the visible text contains the phrase and formatting splits it every time.</summary>
+        public bool FoundButSplit => Replaced == 0 && LeftSplit > 0;
     }
 
     /// <summary>
@@ -89,7 +92,7 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// Tokens: <c>[[picture:N]]</c> is the document's N-th picture as it was; <c>[[picture-file:NAME]]</c>
     /// or <c>[[picture-file:NAME|WIDTHxHEIGHT]]</c> is a NEW picture from a PNG or JPEG file (in the
-    /// signature's <c>_files</c> folder, or an absolute path), at that size in pixels or its own.
+    /// signature's picture folder, or an absolute path), at that size in pixels or its own.
     /// Leaving a token out removes the picture; moving it moves it.
     /// </para>
     /// </summary>
@@ -299,106 +302,68 @@ namespace OutlookAI.Core.AddIn
                 throw new ArgumentNullException(nameof(rtf));
             }
 
-            StringBuilder text = new StringBuilder(rtf.Length / 4);
-            Encoding ansi = DocumentEncoding(rtf);
-            Stack<GroupState> groups = new Stack<GroupState>();
-            GroupState state = new GroupState(false, 1);
-            int skipFallback = 0;
+            return Shown(ReadVisible(rtf, DocumentEncoding(rtf)));
+        }
+
+        /// <summary>What a control word says that plain text cannot: how letters look, and that lines are a list or a table.</summary>
+        private static readonly HashSet<string> FormattingWords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "b", "i", "ul", "uld", "uldash", "uldashd", "uldashdd", "uldb", "ulth", "ulw", "ulwave", "strike", "striked", "super", "sub", "caps", "scaps",
+            "cf", "highlight", "cb", "chcbpat", "pntext", "listtext", "ls", "trowd",
+        };
+
+        /// <summary>
+        /// Whether an RTF document has more than its text: bold, italic, underlined or coloured letters, a list, a table or a picture.
+        /// The font and its size do not count, because every document has them. Pure.
+        /// </summary>
+        public static bool HasFormatting(string rtf)
+        {
+            if (rtf == null)
+            {
+                throw new ArgumentNullException(nameof(rtf));
+            }
+
+            if (FindPictures(rtf).Count > 0)
+            {
+                return true;
+            }
+
             int i = 0;
             while (i < rtf.Length)
             {
-                char c = rtf[i];
-                if (c == '{')
+                if (rtf[i] == '{' && i + 1 < rtf.Length && rtf[i + 1] == '\\')
                 {
-                    groups.Push(state);
-                    state = new GroupState(state.Skipping, state.UnicodeSkip);
-                    i++;
-                    if (i + 1 < rtf.Length && rtf[i] == '\\' && rtf[i + 1] == '*')
+                    ControlToken first = ReadControl(rtf, i + 1);
+                    if (first.Symbol == '*' || (first.Word != null && SkippedDestinations.Contains(first.Word)))
                     {
-                        state = new GroupState(true, state.UnicodeSkip);
-                    }
-
-                    continue;
-                }
-
-                if (c == '}')
-                {
-                    state = groups.Count > 0 ? groups.Pop() : new GroupState(false, 1);
-                    i++;
-                    continue;
-                }
-
-                if (c == '\r' || c == '\n')
-                {
-                    i++;
-                    continue;
-                }
-
-                if (c == '\\')
-                {
-                    ControlToken token = ReadControl(rtf, i);
-                    if (token.Word == "bin" && token.Parameter is int binary && binary > 0)
-                    {
-                        i = Math.Min(rtf.Length, token.End + binary);
+                        int end = FindGroupEnd(rtf, i);
+                        i = end < 0 ? rtf.Length : end + 1;
                         continue;
                     }
+                }
 
-                    if (token.Word != null && SkippedDestinations.Contains(token.Word))
-                    {
-                        state = new GroupState(true, state.UnicodeSkip);
-                    }
-                    else if (token.Word == "uc" && token.Parameter is int uc)
-                    {
-                        state = new GroupState(state.Skipping, uc);
-                    }
-
-                    if (!state.Skipping)
-                    {
-                        if (skipFallback > 0 && token.Symbol == '\'')
-                        {
-                            skipFallback--;
-                        }
-                        else
-                        {
-                            string? produced = Produced(token, ansi);
-                            if (produced != null)
-                            {
-                                text.Append(produced);
-                            }
-
-                            if (token.Word == "u")
-                            {
-                                skipFallback = state.UnicodeSkip;
-                            }
-                        }
-                    }
-
-                    i = token.End;
+                if (rtf[i] != '\\')
+                {
+                    i++;
                     continue;
                 }
 
-                if (!state.Skipping)
+                ControlToken token = ReadControl(rtf, i);
+                if (token.Word != null && token.Parameter != 0 && FormattingWords.Contains(token.Word))
                 {
-                    if (skipFallback > 0)
-                    {
-                        skipFallback--;
-                    }
-                    else
-                    {
-                        text.Append(c < 0x80 ? c : DecodeByte(ansi, (byte)c));
-                    }
+                    return true;
                 }
 
-                i++;
+                i = token.End;
             }
 
-            return text.ToString();
+            return false;
         }
 
         /// <summary>
-        /// Replaces visible text in place: every occurrence of <paramref name="find"/> that sits whole
-        /// inside one run of text (line breaks in the source allowed) becomes <paramref name="replace"/>,
-        /// escaped for RTF. An occurrence split by formatting is not touched and is reported. Pure.
+        /// Replaces visible text in place: every occurrence of <paramref name="find"/> (<see cref="SignatureText.Finder"/>)
+        /// that sits whole inside one run of text (line breaks in the source allowed) becomes <paramref name="replace"/>,
+        /// escaped for RTF. An occurrence split by formatting is not touched and is counted. Pure.
         /// </summary>
         public static SignatureTextReplacement ReplaceText(string rtf, string find, string replace)
         {
@@ -413,41 +378,43 @@ namespace OutlookAI.Core.AddIn
             }
 
             Encoding ansi = DocumentEncoding(rtf);
-            bool[] visible = VisibleTextMap(rtf);
-            Regex pattern = new Regex(FindPattern(find, ansi), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
-            List<Match> accepted = new List<Match>();
-            foreach (Match match in pattern.Matches(rtf))
-            {
-                if (match.Length > 0 && Covered(visible, match.Index, match.Length))
-                {
-                    accepted.Add(match);
-                }
-            }
-
-            if (accepted.Count == 0)
-            {
-                bool present = ToPlainText(rtf).IndexOf(find, StringComparison.Ordinal) >= 0;
-                return new SignatureTextReplacement(rtf, 0, present);
-            }
-
-            string escaped = EscapeText(replace ?? string.Empty, ansi);
-            StringBuilder result = new StringBuilder(rtf.Length + accepted.Count * escaped.Length);
+            List<VisibleCharacter> visible = ReadVisible(rtf, ansi);
+            StringBuilder result = new StringBuilder(rtf.Length + 64);
             int at = 0;
-            foreach (Match match in accepted)
+            int replaced = 0;
+            int split = 0;
+            foreach (Match match in SignatureText.Finder(find).Matches(Shown(visible)))
             {
-                result.Append(rtf, at, match.Index - at).Append(escaped);
-                at = match.Index + match.Length;
+                if (!IsOneRun(rtf, visible, match.Index, match.Length))
+                {
+                    split++;
+                    continue;
+                }
+
+                VisibleCharacter first = visible[match.Index];
+                result.Append(rtf, at, first.Start - at);
+                if (first.AfterBareWord)
+                {
+                    // \par\'e9: without the letter's own backslash, what follows would become part of the control word.
+                    result.Append(' ');
+                }
+
+                result.Append(EscapeText(replace ?? string.Empty, ansi, first.UnicodeSkip));
+                at = visible[match.Index + match.Length - 1].End;
+                replaced++;
             }
 
             result.Append(rtf, at, rtf.Length - at);
-            return new SignatureTextReplacement(result.ToString(), accepted.Count, false);
+            return new SignatureTextReplacement(result.ToString(), replaced, split);
         }
 
         /// <summary>
         /// Text as RTF source: <c>\ \{ \}</c> escaped, line breaks as <c>\par</c>, tabs as <c>\tab</c>,
         /// characters the document's code page holds in one byte as <c>\'xx</c>, the rest as <c>\uN?</c>.
+        /// <paramref name="unicodeSkip"/> is the <c>\uc</c> in force where it goes: how many characters a reader
+        /// skips after a <c>\uN</c>.
         /// </summary>
-        public static string EscapeText(string text, Encoding? ansi = null)
+        public static string EscapeText(string text, Encoding? ansi = null, int unicodeSkip = 1)
         {
             Encoding codePage = SignatureText.StrictCodePage(ansi?.CodePage ?? 1252);
             StringBuilder rtf = new StringBuilder(text.Length + 16);
@@ -469,24 +436,34 @@ namespace OutlookAI.Core.AddIn
                         rtf.Append(@"\tab ");
                         break;
                     default:
-                        if (ch < 0x80)
-                        {
-                            rtf.Append(ch);
-                        }
-                        else if (TryEncodeByte(codePage, ch, out byte b))
-                        {
-                            rtf.Append(@"\'").Append(b.ToString("x2", CultureInfo.InvariantCulture));
-                        }
-                        else
-                        {
-                            rtf.Append(@"\u").Append(((short)ch).ToString(CultureInfo.InvariantCulture)).Append('?');
-                        }
-
+                        AppendCharacter(rtf, ch, codePage, unicodeSkip);
                         break;
                 }
             }
 
             return rtf.ToString();
+        }
+
+        private static void AppendCharacter(StringBuilder rtf, char ch, Encoding strictCodePage, int unicodeSkip)
+        {
+            if (ch < 0x80)
+            {
+                rtf.Append(ch);
+            }
+            else if (TryEncodeByte(strictCodePage, ch, out byte b))
+            {
+                AppendByte(rtf, b);
+            }
+            else
+            {
+                string unicode = @"\u" + ((short)ch).ToString(CultureInfo.InvariantCulture) + "?";
+                rtf.Append(unicodeSkip == 1 ? unicode : @"{\uc1" + unicode + "}");
+            }
+        }
+
+        private static void AppendByte(StringBuilder rtf, byte value)
+        {
+            rtf.Append(@"\'").Append(value.ToString("x2", CultureInfo.InvariantCulture));
         }
 
         /// <summary>
@@ -496,7 +473,43 @@ namespace OutlookAI.Core.AddIn
         public static string EscapeNonAscii(string rtf)
         {
             Encoding codePage = SignatureText.StrictCodePage(DocumentEncoding(rtf).CodePage);
+            return WithoutHighCharacters(rtf, (result, i, unicodeSkip) =>
+            {
+                AppendCharacter(result, rtf[i], codePage, unicodeSkip);
+                return i + 1;
+            });
+        }
+
+        /// <summary>
+        /// The bytes above 0x7F that a file holds outside binary data - letters in the document's code page that some
+        /// writer did not escape - as <c>\'xx</c>. <paramref name="rtf"/> holds each byte as the character of the same
+        /// value. A letter of two bytes keeps both: the second may well be a backslash.
+        /// </summary>
+        internal static string EscapeRawBytes(string rtf)
+        {
+            Encoding ansi = DocumentEncoding(rtf);
+            return WithoutHighCharacters(rtf, (result, i, _) =>
+            {
+                AppendByte(result, (byte)rtf[i]);
+                if (!IsLeadByte(ansi, (byte)rtf[i]) || i + 1 >= rtf.Length)
+                {
+                    return i + 1;
+                }
+
+                AppendByte(result, (byte)rtf[i + 1]);
+                return i + 2;
+            });
+        }
+
+        /// <summary>
+        /// Copies a document, its control words and binary data as they are, and has <paramref name="write"/> put down what
+        /// stands above 0x7F: given the index of one and the <c>\uc</c> in force there, it returns the index to go on at.
+        /// </summary>
+        private static string WithoutHighCharacters(string rtf, Func<StringBuilder, int, int, int> write)
+        {
             StringBuilder result = new StringBuilder(rtf.Length + 64);
+            Stack<int> outer = new Stack<int>();
+            int unicodeSkip = 1;
             int i = 0;
             while (i < rtf.Length)
             {
@@ -504,32 +517,31 @@ namespace OutlookAI.Core.AddIn
                 if (c == '\\')
                 {
                     ControlToken token = ReadControl(rtf, i);
-                    result.Append(rtf, i, token.End - i);
-                    i = token.End;
-                    if (token.Word == "bin" && token.Parameter is int binary && binary > 0)
-                    {
-                        int take = Math.Min(binary, rtf.Length - i);
-                        result.Append(rtf, i, take);
-                        i += take;
-                    }
-
-                    continue;
+                    int end = token.Word == "bin" && token.Parameter is int binary && binary > 0
+                        ? Math.Min(rtf.Length, token.End + binary)
+                        : token.End;
+                    unicodeSkip = token.Word == "uc" && token.Parameter is int uc ? uc : unicodeSkip;
+                    result.Append(rtf, i, end - i);
+                    i = end;
                 }
-
-                if (c < 0x80)
+                else if (c >= 0x80)
                 {
-                    result.Append(c);
-                }
-                else if (TryEncodeByte(codePage, c, out byte b))
-                {
-                    result.Append(@"\'").Append(b.ToString("x2", CultureInfo.InvariantCulture));
+                    i = write(result, i, unicodeSkip);
                 }
                 else
                 {
-                    result.Append(@"\u").Append(((short)c).ToString(CultureInfo.InvariantCulture)).Append('?');
-                }
+                    if (c == '{')
+                    {
+                        outer.Push(unicodeSkip);
+                    }
+                    else if (c == '}')
+                    {
+                        unicodeSkip = outer.Count > 0 ? outer.Pop() : 1;
+                    }
 
-                i++;
+                    result.Append(c);
+                    i++;
+                }
             }
 
             return result.ToString();
@@ -546,16 +558,17 @@ namespace OutlookAI.Core.AddIn
         /// rendition, so Rich Text mail does not lose the signature. Keeps paragraphs and line breaks,
         /// bold, italic and underline, links (as hyperlink fields) and pictures (embedded from
         /// <paramref name="pictureFile"/>, PNG and JPEG); drops the rest. Never used on an existing
-        /// signature: an update edits each rendition in place.
+        /// signature: an update edits each rendition in place. The address of each picture it had to
+        /// drop goes into <paramref name="leftOut"/>.
         /// </summary>
-        public static string FromHtml(string html, Func<string, byte[]?> pictureFile)
+        public static string FromHtml(string html, Func<string, byte[]?> pictureFile, ICollection<string>? leftOut = null)
         {
             if (html == null)
             {
                 throw new ArgumentNullException(nameof(html));
             }
 
-            return Header + HtmlToRtfBody(html, pictureFile) + "}";
+            return Header + HtmlToRtfBody(html, pictureFile, leftOut) + "}";
         }
 
         private const string Header = @"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fnil\fcharset0 Calibri;}}\uc1\f0\fs22 ";
@@ -599,6 +612,38 @@ namespace OutlookAI.Core.AddIn
 
             /// <summary>For <c>\'xx</c>, the byte; otherwise -1.</summary>
             public int HexValue { get; }
+        }
+
+        /// <summary>One character a reader shows, and where the document spells it.</summary>
+        private readonly struct VisibleCharacter
+        {
+            public VisibleCharacter(char value, int start, int end, bool isBreak, int unicodeSkip, bool afterBareWord)
+            {
+                Value = value;
+                Start = start;
+                End = end;
+                IsBreak = isBreak;
+                UnicodeSkip = unicodeSkip;
+                AfterBareWord = afterBareWord;
+            }
+
+            public char Value { get; }
+
+            public int Start { get; }
+
+            /// <summary>The index just past it, with the characters old readers show in its place.</summary>
+            public int End { get; }
+
+            /// <summary>A line, a cell or a page ends here: structure, that no replacement touches.</summary>
+            public bool IsBreak { get; }
+
+            /// <summary>The <c>\uc</c> in force.</summary>
+            public int UnicodeSkip { get; }
+
+            /// <summary>A control word stands right before it that nothing but this character's own spelling ends.</summary>
+            public bool AfterBareWord { get; }
+
+            public VisibleCharacter EndingAt(int end) => new VisibleCharacter(Value, Start, end, IsBreak, UnicodeSkip, AfterBareWord);
         }
 
         /// <summary>Reads the control word or symbol at <paramref name="start"/> (which holds a backslash).</summary>
@@ -663,14 +708,9 @@ namespace OutlookAI.Core.AddIn
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
         }
 
-        /// <summary>What a control token contributes to the visible text, or null.</summary>
-        private static string? Produced(ControlToken token, Encoding ansi)
+        /// <summary>The character a control token other than <c>\'xx</c> puts in the visible text, or null.</summary>
+        private static char? Produced(ControlToken token)
         {
-            if (token.Symbol == '\'' && token.HexValue >= 0)
-            {
-                return DecodeByte(ansi, (byte)token.HexValue).ToString();
-            }
-
             if (token.Symbol != null)
             {
                 switch (token.Symbol.Value)
@@ -678,14 +718,14 @@ namespace OutlookAI.Core.AddIn
                     case '\\':
                     case '{':
                     case '}':
-                        return token.Symbol.Value.ToString();
+                        return token.Symbol.Value;
                     case '~':
-                        return "\u00A0";
+                        return '\u00A0';
                     case '_':
-                        return "\u2011";
+                        return '\u2011';
                     case '\r':
                     case '\n':
-                        return "\n";
+                        return '\n';
                     default:
                         return null;
                 }
@@ -698,72 +738,101 @@ namespace OutlookAI.Core.AddIn
                 case "row":
                 case "sect":
                 case "page":
-                    return "\n";
+                    return '\n';
                 case "tab":
                 case "cell":
-                    return "\t";
+                    return '\t';
                 case "emdash":
-                    return "\u2014";
+                    return '\u2014';
                 case "endash":
-                    return "\u2013";
+                    return '\u2013';
                 case "bullet":
-                    return "\u2022";
+                    return '\u2022';
                 case "lquote":
-                    return "\u2018";
+                    return '\u2018';
                 case "rquote":
-                    return "\u2019";
+                    return '\u2019';
                 case "ldblquote":
-                    return "\u201C";
+                    return '\u201C';
                 case "rdblquote":
-                    return "\u201D";
+                    return '\u201D';
                 case "emspace":
                 case "enspace":
                 case "qmspace":
-                    return " ";
+                    return ' ';
                 case "u":
-                    return token.Parameter is int code ? ((char)(code < 0 ? code + 65536 : code)).ToString() : null;
+                    return token.Parameter is int code ? (char)(code < 0 ? code + 65536 : code) : null;
                 default:
                     return null;
             }
         }
 
         /// <summary>
-        /// For every character of the RTF, whether it belongs to visible text in a way a replacement
-        /// may rewrite: plain text characters, whole <c>\'xx</c> and <c>\uN?</c> escapes, and source line
-        /// breaks between them. Control words, groups and skipped destinations are false.
+        /// The characters a reader shows, in order, each with its place in the source. The one way through the
+        /// document: what is shown, what is found and what may be rewritten follow from the same walk.
         /// </summary>
-        private static bool[] VisibleTextMap(string rtf)
+        private static List<VisibleCharacter> ReadVisible(string rtf, Encoding ansi)
         {
-            bool[] visible = new bool[rtf.Length];
+            List<VisibleCharacter> visible = new List<VisibleCharacter>();
             Stack<GroupState> groups = new Stack<GroupState>();
             GroupState state = new GroupState(false, 1);
+            int skipFallback = 0;   // how many characters after a \uN are there for old readers only
+            int lead = -1;          // the first byte of a letter of two bytes, and where it stands
+            int leadAt = 0;
+            int bareWordEnd = -1;   // where a control word ended that no space ended
             int i = 0;
+
+            void Add(char value, int start, int end, bool isBreak = false) =>
+                visible.Add(new VisibleCharacter(value, start, end, isBreak, state.UnicodeSkip, bareWordEnd == start));
+
+            void AddByte(byte value, int start, int end)
+            {
+                if (lead >= 0)
+                {
+                    foreach (char c in ansi.GetString(new[] { (byte)lead, value }))
+                    {
+                        Add(c, leadAt, end);
+                    }
+
+                    lead = -1;
+                }
+                else if (IsLeadByte(ansi, value))
+                {
+                    lead = value;
+                    leadAt = start;
+                }
+                else
+                {
+                    Add(DecodeByte(ansi, value), start, end);
+                }
+            }
+
             while (i < rtf.Length)
             {
                 char c = rtf[i];
-                if (c == '{')
+                if (c == '{' || c == '}')
                 {
-                    groups.Push(state);
-                    state = new GroupState(state.Skipping || (i + 2 < rtf.Length && rtf[i + 1] == '\\' && rtf[i + 2] == '*'), state.UnicodeSkip);
-                    i++;
-                    continue;
-                }
+                    // The end of a group ends what a \uN has old readers skip.
+                    skipFallback = 0;
+                    lead = -1;
+                    if (c == '{')
+                    {
+                        groups.Push(state);
+                        state = new GroupState(
+                            state.Skipping || (i + 2 < rtf.Length && rtf[i + 1] == '\\' && rtf[i + 2] == '*'), state.UnicodeSkip);
+                    }
+                    else
+                    {
+                        state = groups.Count > 0 ? groups.Pop() : new GroupState(false, 1);
+                    }
 
-                if (c == '}')
+                    i++;
+                }
+                else if (c == '\r' || c == '\n')
                 {
-                    state = groups.Count > 0 ? groups.Pop() : new GroupState(false, 1);
                     i++;
-                    continue;
                 }
-
-                if (c == '\r' || c == '\n')
-                {
-                    visible[i] = !state.Skipping;
-                    i++;
-                    continue;
-                }
-
-                if (c == '\\')
+                else if (c == '\\')
                 {
                     ControlToken token = ReadControl(rtf, i);
                     if (token.Word == "bin" && token.Parameter is int binary && binary > 0)
@@ -776,115 +845,102 @@ namespace OutlookAI.Core.AddIn
                     {
                         state = new GroupState(true, state.UnicodeSkip);
                     }
-
-                    bool textEscape = (token.Symbol == '\'' && token.HexValue >= 0)
-                        || token.Symbol == '\\' || token.Symbol == '{' || token.Symbol == '}';
-                    if (!state.Skipping && textEscape)
+                    else if (token.Word == "uc" && token.Parameter is int uc)
                     {
-                        for (int k = i; k < token.End; k++)
-                        {
-                            visible[k] = true;
-                        }
+                        state = new GroupState(state.Skipping, uc);
                     }
-                    else if (!state.Skipping && token.Word == "u")
+
+                    if (!state.Skipping)
                     {
-                        // \uN, its delimiter and its one fallback character (\'xx or a plain character).
-                        int end = token.End;
-                        if (end < rtf.Length && rtf[end] == '\\')
+                        bool isByte = token.Symbol == '\'' && token.HexValue >= 0;
+                        if (skipFallback > 0 && isByte)
                         {
-                            ControlToken fallback = ReadControl(rtf, end);
-                            if (fallback.Symbol == '\'' && fallback.HexValue >= 0)
+                            skipFallback--;
+                            visible[visible.Count - 1] = visible[visible.Count - 1].EndingAt(token.End);
+                        }
+                        else if (isByte)
+                        {
+                            AddByte((byte)token.HexValue, i, token.End);
+                        }
+                        else
+                        {
+                            // Any other control word counts as one of the characters to skip, and still does its work.
+                            skipFallback = Math.Max(0, skipFallback - 1);
+                            lead = -1;
+                            if (Produced(token) is char produced)
                             {
-                                end = fallback.End;
+                                Add(produced, i, token.End, isBreak: produced == '\n' || token.Word == "cell");
+                                skipFallback = token.Word == "u" ? state.UnicodeSkip : skipFallback;
                             }
                         }
-                        else if (end < rtf.Length && rtf[end] != '{' && rtf[end] != '}')
-                        {
-                            end++;
-                        }
+                    }
 
-                        for (int k = i; k < end; k++)
-                        {
-                            visible[k] = true;
-                        }
-
-                        i = end;
-                        continue;
+                    if (token.Word != null && rtf[token.End - 1] != ' ')
+                    {
+                        bareWordEnd = token.End;
                     }
 
                     i = token.End;
-                    continue;
                 }
+                else
+                {
+                    if (state.Skipping)
+                    {
+                        // Not the document's text.
+                    }
+                    else if (skipFallback > 0)
+                    {
+                        skipFallback--;
+                        visible[visible.Count - 1] = visible[visible.Count - 1].EndingAt(i + 1);
+                    }
+                    else if (lead >= 0 && c < 0x80)
+                    {
+                        AddByte((byte)c, i, i + 1);
+                    }
+                    else
+                    {
+                        lead = -1;
+                        Add(c, i, i + 1);
+                    }
 
-                visible[i] = !state.Skipping;
-                i++;
+                    i++;
+                }
             }
 
             return visible;
         }
 
-        private static bool Covered(bool[] visible, int start, int length)
+        private static string Shown(List<VisibleCharacter> visible)
         {
-            for (int k = start; k < start + length; k++)
+            StringBuilder text = new StringBuilder(visible.Count);
+            foreach (VisibleCharacter character in visible)
             {
-                if (!visible[k])
+                text.Append(character.Value);
+            }
+
+            return text.ToString();
+        }
+
+        /// <summary>Whether nothing but line breaks of the source stands between the characters, and none of them is structure.</summary>
+        private static bool IsOneRun(string rtf, List<VisibleCharacter> visible, int index, int length)
+        {
+            for (int k = index; k < index + length; k++)
+            {
+                if (visible[k].IsBreak)
                 {
                     return false;
+                }
+
+                for (int i = k == index ? visible[k].Start : visible[k - 1].End; i < visible[k].Start; i++)
+                {
+                    if (rtf[i] != '\r' && rtf[i] != '\n')
+                    {
+                        return false;
+                    }
                 }
             }
 
             return true;
-        }
-
-        /// <summary>A regex matching <paramref name="find"/> as RTF source would spell it.</summary>
-        private static string FindPattern(string find, Encoding ansi)
-        {
-            Encoding strict = SignatureText.StrictCodePage(ansi.CodePage);
-            StringBuilder pattern = new StringBuilder(find.Length * 8);
-            for (int i = 0; i < find.Length; i++)
-            {
-                if (i > 0)
-                {
-                    pattern.Append(@"(?:\r?\n)?");
-                }
-
-                char ch = find[i];
-                switch (ch)
-                {
-                    case '\\':
-                        pattern.Append(@"\\\\");
-                        break;
-                    case '{':
-                        pattern.Append(@"\\\{");
-                        break;
-                    case '}':
-                        pattern.Append(@"\\\}");
-                        break;
-                    default:
-                        if (ch < 0x80)
-                        {
-                            pattern.Append(Regex.Escape(ch.ToString()));
-                        }
-                        else
-                        {
-                            List<string> forms = new List<string>
-                            {
-                                @"\\u" + ((short)ch).ToString(CultureInfo.InvariantCulture) + @" ?(?:\\'[0-9a-fA-F]{2}|[^\\{}\r\n])",
-                            };
-                            if (TryEncodeByte(strict, ch, out byte b))
-                            {
-                                forms.Add(@"\\'" + "(?i:" + b.ToString("x2", CultureInfo.InvariantCulture) + ")");
-                                forms.Add(Regex.Escape(((char)b).ToString()));
-                            }
-
-                            pattern.Append("(?:").Append(string.Join("|", forms)).Append(')');
-                        }
-
-                        break;
-                }
-            }
-
-            return pattern.ToString();
         }
 
         /// <summary>The document's ANSI code page (<c>\ansicpgN</c>), 1252 when it names none or one .NET lacks.</summary>
@@ -927,6 +983,12 @@ namespace OutlookAI.Core.AddIn
             }
 
             return false;
+        }
+
+        /// <summary>Whether a byte is the first half of a letter: the code pages of Chinese, Japanese and Korean have those.</summary>
+        private static bool IsLeadByte(Encoding ansi, byte value)
+        {
+            return !ansi.IsSingleByte && ansi.GetDecoder().GetCharCount(new[] { value }, 0, 1, flush: false) == 0;
         }
 
         private static char DecodeByte(Encoding ansi, byte value)
@@ -1202,7 +1264,7 @@ namespace OutlookAI.Core.AddIn
             @"(?<name>[A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s>]+))",
             RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-        private static string HtmlToRtfBody(string html, Func<string, byte[]?> pictureFile)
+        private static string HtmlToRtfBody(string html, Func<string, byte[]?> pictureFile, ICollection<string>? leftOut)
         {
             StringBuilder rtf = new StringBuilder(html.Length);
             Stack<string> open = new Stack<string>();
@@ -1326,6 +1388,10 @@ namespace OutlookAI.Core.AddIn
                             int? height = PixelAttribute(token.Groups["attrs"].Value, "height");
                             rtf.Append(PictureGroup(image, width, height));
                             lastWasBreak = false;
+                        }
+                        else if (src != null)
+                        {
+                            leftOut?.Add(src);
                         }
 
                         break;

@@ -32,6 +32,9 @@ public sealed class LiveSearchRepairTests
 {
     private const string NothingShown = ", so this says nothing about the repair";
 
+    /// <summary>What <see cref="LiveOutlookRestart"/> names when it stops short.</summary>
+    private const string Scenario = "a mailbox that Windows Search takes in again takes part in searches again";
+
     /// <summary>A few searches after a repair can be refused while Windows Search takes in what it missed.</summary>
     private static readonly TimeSpan CatchesUpWithin = TimeSpan.FromMinutes(10);
 
@@ -336,6 +339,7 @@ public sealed class LiveSearchRepairTests
                 "done",
                 Fix(service, new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = hubId, UserDirection = "Leave out what cannot be searched, do not ask me." }).Status);
             TakeIn(scope);
+            HaveItsMailTold(scope);
             AskedSearch back = AskUntil(service, everywhere, a => a.Answer is { NotSearched: not { Count: > 0 } }, TimeSpan.FromMinutes(12));
             if (back.Answer is not { NotSearched: not { Count: > 0 } })
             {
@@ -376,6 +380,44 @@ public sealed class LiveSearchRepairTests
         }
 
         Say("the hub in Windows Search again: rule removed " + removed + ", taken in " + CrawlScope.IncludedInCrawlScope(scope + "/")[0]);
+    }
+
+    /// <summary>
+    /// Has the hub's mail come into the index again, by the first way that does it. A rule alone was measured to bring in nothing while Outlook did
+    /// not run or ran elevated, and an Outlook that starts tells Windows Search of all its mail: so a refusal says to restart it. Whether an Outlook
+    /// that runs on tells it too, or Windows Search goes through the mailbox when asked, is written down here.
+    /// </summary>
+    private void HaveItsMailTold(string scope)
+    {
+        if (ComesIn("by itself, with Outlook running on", TimeSpan.FromSeconds(90)))
+        {
+            return;
+        }
+
+        string asked = CatalogAsks.With(c => CatalogAsks.Code(c.ReindexMatchingURLs(scope + "/*")));
+        if (ComesIn("Windows Search asked to read everything of the mailbox, which it answers with " + asked, TimeSpan.FromMinutes(2)))
+        {
+            return;
+        }
+
+        Assert.True(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, Say) != null, "Outlook was not restarted" + NothingShown);
+        Assert.True(ComesIn("Outlook restarted", TimeSpan.FromMinutes(5)), "nothing brought the hub's mail into the index again" + NothingShown);
+
+        bool ComesIn(string how, TimeSpan within)
+        {
+            LiveWaitBudget budget = LiveWaitBudget.Of(within);
+            while (true)
+            {
+                int held = IndexAsks.MailsPerFolder(scope).Values.Sum();
+                if (held > 0 || !budget.HasTimeLeft)
+                {
+                    Say(how + ": the index holds " + held + " mails of the hub");
+                    return held > 0;
+                }
+
+                Thread.Sleep(TimeSpan.FromSeconds(5));
+            }
+        }
     }
 
     /// <summary>

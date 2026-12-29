@@ -37,16 +37,16 @@ public sealed class SignatureEnvironmentTests
     }
 
     [Fact]
-    public void TheFolder_IsReadFromCommonGeneralSignatures_OfTheOfficeMajor()
+    public void TheFolder_IsReadFromCommonGeneralSignatures()
     {
-        SignatureFolderInfo folder = SignatureFolder.Read(new FakeSignatureSettings().FolderValue("Handtekeningen"), "16.0", AppData);
+        SignatureFolderInfo folder = SignatureFolder.Read(new FakeSignatureSettings().FolderValue("Handtekeningen"), AppData);
 
         Assert.True(folder.FromRegistry);
         Assert.Equal("Handtekeningen", folder.RecordedValue);
         Assert.EndsWith(@"\Microsoft\Handtekeningen", folder.Path, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(@"Software\Microsoft\Office\16.0\Common\General", SignatureFolderLocation.GeneralKeyPath("16.0"));
+        Assert.Equal(@"Software\Microsoft\Office\16.0\Common\General", SignatureFolderLocation.GeneralKeyPath);
 
-        SignatureFolderInfo fallback = SignatureFolder.Read(new FakeSignatureSettings(), "16.0", AppData);
+        SignatureFolderInfo fallback = SignatureFolder.Read(new FakeSignatureSettings(), AppData);
         Assert.False(fallback.FromRegistry);
         Assert.Null(fallback.RecordedValue);
         Assert.EndsWith(@"\Microsoft\Signatures", fallback.Path, StringComparison.OrdinalIgnoreCase);
@@ -57,7 +57,7 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void Policy_None_LeavesTheDefaultsToTheAccounts()
     {
-        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings(), "16.0");
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings());
 
         Assert.False(policy.SignaturesDisabled);
         Assert.Null(policy.NewMessage);
@@ -70,7 +70,7 @@ public sealed class SignatureEnvironmentTests
     [InlineData(SignaturePolicySource.CloudPolicy)]
     public void Policy_DisableSignatures_FromEitherPolicy_DisablesThem(SignaturePolicySource source)
     {
-        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().Policy(source, disable: true), "16.0");
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().Policy(source, disable: true));
 
         Assert.True(policy.SignaturesDisabled);
         Assert.Equal(source, policy.DisabledBy);
@@ -80,9 +80,9 @@ public sealed class SignatureEnvironmentTests
     public void Policy_DisableSignatures_InThePreferenceKey_IsNotAPolicy_AndZeroIsOff()
     {
         Assert.False(SignaturePolicy.Read(
-            new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, disable: true), "16.0").SignaturesDisabled);
+            new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, disable: true)).SignaturesDisabled);
         Assert.False(SignaturePolicy.Read(
-            new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: false), "16.0").SignaturesDisabled);
+            new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: false)).SignaturesDisabled);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class SignatureEnvironmentTests
             .Policy(SignaturePolicySource.GroupPolicy, newMessage: "GPO New")
             .Policy(SignaturePolicySource.CloudPolicy, reply: "Cloud Reply");
 
-        SignaturePolicy policy = SignaturePolicy.Read(settings, "16.0");
+        SignaturePolicy policy = SignaturePolicy.Read(settings);
 
         Assert.Equal("GPO New", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.GroupPolicy, policy.NewMessageSource);
@@ -113,11 +113,11 @@ public sealed class SignatureEnvironmentTests
         // Q228 (b): Outlook's Signatures dialog lets a user change nothing under such a setting (measured 2026-11-18,
         // both scopes named), so neither does manage_signature; one scope named is taken to shut it the same way.
         SignaturePolicy policy = SignaturePolicy.Read(
-            new FakeSignatureSettings().Policy(source, newMessage: namesNew ? "Corporate" : null, reply: namesReply ? "Corporate reply" : null), "16.0");
+            new FakeSignatureSettings().Policy(source, newMessage: namesNew ? "Corporate" : null, reply: namesReply ? "Corporate reply" : null));
 
         Assert.True(policy.LocksSignatures);
         Assert.False(SignaturePolicy.None.LocksSignatures);
-        Assert.False(SignaturePolicy.Read(new FakeSignatureSettings().Policy(source, disable: false), "16.0").LocksSignatures);
+        Assert.False(SignaturePolicy.Read(new FakeSignatureSettings().Policy(source, disable: false)).LocksSignatures);
     }
 
     [Theory]
@@ -125,7 +125,7 @@ public sealed class SignatureEnvironmentTests
     public void Policy_AValueThatIsEmptyBlankOrNotAString_NamesNoDefault(object value)
     {
         // A false positive would make manage_signature read-only (Q228 (b)).
-        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().DefaultValuesEverywhere(value), "16.0");
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().DefaultValuesEverywhere(value));
 
         Assert.Null(policy.NewMessage);
         Assert.Null(policy.ReplyForward);
@@ -148,8 +148,8 @@ public sealed class SignatureEnvironmentTests
     {
         // An empty Cloud Policy value names nothing, so the Group Policy value under it is the one read.
         SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
-            .Set(SignatureRegistryHive.CurrentUser, SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy, "16.0"), SignaturePolicy.NewSignatureValueName, " ")
-            .Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate"), "16.0");
+            .Set(SignatureRegistryHive.CurrentUser, SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy), SignaturePolicy.NewSignatureValueName, " ")
+            .Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate"));
 
         Assert.Equal("Corporate", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.GroupPolicy, policy.NewMessageSource);
@@ -178,7 +178,7 @@ public sealed class SignatureEnvironmentTests
         // account had none - never the policy's or the deployed one's.
         SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
             .Policy(SignaturePolicySource.Preference, newMessage: "Deployed")
-            .Policy(SignaturePolicySource.GroupPolicy, reply: "Forced"), "16.0");
+            .Policy(SignaturePolicySource.GroupPolicy, reply: "Forced"));
 
         Assert.Equal("Own", policy.EffectiveDefault(false, "Own"));
         Assert.Null(policy.EffectiveDefault(false, null));
@@ -190,7 +190,7 @@ public sealed class SignatureEnvironmentTests
     public void Policy_APreferenceDefault_IsADefaultForEveryAccount_ButNotForced()
     {
         SignaturePolicy policy = SignaturePolicy.Read(
-            new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed"), "16.0");
+            new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed"));
 
         Assert.Equal("Deployed", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.Preference, policy.NewMessageSource);
@@ -203,11 +203,11 @@ public sealed class SignatureEnvironmentTests
     public void Policy_KeyPaths_AreTheDocumentedOnes()
     {
         Assert.Equal(@"Software\Policies\Microsoft\Cloud\Office\16.0\Common\MailSettings",
-            SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy, "16.0"));
+            SignaturePolicy.KeyPath(SignaturePolicySource.CloudPolicy));
         Assert.Equal(@"Software\Policies\Microsoft\Office\16.0\Common\MailSettings",
-            SignaturePolicy.KeyPath(SignaturePolicySource.GroupPolicy, "16.0"));
+            SignaturePolicy.KeyPath(SignaturePolicySource.GroupPolicy));
         Assert.Equal(@"Software\Microsoft\Office\16.0\Common\MailSettings",
-            SignaturePolicy.KeyPath(SignaturePolicySource.Preference, "16.0"));
+            SignaturePolicy.KeyPath(SignaturePolicySource.Preference));
     }
 
     // ------------------------------------------------------------------ roaming (Q152, Q153)
@@ -215,7 +215,7 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void Roaming_TheMaintainersLtsc2021_CannotRoam()
     {
-        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings(), "16.0");
+        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings());
 
         Assert.Equal(SignatureRoamingState.Off, roaming.State);
         Assert.False(roaming.MayRoam);
@@ -225,7 +225,7 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void Roaming_Microsoft365OnARoamingBuild_IsPossible()
     {
-        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Microsoft365(), "16.0");
+        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Microsoft365());
 
         Assert.Equal(SignatureRoamingState.Possible, roaming.State);
         Assert.True(roaming.MayRoam);
@@ -238,7 +238,7 @@ public sealed class SignatureEnvironmentTests
         // testbed's connected-experience policy values were set; with them removed it roamed a signature made
         // in Outlook on the web, as a 'Name (address)' copy (stream E2's R3 run 2, 2026-11-18). So the verdict
         // stays open to Outlook's own evidence, which told it both ways.
-        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Ltsc2024(), "16.0");
+        SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Ltsc2024());
         Assert.Equal(SignatureRoamingState.Off, roaming.State);
         Assert.True(roaming.EvidenceDecides);
         Assert.Contains("authoritative", roaming.Reason, StringComparison.Ordinal);
@@ -263,9 +263,9 @@ public sealed class SignatureEnvironmentTests
         string[] exchange = { "jan@example.com" };
 
         Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Read(
-            new FakeSignatureSettings().Ltsc2024().RoamingSwitchedOff(), "16.0").WithEvidence(copies, exchange).State);
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Read(new FakeSignatureSettings(), "16.0").WithEvidence(copies, exchange).State);
-        SignatureRoaming possible = SignatureRoaming.Read(new FakeSignatureSettings().Microsoft365(), "16.0").WithEvidence(copies, exchange);
+            new FakeSignatureSettings().Ltsc2024().RoamingSwitchedOff()).WithEvidence(copies, exchange).State);
+        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Read(new FakeSignatureSettings()).WithEvidence(copies, exchange).State);
+        SignatureRoaming possible = SignatureRoaming.Read(new FakeSignatureSettings().Microsoft365()).WithEvidence(copies, exchange);
         Assert.Equal(SignatureRoamingState.Possible, possible.State);
         Assert.True(possible.MayRoamFor("anyone@example.com"));
     }
@@ -281,7 +281,7 @@ public sealed class SignatureEnvironmentTests
             FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
                 .Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("jan@example.com"));
 
-            SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings().Ltsc2024(), accounts, "16.0", AppData, folder);
+            SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings().Ltsc2024(), accounts, AppData, folder);
 
             Assert.Equal(SignatureRoamingState.Evident, environment.Roaming.State);
             Assert.True(environment.IsManagedInMailbox(Assert.Single(environment.Signatures)));
@@ -300,7 +300,7 @@ public sealed class SignatureEnvironmentTests
     public void Roaming_SwitchedOff_ByEitherKeyAndEitherName_IsOff_EvenOnMicrosoft365(bool policy, bool temporaryToggle)
     {
         SignatureRoaming roaming = SignatureRoaming.Read(
-            new FakeSignatureSettings().Microsoft365().RoamingSwitchedOff(policy, temporaryToggle), "16.0");
+            new FakeSignatureSettings().Microsoft365().RoamingSwitchedOff(policy, temporaryToggle));
 
         Assert.Equal(SignatureRoamingState.Off, roaming.State);
         Assert.NotNull(roaming.SwitchedOffAt);
@@ -322,21 +322,20 @@ public sealed class SignatureEnvironmentTests
         {
             if (values[i].HasValue)
             {
-                settings.Set(SignatureRegistryHive.CurrentUser, SignatureRoaming.SwitchKeyPaths("16.0")[i], SignatureRoaming.DisableValueName, values[i]!.Value);
+                settings.Set(SignatureRegistryHive.CurrentUser, SignatureRoaming.SwitchKeyPaths()[i], SignatureRoaming.DisableValueName, values[i]!.Value);
             }
         }
 
-        Assert.Equal(off ? SignatureRoamingState.Off : SignatureRoamingState.Possible, SignatureRoaming.Read(settings, "16.0").State);
+        Assert.Equal(off ? SignatureRoamingState.Off : SignatureRoamingState.Possible, SignatureRoaming.Read(settings).State);
     }
 
     [Fact]
-    public void Roaming_Outlook2013_AndAnUnreadableBuild()
+    public void Roaming_AnUnreadableBuild_AndTheFirstThatRoams()
     {
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("15.0", OfficeBuildInfo.Unknown, null).State);
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("16.0", OfficeBuildInfo.Unknown, null).State);
-        Assert.True(SignatureRoaming.Decide("16.0", OfficeBuildInfo.Unknown, null).EvidenceDecides);
-        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide("16.0", new OfficeBuildInfo("16.0.16226.20000", "O365ProPlusRetail"), null).State);
-        Assert.Equal(SignatureRoamingState.Possible, SignatureRoaming.Decide("16.0", new OfficeBuildInfo("16.0.16227.20000", "O365ProPlusRetail"), null).State);
+        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null).State);
+        Assert.True(SignatureRoaming.Decide(OfficeBuildInfo.Unknown, null).EvidenceDecides);
+        Assert.Equal(SignatureRoamingState.Off, SignatureRoaming.Decide(new OfficeBuildInfo("16.0.16226.20000", "O365ProPlusRetail"), null).State);
+        Assert.Equal(SignatureRoamingState.Possible, SignatureRoaming.Decide(new OfficeBuildInfo("16.0.16227.20000", "O365ProPlusRetail"), null).State);
     }
 
     [Theory]
@@ -364,7 +363,7 @@ public sealed class SignatureEnvironmentTests
             .Add("Work", 1, FakeProfileAccountRegistry.Pop3("jan@example.com", newSignature: "Office"))
             .Add("Work", 2, FakeProfileAccountRegistry.DataFile("jan@example.com"));
 
-        SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings(), accounts, "16.0", AppData, NoFolder);
+        SignatureEnvironment environment = SignatureEnvironment.Read(new FakeSignatureSettings(), accounts, AppData, NoFolder);
 
         Assert.Equal(new[] { "Outlook", "Work" }, environment.ProfileNames);
         Assert.Null(environment.Profiles.DefaultProfile);
@@ -379,7 +378,7 @@ public sealed class SignatureEnvironmentTests
     public void Environment_APartThatCannotBeRead_IsNamed_AndTheRestStillAnswers()
     {
         SignatureEnvironment environment = SignatureEnvironment.Read(
-            new FakeSignatureSettings(), new ThrowingAccounts(), "16.0", AppData, NoFolder);
+            new FakeSignatureSettings(), new ThrowingAccounts(), AppData, NoFolder);
 
         Assert.Contains(environment.Problems, p => p.StartsWith("the Outlook profile list", StringComparison.Ordinal));
         Assert.Contains(environment.Problems, p => p.StartsWith("the profiles' account lists", StringComparison.Ordinal));

@@ -59,6 +59,12 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal int? ReadAgainInSeconds { get; set; }
 
+        /// <summary>
+        /// When Windows Search was asked for the mails missing in <see cref="Folder"/>, has not brought them, and has other work that can be before
+        /// them: how long until they count as ones it cannot read (<see cref="MailsReadAgain.TimeBesideOtherWork"/>). Null otherwise.
+        /// </summary>
+        internal TimeSpan? UnreadableIn { get; set; }
+
         /// <summary>Whether it can answer.</summary>
         internal bool CanAnswer => Remedy == null;
     }

@@ -372,10 +372,6 @@
 .PARAMETER SuiteSourceZip
     That payload's Source.zip, whose zip comment `git archive` sets to the commit it was built from.
 
-.PARAMETER OfficeVersion
-    The Office major whose Outlook hive to read. Detected the way McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs does
-    when omitted.
-
 .PARAMETER Phase
     Install or FirstRun - which half -Execute does, and without -Execute, which half's plan a dry
     run prints. -Execute without it is refused.
@@ -415,7 +411,6 @@ param(
     [string]   $VstoRuntimeSha256          = 'CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18',
     [string]   $SuiteSourceRoot            = 'C:\OutlookAI-Q5\src',
     [string]   $SuiteSourceZip             = 'C:\OutlookAI-Q5\Source.zip',
-    [string]   $OfficeVersion,
     [string[]] $ExpectedUser               = @('vmadmin'),
     [string]   $ExpectedComputerNamePrefix = 'OAI-',
     [int]      $InstallTimeoutMinutes      = 15,
@@ -458,7 +453,7 @@ $VstoRuntimeBytes        = 41828424
 $VstoRuntimeVersion      = '10.0.60917'                                           # what that file installs
 $SearchPolicyKey         = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'  # HKLM; Set-OutlookIndexingDisabled.ps1's
 $CrawlRulesKey           = 'SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex\WorkingSetRules'
-$SupportedOffice         = @('16.0', '17.0', '15.0')                              # Core's AddIn/OfficeVersions.cs, same order
+$OutlookSubKey           = 'Microsoft\Office\16.0\Outlook'                         # Core's AddIn/OfficeSettingKeys.cs
 $ManifestFileName        = 'addin-payload.json'
 
 # What the live tests read, and which test fails when it is wrong. Printed by -Verify, pinned by
@@ -657,22 +652,6 @@ function Compare-InteractionFacts {
         $changes += "the Outlook Search POLICY value DisableServerAssistedSearch went from '$($Before.SearchPolicyValue)' to '$($After.SearchPolicyValue)'"
     }
     return $changes
-}
-
-# Core's AddIn/OfficeVersions.cs: the first of 16.0, 17.0, 15.0 whose Outlook key is a REAL hive -
-# at least one value, or a subkey other than the Resiliency shell our own installer creates under
-# every major.
-function Select-OfficeVersion {
-    param([hashtable] $Hives)
-    foreach ($v in $SupportedOffice) {
-        $h = $Hives[$v]
-        if ($null -eq $h) { continue }
-        if (@($h.Values).Count -gt 0) { return $v }
-        foreach ($s in @($h.SubKeys)) {
-            if (-not [string]::Equals($s, 'Resiliency', [System.StringComparison]::OrdinalIgnoreCase)) { return $v }
-        }
-    }
-    return $null
 }
 
 # $Facts.RanSinceInstall is $null when there is no install record to compare with (an install made
@@ -896,8 +875,7 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);'; Why = 'the add-in writes Initialized as a DWORD' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);'; Why = 'freshness parses a round-trip UTC timestamp' }
         @{ File = 'Services\OutlookTuningService.cs'; Needle = 'TuningReconciler.Reconcile(Store, Catalog, isStartup, DateTime.UtcNow);'; Why = 'stamped with the time of THIS reconcile' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public static readonly string[] Supported = { "16.0", "17.0", "15.0" };'; Why = 'the Office majors, in detection order' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeVersions.cs'; Needle = 'public const string InstallerFootprintSubKeyName = "Resiliency";'; Why = 'a hive holding only Resiliency is not a real Outlook' }
+        @{ File = 'McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs'; Needle = 'public const string OfficeVersion = "16.0";'; Why = 'the version Outlook keeps its settings under' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"'; Why = 'the registration this verifies' }
         @{ File = 'Installer.iss'; Needle = 'ValueName: "LoadBehavior"; ValueData: "3"'; Why = 'LoadBehavior 3' }
         @{ File = 'Installer.iss'; Needle = 'Root: HKCU; Subkey: "Software\OutlookAI"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"'; Why = 'InstallDir locates {app}' }
@@ -918,7 +896,7 @@ function Get-ContractChecks {
 
 # The payload manifest's own copy of the contract files' hashes lets the guest compare the add-in
 # it installed with the suite it is about to run - the drift that would matter.
-$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeVersions.cs')
+$ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
 
 # =============================================================================================
 # I/O
@@ -953,20 +931,6 @@ function Get-SubKeyNames {
     $key = $BaseKey.OpenSubKey($Path, $false)
     if ($null -eq $key) { return @() }
     try { return @($key.GetSubKeyNames()) } finally { $key.Close() }
-}
-
-function Resolve-OfficeVersion {
-    if ($OfficeVersion) { return $OfficeVersion }
-    $hives = @{}
-    foreach ($v in $SupportedOffice) {
-        $path = "Software\Microsoft\Office\$v\Outlook"
-        $values = Get-HkcuValues $path
-        if ($null -eq $values) { continue }
-        $hives[$v] = @{ Values = @($values.Keys); SubKeys = @(Get-SubKeyNames -BaseKey ([Microsoft.Win32.Registry]::CurrentUser) -Path $path) }
-    }
-    $found = Select-OfficeVersion -Hives $hives
-    if (-not $found) { throw 'No Outlook hive under HKCU\Software\Microsoft\Office\{16.0,17.0,15.0}\Outlook. Is Office installed, and has Outlook started once for this user?' }
-    return $found
 }
 
 function Get-VstoRuntimeFacts {
@@ -1029,10 +993,8 @@ function Get-InteractionFacts {
     }
     finally { $hklm.Close() }
     $searchPolicy = $null
-    if ($script:ResolvedOffice) {
-        $sp = Get-HkcuValues "Software\Policies\Microsoft\Office\$script:ResolvedOffice\Outlook\Search"
-        if ($sp -and $sp['DisableServerAssistedSearch']) { $searchPolicy = $sp['DisableServerAssistedSearch'].Data }
-    }
+    $sp = Get-HkcuValues "Software\Policies\$OutlookSubKey\Search"
+    if ($sp -and $sp['DisableServerAssistedSearch']) { $searchPolicy = $sp['DisableServerAssistedSearch'].Data }
     return [pscustomobject]@{ PreventIndexingOutlook = $prevent; MapiRules = $rules; SearchPolicyValue = $searchPolicy }
 }
 
@@ -1294,13 +1256,6 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the policy going away is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('PreventIndexingOutlook')
     $after = [pscustomobject]@{ PreventIndexingOutlook = 1; MapiRules = @('mapi16://{S-1-5-21-1}/ include=0'); SearchPolicyValue = 1 }
     Assert-SelfTestEqual 'a Search POLICY value appearing is caught' $true ((Compare-InteractionFacts $before $after) -join ' ').Contains('POLICY')
-
-    Write-Host ''
-    Write-Host '== the Office hive, as Core''s AddIn/OfficeVersions.cs picks it =='
-    Assert-SelfTestEqual 'a real 16.0 hive wins' '16.0' (Select-OfficeVersion @{ '16.0' = @{ Values = @('x'); SubKeys = @('Profiles') }; '15.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Assert-SelfTestEqual 'the installer''s Resiliency shell alone is not a hive' $null (Select-OfficeVersion @{ '15.0' = @{ Values = @(); SubKeys = @('Resiliency') }; '17.0' = @{ Values = @(); SubKeys = @('Resiliency') } })
-    Assert-SelfTestEqual '17.0 is tried before 15.0' '17.0' (Select-OfficeVersion @{ '17.0' = @{ Values = @(); SubKeys = @('Search') }; '15.0' = @{ Values = @('a'); SubKeys = @() } })
-
 
     Write-Host ''
     Write-Host '== the verdict =='
@@ -1659,15 +1614,14 @@ function Get-AddInFacts {
     }
 
     # Outlook's own disable machinery.
-    $office = $script:ResolvedOffice
-    $disabled = Get-HkcuValues "Software\Microsoft\Office\$office\Outlook\Resiliency\DisabledItems"
+    $disabled = Get-HkcuValues "Software\$OutlookSubKey\Resiliency\DisabledItems"
     if ($disabled) {
         $blobs = @(); foreach ($k in $disabled.Keys) { if ($disabled[$k].Kind -eq 'Binary') { $blobs += , ([byte[]]$disabled[$k].Data) } }
         $facts.DisabledItemHit = Test-DisabledItemsMention $blobs
     }
-    $dnd = Get-HkcuValues "Software\Microsoft\Office\$office\Outlook\Resiliency\DoNotDisableAddinList"
+    $dnd = Get-HkcuValues "Software\$OutlookSubKey\Resiliency\DoNotDisableAddinList"
     if (-not ($dnd -and $dnd[$AddinName])) {
-        $facts.Notes += "no DoNotDisableAddinList entry for $AddinName under Office $office - Outlook may disable it after a slow start (the installer normally writes one)."
+        $facts.Notes += "no DoNotDisableAddinList entry for $AddinName - Outlook may disable it after a slow start (the installer normally writes one)."
     }
 
     # The add-in's second startup marker: written at every start, once its reconcile of the apps'
@@ -1679,7 +1633,7 @@ function Get-AddInFacts {
     Say "  registration reconcile, at every start: $mcpReconciled"
 
     # The Search POLICY value that leaves LiveUiSearchBackendTests nothing to flip.
-    $sp = Get-HkcuValues "Software\Policies\Microsoft\Office\$office\Outlook\Search"
+    $sp = Get-HkcuValues "Software\Policies\$OutlookSubKey\Search"
     if ($sp -and $sp['DisableServerAssistedSearch']) {
         $facts.Notes += "a POLICY DisableServerAssistedSearch exists: T2 LiveUiSearchBackendTests cannot flip both states and will print PROVED NOTHING on this guest (it fails on a Production profile). Nothing in the add-in writes it; find what did."
     }
@@ -2157,8 +2111,7 @@ $AttachJob = {
     [pscustomobject]$r
 }
 
-$script:ResolvedOffice = Resolve-OfficeVersion
-Say "Office hive: $script:ResolvedOffice"
+Say "Outlook's key: $(Get-OutlookKeyPath)"
 
 $payload = $null
 $payloadPath = Join-Path $PayloadRoot $ManifestFileName

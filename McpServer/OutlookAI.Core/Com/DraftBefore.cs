@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -36,6 +37,9 @@ namespace OutlookAI.Core.Com
         /// <summary>How many recipients To, Cc and Bcc have, or null when Outlook would not say: then none is checked.</summary>
         internal IReadOnlyList<int>? Recipients { get; private set; }
 
+        /// <summary>The names of its attachments, the pictures in its text among them; null when Outlook would not say.</summary>
+        internal IReadOnlyList<string>? Attachments { get; private set; }
+
         /// <summary>The subject.</summary>
         internal string? Subject { get; private set; }
 
@@ -70,11 +74,13 @@ namespace OutlookAI.Core.Com
         /// What the stored draft has and its open document shows nowhere, the quoted mail or the signature: null when it shows
         /// both. A new text would take the place of a part that is not marked in the document, and nothing would tell. In his
         /// own window a person may have taken a part out, so there only a quoted mail is named that no document shows, one
-        /// another mail program marked. Pure.
+        /// another mail program marked: in HTML by a name of its own, in plain text by a "&gt;" before each line. Pure.
         /// </summary>
         internal string? NotShownIn(DraftAsOpened opened)
         {
-            if (Html?.QuotedByAnotherProgram == true && opened.Quote == null)
+            bool byAnotherProgram = Html?.QuotedByAnotherProgram
+                ?? (_format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(PlainText));
+            if (byAnotherProgram && opened.Quote == null)
             {
                 return DraftPart.Quote;
             }
@@ -95,14 +101,17 @@ namespace OutlookAI.Core.Com
         internal static DraftBefore Read(object item)
         {
             int format = DraftFormat.Of(item);
-            bool plain = HasNoMarkers(format);
+            bool plain = DraftFormat.HasNoMarkers(format);
             return new DraftBefore(
                 ReadRecipients(item),
                 OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
                 plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) ?? string.Empty : null,
                 format,
-                plain ? UnmarkedSignature.ReadInstalled() : Array.Empty<string>());
+                plain ? UnmarkedSignature.ReadInstalled() : Array.Empty<string>())
+            {
+                Attachments = OutlookComSession.AttachmentFileNames(item),
+            };
         }
 
         /// <summary>
@@ -133,25 +142,32 @@ namespace OutlookAI.Core.Com
             Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject);
         }
 
-        /// <summary>
-        /// Whether a draft in this format gives no HTML with Outlook's markers in it. A rich-text one keeps them in its own
-        /// format, where Word finds them again and nothing else reads them.
-        /// </summary>
-        private static bool HasNoMarkers(int format) => format == DraftFormat.Plain || format == DraftFormat.RichText;
-
         /// <summary>What <paramref name="item"/>, opened again after its last save, holds now.</summary>
         internal static StoredDraft ReadStored(object item)
         {
-            bool plain = HasNoMarkers(DraftFormat.Of(item));
+            bool plain = DraftFormat.HasNoMarkers(DraftFormat.Of(item));
             return new StoredDraft
             {
                 Html = plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
                 PlainText = plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) : null,
                 Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 Recipients = ReadRecipients(item),
-                Attachments = ComObjects.TryCount(() => ((dynamic)item).Attachments),
+                Attachments = OutlookComSession.AttachmentFileNames(item)?.Count,
             };
         }
+
+        /// <summary>
+        /// How many of the files this draft had are not among <paramref name="now"/>, the names of those it has since. A picture
+        /// of the text is no such file: Outlook names those anew at each save, and may keep one where there were two.
+        /// </summary>
+        internal int FilesLostIn(IReadOnlyList<string>? now)
+        {
+            return Attachments == null || now == null
+                ? 0
+                : Math.Max(0, Math.Min(Attachments.Count - now.Count, Attachments.Count(IsAFile) - now.Count(IsAFile)));
+        }
+
+        private static bool IsAFile(string name) => !OpenDraftWindow.IsNamedForTheText(name);
 
         /// <summary>How many recipients of each kind, or null when Outlook would not say it of all of them.</summary>
         private static IReadOnlyList<int>? ReadRecipients(object item)

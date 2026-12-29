@@ -1068,7 +1068,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The encoding the .txt is stored in (kept on update).</summary>
         public string? TextEncoding { get; set; }
 
-        /// <summary>The relative reference the HTML uses for a picture of this signature: <c>Name_files/</c>, URL-encoded.</summary>
+        /// <summary>The relative reference the HTML uses for a picture of this signature: its picture folder, <c>Name_files/</c> or the like, URL-encoded.</summary>
         public string PictureReference { get; set; } = string.Empty;
 
         /// <summary>The picture folder's pictures.</summary>
@@ -1182,10 +1182,10 @@ namespace OutlookAI.Core.Services
         /// <summary>The replace edits and how often each was applied.</summary>
         public IReadOnlyList<SignatureReplacementView>? Replacements { get; set; }
 
-        /// <summary>Absolute paths removed by delete (files and the _files resource directory).</summary>
+        /// <summary>Absolute paths removed by delete (files and picture folders).</summary>
         public IReadOnlyList<string>? FilesDeleted { get; set; }
 
-        /// <summary>Backup directory holding the previous file set (always present for update/delete).</summary>
+        /// <summary>Backup directory holding the previous file set (always present for update/delete; on create only where a picture folder was left).</summary>
         public string? BackupPath { get; set; }
 
         /// <summary>The profile whose default was set or cleared.</summary>
@@ -1706,7 +1706,7 @@ namespace OutlookAI.Core.Services
         /// <summary>True when the mail has gone out - by this call ("sent") or an earlier one ("already_sent").</summary>
         public bool Sent { get; set; }
 
-        /// <summary>What the caller must do with this answer (the preview, and a mail already sent).</summary>
+        /// <summary>What the caller must do with this answer (the preview, a mail already sent, and one that went out with changes the user had not saved).</summary>
         public string? Warning { get; set; }
 
         /// <summary>The confirm code that sends this draft as it is now (preview only).</summary>
@@ -1791,19 +1791,6 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Installed classic-Outlook build (OUTLOOK.EXE file version; null when not found).</summary>
         public string? Version { get; set; }
-
-        /// <summary>
-        /// Office MAJOR whose registry hive this server reads: "16.0" (Outlook 2016 through
-        /// Microsoft 365), "15.0" (2013) or "17.0" (the next one). A different fact from
-        /// <see cref="Version"/>, which is the installed build.
-        /// <para>
-        /// NULL when none of the supported majors is registered - and that null is the whole
-        /// point of the field: registry-backed answers (accounts, signature defaults, the
-        /// Outlook search settings) then read a fallback hive and can come back empty on a
-        /// perfectly healthy Outlook. problems says so in words when this is absent.
-        /// </para>
-        /// </summary>
-        public string? OfficeVersion { get; set; }
 
         /// <summary>True while the add-in installer holds the OutlookAISetup mutex (D17: COM tools retry later).</summary>
         public bool InstallerMutexHeld { get; set; }

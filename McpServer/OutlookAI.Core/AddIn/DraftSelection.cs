@@ -144,7 +144,7 @@ namespace OutlookAI.Core.AddIn
                     return null;
                 }
 
-                DraftLook look = DraftLook.At(document, end, selectionStart: start);
+                DraftLook look = DraftLook.At(document, end, links: true, selectionStart: start);
                 if (look.Failure != null || look.Unplaced > 0)
                 {
                     refusal = look.Failure != null ? ComposeDocument.LookRefusal(look.Failure, string.Empty) + "." : Floats;
@@ -165,7 +165,7 @@ namespace OutlookAI.Core.AddIn
                     return null;
                 }
 
-                List<DraftObject> numbered = UnderTheDraftsNumbers(objects, DraftObjectScan.Find(document, 0, draftEnd, selected: false));
+                List<DraftObject> numbered = UnderTheDraftsNumbers(objects, DraftObjectScan.Find(document, 0, draftEnd, selected: false, links: true));
                 string text = ComposeDocument.ReadShown(document, start, end, numbered);
                 if (string.IsNullOrWhiteSpace(ObjectTokens.Any.Replace(text, string.Empty)))
                 {
@@ -204,7 +204,7 @@ namespace OutlookAI.Core.AddIn
                     return (false, "the selected text changed while the AI was at work");
                 }
 
-                DraftLook look = DraftLook.At(document, end, selectionStart: start);
+                DraftLook look = DraftLook.At(document, end, links: true, selectionStart: start);
                 if (look.Failure != null || look.Objects.Count != _numbers.Count)
                 {
                     return (false, ComposeDocument.LookRefusal(look.Failure ?? "not the same as before", ", so nothing was written"));
@@ -258,7 +258,7 @@ namespace OutlookAI.Core.AddIn
             List<string> removed = objects.Where(o => going.Contains(o.Number))
                 .Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList();
             List<DraftObject> staying = ComposeDocument.TakeOut(
-                document, objects, going, start, end, selected: true, out int left, out int shapesRemoved);
+                document, objects, going, start, end, selected: true, links: true, out int left, out int shapesRemoved);
 
             // Text below a table that ends the selection would run into the paragraph that follows it.
             bool endsInTable = staying.Count > 0 && staying[staying.Count - 1] is { Kind: DraftObjectKind.Table } last && last.End == left;
@@ -273,7 +273,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             List<DraftObject> kept = staying.Count > 0
-                ? DraftObjectScan.Find(document, start, Math.Max(start, end + moved), selected: true).ToList()
+                ? DraftObjectScan.Find(document, start, Math.Max(start, end + moved), selected: true, links: true).ToList()
                 : staying;
             IReadOnlyDictionary<DraftObjectKind, int> missing = DraftObject.Missing(staying, kept);
             if (missing.Count > 0)

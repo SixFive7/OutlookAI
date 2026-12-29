@@ -42,6 +42,24 @@ public sealed class SignatureFormatTests
         Assert.Contains("charset=\"windows-1252\"", back, StringComparison.Ordinal);
     }
 
+    /// <summary>The charsets of two-byte letters hold only some characters too: those were stored as '?' or as a plain letter.</summary>
+    [Theory]
+    [InlineData("shift_jis", 932)]
+    [InlineData("big5", 950)]
+    [InlineData("ks_c_5601-1987", 949)]
+    [InlineData("gb2312", 936)]
+    public void Html_InACharsetOfTwoByteLetters_LosesNoCharacterEither(string charset, int codePage)
+    {
+        string html = "<html><head><meta charset=\"" + charset + "\"></head><body>\u6771 \u00e9 \u20ac \u2013 \U0001F600</body></html>";
+
+        string back = SignatureText.DecodeHtml(SignatureText.EncodeHtml(html, null)).Text;
+
+        Assert.Contains("\u6771", back, StringComparison.Ordinal);
+        Assert.Equal(html, System.Net.WebUtility.HtmlDecode(back));
+        Assert.Contains("&#128512;", back, StringComparison.Ordinal);
+        Assert.Equal(codePage, SignatureText.DeclaredEncoding(back)!.CodePage);
+    }
+
     [Fact]
     public void Html_WithAMark_KeepsIt_WithoutADeclaration_GetsUtf8OnlyWhenItNeedsIt()
     {
@@ -83,6 +101,28 @@ public sealed class SignatureFormatTests
 
         Assert.Contains("Caf\\'e9 \\u20013?", back, StringComparison.Ordinal);
         Assert.EndsWith("\\bin3 ÿ\u0000\u0080}}", back, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A letter above 0x7F that a writer left as it is belongs to the document's code page. It was taken for the letter of
+    /// that number in Western Europe's, so an edit of another word turned a Polish c-acute into 'ae'.
+    /// </summary>
+    [Theory]
+    [InlineData(1250, "Kova\u0107 Tel 1", "\\'e6 Tel 2")]
+    [InlineData(1251, "\u0416\u0430\u043d Tel 1", "\\'c6\\'e0\\'ed Tel 2")]
+    [InlineData(932, "\u8868 Tel 1", "\\'95\\'5c Tel 2")]
+    public void Rtf_ALetterLeftAsARawByte_StaysThatLetterThroughAnEdit(int codePage, string text, string stored)
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        string path = folder.WriteBytes("Raw.rtf", SignatureText.CodePage(codePage).GetBytes(
+            "{\\rtf1\\ansi\\ansicpg" + codePage + "\\uc1 " + text + "}"));
+
+        string rtf = SignatureText.ReadRtf(path).Text;
+        Assert.Equal(text, SignatureRtf.ToPlainText(rtf));
+
+        SignatureTextReplacement edited = SignatureRtf.ReplaceText(rtf, "Tel 1", "Tel 2");
+        Assert.Equal(1, edited.Replaced);
+        Assert.EndsWith(stored + "}", SignatureText.Latin1.GetString(SignatureText.EncodeRtf(edited.Content)), StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ RTF pictures
@@ -173,6 +213,50 @@ public sealed class SignatureFormatTests
         Assert.Equal("{\\rtf1\\par x}", control.Content);
     }
 
+    /// <summary>Characters that RTF has a control word for, as Word writes them.</summary>
+    [Theory]
+    [InlineData("Jan \\endash  Buren", "Jan \u2013 Buren")]
+    [InlineData("Jan\\emdash Buren", "Jan\u2014Buren")]
+    [InlineData("\\bullet  Jan", "\u2022 Jan")]
+    [InlineData("Jan\\rquote s", "Jan\u2019s")]
+    [InlineData("\\lquote Jan\\rquote", "\u2018Jan\u2019")]
+    [InlineData("\\ldblquote Jan\\rdblquote", "\u201cJan\u201d")]
+    [InlineData("T:\\~ +31 1", "T: +31 1")]
+    [InlineData("T:\\tab +31 1", "T: +31 1")]
+    [InlineData("T:  +31\\'a01", "T: +31 1")]
+    public void RtfReplace_FindsWhatRtfHasAWordFor_AndAnyWhiteSpace(string spelled, string find)
+    {
+        SignatureTextReplacement replaced = SignatureRtf.ReplaceText("{\\rtf1\\ansi " + spelled + "\\par Next}", find, "X");
+
+        Assert.Equal(1, replaced.Replaced);
+        Assert.Equal("{\\rtf1\\ansi X\\par Next}", replaced.Content);
+    }
+
+    /// <summary>
+    /// How many characters stand after a \\uN for old readers is the document's own choice (\\ucN), and a letter of two
+    /// bytes is one letter. What is put in says for itself how many it brings.
+    /// </summary>
+    [Theory]
+    [InlineData("\\uc2 \\u12354\\'82\\'a0 Jan", "\u3042 Jan", "\\uc2 {\\uc1\\u233?}", "\u00e9")]
+    [InlineData("\\uc0 \\u12354 Jan", "\u3042Jan", "\\uc0 {\\uc1\\u233?}", "\u00e9")]
+    [InlineData("\\'82\\'a0 Jan", "\u3042 Jan", "Piet", "Piet")]
+    public void RtfReplace_InTwoByteLetters_LeavesNoByteBehind(string spelled, string find, string after, string replace)
+    {
+        SignatureTextReplacement replaced = SignatureRtf.ReplaceText("{\\rtf1\\ansi\\ansicpg932 " + spelled + "!}", find, replace);
+
+        Assert.Equal(1, replaced.Replaced);
+        Assert.Equal("{\\rtf1\\ansi\\ansicpg932 " + after + "!}", replaced.Content);
+        Assert.Equal(replace + "!", SignatureRtf.ToPlainText(replaced.Content));
+    }
+
+    [Fact]
+    public void RtfReplace_OfALetterThatEndsAControlWord_DoesNotRunTheTextIntoIt()
+    {
+        SignatureTextReplacement replaced = SignatureRtf.ReplaceText("{\\rtf1\\ansi Jan\\par\\'e9tage}", "\u00e9", "e");
+
+        Assert.Equal("{\\rtf1\\ansi Jan\\par etage}", replaced.Content);
+    }
+
     // ------------------------------------------------------------------ HTML
 
     [Fact]
@@ -182,13 +266,13 @@ public sealed class SignatureFormatTests
             + "<img width=120 height=40 src=\"My%20Sig_files/image002.png\" v:shapes=\"Picture_x0020_1\">"
             + "<a href=\"https://example.com\">x</a><img src=\"logo.png\"><td background='My Sig_files\\bg.gif'>";
 
-        IReadOnlyList<SignatureHtmlReference> references = SignatureHtml.References(html, "My Sig");
+        IReadOnlyList<SignatureHtmlReference> references = SignatureHtml.References(html, "My Sig_files");
 
         Assert.Equal(new[] { "filelist.xml", "image001.png", "image002.png", null, null, "bg.gif" }, references.Select(r => r.FileName));
         Assert.True(SignatureHtml.IsStrayLocalReference(references[4]));
         Assert.False(SignatureHtml.IsStrayLocalReference(references[3]));
-        Assert.Equal("My%20Sig_files/logo.png", SignatureHtml.ReferenceFor("My Sig", "logo.png"));
-        Assert.Null(SignatureHtml.ResourceFileOf("My%20Sig_files/../escape.png", "My Sig"));
+        Assert.Equal("My%20Sig_files/logo.png", SignatureHtml.ReferenceFor("My Sig_files", "logo.png"));
+        Assert.Null(SignatureHtml.ResourceFileOf("My%20Sig_files/../escape.png", "My Sig_files"));
     }
 
     [Theory]
@@ -256,5 +340,21 @@ public sealed class SignatureFormatTests
         Assert.False(SignaturePictures.TryReadSize(new byte[] { 1, 2, 3 }, out _, out _));
         Assert.True(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".PNG"));
         Assert.False(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".jpg"));
+    }
+
+    // ------------------------------------------------------------------ whether there is any formatting
+
+    [Theory]
+    [InlineData(@"{\rtf1\ansi\ansicpg1252\deff0\nouicompat{\fonttbl{\f0\fnil Calibri;}}{\colortbl ;\red0\green0\blue0;}{\*\generator Riched20}\viewkind4\uc1\pard\f0\fs22 Plain \'e9\par}", false)]
+    [InlineData(@"{\rtf1\ansi{\stylesheet{\s1\b\fs32\cf2 heading 1;}}{\*\listtable{\list\ls1}}\pard\plain\b0\i0\ulnone\cf0\highlight0 A slash \\b and a brace \{\b0\par}", false)]
+    [InlineData(@"{\rtf1\ansi One {\b word}\par}", true)]
+    [InlineData(@"{\rtf1\ansi One {\i word}\par}", true)]
+    [InlineData(@"{\rtf1\ansi One \ul word\ulnone\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\colortbl ;\red255\green0\blue0;}One \cf1 word\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\pntext\'b7\tab}One\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\*\shppict{\pict\pngblip 89504e47}}\par}", true)]
+    public void Formatting_IsWhatPlainTextCannotSay(string rtf, bool formatted)
+    {
+        Assert.Equal(formatted, SignatureRtf.HasFormatting(rtf));
     }
 }

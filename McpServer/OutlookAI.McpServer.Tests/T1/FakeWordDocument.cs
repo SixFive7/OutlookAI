@@ -56,6 +56,9 @@ public sealed class FakeWordDocument
     /// <summary>The files of the pictures, by the shape's number. One without a file is only linked, and Word draws it.</summary>
     public Dictionary<int, byte[]> Files { get; } = new();
 
+    /// <summary>The pictures that are a link to a file or an address, by their number: such a picture has a link to break.</summary>
+    public HashSet<int> Linked { get; } = new();
+
     /// <summary>
     /// How often a shape was changed, by its number. As in Word (measured 2026-12-29), a picture gets another edit number every
     /// time, a chart keeps the one it has, and an Office object has none. The other number of an object was the same before and
@@ -158,7 +161,8 @@ public sealed class FakeWordDocument
     /// Word says, <c>{F}</c> a drawing that floats beside the text, anchored there, <c>{O}</c> an Office object, <c>{C}</c> a chart,
     /// all with a size like a picture, <c>{F 320x200}</c> a picture that floats, <c>{R 600x2}</c> a line across the page,
     /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{T a;b/c;d}</c> a table, in which
-    /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, and
+    /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, whose words may
+    /// be none or hold a <c>|</c>, and
     /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
     /// centres it. A signature and a quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added,
     /// with the look of the paragraph the text ends in.
@@ -228,7 +232,7 @@ public sealed class FakeWordDocument
             else if (part.Groups["to"].Success)
             {
                 marks.AddRange(LinkTo(part.Groups["to"].Value));
-                marks.AddRange(Marks(part.Groups["link"].Value));
+                marks.AddRange(Marks(part.Groups["link"].Value.Replace('|', '\r')));
                 marks.Add(new Mark(string.Empty, Code: "\u0015"));
             }
             else if (part.Groups["list"].Success)
@@ -294,6 +298,9 @@ public sealed class FakeWordDocument
     public WordRange Content => new(this, 0, _now.Marks.Count);
 
     public WordBookmarks Bookmarks => new(this);
+
+    /// <summary>What a person types in the middle of a write: right after the change counted so, those keys at that place.</summary>
+    public (int AfterChange, int At, string Keys)? TypedMeanwhile { get; set; }
 
     /// <summary>Puts something in, written as for <see cref="Draft"/>: what a person does while the AI is at work.</summary>
     public void Put(int at, string what)
@@ -394,6 +401,11 @@ public sealed class FakeWordDocument
 
         _redo.Clear();
         _now = next;
+        if (TypedMeanwhile is (int after, int at, string keys) && after == _changes)
+        {
+            TypedMeanwhile = null;
+            Put(at, keys);
+        }
     }
 
     /// <summary>Puts <paramref name="marks"/> in place of [start, end). What is put at a bookmark's start goes into it.</summary>
@@ -916,9 +928,32 @@ public sealed class FakeWordDocument
         public int EditID => Type == 1 || _document.FromHtml.Contains(_document._now.Marks[_start].Number) ? 0
             : Type == 3 && _document.Edits.TryGetValue(_document._now.Marks[_start].Number, out int edit) ? 1 + edit : 1;
 
-        public object? LinkFormat => null;
+        public object? LinkFormat => _document.Linked.Contains(Number) ? new WordPictureLink(_document, Number) : null;
+
+        private int Number => _document._now.Marks[_start].Number;
 
         public WordRange Range => _document.Range(_start, _end);
+    }
+
+    /// <summary>A picture's link. Broken before the picture is stored with the document, it leaves nothing, as in Word.</summary>
+    public sealed class WordPictureLink
+    {
+        private readonly FakeWordDocument _document;
+        private readonly int _picture;
+
+        internal WordPictureLink(FakeWordDocument document, int picture) => (_document, _picture) = (document, picture);
+
+        public bool SavePictureWithDocument { get; set; }
+
+        public void BreakLink()
+        {
+            if (!SavePictureWithDocument)
+            {
+                throw new InvalidOperationException("a picture that is not stored with the document would be gone");
+            }
+
+            _ = _document.Linked.Remove(_picture);
+        }
     }
 
     /// <summary>A drawing beside the text: of 60 by 30 points and of the type Office has for an AutoShape, or a picture of the size given.</summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.ExceptionServices;
@@ -35,6 +36,8 @@ namespace OutlookAI.AuditLogStress
     /// </summary>
     internal static class SettingsWindow
     {
+        private const int WheelTurned = 0x020A;
+        private const int KeyDown = 0x0100;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
@@ -92,7 +95,8 @@ namespace OutlookAI.AuditLogStress
                     say("tab: " + page.Text);
                 }
 
-                SettingsDialog.CloseIfOpen();
+                TurnTheWheelOverEveryList(window, tabs, say);
+                KeepWhatIsTyped(window, say);
             }
 
             foreach (string line in swallowed.Lines)
@@ -102,6 +106,54 @@ namespace OutlookAI.AuditLogStress
 
             say(problem ?? "closed: " + (SettingsDialog.IsOpen ? "no" : "yes"));
             return problem == null ? 0 : 1;
+        }
+
+        /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>
+        private static void TurnTheWheelOverEveryList(Form window, TabControl tabs, Action<string> say)
+        {
+            // So low that every page scrolls.
+            window.MinimumSize = Size.Empty;
+            window.Height = 300;
+            foreach (TabPage tab in tabs.TabPages)
+            {
+                tabs.SelectedTab = tab;
+                foreach (ComboBox list in Below(tab).OfType<ComboBox>().Where(c => c.Visible && c.Enabled))
+                {
+                    list.SelectedIndex = 0;
+                    Panel page = Above(list).OfType<Panel>().First(p => p.AutoScroll);
+                    page.AutoScrollPosition = Point.Empty;
+                    SendMessage(list.Handle, WheelTurned, new IntPtr(-120 << 16), IntPtr.Zero);
+                    int wheel = list.SelectedIndex;
+                    SendMessage(list.Handle, KeyDown, new IntPtr((int)Keys.Down), IntPtr.Zero);
+                    say("list: " + list.Name + ", the wheel " + (wheel == 0 ? "left it" : "changed it")
+                        + " and " + (page.AutoScrollPosition.Y < 0 ? "scrolled the page" : "left the page")
+                        + ", the arrow key " + (list.SelectedIndex == wheel ? "left it" : "changed it"));
+                }
+            }
+        }
+
+        /// <summary>What is typed on the Prompts tab is there again after the window closed as it does when Outlook closes.</summary>
+        private static void KeepWhatIsTyped(Form window, Action<string> say)
+        {
+            const string typed = "Typed, and not applied.";
+            Find(window, "prompt", IsPrompt).Text = typed;
+            SettingsDialog.CloseIfOpen();
+            string? problem = SettingsDialog.ShowSettings();
+            say("typed and closed: " + (problem ?? (Find(Application.OpenForms.OfType<SettingsDialog>().Single(), "prompt", IsPrompt).Text == typed ? "kept" : "gone")));
+            SettingsDialog.CloseIfOpen();
+        }
+
+        private static bool IsPrompt(Control control)
+        {
+            return control.Name == "txtSectionPreamble";
+        }
+
+        private static IEnumerable<Control> Above(Control child)
+        {
+            for (Control? up = child.Parent; up != null; up = up.Parent)
+            {
+                yield return up;
+            }
         }
 
         private static Control Find(Control parent, string what, Func<Control, bool> isIt)
@@ -145,6 +197,9 @@ namespace OutlookAI.AuditLogStress
                 throw new Win32Exception(error);
             }
         }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         [DllImport("advapi32.dll")]
         private static extern int RegOverridePredefKey(IntPtr key, SafeRegistryHandle newKey);

@@ -59,7 +59,7 @@ public sealed class SignatureRegistrySnapshotTests
     [Fact]
     public void ItCoversEverySettingThatDecidesASignature()
     {
-        IReadOnlyList<(string Key, string Value)> locations = SignatureRegistrySnapshot.FixedLocations("16.0");
+        IReadOnlyList<(string Key, string Value)> locations = SignatureRegistrySnapshot.FixedLocations();
 
         Assert.Contains((@"Software\Microsoft\Office\16.0\Outlook", "DefaultProfile"), locations);
         Assert.Contains((@"Software\Microsoft\Office\16.0\Common\General", "Signatures"), locations);

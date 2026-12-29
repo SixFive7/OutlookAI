@@ -112,6 +112,18 @@ namespace OutlookAI.Core.Contacts
             return string.Equals(Lines(one ?? string.Empty).TrimEnd(), Lines(other ?? string.Empty).TrimEnd(), StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// What a member of a group given as text is known by: its address in angle brackets, or all of it. A new member needs an
+        /// address with an @, because Outlook would look a name up and could take somebody else.
+        /// </summary>
+        public static string MemberKey(string member, out bool canBeAdded)
+        {
+            int open = member.LastIndexOf('<');
+            string key = (open >= 0 && member.EndsWith(">", StringComparison.Ordinal) ? member.Substring(open + 1, member.Length - open - 2) : member).Trim();
+            canBeAdded = key.IndexOf('@') > 0;
+            return key;
+        }
+
         private static string Lines(string text)
         {
             return text.Replace("\r\n", "\n").Replace('\r', '\n');

@@ -20,20 +20,24 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public sealed class OfficeSettingKeys
     {
+        /// <summary>
+        /// The version under which Office keeps its settings. Every Outlook that OutlookAI supports, from 2016 to LTSC 2024 and
+        /// Microsoft 365, uses this one, and no later version is coming (question 223), so nothing looks for another.
+        /// </summary>
+        public const string OfficeVersion = "16.0";
+
+        /// <summary>Where Office keeps a user's own settings, relative to HKEY_CURRENT_USER.</summary>
+        public const string UserRoot = @"Software\Microsoft\Office\" + OfficeVersion;
+
         private const string PoliciesRoot = @"Software\Policies\Microsoft\";
 
         /// <summary>The keys of a group, named below the Office version: <c>Outlook\Search</c>, <c>Common\MailSettings</c>.</summary>
-        public OfficeSettingKeys(string officeVersion, string group)
+        public OfficeSettingKeys(string group)
         {
-            if (officeVersion == null)
-            {
-                throw new ArgumentNullException(nameof(officeVersion));
-            }
-
-            string below = officeVersion + @"\" + (group ?? throw new ArgumentNullException(nameof(group)));
+            string below = OfficeVersion + @"\" + (group ?? throw new ArgumentNullException(nameof(group)));
             CloudPolicy = PoliciesRoot + @"Cloud\Office\" + below;
             GroupPolicy = PoliciesRoot + @"Office\" + below;
-            User = OfficeVersions.OfficeRootKeyPath + below;
+            User = UserRoot + @"\" + group;
             Policies = Array.AsReadOnly(new[] { CloudPolicy, GroupPolicy });
             InOrder = Array.AsReadOnly(new[] { CloudPolicy, GroupPolicy, User });
         }
@@ -42,7 +46,7 @@ namespace OutlookAI.Core.AddIn
         /// Outlook's search settings: the add-in writes <c>DisableServerAssistedSearch</c> here and the server reports it as
         /// <c>uiSearchBackend</c>, which tells an agent whether the user's search box looks at the mail the agent searched.
         /// </summary>
-        public static OfficeSettingKeys OutlookSearch(string officeVersion) => new OfficeSettingKeys(officeVersion, @"Outlook\Search");
+        public static OfficeSettingKeys OutlookSearch() => new OfficeSettingKeys(@"Outlook\Search");
 
         /// <summary>Microsoft 365 Cloud Policy's key, relative to HKEY_CURRENT_USER like the others. Never written.</summary>
         public string CloudPolicy { get; }

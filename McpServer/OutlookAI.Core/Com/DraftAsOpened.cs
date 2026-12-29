@@ -142,6 +142,18 @@ namespace OutlookAI.Core.Com
             }
         }
 
+        /// <summary>
+        /// Whether what stood below the draft's text here still stands in <paramref name="document"/> after a write into the
+        /// text, each part under its own mark: the quoted mail, and the signature when <paramref name="signatureStays"/>. By
+        /// their letters, because Word may join or split the paragraphs where the text meets them.
+        /// </summary>
+        internal bool StandsBelowTheTextOf(object document, bool signatureStays)
+        {
+            DraftAsOpened now = Read(document, OnScreen);
+            return DraftCharacters.Of(now.Quote) == DraftCharacters.Of(Quote)
+                && (!signatureStays || DraftCharacters.Of(now.Signature) == DraftCharacters.Of(Signature));
+        }
+
         private static string TextOf(object document, int start, int end)
         {
             object? range = null;

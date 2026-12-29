@@ -75,6 +75,12 @@ namespace OutlookAI.Core.SearchCheck
         /// fetching it, or does not.
         /// </summary>
         NotAllHereYet = 17,
+
+        /// <summary>
+        /// Public folders, of an organization's Exchange. Outlook reads them from their server, and its own search covers them only one folder at a
+        /// time. So a search over everything leaves them out and says so, and one in them alone refuses.
+        /// </summary>
+        PublicFolders = 18,
     }
 
     /// <summary>What is known of one mailbox before its mails are compared. Null is "would not read", never a guess.</summary>
@@ -91,6 +97,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>Whether it is another person's or a shared mailbox, or an Online Archive (OlExchangeStoreType 1).</summary>
         public bool IsShared { get; set; }
+
+        /// <summary>Whether it is no mailbox but an organization's public folders (OlExchangeStoreType 2).</summary>
+        public bool IsPublicFolders { get; set; }
 
         /// <summary>
         /// Of a store that is not Exchange: whether an account that keeps a copy of its server's mail delivers to it - IMAP
@@ -192,6 +201,12 @@ namespace OutlookAI.Core.SearchCheck
             if (!facts.Opened)
             {
                 found.Add(MailboxObstacle.NotOpened);
+                return found;
+            }
+
+            if (facts.IsPublicFolders)
+            {
+                found.Add(MailboxObstacle.PublicFolders);
                 return found;
             }
 
@@ -359,6 +374,8 @@ namespace OutlookAI.Core.SearchCheck
                     return "The index cannot tell the mail of " + name + " from another mailbox's.";
                 case MailboxObstacle.FoldersNotAllRead:
                     return "Not all folders of " + name + " could be read" + reason;
+                case MailboxObstacle.PublicFolders:
+                    return name + " holds public folders. Outlook reads them from their server, so the index does not hold their mail.";
                 default:
                     throw new ArgumentOutOfRangeException(nameof(obstacle));
             }

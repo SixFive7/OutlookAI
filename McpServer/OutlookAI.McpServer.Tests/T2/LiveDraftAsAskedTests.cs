@@ -50,6 +50,13 @@ public sealed class LiveDraftAsAskedTests
     private readonly LiveLifecycleFixture _fixture;
     private readonly ITestOutputHelper _output;
 
+    /// <summary>
+    /// Whether this test read or changed a draft's text in its window itself. Outlook crashes now and then in a later draft of
+    /// the product's when somebody else's program looked into a signed one (runbook 4.15), so the tests after this one get
+    /// another Outlook.
+    /// </summary>
+    private bool _lookedIntoAWindow;
+
     public LiveDraftAsAskedTests(LiveLifecycleFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
@@ -376,6 +383,124 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
+    /// What a person types in the text of the draft's window is in no stored draft yet. So the draft is not thrown away then,
+    /// a send shows the text he sees and says that he changed it, and with that saved the draft may go, its window with it.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    public void WhatAPersonTypesInTheDraftsWindow_HoldsADiscardBack_AndIsInWhatASendShows()
+    {
+        const string typed = "GETYPT ";
+        string? open = null;
+        try
+        {
+            Windowed();
+            open = Make("new", source: null, "typed", signature: "none").EntryId;
+            _ = Service.UpdateDraft(open, importance: "high", display: true);
+            ClickInTheText(open);
+            foreach (char key in typed)
+            {
+                Assert.True(TestInput.Type(key), "Windows did not take the key");
+                Thread.Sleep(TypingIntervalMs);
+            }
+
+            Thread.Sleep(5 * TypingIntervalMs);
+            Assert.StartsWith(typed, OpenNow(open).DraftText, StringComparison.Ordinal);
+            _ = LiveOutlookTestMailer.WorkOnOpenDraftItem(
+                Hub, open, _fixture.RunMarker, (item, _) => _output.WriteLine("typed; Outlook calls the mail saved: " + (bool)((dynamic)item).Saved));
+
+            DraftRefusedException refused = Assert.Throws<DraftRefusedException>(() => Service.DiscardDraft(open));
+            _output.WriteLine("discard_draft: " + refused.Reason + ": " + refused.Message);
+            Assert.Equal("open_with_unsaved_changes", refused.Reason);
+            Assert.StartsWith(typed, OpenNow(open).DraftText, StringComparison.Ordinal);
+
+            SendOutcome preview = Service.Send(open);
+            Assert.StartsWith(typed, preview.Body, StringComparison.Ordinal);
+            Assert.Contains(MailService.UserChangedTheDraft, preview.Warning, StringComparison.Ordinal);
+            SendOutcome again = Service.Send(open);
+            Assert.Equal(preview.ConfirmToken, again.ConfirmToken);
+            Assert.DoesNotContain(MailService.UserChangedTheDraft, again.Warning, StringComparison.Ordinal);
+
+            _ = Service.DiscardDraft(open);
+            for (int i = 0; i < 30 && LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker) != null; i++)
+            {
+                Thread.Sleep(500);
+            }
+
+            Assert.Null(LiveOutlookTestMailer.ReadOpenDraft(Hub, open, _fixture.RunMarker));
+            open = null;
+        }
+        finally
+        {
+            if (open != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker);
+            }
+
+            CleanUp();
+        }
+    }
+
+    /// <summary>
+    /// The person types on in the text of the draft's window while an update replaces it. The update is made, or refused with
+    /// the reason and the text of before in the window; the signature stays below it, whole and once, whichever it is.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "LocalSignatures")]
+    public void AnUpdateWhileThePersonTypesInItsText_IsMadeOrRefused_AndTheSignatureStaysWhole()
+    {
+        const char key = 'q'; // in no text of the test's own
+        const int rounds = 6;
+        SignatureDirectorySnapshot signatures = SignatureDirectorySnapshot.Capture();
+        using TestSignature signature = TestSignature.Create(_fixture.RunMarker);
+        string? open = null;
+        try
+        {
+            Windowed();
+            open = Make("new", source: null, "typingon", signature.Name).EntryId;
+            _ = Service.UpdateDraft(open, importance: "high", display: true);
+            string stands = Token("new", "typingon");
+            for (int round = 0; round < rounds; round++)
+            {
+                IntPtr window = ClickInTheText(open);
+                string revised = Token("new", "round" + round.ToString(CultureInfo.InvariantCulture));
+                Exception? failed = null;
+                int typed = WhileTyping(key, window, () => failed = Record.Exception(
+                    () => Service.UpdateDraft(open, body: "Herzien " + revised + ".\r\n\r\nTweede alinea.", display: false)));
+                OpenDraftReading now = OpenNow(open);
+                _output.WriteLine("round " + round.ToString(CultureInfo.InvariantCulture) + ", " + typed.ToString(CultureInfo.InvariantCulture) + " keys: "
+                    + (failed == null ? "made" : ((failed as DraftRefusedException)?.Reason ?? failed.GetType().Name) + ": " + failed.Message)
+                    + " | text: " + now.DraftText + " | signature: " + now.SignatureText);
+                Assert.True(typed > 10, "nobody typed while the call ran");
+                Assert.True(
+                    failed is null or DraftRefusedException { Reason: "revision_not_applied" or DraftNotAsAsked.Reason }, "it failed in another way");
+
+                // Not saved is taken back: the text of before stands there, with what the person typed.
+                stands = failed is DraftRefusedException { Reason: "revision_not_applied" } ? stands : revised;
+                string without = now.DraftText.Replace(key.ToString(), string.Empty, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(stands, without, StringComparison.Ordinal);
+                Assert.Equal(1, Regex.Count(without, "TXT"));
+                Assert.Equal(1, Regex.Count(now.SignatureText.Replace(key.ToString(), string.Empty, StringComparison.OrdinalIgnoreCase), SignatureWord));
+                Assert.DoesNotContain(SignatureWord, without, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            if (open != null)
+            {
+                _ = LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, open, _fixture.RunMarker);
+            }
+
+            CleanUp();
+        }
+
+        signatures.VerifyRealSignaturesUntouched();
+    }
+
+    /// <summary>
     /// A draft that is open is changed in its window: the window stays, shows the change at once and is saved, whether the
     /// caller asked to show the draft or not. Beside it stands an Outlook with a window of its own or one with none, where
     /// closing the draft's window ended Outlook (runbook 4.17). In the end the window is closed without saving, so what is
@@ -469,7 +594,9 @@ public sealed class LiveDraftAsAskedTests
         try
         {
             string source = AMailToMyself("reading pane");
+            _lookedIntoAWindow = true;
             begun = LiveOutlookTestMailer.ReplyInReadingPane(Hub, source, _fixture.RunMarker);
+            _output.WriteLine("begun by " + begun.Begun);
             InTheReadingPane((_, document) => ((dynamic)document).Range(0, 0).InsertBefore("Zelf getypt. "));
             string open = LiveOutlookTestMailer.SaveReadingPaneReply(Hub, _fixture.RunMarker);
 
@@ -580,27 +707,7 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>Clicks behind what stands in the To line of the draft's open window and types a name there, as a person does.</summary>
     private void TypeInTheToLine(string draft)
     {
-        OpenDraftReading open = OpenNow(draft);
-        List<string> boxes = new();
-        IntPtr line = IntPtr.Zero;
-        _ = TestWin32.EnumChildWindows(
-            open.Window,
-            (child, _) =>
-            {
-                if (NativeWindows.IsWindowVisible(child))
-                {
-                    int number = GetDlgCtrlID(child);
-                    boxes.Add(NativeWindows.ClassNameOf(child) + " " + number.ToString(CultureInfo.InvariantCulture));
-                    line = number == ToLine ? child : line;
-                }
-
-                return true;
-            },
-            IntPtr.Zero);
-        Assert.True(line != IntPtr.Zero, "the draft's window has no To line under its number; it has " + string.Join(", ", boxes));
-        Assert.True(NativeWindows.GetWindowRect(line, out NativeWindows.RECT place), "Windows does not say where the To line is");
-        Assert.True(Q149ForegroundHolder.BringForward(open.Window), "the draft's window did not come to the foreground, so nobody could type in it");
-        Assert.True(TestInput.Click(place.Right - 6, (place.Top + place.Bottom) / 2), "Windows did not take the click");
+        _ = ClickIn(draft, "To line", box => GetDlgCtrlID(box) == ToLine, place => (place.Right - 6, (place.Top + place.Bottom) / 2));
         for (int i = 0; i < 3; i++)
         {
             Thread.Sleep(5 * TypingIntervalMs);
@@ -610,12 +717,88 @@ public sealed class LiveDraftAsAskedTests
         Thread.Sleep(5 * TypingIntervalMs);
     }
 
+    /// <summary>Clicks in the text of the draft's open window and goes to its start, and returns the window.</summary>
+    private IntPtr ClickInTheText(string draft)
+    {
+        const ushort control = 0x11;
+        const ushort home = 0x24;
+        IntPtr window = ClickIn(
+            draft, "text", box => NativeWindows.ClassNameOf(box) == "_WwG", place => ((place.Left + place.Right) / 2, (place.Top + place.Bottom) / 2));
+        Thread.Sleep(5 * TypingIntervalMs);
+        Assert.True(TestInput.Press(control, home), "Windows did not take the keys");
+        Thread.Sleep(5 * TypingIntervalMs);
+        return window;
+    }
+
+    /// <summary>Clicks in one of the boxes of the draft's open window, with that window before every other, and returns the window.</summary>
+    private IntPtr ClickIn(string draft, string what, Func<IntPtr, bool> isIt, Func<NativeWindows.RECT, (int X, int Y)> where)
+    {
+        IntPtr window = OpenNow(draft).Window;
+        List<string> boxes = new();
+        IntPtr box = IntPtr.Zero;
+        _ = TestWin32.EnumChildWindows(
+            window,
+            (child, _) =>
+            {
+                if (NativeWindows.IsWindowVisible(child))
+                {
+                    boxes.Add(NativeWindows.ClassNameOf(child) + " " + GetDlgCtrlID(child).ToString(CultureInfo.InvariantCulture));
+                    box = isIt(child) ? child : box;
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        Assert.True(box != IntPtr.Zero, "the draft's window has no " + what + " where it is looked for; it has " + string.Join(", ", boxes));
+        Assert.True(NativeWindows.GetWindowRect(box, out NativeWindows.RECT place), "Windows does not say where the " + what + " is");
+        Assert.True(Q149ForegroundHolder.BringForward(window), "the draft's window did not come to the foreground, so nobody could type in it");
+        (int x, int y) = where(place);
+        Assert.True(TestInput.Click(x, y), "Windows did not take the click");
+        return window;
+    }
+
+    /// <summary>
+    /// One call with a person typing <paramref name="key"/> in <paramref name="window"/> all the while, and how many keys that
+    /// were. None goes out while another window has the foreground.
+    /// </summary>
+    private static int WhileTyping(char key, IntPtr window, Action call)
+    {
+        int typed = 0;
+        using ManualResetEventSlim stop = new(false);
+        Thread typist = new(() =>
+        {
+            while (!stop.Wait(TypingIntervalMs))
+            {
+                if (TestWin32.GetForegroundWindow() == window && TestInput.Type(key))
+                {
+                    typed++;
+                }
+            }
+        })
+        { IsBackground = true };
+        typist.Start();
+        try
+        {
+            Thread.Sleep(TypingLeadMs);
+            call();
+            Thread.Sleep(TypingLeadMs);
+        }
+        finally
+        {
+            stop.Set();
+            typist.Join();
+        }
+
+        return typed;
+    }
+
     [DllImport("user32.dll")]
     private static extern int GetDlgCtrlID(IntPtr window);
 
     /// <summary>What the draft's open window holds now.</summary>
     private OpenDraftReading OpenNow(string draft)
     {
+        _lookedIntoAWindow = true;
         OpenDraftReading? open = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft, _fixture.RunMarker);
         Assert.True(open != null, "no window shows the draft");
         return open!;
@@ -624,6 +807,7 @@ public sealed class LiveDraftAsAskedTests
     /// <summary>True once the draft's window was there to type in: a call returns before its window is up.</summary>
     private bool TypedInTheWindow(string draft, string subject, string text)
     {
+        _lookedIntoAWindow = true;
         for (int i = 0; i < 20; i++)
         {
             if (LiveOutlookTestMailer.ChangeOpenDraftWithoutSaving(Hub, draft, _fixture.RunMarker, subject, text))
@@ -825,7 +1009,14 @@ public sealed class LiveDraftAsAskedTests
             // An Outlook that ended during the test is started again here, which nobody does with a person at the keyboard, and
             // the keys a test typed count as one's.
             LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
-            Windowed();
+            if (_lookedIntoAWindow)
+            {
+                Assert.NotNull(LiveOutlookRestart.Restart(_fixture.Settings, Scenario, _output.WriteLine, WindowBudget));
+            }
+            else
+            {
+                Windowed();
+            }
         }
         finally
         {

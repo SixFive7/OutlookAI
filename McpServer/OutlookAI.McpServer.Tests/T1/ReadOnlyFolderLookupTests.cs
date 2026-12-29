@@ -868,7 +868,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Theory]
     [InlineData(ArchiveFolderResolution.NoDesignatedArchiveFolder, "Nothing was created")]
     [InlineData(ArchiveFolderResolution.ArchiveFolderStateUnreadable, "Nothing was moved or created")]
-    [InlineData(ArchiveFolderResolution.ArchiveDesignationUnreadable, "Nothing was created")]
+    [InlineData(ArchiveFolderResolution.ArchiveDesignationUnreadable, "Nothing was moved or created")]
     [InlineData(ArchiveFolderResolution.ArchiveFolderCreationUnverified, "may have CREATED")]
     public void EveryArchiveRefusal_SaysWhatItCanProveAboutCreation(string token, string claim)
     {
