@@ -314,6 +314,7 @@ public sealed class DraftFileScanTests
             new FakeAttachment("image002.png", "in the text of the forwarded mail") { Flags = 5 },
             new FakeAttachment("image003.png", "in the text of a mail that was not saved yet") { Mark = "image003.png@01DD5372.8780DF50", Size = 0 },
             new FakeAttachment("oledata.mso", "beside a chart in such a mail") { Mark = "oledata.mso", Size = 0 },
+            new FakeAttachment("~WRD0001.jpg", SampleFiles.NotFetched) { Mark = "" },
             new FakeAttachment("image001.png", "attached by a person") { Mark = "" },
             new FakeAttachment("part.txt", "with a mark, in a mail that somebody sent") { Mark = "part.txt@01DD5372.8780DF50" },
             new FakeAttachment("empty.txt", "") { Mark = "" },
@@ -321,7 +322,7 @@ public sealed class DraftFileScanTests
             new FakeAttachment("Question.msg", "") { Type = 5, Size = 5000 },
             new FakeAttachment("plan.docx", "") { Type = 7 },
             new FakeAttachment(null, "") { Type = 6 },
-            new FakeAttachment("broken.pdf", null));
+            new FakeAttachment("broken.pdf", (string?)null));
         Assert.Equal(
             new[]
             {
@@ -331,7 +332,7 @@ public sealed class DraftFileScanTests
                 "offerte.txt [TXT file]: the offer",
                 "Question.msg [mail]: an attached mail",
                 "plan.docx [file]: a link to a file, not the file",
-                "attachment 11 [object]: an object in a mail without HTML",
+                "attachment 12 [object]: an object in a mail without HTML",
                 "broken.pdf [file]: " + DraftFileReader.Unreadable,
             },
             Read(FakeWordDocument.Draft("Text|"), mail));
@@ -447,9 +448,14 @@ public sealed class FakeAttachment
     private readonly byte[]? _content;
 
     public FakeAttachment(string? name, string? content)
+        : this(name, content == null ? null : Encoding.ASCII.GetBytes(content))
+    {
+    }
+
+    public FakeAttachment(string? name, byte[]? content)
     {
         _name = name;
-        _content = content == null ? null : Encoding.ASCII.GetBytes(content);
+        _content = content;
         Size = _content?.Length ?? 1000;
     }
 

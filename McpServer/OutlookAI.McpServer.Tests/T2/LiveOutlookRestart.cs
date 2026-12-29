@@ -589,7 +589,7 @@ public static class LiveOutlookRestart
     /// dies under the call is Outlook already going: on the Exchange VM (run 8, 2026-11-18) a quit took the session with
     /// it as an <c>ObjectDisposedException</c>, not as an RPC error.
     /// </summary>
-    private static int CloseHiddenExplorers(Action<string> log)
+    internal static int CloseHiddenExplorers(Action<string> log)
     {
         try
         {

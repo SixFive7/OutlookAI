@@ -337,7 +337,7 @@ namespace OutlookAI.Core.AddIn
                 GiveTheLastItsLook();
                 foreach (Change change in Enumerable.Reverse(changes))
                 {
-                    On(change.Start, change.End, range => range.Text = change.Text);
+                    ComposeDocument.PutText(_document, change.Start, change.End, change.Text);
                 }
 
                 if (ComposeDocument.GetDocumentEnd(_document) - before != written - _end)

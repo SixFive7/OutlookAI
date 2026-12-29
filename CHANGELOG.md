@@ -249,7 +249,10 @@ published under the MIT License and stay under it.
   mail, under the name the draft's text has for it, and every attachment, those of a forwarded mail
   too: pictures, PDFs as they are, and the text of Word, Excel, PowerPoint and text files. Of
   anything else, an attached mail and a file with a password among them, Claude gets the name and
-  the size. The pictures of your own signature and 1x1 tracking pictures stay out. Each picture is
+  the size. The pictures of your own signature and 1x1 tracking pictures stay out. A picture on the
+  web that Outlook did not download goes by name, and none is fetched for Claude: in a reply or a
+  forward Outlook itself puts a white picture in its place, with "Image removed by sender", and
+  reading such a draft asked nothing of the web (counted on a test guest, 2026-12-29). Each picture is
   drawn anew on your PC first, in memory and at most 1,568 pixels wide or high, so what you cropped
   away, where a photo was taken and with which camera never leave it. The pane says what goes along -
   "3 pictures and offerte.pdf go to Claude" - and names what went by name only, with the reason.
@@ -2609,13 +2612,13 @@ published under the MIT License and stay under it.
   `McpServer/README.md`, `McpServer/Docs/com-host.md`, `Docs/magic-numbers.md` and `AGENTS.md` were read from front to
   back as somebody new to the project would, with the code beside them, and once more after the last large changes to
   the mail server had landed. What was false or gone was corrected or taken out, what stood twice stands once, and how
-  a thing came to be is left to the history. The README of the mail server went from 34,400 words to under 24,000 with
+  a thing came to be is left to the history. The README of the mail server went from 34,400 words to some 24,300 with
   every tool in it, the document on the COM host from 6,200 to 4,400, and the table of numbers from 180 KB to 77. Among
   what was false: when Outlook counts as stuck, which paths of a file are refused, which failed changes go without a
   line in the audit log, what ends the pause after two timeouts, and that every refused change of a draft had changed
   nothing. New in the README are the rules for whoever changes the code or writes a live test, how a draft is composed,
-  how contacts and slow calls work, and what every block of `outlook_health` says. Some 20 comments in the code that
-  said something of before are corrected too.
+  what the pane gives Claude of one, how contacts and slow calls work, and what every block of `outlook_health` says.
+  Some 20 comments in the code that said something of before are corrected too.
 
 - 📝 **The to-do list holds only work that is still open, in under a third of its 1,629 lines.**
   Every one of its 67 items was held against the code, the decision log and the open branches. 34 of
@@ -3841,6 +3844,19 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **A web picture in the mail you answer or forward stays the link it was.**
+  The mail server puts linked pictures into a draft as pictures, because a signature's picture would
+  otherwise stay a link to a file on your PC. It did that in the whole mail, so where Outlook shows
+  web pictures, those of the quoted mail became part of your mail too, and it grew with each of them.
+  Now only what stands above the quoted mail is put in. v3.1.0.325 has the same fault, read in its code.
+  Fetching a web picture tells its sender that his mail was opened, so on a test machine the requests
+  to a web server of its own were counted, on 2026-12-29. With Outlook as it comes, which does not
+  fetch such pictures, OutlookAI's replies, forwards and changes to them fetched none, and neither did
+  "Edit draft" when it gave Claude the draft's pictures. With Outlook set to fetch them, it does so
+  itself each time a reply is made or opened, also one that OutlookAI makes, and nothing OutlookAI does
+  with the pictures adds a request. A web picture in your signature, or in your own text in a draft
+  that the mail server changes, is fetched and put into the mail, so that who gets it sees it.
+
 - 🐛 **An AI reads the text of a mail as it was typed, and not as codes.**
   Every tool wrote an apostrophe, a quote, `<`, `>`, `&`, `+`, a letter with an accent and an emoji
   as a code: `caf\u00E9` for café, `\u002B31` for the start of a phone number. That is meant for
@@ -4026,7 +4042,8 @@ published under the MIT License and stay under it.
   Now only the text between those things is written, so nothing writes over them. The AI reads each
   of them as a marker such as `[[picture:1 320x200]]`, with its size in pixels, a table or an
   equation with its text, and its answer can put text above and below a marker, also above a table
-  the draft starts with. A thing the answer leaves out stays, and one it names in another order
+  the draft starts with and between two tables that touch, where Word has a hidden line that would
+  hide it. A thing the answer leaves out stays, and one it names in another order
   stays where it was, which the pane then says. The pane's AI is told what the markers are, and takes
   one out only by saying so; the pane then names what went, and its status line grows with what it
   has to say instead of ending in three dots. `update_draft` lists what stayed, in `objectsKept`, and

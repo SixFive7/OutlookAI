@@ -56,7 +56,7 @@ Design rules, binding:
 - **Nothing outlives its parent.** The COM host is in a Windows job object with `KILL_ON_JOB_CLOSE` and also watches the server's process ID, because a server that is killed runs no clean-up.
 - **Core knows no host.** What several processes share stands under `%LOCALAPPDATA%\OutlookAI\`.
 - **The server never kills or restarts Outlook.** It may start Outlook for a tool that needs it, but not while OutlookAI's setup runs (the mutex `OutlookAISetup`): such a call is refused as `OutlookUnavailable`. Never run the server elevated: COM does not connect two processes at different levels.
-- **Compact answers.** Every list has a cap, every cap a flag that says there is more, and the caps are public constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means that more matches certainly exist.
+- **Compact answers.** Text stands in them as it was typed; only what nobody can see is written as a code (`Tools/AnswerEncoder.cs`). Every list has a cap, every cap a flag that says there is more, and the caps are public constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means that more matches certainly exist.
 - **Paging is in one place**, `Services/Paging.cs` (Q119): windows over a known order for `list_folders` and the text of `read`, and for `audit_log` a token with the place and a fingerprint of the arguments. So a next page asked with other arguments is refused, and any server process can give it. `search` and `thread` have no pages.
 - **Of mail, the server changes only unsent drafts, and deletes only those of its own session** (Q121). `update_draft` takes any draft in a Drafts folder, the user's own too. `discard_draft` takes only one that this server process made or revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail can only be moved, within its mailbox, and every move can be undone. Of a signature or a contact a copy is kept before it changes.
 
@@ -363,10 +363,15 @@ nothing is saved and the call is refused.
 
 - **The new text takes the place of the draft's own text.** The signature and the quoted mail stay.
 - **What somebody put in the draft that is not text stays**: a picture, table, chart, equation, Office
-  object or drawing. `objectsKept` names each by a marker, such as `[[picture:1 320x200]]` or
-  `[[table:2 holding: Item | Cost]]`. Markers in `body` say which text goes above and which below it;
-  without them the text goes above the first. `DraftObjectScan` finds the objects, and `DraftWritePlan`
-  writes only the text between them.
+  object or drawing, also one that floats beside the text. `objectsKept` names each by a marker, such as
+  `[[picture:1 320x200]]` or `[[table:2 holding: Item | Cost]]`. Markers in `body` say which text goes above
+  and which below it; without them the text goes above the first. `DraftObjectScan` finds the objects, and
+  `DraftWritePlan` lays the text between them.
+- **Ask the document for floating drawings, never a range** (`DraftObjectScan.EachFloating`). In a draft that is
+  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all (Office
+  LTSC 2021 and 2024, 2026-12-29).
+- **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it,
+  or land in a cell: `ComposeDocument.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier
   `body_html` of this server process put there and nobody has changed since (`TableContent`).
 - **Recipients are replaced**, list by list, or nobody could be taken out. The tools that make a draft add
@@ -390,8 +395,8 @@ its own drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and 
 There is no `newEntryId` when the draft could not be found again there.
 
 That memory is `ServerDraftRegistry`: by EntryID, the drafts that the five draft tools returned, and one
-that was saved before its creation failed. A draft leaves it when it is discarded, when 512 newer ones have
-pushed it out, and when the server ends. `update_draft` replaces an EntryID that changed. `move_mail` does
+that was saved before its creation failed. A draft leaves it when 512 newer ones have pushed it out, and
+when the server ends. `update_draft` and `discard_draft` replace an EntryID that changed. `move_mail` does
 not, so a draft it moved can no longer be discarded.
 
 **Both tools look the Drafts folder up without making one** (Q84). Outside it the refusal is
@@ -438,12 +443,15 @@ A mark of a signature below the start of the quoted mail is its sender's, never 
 
 **When the stored draft has a signature or a quoted mail and the open document shows no mark for it**,
 `update_draft` refuses before it writes, as `compose_surface_unavailable` (`DraftBefore.NotShownIn`). In a
-window the user has open he may have taken it out himself, and there the update goes on. A reply that was
-begun on a phone, in a browser or in another mail program is refused there too: it carries that program's
-mark, which Word does not show (`StoredBody` knows three; a plain-text draft counts when a line of it
-begins with ">"). Word drops two of the three when it writes the draft and keeps the `<blockquote>`, so that
-counts too, under a title like "Re:" or "Fwd:". The pane refuses it as well, before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`), and
-still changes a selection.
+window the user has open he may have taken it out himself, and there the update goes on.
+
+**A reply that was begun on a phone, in a browser or in another mail program is refused everywhere**, in his
+window too, and by the pane before it asks Claude (`UnmarkedDraft.QuoteIsNotTold`); a selection can still be
+changed there. `StoredBody` knows the marks of Outlook's web and phone apps, Gmail, Thunderbird and Apple Mail.
+Of the last three only the `<blockquote>` is left once somebody typed in such a draft, because then Word writes
+its HTML. So a `<blockquote>` counts too, under a title that begins like "Re:" or "Fwd:", and in plain text a
+line that begins with ">". A mail forwarded in Gmail has none of these once it was typed in, and there a new
+text still takes the place of the quoted mail (runbook section 4.22).
 
 ### A draft the user has open
 
@@ -484,22 +492,28 @@ A draft that differs is read three times more over about two seconds. Then it is
 `draft_not_as_asked`. The log gets `<tool>_refused` with the parts that differ and nothing they hold
 (`DraftNotAsAsked`). What leaves Outlook when the mail is sent is not checked.
 
-### Pictures in a signature
+### Linked pictures
 
 Word's `Range.InsertFile` puts a signature's pictures in as links to files on this PC, and Outlook stores
 those links. The recipient then sees no picture, and the next `update_draft` loses it here too. So every
-linked picture above the quoted mail is embedded before the draft is saved
+linked picture above the quoted mail, one on the web too, is embedded before the draft is saved
 (`ComposeDocument.EmbedLinkedPictures`), and the pane does it for a signature it puts in.
 
 In a draft of an OutlookAI from before that the link is lost for good. `inlineImagesDropped` counts such
 pictures, and `signature` in the update puts the signature back with them.
+
+**In the quoted mail a picture on the web stays the link it was.** To embed it is to fetch it, and that tells
+its sender that the mail was opened. With Outlook as it comes the draft tools and the pane fetched none, counted
+at a web server of the test's own (2026-12-29); an Outlook that is set to fetch them does so by itself.
 
 ### Attachments
 
 All five draft tools take `attachments`: absolute paths, from any folder by design, at most 20 files
 and 150 MB in a call. `DraftAttachments` checks them before any COM work, and the set passes or
 fails as a whole. With one bad path nothing is attached, no draft is made or changed, and the error
-names every bad path with its reason, so that no mail misses a file the agent believes it sent.
+names every bad path with its reason, so that no mail misses a file the agent believes it sent. The
+check reads each file to its end: with a file on it of which another program has locked a part,
+Outlook can no longer save the mail.
 
 Some paths are refused on their text, because Outlook cannot be handed them (measured on a test
 guest 2026-11-18, `Docs/live-tier-on-the-vm.md` section 4.11):
@@ -515,6 +529,23 @@ by then, with its text and signature, and the other files still go on. The four 
 draft end in the error for a draft that is not what was asked, which names the file
 (`DraftNotAsAsked`). `update_draft` succeeds and names it in `attachmentsFailed`; a file it was to
 replace stays on the draft, and is named in `attachmentsKept` (`ApplyAttachments`).
+
+### What the pane gives Claude of a draft
+
+The add-in's pane writes in a draft with the code above. What it sends of one is decided in `Core/AddIn`, and
+told to users in the [README of the repository](../README.md#pictures-and-attachments).
+
+- **`DraftFileScan` reads the pictures, other objects and attachments out of Outlook**, in memory and a step at a
+  time, because it runs on Outlook's own thread. Left out are the pictures of the user's signature, and any at
+  most two pixels wide or high: a line, or one that only tells its sender that the mail was opened.
+- **`DraftFileReader` says how each goes**: a picture drawn anew, a PDF as it is, of a text, Word, Excel or
+  PowerPoint file its text, and anything else by its name with the reason.
+- **A picture on the web that Outlook did not fetch goes by name**, and nothing fetches it for Claude. Outlook
+  puts the same white picture in the place of each, known by its hash (`DraftFileReader.IsNotFetched`).
+- **`DraftHandover` sends what the conversation does not have yet**, by content. Over 18 MB together the largest
+  go by name, because Claude Code drops what is over that and tells nobody.
+- **The title** (`DraftTitle`; question 285) goes along as the mail opened with it and as it is now. Claude gives
+  one to a mail without, and is told to leave that of a reply or a forward, and one the user typed.
 
 ### `save_attachment`
 
@@ -916,7 +947,8 @@ that names those there are. The scope is never widened: the answer would hold an
 **The place that is counted is the place that is searched.** Fact 16 says how a mailbox finds its place in the
 index. A second place of its name, such as the copy an .ost made anew leaves behind, is not searched: complete, it
 would vouch for a stale one. `index.storeCopiesLeftOut` names it. Where nothing says which place is the mailbox's
-own, the search refuses (`sharesItsIndexStore`).
+own, or which of two shared mailboxes with one name the index holds (fact 3), the search refuses
+(`sharesItsIndexStore`).
 
 **A shared mailbox is flat in the index** (fact 3), so its `folder_id` becomes the mailbox and the names of the
 folders. Two of its folders with one name are one folder there: they are counted together, and a search of one

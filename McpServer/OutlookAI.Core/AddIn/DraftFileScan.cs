@@ -91,6 +91,11 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 Held held = now[file.Key] = _held[file.Key];
+
+                // In a reply that was not saved yet, Outlook's white square for pictures it did not fetch is among the
+                // attachments as well, without what tells LookAt that it belongs to the text (measured 2026-12-29).
+                if (held.Content != null && DraftFileReader.IsNotFetched(held.Content))
+                    continue;
                 sources.Add(held.Content == null
                     ? DraftSource.ByName(file.Name, false, file.Size, "file", DraftFileReader.Unreadable)
                     : DraftSource.Attachment(file.Name, held.Content));

@@ -1437,6 +1437,9 @@ public sealed partial class LivePaneTests
     /// <summary>The last read of the open draft that failed while the pane wrote it, for a timeout to name.</summary>
     private string? _lastOpenDraftReadError;
 
+    /// <summary>How often the open draft is read for two readings that are the same.</summary>
+    private const int MostReadings = 5;
+
     /// <summary>
     /// The open draft, read while the pane may be writing it. A read that fails on a COM error is "not yet",
     /// not a failure: the pane's signature write takes the signature's bookmark away for a moment, and "The
@@ -1448,7 +1451,22 @@ public sealed partial class LivePaneTests
     {
         try
         {
-            return LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+            // Each reading asks Outlook several things, and the pane can write between two of them: the pictures of before
+            // then stand beside the text of after (2026-12-29). Two readings that are the same are one moment's.
+            OpenDraftReading? last = null;
+            for (int i = 0; i < MostReadings; i++)
+            {
+                OpenDraftReading? now = LiveOutlookTestMailer.ReadOpenDraft(Hub, entryId, Marker);
+                if (now == null || now == last)
+                {
+                    return now;
+                }
+
+                last = now;
+            }
+
+            _lastOpenDraftReadError = "the draft was another one at each of " + MostReadings + " readings";
+            return null;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is COMException com)
         {
