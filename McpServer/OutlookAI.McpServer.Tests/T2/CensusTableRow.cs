@@ -200,18 +200,8 @@ public static class CensusTableRow
             return false;
         }
 
-        int rowBase = rows.GetLowerBound(0);
-        int columnBase = rows.GetLowerBound(1);
-        int rowCount = rows.GetLength(0);
-        int columnCount = rows.GetLength(1);
-        object?[] values = new object?[columnCount];
-        for (int r = 0; r < rowCount; r++)
+        foreach (object?[] values in Rows(rows))
         {
-            for (int c = 0; c < columnCount; c++)
-            {
-                values[c] = rows.GetValue(rowBase + r, columnBase + c);
-            }
-
             CensusItem? item = Project(values, columns, localZone);
             if (item == null || !seen.Add(item.Value.Id))
             {
@@ -223,6 +213,50 @@ public static class CensusTableRow
         }
 
         return true;
+    }
+
+    /// <summary>The rows of a two-dimensional block, each an array of its own.</summary>
+    internal static IEnumerable<object?[]> Rows(Array block)
+    {
+        int rowBase = block.GetLowerBound(0);
+        int columnBase = block.GetLowerBound(1);
+        int columnCount = block.GetLength(1);
+        for (int r = 0; r < block.GetLength(0); r++)
+        {
+            object?[] values = new object?[columnCount];
+            for (int c = 0; c < columnCount; c++)
+            {
+                values[c] = block.GetValue(rowBase + r, columnBase + c);
+            }
+
+            yield return values;
+        }
+    }
+
+    /// <summary>
+    /// One row of a contacts folder's or a calendar's table - EntryID, subject, last change, size - or null when it names
+    /// no item, or when a contact's row (<paramref name="withState"/>) has no last change or no size: without them a
+    /// change would go unseen. The last change is compared with itself only, so its zone does not matter.
+    /// </summary>
+    internal static CensusItem? ProjectContactOrAppointment(object?[] values, bool withState)
+    {
+        if (values.Length < 4 || values[0] is not string id || id.Length == 0)
+        {
+            return null;
+        }
+
+        string? state = null;
+        if (withState)
+        {
+            if (values[2] is not DateTime changed || ReadSize(values[3]) is not long size)
+            {
+                return null;
+            }
+
+            state = changed.Ticks.ToString(CultureInfo.InvariantCulture) + "/" + size.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return new CensusItem(id, null, LiveOutlookTestMailer.MentionsSubjectTag(values[1] as string), state);
     }
 
     /// <summary>

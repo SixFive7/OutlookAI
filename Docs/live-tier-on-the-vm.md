@@ -127,9 +127,9 @@ mail folder with populated children, which only the bystander population has - s
 second and the corpus last. `Testbed/host/New-LiveTestSettings.ps1` refuses any other order.
 
 **Every indexed store except the corpus is named as an `.invalid` address.** Not tidiness: the product
-finds a small store in the index only through mail addressed to it (`TryDiscoverStoreScopeByAddress`),
-and its own search and `outlook_health` try that only for a name shaped like an address
-(`MailService.ResolveFolderScope`, `ProbeStoreInIndex`). A 300-item bystander named `OutlookAI
+finds a small store in the index only through mail addressed to it (`TryDiscoverStoreScopeByAddress`)
+where it has no list of the index's stores, and tries that only for a name shaped like an address
+(`MailService.EnsureCatalogCoverageFromCom`). A 300-item bystander named `OutlookAI
 Bystander` beside a 160,000-item corpus is missed by the 2000-row discovery sample, and health then
 reports it missing from the index. The corpus dominates that sample and may keep a plain name. Every
 population item is addressed to or sent from its store's owner for the same reason.
@@ -629,8 +629,8 @@ the indexed guest and the two live tests on a guest installed this way.
 Group Policy only to show a value an organization sets - or one an earlier OutlookAI wrote, told apart
 by `Tuning\Applied` (Q151 (a)) - and leaves such a value alone. So the reconcile above lists nothing in
 `Tuning\NeedsAdministrator`, and the walk is 11 values, not 13. An existing account's own offline period
-lives in its Outlook profile, which OutlookAI does not write yet: the settings dialog says how to set it
-in Account Settings (`McpServer/OutlookAI.Core/AddIn/CachedModeSettings.cs`, `McpServer/OutlookAI.Core/AddIn/AccountOfflinePeriods.cs`). Run on a
+lives in its Outlook profile, which OutlookAI did not write then; since 2026-12-28 the settings dialog does
+(`McpServer/OutlookAI.Core/AddIn/ExistingAccounts.cs`). Run on a
 guest on 2026-11-18 (the next record). The record above stays as what was measured then.
 
 **The add-in with OutlookAI.Core beside it (Q167 (a), the code-sharing refactor's first stage), against
@@ -1021,8 +1021,9 @@ store is asked exactly as before. What that changes here:
 * So do two checks inside write tools (decision A, direction 1): `update_draft`'s and
   `discard_draft`'s "the item is in Drafts", and `move_mail`'s "the target is not Deleted Items or
   the Outbox". Neither creates the folder it compares against, and a check that cannot be made
-  refuses - `drafts_folder_unreadable`, `TargetGuardUnreadable`; the move check used to let the move
-  through. On a guest, `LiveUpdateDiscardTests` now depend on the Drafts entry id designated on the
+  refuses - `drafts_folder_unreadable`, `TargetGuardUnreadable`, and since 2026-12-28, for a folder on
+  the way up that does not read, `item_folder_unreadable` and `TargetPathUnreadable`; the move check
+  used to let the move through. On a guest, `LiveUpdateDiscardTests` now depend on the Drafts entry id designated on the
   hub's Inbox: if they refuse the hub's own drafts as `not_in_drafts_folder`, the designation is
   not where MS-OXOSFLD 2.2.3 puts it on this kind of store.
 
@@ -2960,7 +2961,7 @@ responding or unavailable) for list_accounts to report".
 | F2 | `LiveMoveArchiveTests.MoveChain`, `MoveArchiveLiveMcpToolTests`, `LiveFolderScopeTests` x2 (and run 1's two left-behind seeds) | a PST's Archive folder, made by `GetDefaultFolder(39)`, is designated in block `0x800F` of the Inbox's `PR_ADDITIONAL_REN_ENTRYIDS_EX` - undocumented, measured byte for byte - and not in `PR_IPM_ARCHIVE_ENTRYID` | product | `5a2f9da` |
 | F3 | `LiveResumableScanTests.APagedScan` | Q11 measured: a `Table` column added by its explicit name reports LOCAL time, by its namespace reference UTC; the scan read both as UTC, so its cursor sat one offset late and re-admitted ordinal 24 | product | `b09041b` |
 | F4 | `LiveExhaustiveSearchTests.Exhaustive_FolderBounded` | asked for "exactly that folder" without `IncludeSubfolders=false`: 3 folders scanned, 42 hits against 24 | test | `7bb4626` - asks for the folder alone, and checks the default against the subtree's own ground truth |
-| F5 | `LiveSweepCacheTests.RapidSearches` | the sweep cache is keyed on the index frontier, so with no indexed mail it never hits - by design (`T1/SweepCacheKeyTests`) | test trait | `7bb4626` - `Requires=SearchIndex` |
+| F5 | `LiveSweepCacheTests.RapidSearches` | the sweep cache is keyed on the index frontier, so with no indexed mail it never hits - by design (`T1/SweepCacheKeyTests`) | test trait | `7bb4626` - `Requires=SearchIndex`. The cache and both tests are gone since 2026-12-28 |
 | F6 | `OutlookHealthLiveToolShapeTests.CarriesTheFreshnessBlock` | required advice whenever the index is reachable; a reachable index with no mail is reported as a problem | test | `7bb4626` |
 | F7 | `LiveUpdateDiscardTests.DiscardDraft` | a PST keeps a draft's EntryID across the soft delete (run 2: `parent='Deleted Items', re-located id is the same id`); the re-locate scan excluded the old id | product | `593e668` |
 | F8 | `LiveDraftOptionsTests.DerivedDrafts` | the renamed reply's ConversationId differs from the seed's and the plain reply's. Measured in E4b (`T2/ConversationIdHashes`): it is MD5 over the upper-cased KEPT topic in UTF-16LE - not a hash of the new subject - while the seed's and the plain reply's are their index header's GUID; `PR_CONVERSATION_ID` refuses a write | product, decided | three attempts were taken out again first (`67c4afb`, `6bd9d60`, `0f4bbfa`). DECIDED (coordinator, on the maintainer's behalf; `QUESTIONS.md`): the same-id promise is Exchange's; elsewhere the test holds the renamed reply - and now the renamed forward - to the kept topic's hash, and the subject hint says so (`b4aa28f`). Passed from run 13 on |
@@ -3718,9 +3719,12 @@ every run.
 matchedInput=profileMappingSignature inLocalIndex=True`, index root `bystander@exchange-vm.invalid($65e0d53e)`,
 `storesNotInProfile` 0. Outlook hashes the profile's `PR_MAPPING_SIGNATURE`, as Microsoft documents,
 so for a cached Exchange store the name fallback did not decide anything. One store, one profile, one
-measurement: a delegate store's row and a second profile are untested here. **The second account,
-2026-12-16:** the test account's cached store (`ExchangeStoreType` 4) reads the same,
-`matchedBy=storeHash matchedInput=profileMappingSignature`, under its address in the index.
+measurement: a delegate store's row and a second profile are untested here. **The name, measured 2026-12-16 and
+2026-12-28** with a second account beside it: both mailboxes, types 0 and 4, stand in the index under the name Outlook
+shows for them. So since 2026-12-28 an Exchange mailbox is tied by its name and its hash together like any other store,
+the name fallback and `storeHash` are gone, and `T2/LiveExchangeStoreHashTests` holds the hub's row to
+`matchedBy=nameAndHash`. Still not measured: whether the mailbox's top folder always has that name too (either will do),
+and a shared mailbox's row; the test prints both, without a name.
 
 **The leftover in Sent Items.** One item whose subject carries `OutlookAI-McpTest`, found by the
 read-only count; nothing this VM ran created it - the census identifies the same items before and
@@ -3816,7 +3820,7 @@ its plus addresses, or an unresolvable name carrying the run marker; every item 
 tag and the run marker, which the host records in a ledger before the suite starts
 (`C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl`); a reply, send, move, archive, discard or open
 touches only the run's own tagged items in the hub; the sweep deletes by recorded marker and tag, from
-Drafts, Inbox, Sent Items, Outbox, Deleted Items, Junk Email and the Sync Issues subtree, test folders
+Drafts, Inbox, Sent Items, Outbox, Deleted Items, Junk Email, the Sync Issues subtree, Contacts and Calendar, test folders
 deepest first, and never by a subject pattern; an aborted run's items go with the next run, whose
 ledger hands it the marker. Since 2026-12-28 the sweep does the same in the mailbox as the server holds
 it, which that VM's Outlook does not show (`T2/ServerCopySweep.cs`). Populations are not kept: a test seeds what it needs and the sweep removes
@@ -3870,6 +3874,10 @@ only):
   Outlook RAN - the add-in's own case - was not overwritten when Outlook quit, and the next start showed
   3 months; whether a running session applies it before a restart was not measured. The test account
   only; the real mailbox's 0x6649 stayed 12 throughout; the VM went back to its checkpoint afterwards.
+  Since 2026-12-28 OutlookAI Settings writes this pair and the box "Download shared folders" (bit 0x800 of
+  0x6601, read as 0x984 on the test account) for accounts that exist. `T2/LiveAccountCachedModeTests` measures
+  both on the test account: written while Outlook runs, read back after its restart in the profile and in
+  Outlook's own dialogs, and put back.
 
 - **Q147 R3** (2026-11-17, under Q161 (c); Q194 still open, so option (a): the testbed's
   connected-experience policies left as they are). The test account signed in to Outlook on the web in
@@ -6860,10 +6868,10 @@ in seven minutes. It is for a second look at the pane.
 
 | Phase | What happens | What has to hold |
 |---|---|---|
-| Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server | OutlookAI was never here; the clock held (4.5c) |
+| Prepare | the add-in of the checkpoint taken out with every trace of it, and the .NET the new server could find machine-wide; a server on the guest that answers for GitHub and Microsoft; Claude Code and Codex, never logged in, each with another program's server; the copy of Claude Code's configuration that 3.1.0.325 makes when it changes that file | OutlookAI was never here; the clock held (4.5c) |
 | Install | the installer of the latest release, as GitHub publishes it, double-clicked | that version is installed |
 | FirstStart | Outlook as a person starts it, VSTO's question answered with Install; a tuning choice made | it polls, downloads the candidate and accepts it; its pane says "ready - installs on close" |
-| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's |
+| Update | an agent's mail server connected to Outlook, then Outlook's window closed with its X | Outlook ends; setup starts by itself, asks nothing and ends; the new version, its .NET runtime and VSTO's trust are there; the program files of the version before it and the five values it noted for itself are gone; every setting is as it was; the old mail server is gone; Claude Code and Codex hold the new entry and keep what is not OutlookAI's; the copy of Claude Code's configuration is gone, or still there where Claude Code is switched off (question 289 (a)) |
 | SecondStart | Outlook again; the Settings button; the Updates and AI apps pages; Claude Code's switch off and on, and once with the window closed right after the click | nothing asked; the group on the Home tab; one poll, no download; the switch takes the entry out and puts it back; the new mail server answers |
 | Pane | a new mail, an instruction typed, "Draft new email"; the pane dragged wider and narrower | the stand-in's answer is in the draft; the pane's parts stand inside it; Outlook ends, and no second setup starts |
 | QuickPane | Outlook started and the pane asked at once, with the real Claude Code, not logged in | the request ends with its reason, to be read on screen to its last words; the start's pass over the AI apps and the request leave their settings whole |
@@ -6889,7 +6897,7 @@ in seven minutes. It is for a second look at the pane.
   folder the run goes without them and says so. No login goes into a guest.
 * `-ClaudeCodeOff` is the other half of the users: those who told 3.1 not to register in Claude Code.
 
-**What was seen**, 3.1.0.325 to six candidates, each built and signed as a release is:
+**What was seen**, 3.1.0.325 to seven candidates, each built and signed as a release is:
 
 | Run | Candidate | What held, what did not |
 |---|---|---|
@@ -6902,6 +6910,7 @@ in seven minutes. It is for a second look at the pane.
 | `20261228-112449` | `ec21c45a`, v3.2.0.2024, with that repaired; `Update` alone | the update, 3.6 s after Outlook ended; no setting lost; the whole error on screen at 100, 125 and 150 %. Two checks failed by the script's own fault: it turned the mouse wheel over the instruction box, which keeps the wheel, and so never scrolled the pane |
 | `20261228-122443` | the same; `PaneOnly` | every check: in a window made low the pane scrolls to its end at 125 and 150 %, the whole error and the version line under it are in sight there, and nothing lies below |
 | `20261228-174024` | `9fc9b807`, v3.2.0.2056, with the repairs of setup, update and uninstall | all five cases, every check but one, and that one was the script's own: it called the five values that go on purpose lost (repaired before the last case, where it held). The uninstaller waited for RegisterAI's file; the Outlook opened beside a stalled setup asked for the runtime itself once setup was done; setup said "19 of 40 MB" above its bar, asked again, and ended 122 s after the bytes stopped; at the next start the runtime was there 1 s after Outlook's window. In the case `Update` the released mail server had answered with an error of Outlook's, which the script took for a connection; in `BrokenUninstall` it was connected |
+| `20261229-033930` | `1293a57b`, v3.2.0.2213: all finished branches of 28 December together, and the removal of the copy of Claude Code's configuration; `Update` and `RuntimeRefused` | the update, 3.6 s after Outlook ended, no setting lost; the copy gone after it; without the runtime the copy still there, and gone at the next start, which brought the runtime 1 s after Outlook's window and registered. Five checks failed by the script's own fault: the pane's error for a Claude Code that is not signed in begins with other words than the script looked for. The pictures show the whole error at 100 and 125 % |
 
 **What was found.**
 
@@ -7317,17 +7326,24 @@ Six guards arm themselves; none needs remembering.
   the test looks at windows at all**, so a run that starts with no Outlook window open is covered
   too - it used to make Outlook exit with neither count taken.
 * **Since 2026-10-03 (Q101) the `PROVED NOTHING:` handful also includes** `T3/OutlookAvailabilityLiveTests`
-  - its retry-guidance check whenever Outlook is healthy, and its freshness contract when this
-  machine's Windows Search index cannot be reached at all - `T3/ComHostSupervisionLiveTests.NoComHostSurvivesTheServer`
+  - its retry-guidance check whenever Outlook is healthy, and until 2026-12-28 its freshness contract
+  when this machine's Windows Search index could not be reached at all (now a refusal, which that test
+  asserts) - `T3/ComHostSupervisionLiveTests.NoComHostSurvivesTheServer`
   when no COM host was started (Outlook not running), `LiveUiSearchBackendTests` when a policy-hive
   `DisableServerAssistedSearch` overrides the value it flips, and `LiveHeadlessGuaranteeTests`' read
   and thread window checks when no hub hit opens or the one that did carries no conversation. Each
   used to pass green, most without a line. On a `Production` profile each now FAILS instead - and
   **read the first one before trusting a Production run**: the retry-guidance check can only run
   while Outlook is hung or cannot be started, so on a machine whose Outlook is healthy that test
-  now fails by design. Its search test also FAILS on any `search` error other than an unreachable
-  index (outlook_health reporting `index.provider` as `unavailable: ...`); it used to pass on every
-  error, the one thing "search must degrade, never fail" is there to catch.
+  now fails by design. Its search test, `SearchAnswersOrIsRefused_AndNeverAnythingElse` since
+  2026-12-28 (question 260), passes on an answer and on a refusal that carries its reason, and fails on
+  every other error and on an answer that calls itself incomplete.
+* **A search that is refused is asked again by `T2/LiveSearches`** (2026-12-28, question 260), after the
+  seconds the refusal names and a few times at most, because the index needs some seconds for a mail a
+  test has just made or moved. What is still refused then fails the test with the refusal's own text.
+  **On the guest without an index every search over a mailbox with mail in it is refused**
+  (`notInTheIndex` or `leftOutOfWindowsSearch`), and the live tests that run there assert exactly that;
+  what needs an answer carries `Requires=SearchIndex` and does not run there.
 * `SKIP (user protection):` - `LiveDisconnectRecoveryTests` standing aside for a person: recent
   keyboard or mouse input with Outlook windows open, an open Inspector, a window appearing while
   Outlook restarts headless, a second window beside the one the test opened, or the installer mutex
@@ -7344,7 +7360,7 @@ Six guards arm themselves; none needs remembering.
 `post-run census` line did not compare anything.
 
 **Afterwards, every time:** zero tagged artifacts across Drafts, Inbox, Sent Items, **Outbox**,
-Deleted Items and the Sync Issues subtree; `0 failure(s)` from the post-run census; the
+Deleted Items, the Sync Issues subtree, Contacts and Calendar; `0 failure(s)` from the post-run census; the
 signature directory bit-identical; the Outbox empty.
 
 ---
@@ -7404,9 +7420,6 @@ first; what was measured stands under 8a, in the same run of numbers. A number t
 answered elsewhere or stopped mattering, and its text is in this file's history (before 2026-12-28).
 What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 
-6. **What Microsoft Defender does on the guests has not been read.** No script here adds an exclusion for
-   the data files, the index or Outlook, and nobody has looked which exclusions a guest has or whether
-   real-time scanning is on there.
 17. **The generated data holds no HTML bodies, categories, follow-up flags or unsent drafts.** The
     measurement corpus is mail with a subject, a body, a read state and two dates, and stays so: its shape
     is what every published measurement rests on. The hub, bystander and identity populations add senders,
@@ -7416,7 +7429,9 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
 19. **Nothing counts whether a test asserted anything.** On a `Portable` profile, which is what every
     Outlook guest declares, a test that found nothing to test passes. The tests known to be exposed say so:
     `RequireProductionPopulation` and `T2/LivePopulationCoverage` print `PROVED NOTHING:` and what would
-    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). What
+    give the test something to do, and `T1/LiveEarlyReturnGuardTests` holds them to it (Q76, Q101). The
+    runner counts those lines in `summary.txt` (section 6), so a test that proves nothing and does not say
+    so is what is left to find by reading. What
     still passes on a skip without that line: `LiveAttachmentKindRecallTests`' two `SKIP (the parent-open
     assertion ONLY ...)` returns, below assertions that did run, and
     `T3/OutlookHealthLiveToolShapeTests`' advice assertion, skipped where the index cannot be reached.
@@ -7429,6 +7444,11 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
    folder from `Outlook Data File` to `tier@vm.invalid`, which `Store.DisplayName`, the account's address
    and its delivery store followed. Typing such a name into Outlook's own Data File Properties was not
    tried, and no script does that.
+6. **Microsoft Defender scans the guests as it does any PC**: read on `OutlookAI-Unindexed`, 2026-12-29, from
+   its frozen checkpoint. No exclusion of any kind, by preference or by policy; real-time scanning and tamper
+   protection on; signatures of 2025-09-17, because the guest has no network. So the data files, the index
+   and Outlook are all scanned while a test runs. No script here changes that. The other guests come from the
+   same answer file and were not read.
 9. **Every profile, account and data file of a guest is made by script**; `Testbed/README.md` section 4b
    lists them. (b) `IProfAdmin` works on this Office build: the first scripts declared it with the wrong IID,
    `00020379`, where Microsoft's `MAPIGuid.h` has `0002031C` (2026-09-24). The routes in use do not need it.
@@ -7590,6 +7610,9 @@ What only a rebuilder of the machines needs is `Testbed/README.md` section 6.
     an IMAP or Outlook.com `.ost`, a store whose id would not read - is tied by its hash when one fits,
     and otherwise resolved by the name rule exactly as before, as are delegates (under the owner's
     `/1/<name>`) and every store when no map can be built. `outlook_health` says which, per store.
+    (No longer: since Q113 (a) a store that is not Exchange, and since 2026-12-28 an Exchange mailbox too, is tied by its
+    name and its hash together or not at all, and there is no name rule any more - `McpServer/README.md`, load-bearing
+    fact 16. That goes for `StoreHasIndexRows` in item 22 as well.)
 
     **Q98(f), measured the same day** with the corpus tool's undated-item probe
     (`--undated-index-wait`), in a scratch Unicode PST and in the ANSI one: an appointment, a contact

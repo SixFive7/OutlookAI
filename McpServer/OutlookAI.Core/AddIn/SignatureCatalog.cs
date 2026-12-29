@@ -210,32 +210,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Registry values of the profile store come as REG_SZ or REG_BINARY
-        /// (UTF-16LE, NUL-terminated) depending on the writer - decode both.
-        /// </summary>
-        public static string? DecodeRegistryString(object? value)
-        {
-            if (value is string s)
-            {
-                return s.TrimEnd('\0');
-            }
-
-            if (value is byte[] bytes && bytes.Length >= 2)
-            {
-                try
-                {
-                    return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
-                }
-                catch (ArgumentException)
-                {
-                    return null;
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>
         /// Short plain-text excerpt of a signature: the first two non-empty lines of the .txt
         /// rendition, else of the HTML converted to text, else of the RTF's text - each decoded the
         /// way it was written (<see cref="SignatureText"/>). Capped at <see cref="ExcerptMaxChars"/>.

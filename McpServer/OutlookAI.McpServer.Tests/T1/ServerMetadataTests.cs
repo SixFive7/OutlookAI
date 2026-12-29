@@ -28,12 +28,27 @@ public sealed class ServerMetadataTests
     /// that stands before a mail goes out. 754 with it; still well under the 2,048 at which the T3 budget
     /// cuts.
     /// </para>
+    /// <para>
+    /// 1,000, raised from 800 on 2026-12-28 for the rule on a refused search (question 260): it tells an agent to pass the
+    /// reason on and to start no repair by itself, and a repair moves mail or changes the PC. 937 with it.
+    /// </para>
     /// </summary>
     [Fact]
     public void Instructions_StayWithinPassiveLoadBudget()
     {
         Assert.False(string.IsNullOrWhiteSpace(McpServer.ServerMetadata.Instructions));
-        Assert.InRange(McpServer.ServerMetadata.Instructions.Length, 1, 800);
+        Assert.InRange(McpServer.ServerMetadata.Instructions.Length, 1, 1000);
+    }
+
+    /// <summary>The rule on a refused search (question 260): the reason goes to the user, and no repair starts on the model's own initiative.</summary>
+    [Fact]
+    public void Instructions_SayThatARefusedSearchIsPassedOnAndItsRepairIsAskedFor()
+    {
+        Assert.Contains(
+            "When search refuses, tell the user why. A repair it offers moves mail or changes this PC: start it only after the "
+                + "user's yes, or when they told you up front to repair without asking.",
+            McpServer.ServerMetadata.Instructions,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

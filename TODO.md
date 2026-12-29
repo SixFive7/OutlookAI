@@ -1,13 +1,12 @@
 # TODO
 
-- [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
-  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Two parts are left, on branches of their own: what the index,
-  Outlook's search box and Windows Search's state really do, measured on a test machine; and the refusals, which rest on
-  the check that `outlook_health` reports as `searchCheck`, with the fix that moves unreadable mails to a folder
-  "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
-  get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
-  mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
-  mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
+- [ ] **Search answers or refuses: what nobody has seen or measured yet (Q260 (e), Q270; `QUESTIONS.md` decision log).**
+  The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
+  built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
+  restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
+  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
+  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
+  seen on a machine.
 
 - [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
   writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
@@ -73,21 +72,6 @@
   by: T1 `HtmlToTextTests` (an unknown name stays as written), the signature and read-back tests, and new T1 tests per
   letter and per cut.
 
-- [ ] **One copy of code, piece D: the running Outlook profile and one order of policies (Q154).** The search check
-  reads how much mail an account keeps on the PC from the default Outlook profile only; the signature code reads every
-  profile and uses the one that runs, so with Outlook on another profile the check goes by a wrong period or by none.
-  Cached Mode and the signatures take the cloud policy first, then the group policy, then the user's own setting;
-  `HealthReporting.cs` leaves the cloud policy out for Outlook's own search, and OutlookAI Settings names no policy
-  there at all. Wanted: one walk over the profile's sections that is told which profile runs, one order for every
-  setting, one strict reader of text in the registry, and `HealthReporting.cs`'s comment that the add-in writes
-  policies put right. Not checked: whether Outlook reads a cloud policy for that search setting.
-  Files: `AccountOfflinePeriodWriter.cs` (moves into the part of Core the add-in may use), `MailboxOfflinePeriods.cs`,
-  `MailService.SearchCheck.cs`, `HealthReporting.cs`, `ProfileAccountEntries.cs`, `TuningReconciler.cs`,
-  `CachedModeSettings.cs`, `OfficeVersions.cs`, `OutlookProfileRegistry.cs`, `OutlookTuningService.cs`. After:
-  `stream/s2-search-check`, `stream/s4-search-refusals` and `stream/w-word-message-page`. Held by: the T1 tests of
-  those classes, new ones with two profiles and with each policy alone and together, and the search check on the
-  Exchange VM.
-
 - [ ] **One copy of code, piece E: one way into a store for the live test mailer (Q154).** (1) 36 helpers each open
   Outlook, find the store and let go of it; one `WithStore` does it, as `ComCorpusMailbox` has `WithCorpusStore`. Every
   marker and tag check stays in its helper. (2) The sweep looks in Junk too, once it is known that counting it costs
@@ -109,10 +93,11 @@
 - [ ] **Remove the Cached Mode policy values that OutlookAI 3.0.0.319 to 3.1.0.325 wrote, when the maintainer says so
   (Q151 (a)).** He wants to see them first, labelled "Set by an earlier OutlookAI" in OutlookAI Settings; the
   installed 3.1.0.325 does not have that label, the next release does. The removal is built and tested and nothing
-  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It must first set every
-  account's own offline period to All and turn on its "Download shared folders" box, or Outlook drops that mail from
-  the PC when the policy goes; it refuses until the item on the account's own period, below, is done. His word then
-  adds the button or the start-up step that calls it.
+  calls it (`EarlierPolicyRemoval`, `OutlookTuningService.RemoveEarlierPolicyValues`). It first gives
+  every account in every profile the offline period All and the box "Download shared folders" as its own, or Outlook
+  would drop that mail from the PC when the policy goes, and removes nothing when one account cannot be set. It waits
+  for his word on how it runs: a button in OutlookAI Settings beside those rows, or a step at Outlook's start. That the
+  box works has to be measured first (the item "Measure on the Exchange VM what OutlookAI Settings writes", below).
 
 - [ ] **Measure whether the add-in's pane uses up Outlook's window objects.** A draft shown and closed left 21.8 USER
   and 6.7 GDI objects with the add-in, against 5.0 and 1.8 without it (20 in a row, 2026-12-21, with an older add-in
@@ -122,17 +107,13 @@
   add-in. Done when they come back; if they do not, dispose the pane's control in `ThisAddIn.RemovePaneForWindow` and
   measure again.
 
-- [ ] **Let OutlookAI Settings set the offline period of accounts that already exist (Q145 (a)).** Today the setting
-  reaches only accounts added later, and the window tells the user how to change the others in Outlook. The writer is
-  built and measured (`AccountOfflinePeriodWriter`); it has to move into `OutlookAI.Core.AddIn`, the part of Core the
-  add-in may use, here or in piece D above, whichever comes first. Then implement `IAccountOfflinePeriods` with it,
-  set that in `OutlookTuningService.AccountPeriods`, and let the window write every Exchange account of the profile
-  when the user picks a period, saying that Outlook must restart. A shorter period removes older mail from the PC, so
-  the window says that first. The same change turns on an account's "Download shared folders" box (bit 0x800 of the
-  config flags in the account's profile section; read so far, never written), measured on the Exchange VM first, as
-  the period was. The repair of question 260 for a mailbox that is not wholly on the PC, and the removal of the old
-  policy values above, both need this. Done when a period picked in the window is the one Outlook's Account Settings
-  shows after a restart.
+- [ ] **Measure on the Exchange VM what OutlookAI Settings writes into an account that exists (Q145 (a)).** Built: the
+  window sets the offline period and the box "Download shared folders" of every Exchange account of the running
+  profile. Outlook goes by the period after a restart (measured 2026-11-17); the box, bit 0x800 of the config flags,
+  was only read so far. `T2/LiveAccountCachedModeTests` writes both on the test account alone, restarts Outlook, compares
+  its own Account Settings and puts both back: `-VMName OutlookAI-Exchange -FilterSuffix
+  '&FullyQualifiedName~LiveAccountCachedModeTests'`. Done when it passes, and the changelog's sentence that the box is
+  still to be measured is gone.
 
 - [ ] **See what Outlook does in a mailbox that is not one of the user's own accounts, and do the same (Q109, Q160,
   Q203 (d)).** A reply from a shared mailbox gets no default signature from OutlookAI, and a named one goes in; what
@@ -190,22 +171,6 @@
   there, as `SelectMoves` does with null. The same for a window whose place could not be read, and for a listing that
   failed. Read in the code, never seen. Done when T1 holds the three.
 
-- [ ] **Match a cached Exchange account to the search index by its name and its hash together, as every other mailbox
-  is (Q113 (b)).** Its hash is measured: `profileMappingSignature` for the first account and for an added one
-  (Exchange VM, 2026-10-03 and 2026-12-16). Not measured is whether the name the index gives it is the mailbox's own
-  name, its top folder's. Let `T2/LiveExchangeStoreHashTests` print both for each cached account and run it on that
-  VM. If they are equal, take types 0 and 4 out of `StoreIndexIdentity.InExchangeException` and hand on their own name
-  in `GetStoreDetails`; public folders and a store of unknown type keep the old rule. If they differ, leave the code
-  and write the reason beside that switch. Done either way.
-
-- [ ] **A search over all mailboxes also returns mail of another Outlook profile, which cannot be opened.** Windows
-  keeps one search index for all Outlook profiles of a Windows user (measured, `Docs/live-tier-on-the-vm.md` section 8
-  item 24), and today the search leaves out another profile's store only when it carries the name of one of the open
-  profile's. Wanted: it reads only the index stores of mailboxes that are open in Outlook, by the rule with which
-  `outlook_health` lists `storesNotInProfile`, so that an Exchange mailbox known by its name alone stays in. Comes
-  with the refusals of question 260 (`stream/s4-search-refusals`). Done when a T1 test with another profile's store,
-  under a name of its own, gets no hit from it.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
@@ -219,10 +184,6 @@
   for 90 days and an undo. Finding doubles, merging and every other judgement is the calling AI's, with what it reads. What the
   asking chat needed is in `Docs/research/contacts.md`. Built in one go on `stream/c-contacts`.
 
-- [ ] **The copy of the person's Claude Code configuration that v3.1.0.325 made stays for good.** `~/.claude.json.outlookai-backup` is
-  a full copy from the day that version last changed the file, so it can hold other programs' keys. Nothing reads it, no later
-  version writes it, and it stays after an uninstall. The maintainer decides whether OutlookAI deletes it, and when.
-
 - [ ] **The practice run of an update has not covered these.** The runtime over a real or a slow network (one that
   refuses it and one that goes quiet were practised on 2026-12-28, by a stand-in for Microsoft); a Claude Code or
   Codex chat that is open across the update, and its next mail call; a server or chat that starts while setup copies;
@@ -232,21 +193,5 @@
 
 - [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
   changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`McpServer/README.md` does not say yet:** (a) for whoever changes the code: how the hidden lifetime pin is shared and
-    closed; that a window opened for a person goes through one class; that another Windows user's Outlook does not count;
-    that the server watches no file and keeps to its own folder; that a COM object an `Add` hands back is held and
-    released; that a time to live runs on `MonotonicClock`; which second walks and second tries the code allows; that a new
-    package needs its licence named, or the installer is not built; one trap of Outlook's and one of the SDK's at the build.
-    (b) On tests: the mark for a test that reads the machine's time zone; the ledger of items by EntryID; how a live test
-    says that it found nothing to test, and how it waits for its mail; the fields of the live-test settings.
-    (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
-    Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
-    how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
-    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
-    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
-    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
-    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
-    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
-    1 MB; that a server that ends lets a change finish.
   - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
     running time, "Select the best signature" and the version line.

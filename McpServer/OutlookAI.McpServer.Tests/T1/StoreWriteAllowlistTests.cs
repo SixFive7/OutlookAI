@@ -28,6 +28,7 @@ public sealed class StoreWriteAllowlistTests
     [InlineData(StoreWriteKind.Delete)]
     [InlineData(StoreWriteKind.Move)]
     [InlineData(StoreWriteKind.Folder)]
+    [InlineData(StoreWriteKind.Contact)]
     public void Hub_PermitsEveryKindOfWrite(StoreWriteKind kind)
     {
         StoreWriteAllowlist allowlist = Build();
@@ -42,6 +43,7 @@ public sealed class StoreWriteAllowlistTests
     [InlineData(StoreWriteKind.Delete)]
     [InlineData(StoreWriteKind.Move)]
     [InlineData(StoreWriteKind.Folder)]
+    [InlineData(StoreWriteKind.Contact)]
     public void DelegateStore_ThrowsForEveryKindOfWrite(StoreWriteKind kind)
     {
         StoreWriteAllowlist allowlist = Build();
@@ -79,6 +81,7 @@ public sealed class StoreWriteAllowlistTests
         Assert.False(allowlist.IsAllowed(Identity, StoreWriteKind.Send));
         Assert.False(allowlist.IsAllowed(Identity, StoreWriteKind.Move));
         Assert.False(allowlist.IsAllowed(Identity, StoreWriteKind.Folder));
+        Assert.False(allowlist.IsAllowed(Identity, StoreWriteKind.Contact));
 
         InvalidOperationException ex =
             Assert.Throws<InvalidOperationException>(() => allowlist.Assert(Identity, StoreWriteKind.Send, "unit"));

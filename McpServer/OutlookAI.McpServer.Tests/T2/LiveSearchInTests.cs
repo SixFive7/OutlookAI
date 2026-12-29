@@ -9,8 +9,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live regression for the SF-6 recall bug and its D40 fix (user order 2026-07-26:
-/// search subject+body by default, optionally narrow to one of them).
+/// T2 live regression for the SF-6 recall bug and its D40 fix (user order 2026-07-26: a word in the
+/// subject is found by default, and a search can be narrowed to the subject or the body). Since question
+/// 260 the default looks in every field Outlook's own search box looks in (<see cref="SearchIn.Everywhere"/>).
 /// <para>
 /// The headline test is built from the discovery case itself: a real, stable population
 /// whose term sits in the SUBJECT only (coordinates in the gitignored live settings,
@@ -62,12 +63,12 @@ public sealed class LiveSearchInTests
 
         // Independent expectation: the same population selected by sender address only -
         // a per-column CONTAINS that was never affected by the SF-6 bug (Phase-1 fact 4).
-        int expected = CountRows(index, scope, terms: null, SearchInValues.Default, Probe.SenderFragment);
+        int expected = CountRows(index, scope, words: null, SearchInValues.Default, Probe.SenderFragment);
         Assert.True(expected > 0, "the from:-derived expectation population is empty - the corpus moved");
 
-        int byDefaultScope = CountRows(index, scope, new[] { Probe.SubjectTerm }, SearchIn.SubjectAndBody, from: null);
-        int bySubjectScope = CountRows(index, scope, new[] { Probe.SubjectTerm }, SearchIn.SubjectOnly, from: null);
-        int byBodyScope = CountRows(index, scope, new[] { Probe.SubjectTerm }, SearchIn.BodyOnly, from: null);
+        int byDefaultScope = CountRows(index, scope, Probe.SubjectTerm, SearchIn.Everywhere, from: null);
+        int bySubjectScope = CountRows(index, scope, Probe.SubjectTerm, SearchIn.SubjectOnly, from: null);
+        int byBodyScope = CountRows(index, scope, Probe.SubjectTerm, SearchIn.BodyOnly, from: null);
 
         _output.WriteLine($"expected(from:)={expected} default={byDefaultScope} subject={bySubjectScope} body={byBodyScope}");
 
@@ -84,20 +85,20 @@ public sealed class LiveSearchInTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "ProbePopulation")]
     [Trait("Writes", "Nothing")]
-    public void Sf6DiscoveryCase_IndexTier_PrefixStemsWorkInTheSubjectColumnToo()
+    public void Sf6DiscoveryCase_IndexTier_HalfAWordFindsTheSubjectToo()
     {
         Assert.True(Probe.SubjectTerm.Length >= 5, "probe term too short to stem");
 
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string scope = ResolveProbeFolderScope(index);
-        string stem = Probe.SubjectTerm.Substring(0, Probe.SubjectTerm.Length - 2) + "*";
+        string stem = Probe.SubjectTerm.Substring(0, Probe.SubjectTerm.Length - 2);
 
-        int whole = CountRows(index, scope, new[] { Probe.SubjectTerm }, SearchIn.SubjectAndBody, from: null);
-        int prefixed = CountRows(index, scope, new[] { stem }, SearchIn.SubjectAndBody, from: null);
-        int prefixedSubject = CountRows(index, scope, new[] { stem }, SearchIn.SubjectOnly, from: null);
+        int whole = CountRows(index, scope, Probe.SubjectTerm, SearchIn.Everywhere, from: null);
+        int prefixed = CountRows(index, scope, stem, SearchIn.Everywhere, from: null);
+        int prefixedSubject = CountRows(index, scope, stem, SearchIn.SubjectOnly, from: null);
 
-        _output.WriteLine($"whole={whole} prefix(default)={prefixed} prefix(subject)={prefixedSubject}");
-        Assert.True(prefixed >= whole, "prefix matching lost hits the whole term found");
+        _output.WriteLine($"whole={whole} half(default)={prefixed} half(subject)={prefixedSubject}");
+        Assert.True(prefixed >= whole, "half the word lost hits the whole word found");
         Assert.Equal(prefixed, prefixedSubject);
     }
 
@@ -109,9 +110,9 @@ public sealed class LiveSearchInTests
     [Trait("Writes", "Nothing")]
     public void Sf6DiscoveryCase_ToolTier_DefaultQueryReturnsHits_BodyScopeReturnsNone()
     {
-        SearchOutcome byDefault = Service.Search(NewProbeRequest(SearchInValues.Default));
-        SearchOutcome bySubject = Service.Search(NewProbeRequest(SearchIn.SubjectOnly));
-        SearchOutcome byBody = Service.Search(NewProbeRequest(SearchIn.BodyOnly));
+        SearchOutcome byDefault = Service.SearchWhenReady(NewProbeRequest(SearchInValues.Default));
+        SearchOutcome bySubject = Service.SearchWhenReady(NewProbeRequest(SearchIn.SubjectOnly));
+        SearchOutcome byBody = Service.SearchWhenReady(NewProbeRequest(SearchIn.BodyOnly));
 
         _output.WriteLine(
             $"tool tier: default={byDefault.Hits.Count}(truncated={byDefault.Truncated}, {byDefault.IndexElapsedMs} ms) "
@@ -122,13 +123,13 @@ public sealed class LiveSearchInTests
         Assert.Empty(byBody.Hits);
     }
 
-    // ------------------------------------------------ latency delta of the OR-pair (measured)
+    // ------------------------------------------------ latency of the 17 properties (measured)
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "ProbePopulation")]
     [Trait("Writes", "Nothing")]
-    public void IndexTier_OrPairLatency_StaysAcceptableVersusSingleColumn()
+    public void IndexTier_LookingEverywhere_StaysAsFastAsOneColumn()
     {
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
         string probeScope = ResolveProbeFolderScope(index);
@@ -143,24 +144,24 @@ public sealed class LiveSearchInTests
 
         // Agent-sized shape: what MailService actually emits for a default search
         // (top 25 over-fetched by one, ORDER BY DateReceived DESC).
-        (long subjectMs, long bodyMs, long pairMs) folder = MeasureShapes(index, probeScope, Probe.SubjectTerm);
-        (long subjectMs, long bodyMs, long pairMs) store = MeasureShapes(index, timedStore.StorePrefix, _fixture.Settings.ProbeTerm);
-        (long subjectMs, long bodyMs, long pairMs) allStores = MeasureShapes(index, null, _fixture.Settings.ProbeTerm);
+        (long subjectMs, long bodyMs, long everywhereMs) folder = MeasureShapes(index, probeScope, Probe.SubjectTerm);
+        (long subjectMs, long bodyMs, long everywhereMs) store = MeasureShapes(index, timedStore.StorePrefix, _fixture.Settings.ProbeTerm);
+        (long subjectMs, long bodyMs, long everywhereMs) allStores = MeasureShapes(index, null, _fixture.Settings.ProbeTerm);
 
-        _output.WriteLine($"folder-scoped  subject={folder.subjectMs} body={folder.bodyMs} orPair={folder.pairMs} ms");
-        _output.WriteLine($"largest store  subject={store.subjectMs} body={store.bodyMs} orPair={store.pairMs} ms");
-        _output.WriteLine($"all stores     subject={allStores.subjectMs} body={allStores.bodyMs} orPair={allStores.pairMs} ms");
+        _output.WriteLine($"folder-scoped  subject={folder.subjectMs} body={folder.bodyMs} everywhere={folder.everywhereMs} ms");
+        _output.WriteLine($"largest store  subject={store.subjectMs} body={store.bodyMs} everywhere={store.everywhereMs} ms");
+        _output.WriteLine($"all stores     subject={allStores.subjectMs} body={allStores.bodyMs} everywhere={allStores.everywhereMs} ms");
 
-        foreach ((long subjectMs, long bodyMs, long pairMs) measured in new[] { folder, store, allStores })
+        foreach ((long subjectMs, long bodyMs, long everywhereMs) measured in new[] { folder, store, allStores })
         {
-            Assert.InRange(measured.pairMs, 0, MaxQueryMs);
+            Assert.InRange(measured.everywhereMs, 0, MaxQueryMs);
 
-            // The OR-pair queries two columns instead of one; it must stay in the same
-            // league as a single-column CONTAINS, not degrade into a property scan.
+            // Everywhere asks 17 columns as one group; it must stay in the same league as a
+            // CONTAINS over one column, not degrade into a property scan.
             long singleColumnBudget = Math.Max(measured.subjectMs, measured.bodyMs);
             Assert.True(
-                measured.pairMs <= (singleColumnBudget * 3) + 250,
-                $"OR-pair {measured.pairMs} ms is far above the single-column cost {singleColumnBudget} ms");
+                measured.everywhereMs <= (singleColumnBudget * 3) + 250,
+                $"looking everywhere took {measured.everywhereMs} ms, far above the single-column cost {singleColumnBudget} ms");
         }
     }
 
@@ -189,9 +190,9 @@ public sealed class LiveSearchInTests
 
         _output.WriteLine($"derived hub terms: subjectOnly.len={subjectOnlyTerm.Length} bodyOnly.len={bodyOnlyTerm.Length}");
 
-        // Default scope is the union - both terms must be found by a plain query.
-        Assert.True(CountRows(index, hub.StorePrefix, new[] { subjectOnlyTerm }, SearchIn.SubjectAndBody, null, KindFilter.MailKindOnly) > 0);
-        Assert.True(CountRows(index, hub.StorePrefix, new[] { bodyOnlyTerm }, SearchIn.SubjectAndBody, null, KindFilter.MailKindOnly) > 0);
+        // The default looks in both, so a plain query finds either word.
+        Assert.True(CountRows(index, hub.StorePrefix, subjectOnlyTerm, SearchIn.Everywhere, null, KindFilter.MailKindOnly) > 0);
+        Assert.True(CountRows(index, hub.StorePrefix, bodyOnlyTerm, SearchIn.Everywhere, null, KindFilter.MailKindOnly) > 0);
 
         // --- tool tier (index + freshness sweep merged, D34)
         AssertToolTierSeparation(subjectOnlyTerm, expectedInSubjectScope: true);
@@ -200,9 +201,9 @@ public sealed class LiveSearchInTests
 
     private void AssertToolTierSeparation(string term, bool expectedInSubjectScope)
     {
-        int byDefault = Service.Search(NewHubRequest(term, SearchInValues.Default)).Hits.Count;
-        int bySubject = Service.Search(NewHubRequest(term, SearchIn.SubjectOnly)).Hits.Count;
-        int byBody = Service.Search(NewHubRequest(term, SearchIn.BodyOnly)).Hits.Count;
+        int byDefault = Service.SearchWhenReady(NewHubRequest(term, SearchInValues.Default)).Hits.Count;
+        int bySubject = Service.SearchWhenReady(NewHubRequest(term, SearchIn.SubjectOnly)).Hits.Count;
+        int byBody = Service.SearchWhenReady(NewHubRequest(term, SearchIn.BodyOnly)).Hits.Count;
 
         _output.WriteLine($"tool tier: default={byDefault} subject={bySubject} body={byBody} (subjectSide={expectedInSubjectScope})");
 
@@ -249,7 +250,7 @@ public sealed class LiveSearchInTests
     private static int CountRows(
         IndexSearchService index,
         string? scope,
-        IReadOnlyList<string>? terms,
+        string? words,
         SearchIn searchIn,
         string? from,
         KindFilter kinds = KindFilter.MessagesAndAttachments)
@@ -257,15 +258,15 @@ public sealed class LiveSearchInTests
         return index.Search(new IndexQuery
         {
             Scope = scope,
-            Terms = terms,
+            Words = SearchWords.Parse(words, "query"),
             SearchIn = searchIn,
-            SenderContains = from,
+            Sender = SearchWords.Parse(from, "from"),
             Kinds = kinds,
             Top = 5000,
         }).Hits.Count;
     }
 
-    private static (long SubjectMs, long BodyMs, long PairMs) MeasureShapes(
+    private static (long SubjectMs, long BodyMs, long EverywhereMs) MeasureShapes(
         IndexSearchService index, string? scope, string term)
     {
         long Measure(SearchIn searchIn)
@@ -279,7 +280,7 @@ public sealed class LiveSearchInTests
                 index.Search(new IndexQuery
                 {
                     Scope = scope,
-                    Terms = new[] { term },
+                    Words = SearchWords.Parse(term, "query"),
                     SearchIn = searchIn,
                     Top = MailService.SearchTopDefault + 1,
                 });
@@ -293,7 +294,7 @@ public sealed class LiveSearchInTests
             return best;
         }
 
-        return (Measure(SearchIn.SubjectOnly), Measure(SearchIn.BodyOnly), Measure(SearchIn.SubjectAndBody));
+        return (Measure(SearchIn.SubjectOnly), Measure(SearchIn.BodyOnly), Measure(SearchIn.Everywhere));
     }
 
     /// <summary>
@@ -320,8 +321,8 @@ public sealed class LiveSearchInTests
         // tool tier also separates.
         foreach (string candidate in candidates)
         {
-            int inOwnField = CountRows(index, hub.StorePrefix, new[] { candidate }, ownScope, null, KindFilter.MessagesOnly);
-            int inOtherField = CountRows(index, hub.StorePrefix, new[] { candidate }, otherScope, null, KindFilter.MessagesOnly);
+            int inOwnField = CountRows(index, hub.StorePrefix, candidate, ownScope, null, KindFilter.MessagesOnly);
+            int inOtherField = CountRows(index, hub.StorePrefix, candidate, otherScope, null, KindFilter.MessagesOnly);
             if (inOwnField > 0 && inOtherField == 0)
             {
                 _output.WriteLine($"index-confirmed {(subjectSide ? "subject" : "body")}-only term: own={inOwnField} other={inOtherField}");

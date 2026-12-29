@@ -265,6 +265,21 @@ public sealed class StdioHubOnlyGateTests
     }
 
     [Fact]
+    public void ARepairOfTheSearch_IsRefused_BecauseASecondCallLikeTheFirstCarriesItOut()
+    {
+        StdioHubOnlyGate gate = new(Check, (_, _, _) => "never asked");
+        foreach (object call in new object[]
+                 {
+                     new { fix = "keep_all_mail", store_id = "x" },
+                     new { fix = "move_unreadable_mail", folder_id = "x", user_direction = "repair it" },
+                     new { fix = "leave_mailbox_out", store_id = "x", undo = true },
+                 })
+        {
+            Assert.StartsWith(StdioHubOnlyGate.Refused, gate.RefusalFor("fix_search", Args(call))!, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void CreateFolder_MakesAFolderOnlyInTheHub_AndLeavesAnUnopenableParentToTheServer()
     {
         // An Exchange folder's entry id, as the ID tests build one, and the folder ID the tools take for it.

@@ -175,7 +175,7 @@ public sealed class LiveSharedMailboxTests
     private static (string Marker, string HtmlEntryId, string PlainEntryId) FindSeeds(OutlookComSession session, string shared)
     {
         IReadOnlyList<ComMailBrief> inbox = session.SweepFoldersNewerThan(
-                DateTime.UtcNow.AddDays(-3), perFolderCap: 200, includeBodies: false, onlyStoreDisplayName: shared)
+                DateTime.UtcNow.AddDays(-3), perFolderCap: 200, includeBodies: false, onlyStore: new(LiveIds.StoreIdOf(session, shared)))
             .Items.Where(i => i.FolderKind == "inbox").ToList();
         foreach (string prior in LiveRunMarker.Prior)
         {

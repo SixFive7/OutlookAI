@@ -216,6 +216,13 @@
     none of that. An indexed guest from its frozen checkpoint only, which the restore at REST brings back whole; never
     the Exchange VM, whose state is carried from run to run.
 
+.PARAMETER SearchRepairs
+    For T2 LiveSearchRepairTests (question 260): -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1,
+    which makes two services that depend on Windows Search and lets a program ask for administrator rights without the
+    question Windows shows for it, which nobody can answer here. An indexed guest from its frozen checkpoint only, which
+    the restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
+    e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
+
 .PARAMETER ReleasedServer
     A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
     for the target framework that tree names, put on the guest in its own folder, and named to the suite in
@@ -381,7 +388,7 @@
 
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
-    for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 240.
+    for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
 
 .PARAMETER SelfTest
     Checks the pure parts - the guest table, the filter, the lease decision, the TRX and console
@@ -429,6 +436,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
     [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [switch] $SearchServiceRequests,
+    [Parameter(ParameterSetName = 'Run')] [switch] $SearchRepairs,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
     [Parameter(ParameterSetName = 'Run')] [string] $ReleasedServer = '',
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
@@ -439,7 +447,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string] $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $CredentialRepoRoot,
     [Parameter(ParameterSetName = 'Run')] [string] $SdkInstallerPath,
-    [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 240,
+    [Parameter(ParameterSetName = 'Run')] [int] $LeaseWaitMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int] $RunTimeoutMinutes = 120,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest
 )
@@ -540,6 +548,8 @@ $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
 $ReleasedServerVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER'
 # -SearchServiceRequests: the guest script that serves them, staged with the rest of the commit's guest scripts.
 $SearchRequestsScript = 'Serve-SearchServiceRequests.ps1'
+# -SearchRepairs: what the repairs of a search need of a guest beside it, made before the suite starts.
+$SearchRepairsScript = 'Set-SearchRepairTestState.ps1'
 $ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
 $ReleasedServerFolder = 'released-server'
 $ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
@@ -2018,7 +2028,10 @@ function Invoke-SelfTest {
     $restoreText = ''
     if ($restoreAt -ge 0) { $restoreText = $runCode.Substring($restoreAt, [Math]::Min(700, $runCode.Length - $restoreAt)) }
     Assert-SelfTestEqual 'a running guest is saved before a checkpoint is restored over it, and its session closed' $true ($restoreText.IndexOf('Close-GuestSession') -gt 0 -and $restoreText.IndexOf('Restore-TestbedCheckpoint -Name $facts.Name -Checkpoint $Name -Start') -gt $restoreText.IndexOf('Close-GuestSession') -and $poolRestore.IndexOf('Save-VM -Name $Name') -gt 0 -and $poolRestore.IndexOf('Save-VM -Name $Name') -lt $poolRestore.IndexOf('Restore-VMSnapshot'))
-    Assert-SelfTestEqual 'and the session is closed before every restart, which ends it' $true (([regex]::Matches($runCode, 'Close-GuestSession\s+# ps51-native-stderr-ok:[^\n]*\n\s*&\s+\(Join-Path \$PSScriptRoot ''Restart-Guest\.ps1''\)')).Count -eq 2)
+    # Every restart of the run, however many it has.
+    $restarts = ([regex]::Matches($runCode, '&\s+\(Join-Path \$PSScriptRoot ''Restart-Guest\.ps1''\)')).Count
+    Assert-SelfTestTrue 'a run restarts its guest in at least two places' ($restarts -ge 2)
+    Assert-SelfTestEqual 'and the session is closed before every restart, which ends it' $restarts ([regex]::Matches($runCode, 'Close-GuestSession\s+# ps51-native-stderr-ok:[^\n]*\n\s*&\s+\(Join-Path \$PSScriptRoot ''Restart-Guest\.ps1''\)')).Count
     Assert-SelfTestEqual 'a guest''s state is read with the narrow query, never Get-VM''s' $true ($runCode.Contains('(Get-TestbedVmState $facts.Name)') -and ([string]$poolBody['Get-TestbedVmState']).Contains('Get-TestbedVmStateById') -and -not $runCode.Contains('(Get-VM -Name $facts.Name).State'))
 
     Write-Host '== the run id =='
@@ -2654,6 +2667,7 @@ if (-not $Kind) {
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
 # The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
+if ($SearchRepairs) { $SearchServiceRequests = $true }
 if ($SearchServiceRequests -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint, which the run restores at its end.' }
 if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithAddIn installs the add-in on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
@@ -2774,6 +2788,7 @@ $huntAddIn = 'as the checkpoint holds it'
 $huntClrTrace = $null
 $huntClrExceptions = $null
 $suiteStarted = $false
+$gaveUp = $false
 $stage = ''
 $stageWhy = ''
 $trx = $null
@@ -2975,7 +2990,7 @@ try {
     $t0 = Get-Date
     Say "gate: the pause switch, then the host's load over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
     $gate = Wait-TestbedGate -Run $runId -What "Invoke-LiveTierOnGuest run $runId, before its build" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line }
-    if (-not $gate.Go) { $stage = 'INFRA'; $stageWhy = "the gate did not open in $LeaseWaitMinutes minutes - $($gate.Why)"; throw $stageWhy }
+    if (-not $gate.Go) { $stage = 'INFRA'; $gaveUp = $true; $stageWhy = Format-TestbedGaveUp $LeaseWaitMinutes $gate.Why; throw $stageWhy }
     $timings['gate'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "gate: $(Format-TestbedGateOpen -Look $gate.Look -PendingPercent $gate.Pending.Percent -PendingCount $gate.Pending.Count) ($($timings['gate']))"
 
@@ -3096,7 +3111,7 @@ try {
                     $lastSaid = $text
                     $lastSaidAt = Get-Date
                 }
-                if ((Get-Date) -ge $deadline) { $stage = 'INFRA'; $stageWhy = "no guest came free in $LeaseWaitMinutes minutes - $text"; throw $stageWhy }
+                if ((Get-Date) -ge $deadline) { $stage = 'INFRA'; $gaveUp = $true; $stageWhy = Format-TestbedGaveUp $LeaseWaitMinutes $text; throw $stageWhy }
                 [void](Wait-TestbedChange)
             }
         }
@@ -3347,6 +3362,11 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
                 $o = Invoke-Guest 'search-requests' "& '$GuestRoot\$SearchRequestsScript' -Start" 180 -Session0
                 if ($o -notmatch '(?m)^SERVING') { throw "$SearchRequestsScript did not start - guest\search-requests.log" }
                 Say 'search     requests to Windows Search are served on the guest, elevated, for this run'
+            }
+            if ($SearchRepairs) {
+                $o = Invoke-Guest 'search-repairs' "& '$GuestRoot\$SearchRepairsScript'" 300 -Session0
+                if ($o -notmatch '(?m)^PREPARED') { throw "$SearchRepairsScript did not prepare the guest - guest\search-repairs.log" }
+                Say 'search     two services depend on Windows Search, and administrator rights are given without a question, for this run'
             }
             # The state step 9a hands the suite over in, without its rebuild: Outlook running NOT elevated on
             # the tier profile, its window up. The frozen checkpoint holds Outlook closed so STAGE could swap.
@@ -3639,6 +3659,7 @@ foreach ($l in @(Format-SuiteWorkLines $trx $provedLines)) { $lines.Add($l) }
 $lines.Add(''); $lines.Add("results    $runDir")
 $lines.Add('           summary.txt and summary.json here; results\ the TRX, console.txt and VSTest logs; guest\ every guest call; guest-clock.log the guest''s clock around each; run.log the steps')
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $lines)
+if ($gaveUp) { Add-LogFirstLine $script:LogPath $stageWhy }
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }
 $runLock.Dispose()

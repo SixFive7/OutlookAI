@@ -205,6 +205,12 @@
     <Compile Include="TaskPane\SettingsDialog.AiApps.cs">
       <DependentUpon>SettingsDialog.cs</DependentUpon>
     </Compile>
+    <Compile Include="TaskPane\SettingsDialog.LeftOut.cs">
+      <DependentUpon>SettingsDialog.cs</DependentUpon>
+    </Compile>
+    <Compile Include="TaskPane\SettingsDialog.ExistingAccounts.cs">
+      <DependentUpon>SettingsDialog.cs</DependentUpon>
+    </Compile>
     <Compile Include="TaskPane\ThemedTabControl.cs">
       <SubType>Component</SubType>
     </Compile>

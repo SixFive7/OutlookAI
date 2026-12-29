@@ -48,6 +48,26 @@ namespace OutlookAI
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("ReleaseCom: " + ex.Message); }
         }
 
+        /// <summary>The name of the profile this Outlook runs with; null when it does not say. On Outlook's UI thread.</summary>
+        internal static string RunningProfile()
+        {
+            Outlook.NameSpace session = null;
+            try
+            {
+                session = Globals.ThisAddIn.Application.Session;
+                return session.CurrentProfileName;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("RunningProfile: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                ReleaseCom(session);
+            }
+        }
+
         internal CustomTaskPane FindPaneForWindow(object window)
         {
             foreach (CustomTaskPane pane in this.CustomTaskPanes)

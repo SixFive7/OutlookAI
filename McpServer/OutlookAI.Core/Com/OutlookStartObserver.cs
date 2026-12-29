@@ -3,8 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
-using OutlookAI.Core.Interop;
-using AddInServerContract = OutlookAI.Core.AddIn.AddInServerContract;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {

@@ -220,6 +220,9 @@ public sealed class ReadOnlyLiveTestTests
     [InlineData(nameof(Controls.WritesInsideALambda), "asks the write guard")]
     [InlineData(nameof(Controls.DeletesThroughDynamicCom), "late-bound (COM) member 'Delete'")]
     [InlineData(nameof(Controls.SetsAComProperty), "SETS a property 'Subject'")]
+    [InlineData(nameof(Controls.ChangesAContactGroup), "late-bound (COM) member 'AddMember'")]
+    [InlineData(nameof(Controls.ChangesAContactsPicture), "late-bound (COM) member 'AddPicture'")]
+    [InlineData(nameof(Controls.SetsAMapiProperty), "late-bound (COM) member 'SetProperty'")]
     [InlineData(nameof(Controls.WritesTheRegistry), "writes the registry")]
     [InlineData(nameof(Controls.WritesThroughAnInterface), "asks the write guard")]
     public void Control_EachKindOfWrite_IsSeen(string control, string expected)
@@ -350,6 +353,21 @@ public sealed class ReadOnlyLiveTestTests
         internal static void SetsAComProperty(dynamic item)
         {
             item.Subject = "control";
+        }
+
+        internal static void ChangesAContactGroup(dynamic group, dynamic recipient)
+        {
+            group.AddMember(recipient);
+        }
+
+        internal static void ChangesAContactsPicture(dynamic contact)
+        {
+            contact.AddPicture("control.jpg");
+        }
+
+        internal static void SetsAMapiProperty(dynamic item)
+        {
+            item.PropertyAccessor.SetProperty("control", "control");
         }
 
         internal static void WritesTheRegistry()

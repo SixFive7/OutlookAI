@@ -69,7 +69,13 @@ measurement records.
 >    nothing there is left to measure or to test, and the release pass in section 6 no longer asks for
 >    a scan's time. What took the scan's place for a mailbox the index does not hold is one answer that
 >    says so, covered on both guests by
->    `LiveFolderScopeTests.ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail`.
+>    `LiveFolderScopeTests.ASearchOfAMailboxTheIndexDoesNotHold_SaysSoFirst_AndStillFindsItsRecentMail`,
+>    since 2026-12-28 `ASearchFindsWhatWasJustFiled_OrIsRefusedWhereTheIndexDoesNotHoldTheMailbox`.
+> 11. **A search over a mailbox the index does not hold whole is refused since 2026-12-28 (question 260).**
+>    On the guest without an index every search over a mailbox with mail in it is therefore a refusal, and
+>    its live tests assert that; "degraded", `freshness` and `coverageGaps` below are the answers of before.
+>    `SearchAlwaysAnswers_AndSaysWhetherItIsComplete` is `SearchAnswersOrIsRefused_AndNeverAnythingElse`
+>    now, and `StoreIndexProbeBudgetMs` and `VeryStaleAdviceMinutes` are gone.
 
 **How to read the evidence markers.** `[V]` = verified this session by reading the code or by
 parsing it mechanically. `[R]` = recorded in this repository as a past measurement (I did not
@@ -471,9 +477,9 @@ derivations from `Docs/magic-numbers.md` and the session log.
 
 | Constant | Value | Why the VM cannot validate it |
 |---|---|---|
-| `SweepBudgetMs` | 180,000 | Derived AS ~12 s x 5 stores x 3. The 12 s came from the VM corpus. `magic-numbers.md` says in as many words that "the margin is headroom rather than luxury **because the corpus is a fast local PST and Exchange is slower per item**". The VM will report ~12 s and conclude 180 s is 15x generous, forever. |
-| `SweepWorkBudgetMs` | 165,000 | `SweepBudgetMs - 15,000`. Inherits the above. |
-| `ThreadWalkBudgetMs` | 180,000 | `= SweepBudgetMs`. Inherits the above. |
+| `SweepBudgetMs` | 180,000; **600,000 since 2026-08-24**, decided as a ceiling | Derived AS ~12 s x 5 stores x 3. The 12 s came from the VM corpus. `magic-numbers.md` says in as many words that "the margin is headroom rather than luxury **because the corpus is a fast local PST and Exchange is slower per item**". The VM will report ~12 s and conclude 180 s is 15x generous, forever. |
+| `SweepWorkBudgetMs` | 165,000; **585,000 since 2026-08-24** | `SweepBudgetMs - 15,000`. Inherits the above. |
+| `ThreadWalkBudgetMs` | 180,000; **600,000 since 2026-08-24** | `= SweepBudgetMs`. Inherits the above. |
 | `SweepPerFolderCap` | 200 | `[R]` "never fires in steady state, always fires on an unindexed store". The VM exercises only the always-fires half; the real profile is the only place the never-fires half is observed. |
 | `SweepBodyBytesBudget` | 32 MiB | The 10,734,599-byte high-water that made this load-bearing was measured on the VM corpus, whose body-size mixture is a design parameter. On a real profile the mixture is whatever the user's correspondents send. The budget was validated against a distribution we chose. |
 
@@ -485,7 +491,7 @@ derivations from `Docs/magic-numbers.md` and the session log.
 | `ExhaustiveTimeBudgetMs` / `ExhaustiveScanDeadlineMs` | 600,000 / 615,000 | `[R]` Exists because a 60-day whole-store scan **reached 3 folders of 32 in 105 s** on the real profile. The VM's three stores of four folders each finish far inside it. `[V]` Step 5 of `corpus-measurement-plan.md` (items/s for the scan) has **never been run on either machine**, so this budget has no throughput measurement behind it at all. |
 | `ConnectDeadlineMs` | 180,000 | `[R]` Sized for "a large OST on a slow disk". The VM has no OST. |
 | `SearchIndexTimeoutSeconds` | 60 | `[R]` Measured healthy at 60-550 ms against a real, busy SystemIndex. A 20k-item single-store index answers faster still. |
-| `SearchBudgetMs` | 240,000 | Composed from the two above. |
+| `SearchBudgetMs` | 240,000; **660,000 since 2026-08-24** | Composed from the two above. |
 | `MoveBatchBudgetMs` / `MinimumItemBudgetMs` | 240,000 / 1,000 | `[I]` A PST move is a local file operation; an Exchange move is a server round trip. A 50-item batch is where the difference compounds. `[R]` The maintainer has already asked for "a live batch exercise before release" - this row is why that is the right instinct. |
 | `HealthProbeDeadlineMs`, `HealthIndexTimeoutSeconds`, `HealthPerStoreIndexBudgetMs` | 5,000 / 4 / 8,000 | The per-store index probes run once per store. Three local stores against five real ones, two of them delegates on a saturated indexer, is not the same measurement. |
 | `StoreIndexProbeBudgetMs` | 1,500 | `[R]` Measured on the dev machine: 9-10 ms for a delegate-subtree miss, 27-30 ms for an `@` discovery miss. Both probes are delegate-shaped. |
@@ -502,8 +508,8 @@ derivations from `Docs/magic-numbers.md` and the session log.
 `MinimumDispatchDeadlineMilliseconds` 1,000, `CleanExitGraceMilliseconds` 250,
 `HandshakeBudgetMs` 30,000 / floor 10,000. `ComHostSupervisionCiTests` drives all of them with
 injected faults and a 4 s deadline override, so no real wedge is needed. `T1/BudgetCompositionTests`
-pins the arithmetic (`SearchIndexTimeoutSeconds * 1000 + SweepBudgetMs <= OperationDeadlineMs`, now
-240 s inside 300 s) with no mailbox involved.
+pins the arithmetic (`SearchIndexTimeoutSeconds * 1000 + SweepBudgetMs <= FreshnessSweepDeadlineMs`,
+since 2026-08-24 660 s inside 675 s) with no mailbox involved.
 
 **The honest summary of group 3 is worth stating, because it changes the shape of the gate:** the
 *logic* of the breaker, the kill, the respawn, the deadline composition and the graceful expiry is

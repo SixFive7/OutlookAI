@@ -3,19 +3,15 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The Windows Search index as the product questions it around a search, for a profile whose
-/// indexed stores have the given URL prefixes: store discovery samples one mail item in each, the
-/// freshness probe answers with <see cref="Frontier"/>, the reachability probe finds one item, and
-/// any other statement - the search itself - returns <see cref="SearchRows"/>, up to its row limit.
-/// The two probes answer only for a scope the index holds: a store's root, a folder beneath it, or
-/// no scope at all while it holds a store. The one copy for the suites that drive the product's
-/// search over a fabricated index (Q154).
+/// The Windows Search index as the product questions it around its tools, for a profile whose indexed stores have the given URL
+/// prefixes: store discovery samples one mail item in each, the probe for the newest mail answers with <see cref="Frontier"/>,
+/// the reachability probe finds one item, and any other statement returns <see cref="SearchRows"/>, up to its row limit. The two
+/// probes answer only for a scope the index holds: a store's root, a folder beneath it, or no scope at all while it holds a
+/// store. The one copy for the suites that need an index and no search (Q154); a search is asked over a
+/// <see cref="SearchWorld"/>, whose numbers come out.
 /// <para>
-/// <c>everyScope: true</c> answers both probes whatever they name, for a suite whose one store holds
-/// everything it asks about. A suite whose index holds more than store prefixes - a delegate's
-/// subtree - or whose probe tells a folder from a store derives, and overrides <see cref="Knows"/>,
-/// <see cref="ProbeFinds"/> or <see cref="ProbedItemUrl"/>; one that answers a statement its own way
-/// overrides <see cref="ExecuteRows"/> and hands the rest back to this one.
+/// <c>everyScope: true</c> answers both probes whatever they name, for a suite whose one store holds everything it asks about.
+/// One that answers a statement its own way overrides <see cref="ExecuteRows"/> and hands the rest back to this one.
 /// </para>
 /// </summary>
 internal class StubIndexClient : IIndexClient
@@ -44,51 +40,25 @@ internal class StubIndexClient : IIndexClient
     public virtual IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(
         string sql, int maxRows, int? commandTimeoutSeconds = null)
     {
-        if (IsDiscovery(sql))
+        // Store discovery: one sampled mail item per indexed store. Checked first.
+        if (sql.EndsWith(DiscoveryTail, StringComparison.Ordinal))
         {
             return _knownPrefixes.Select(p => IndexRows.Row("System.ItemUrl", p + "/0/Inbox/sampled-item")).ToList();
         }
 
-        if (IsFreshness(sql))
+        // The newest DateReceived in a scope.
+        if (sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal))
         {
             return Known(sql) ? IndexRows.One("System.Message.DateReceived", Frontier) : IndexRows.None;
         }
 
-        if (IsProbe(sql))
+        // Whether a scope holds any item: one in the first store's Inbox.
+        if (sql.StartsWith("SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE", StringComparison.Ordinal))
         {
-            return ProbeFinds(sql) ? IndexRows.One("System.ItemUrl", ProbedItemUrl(sql)) : IndexRows.None;
+            return Known(sql) ? IndexRows.One("System.ItemUrl", _knownPrefixes[0] + "/0/Inbox/probed-item") : IndexRows.None;
         }
 
         return SearchRows.Count <= maxRows ? SearchRows : SearchRows.Take(maxRows).ToList();
-    }
-
-    /// <summary>Store discovery: one sampled mail item per indexed store. Checked first.</summary>
-    protected static bool IsDiscovery(string sql) => sql.EndsWith(DiscoveryTail, StringComparison.Ordinal);
-
-    /// <summary>The freshness probe: the newest DateReceived in a scope. Checked second.</summary>
-    protected static bool IsFreshness(string sql) => sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal);
-
-    /// <summary>The reachability probe: whether a scope holds any item. Checked third.</summary>
-    protected static bool IsProbe(string sql) => sql.StartsWith("SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE", StringComparison.Ordinal);
-
-    /// <summary>Whether a scope the statement names is one this index holds: a store's root, or a folder beneath it.</summary>
-    protected virtual bool Knows(string scope)
-    {
-        return _knownPrefixes.Any(p =>
-            string.Equals(scope, p, StringComparison.OrdinalIgnoreCase)
-            || scope.StartsWith(p + "/0/", StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>Whether the reachability probe finds an item: where the index holds the scope it names.</summary>
-    protected virtual bool ProbeFinds(string sql)
-    {
-        return Known(sql);
-    }
-
-    /// <summary>The item the reachability probe finds: one in the first store's Inbox.</summary>
-    protected virtual string ProbedItemUrl(string sql)
-    {
-        return _knownPrefixes[0] + "/0/Inbox/probed-item";
     }
 
     private bool Known(string sql)
@@ -99,6 +69,8 @@ internal class StubIndexClient : IIndexClient
         }
 
         string? scope = IndexRows.ScopeOf(sql);
-        return scope == null ? _knownPrefixes.Count > 0 : Knows(scope);
+        return scope == null
+            ? _knownPrefixes.Count > 0
+            : _knownPrefixes.Any(p => string.Equals(scope, p, StringComparison.OrdinalIgnoreCase) || scope.StartsWith(p + "/0/", StringComparison.OrdinalIgnoreCase));
     }
 }

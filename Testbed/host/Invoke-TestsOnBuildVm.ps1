@@ -11,8 +11,8 @@
     membership, not elevation, and the guest credential (below). Never runs a test on this machine:
     it archives a commit here and everything else happens on OutlookAI-Build.
 
-    WHY. The maintainer's workstation runs no test any more except the Exchange-only read-only
-    live tests (Q94), and the two Outlook test VMs are often busy for hours, so the non-live suite
+    WHY. The maintainer's workstation runs no test any more (Q94, Q116 (a)), and the two Outlook
+    test VMs are often busy for hours, so the non-live suite
     and the script self-tests run on a small VM of their own (Q102 (b)). Agents call this for every
     change, so it is built to answer in minutes and to answer the same way twice.
 
@@ -194,7 +194,9 @@
 
 .PARAMETER QueueTimeoutMinutes
     How long to wait for a build VM: for runs already holding them, and for the gate - the pause
-    switch and the load limit (THE GATE). Default 120.
+    switch and the load limit (THE GATE). Default 480: a run that gives up its place starts again at
+    the end of the line, and tested nothing. On 2026-12-28 a run gave up after 120 minutes in the
+    minute it became the first.
 
 .PARAMETER RunTimeoutMinutes
     How long the guest half may take before the run is abandoned as INFRA. Default 60.
@@ -249,7 +251,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [string[]] $SelfTestInclude = @(),
     [Parameter(ParameterSetName = 'Run')] [string]   $ResultsRoot,
     [Parameter(ParameterSetName = 'Run')] [string]   $CredentialRepoRoot,
-    [Parameter(ParameterSetName = 'Run')] [int]      $QueueTimeoutMinutes = 120,
+    [Parameter(ParameterSetName = 'Run')] [int]      $QueueTimeoutMinutes = 480,
     [Parameter(ParameterSetName = 'Run')] [int]      $RunTimeoutMinutes = 60,
     [Parameter(ParameterSetName = 'Run')] [switch]   $KeepVmRunning,
     [Parameter(ParameterSetName = 'Run')] [string]   $VMName,
@@ -2036,7 +2038,9 @@ Measure-Phase 'queue' $t0
 $timings['gate'] = [math]::Round($script:gateSeconds, 1)
 $timings['queue'] = [math]::Round([Math]::Max(0.0, $timings['queue'] - $script:gateSeconds), 1)
 if ($null -eq $lock) {
-    Say "INFRA: no build VM could be taken in $QueueTimeoutMinutes minute(s) - $($script:queueWhy). This run did not start; nothing on a VM was touched."
+    $gaveUp = Format-TestbedGaveUp $QueueTimeoutMinutes $script:queueWhy
+    [System.IO.File]::WriteAllText((Join-Path $runDir 'summary.txt'), "== $runId - INFRA (exit $($ExitCodes['INFRA'])) - $gaveUp ==`r`n")
+    Say "$gaveUp (INFRA, exit $($ExitCodes['INFRA']))"
     exit $ExitCodes['INFRA']
 }
 # The owner file the run before this one left, when its process ended without removing it: runs.log

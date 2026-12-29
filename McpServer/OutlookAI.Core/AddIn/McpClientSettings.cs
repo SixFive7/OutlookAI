@@ -7,7 +7,8 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The two apps OutlookAI knows by RegisterAI's id, each for something an earlier OutlookAI left behind: Claude
-    /// Code for the add-in's old opt-in (<see cref="McpClientSettingsStore.From"/>), Codex for the time limits once
+    /// Code for the add-in's old opt-in (<see cref="McpClientSettingsStore.From"/>) and the copy it kept of that app's
+    /// configuration (<see cref="OldClaudeConfigCopy"/>), Codex for the time limits once
     /// written on its entry (<see cref="RegisterAiOptions.LimitsToTakeOff"/>). <b>No list of where OutlookAI
     /// registers, nor of the switches in OutlookAI Settings:</b> both come from RegisterAI (decided by the maintainer
     /// 2026-12-26: <i>"If at a later date we add more providers and harnesses to registerai I do not want to have to

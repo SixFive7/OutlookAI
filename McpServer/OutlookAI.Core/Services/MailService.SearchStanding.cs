@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using OutlookAI.Core.AddIn;
+using OutlookAI.Core.SearchCheck;
+
+namespace OutlookAI.Core.Services
+{
+    // Whether each mailbox can answer a search now, and what helps where it cannot: what a search refuses by, and what a
+    // repair looks at for itself before it does anything (question 260).
+    public sealed partial class MailService
+    {
+        private readonly FolderLooks _looks = new FolderLooks();
+        private readonly FolderLooker _looker = new FolderLooker();
+        private readonly MailsReadAgain _readAgain = new MailsReadAgain();
+
+        /// <summary>
+        /// The most mails one search looks at one by one while somebody waits for it: some 8 seconds (0.75 ms a mail, measured
+        /// 2026-12-28). A folder over it is looked at beside the search, which waits for that.
+        /// </summary>
+        internal long MostMailsLookedAt { get; set; } = 10_000;
+
+        /// <summary>The looks beside the searches, which a test does itself.</summary>
+        internal FolderLooker Looker => _looker;
+
+        /// <summary>For the tools: until this is disposed somebody waits for an answer, and a look beside the searches leaves Outlook to it.</summary>
+        public IDisposable SomebodyWaits() => _looker.StandAside();
+
+        /// <summary>The mailboxes left out of searches after the user's yes, which a test replaces.</summary>
+        internal ILeftOutMailboxes LeftOut { get; set; } = new LeftOutMailboxesRegistry();
+
+        /// <summary>Compares the folders in <paramref name="scope"/> and says of each mailbox whether it can answer, and what helps when it cannot.</summary>
+        internal SearchStanding LookAt(SearchCheckScope scope)
+        {
+            return Settle(JudgeSearch(scope), scope);
+        }
+
+        /// <summary>
+        /// Settles what the numbers leave open: behind the entries the index holds too many of a mail can be missing, and
+        /// before a mail is called unreadable it is looked for by name. Never throws for what it could not read.
+        /// </summary>
+        private SearchStanding Settle(SearchJudgement judged, SearchCheckScope scope)
+        {
+            List<MailboxStanding> standings = new List<MailboxStanding>();
+            foreach (MailboxVerdict mailbox in judged.Mailboxes)
+            {
+                try
+                {
+                    standings.Add(StandingOf(mailbox, judged, scope));
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    return new SearchStanding(
+                        NotJudged("the list of mails of a folder in '" + mailbox.Mailbox.Name + "'", ex, judged.ElapsedMs), Array.Empty<MailboxStanding>());
+                }
+            }
+
+            return new SearchStanding(judged, standings);
+        }
+
+        private MailboxStanding StandingOf(MailboxVerdict compared, SearchJudgement judged, SearchCheckScope scope)
+        {
+            WindowsSearchCondition windows = judged.Windows;
+            if (compared.Mailbox.Obstacles.Count > 0)
+            {
+                return new MailboxStanding(
+                    compared, compared.Verdict, null, null,
+                    SearchRemedies.For(
+                        compared.Verdict, compared.Mailbox.Obstacles[0], windows, setElsewhere: compared.Mailbox.NoAccountOfItsOwn || compared.Mailbox.PeriodByPolicy));
+            }
+
+            SettledFolder? worst = null;
+            long missing = 0;
+            List<string> leftovers = new List<string>();
+            List<string> notComplete = new List<string>();
+            long missingSetAside = 0;
+            foreach (FolderVerdict folder in compared.Searched)
+            {
+                SettledFolder one = SettleFolder(compared.Mailbox, folder, judged, scope);
+                leftovers.AddRange(one.LeftoverUrls);
+                if (one.Verdict < SearchVerdict.NoAnswer && compared.SetAside.Contains(folder))
+                {
+                    // Said in the answer, and no reason to refuse. What stands in the way of every number does so here too.
+                    missingSetAside += one.Missing;
+                    continue;
+                }
+
+                missing += one.Missing;
+                if (one.Verdict != SearchVerdict.Complete)
+                {
+                    notComplete.AddRange(folder.FolderEntryIds);
+                }
+
+                // Of folders in the same state the one that takes longest: before it is done no other search answers either.
+                SearchVerdict before = worst?.Verdict ?? SearchVerdict.Complete;
+                if (one.Verdict > before || (one.Verdict == before && one.InSeconds > (worst?.InSeconds ?? 0)))
+                {
+                    worst = one;
+                }
+            }
+
+            SearchVerdict verdict = worst?.Verdict ?? SearchVerdict.Complete;
+            bool mailToSend = verdict == SearchVerdict.UnreadableMails && MayHoldMailToSend(worst!.Folder);
+            return new MailboxStanding(compared, verdict, worst?.Folder, worst?.Found, SearchRemedies.For(verdict, null, windows, mailToSend))
+            {
+                LeftoverUrls = leftovers,
+                MailsMissing = missing,
+                MissingSetAside = missingSetAside,
+                FolderMissing = worst?.Missing ?? 0,
+                FoldersNotComplete = notComplete,
+                LookedAt = worst?.LookedAt,
+                ReadAgainInSeconds = worst?.ReadAgainInSeconds,
+            };
+        }
+
+        /// <summary>
+        /// Whether these mails stand in the Outbox or in Drafts, as far as Outlook tells: no repair moves one of those, and none
+        /// is offered.
+        /// </summary>
+        private bool MayHoldMailToSend(FolderVerdict folder)
+        {
+            return folder.FolderEntryIds.Any(id => _gateway.Run(s => s.TryDescribeFolder(id, out _))?.HoldsMailToSend != false);
+        }
+
+        /// <summary>
+        /// One folder. The entries of mail that is gone, once found, are subtracted from the index's number from then on. The
+        /// folder is read mail by mail only where that does not explain the numbers: where the index still holds more, and before
+        /// anything there is called unreadable. Equal numbers are taken at their word, although a mail missing beside an entry of
+        /// one that is gone leaves them equal. What an earlier look found missing can be back or gone, with the numbers the same, so
+        /// nobody is refused by that alone: a small folder is looked at anew first, and a large one beside the refusal. A mail is called
+        /// unreadable by how long that very mail has been missing, and not by how long the numbers have been what they are, and only
+        /// after Windows Search was asked to read it again and had the time for it (<see cref="MailsReadAgain"/>).
+        /// Not while Windows Search stands still or does not say what it does: no numbers prove anything then, and no list of
+        /// mails either.
+        /// </summary>
+        private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, SearchJudgement judged, SearchCheckScope scope)
+        {
+            WindowsSearchCondition windows = judged.Windows;
+            if (folder.Verdict == SearchVerdict.CannotJudge || folder.InOutlook == null)
+            {
+                return new SettledFolder(folder, SearchVerdict.CannotJudge);
+            }
+
+            DateTime now = SearchCheckClock();
+            if (folder.ReadWhole)
+            {
+                // Both numbers are Outlook's own, and another one means that a mail came or went between the two. One that stays is no
+                // such mail: Outlook then counts otherwise than its list, which was read to its end. Equal ones say nothing about what
+                // the index holds of it.
+                TimeSpan apart = _differences.StoodFor(
+                    "read whole\0" + string.Join("\0", folder.FolderEntryIds), folder.InOutlook.Value, folder.InIndex, windowsIdle: true, now);
+                bool between = folder.InOutlook.Value != folder.InIndex && apart < DifferenceWatch.AnnouncementTime;
+                return new SettledFolder(
+                    folder, folder.Verdict > SearchVerdict.UnreadableMails ? folder.Verdict : between ? SearchVerdict.Behind : SearchVerdict.Complete)
+                {
+                    Missing = between ? Math.Max(0, folder.InOutlook.Value - folder.InIndex) : 0,
+                };
+            }
+
+            // No mail can be missing from a folder that is empty or gone in Outlook; nothing the index holds there is a hit.
+            if (folder.InOutlook.Value == 0 || mailbox.IndexStore == null)
+            {
+                return new SettledFolder(folder, folder.Verdict);
+            }
+
+            string key = LookKeyOf(mailbox, folder);
+            FolderLook? look = _looks.Find(key, now);
+            long found = FoundWithout(look, mailbox, folder);
+            bool takesIn = windows == WindowsSearchCondition.Working || windows == WindowsSearchCondition.Done;
+            long mails = Math.Max(folder.InOutlook.Value, folder.Held);
+            bool small = scope.Looks == MailByMail.Whole || scope.MailsLookedAt + mails <= MostMailsLookedAt;
+            if (takesIn && small && found < folder.InOutlook.Value && look != null && look.Leftovers.Count > 0)
+            {
+                // Windows Search may have dropped entries that were known as left over: then too many are subtracted. The list of a large
+                // folder takes up to a minute, and it is a mail that was just moved there as a rule: a look beside the search
+                // settles it when it is not.
+                scope.MailsLookedAt += mails;
+                var held = new HashSet<string>(
+                    ReadIndexFolder(mailbox.IndexStore, folder.IndexPath, folder.Held).Select(e => e.ItemUrl).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+                look = look.KeepOnly(held);
+                _looks.Remember(key, look, now);
+                found = FoundWithout(look, mailbox, folder);
+            }
+
+            // How long the index has held this many too many or too few, whatever the two numbers do and whether Windows Search works or
+            // not. Asked of every folder, so that it ends where the numbers come out.
+            TimeSpan off = _differences.StoodFor("off\0" + key, 0, found - folder.InOutlook.Value, windowsIdle: true, now);
+
+            // A mail the check of new mail read itself is found whatever the index holds.
+            List<MissingMailView> MissingIn(FolderLook taken) =>
+                taken.Found.Missing.Where(m => scope.NewMail == null || !scope.NewMail.HasRead(m.EntryId)).ToList();
+
+            // Mail comes into a large folder all the time, so a look at it is good for as long as it explains the numbers.
+            bool explained = look != null && (small
+                ? look.IsOf(folder.InOutlook.Value, folder.Held)
+                : folder.InOutlook.Value - found == MissingIn(look).Count);
+
+            // The two numbers as they were counted can be equal while a mail is missing beside an entry of one that is gone, and
+            // their clock does not run then: so the numbers without those entries have one of their own.
+            TimeSpan numbers = look == null || look.Leftovers.Count == 0
+                ? folder.Stood
+                : StoodApart("settled\0" + key, folder.InOutlook.Value, folder.Held - look.Leftovers.Count, judged.Reading, windows, now);
+
+            // Mails that were found missing before need no new clock, however long ago that was: whether they still are is looked up below.
+            TimeSpan stood = explained && windows == WindowsSearchCondition.Done
+                ? Longer(numbers, look!.MissingFor(MissingIn(look), judged.Reading.ProcessId, now))
+                : numbers;
+            SearchVerdict verdict = SearchCompleteness.Judge(folder.InOutlook, found, windows, stood);
+            if (verdict != SearchVerdict.MoreInIndex && verdict != SearchVerdict.UnreadableMails)
+            {
+                bool heldWhole = folder.Held - (look?.Leftovers.Count ?? 0) == folder.InOutlook.Value;
+                if (heldWhole && look != null && look.Found.Missing.Count > 0)
+                {
+                    _looks.Remember(key, look.NothingMissingAnyMore(), now);
+                }
+
+                // Too few in a large folder with entries known to be left over: Windows Search may have dropped some, also while it works.
+                bool dropped = verdict == SearchVerdict.Behind && !small && !explained && look != null && look.Leftovers.Count > 0;
+                return new SettledFolder(folder, verdict)
+                {
+                    LookedAt = dropped && off >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo() ? LookBeside() : null,
+                    Missing = Math.Max(0, folder.InOutlook.Value - found),
+                    LeftoverUrls = UrlsOf(look),
+                };
+            }
+
+            // A mail that is read again changes the numbers as soon as it is back, so none is looked for before its time is over.
+            bool readNow = explained && _readAgain.SecondsLeft(MissingIn(look!), judged.Reading.ProcessId, now) != null;
+            bool kept = explained && !readNow && !scope.LookedAt.Contains(key)
+                && (scope.Looks == MailByMail.Whole || (scope.Looks == MailByMail.ForASearch && MissingIn(look!).Count > 0));
+            if (small && (!explained || kept))
+            {
+                scope.MailsLookedAt += mails;
+                look = TakeLook(null);
+                scope.LookedAt.Add(key);
+            }
+            else if (!explained)
+            {
+                // After a mail was deleted or moved the index follows in 8 to 17 seconds, which is sooner than a look at all of them. So
+                // none begins before the difference has stood for longer than that, and not for a number that has changed meanwhile.
+                bool due = (verdict == SearchVerdict.UnreadableMails ? stood : off) >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo();
+                return new SettledFolder(folder, SearchVerdict.Behind)
+                {
+                    Missing = Math.Max(0, folder.InOutlook.Value - found),
+                    LookedAt = due ? LookBeside() : null,
+                };
+            }
+            else if (kept && now - look!.TakenUtc >= DifferenceWatch.AnnouncementTime)
+            {
+                LookBeside();
+            }
+
+            bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) == folder.InOutlook;
+            LookUnderWay LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
+            FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, numbers, beforeStep);
+            List<MissingMailView> missing = MissingIn(look!);
+            stood = windows == WindowsSearchCondition.Done ? look!.MissingFor(missing, judged.Reading.ProcessId, now) : numbers;
+            verdict = missing.Count == 0
+                ? SearchVerdict.Complete
+                : SearchCompleteness.Judge(folder.InOutlook, folder.InOutlook.Value - missing.Count, windows, stood);
+            int? readAgain = null;
+            LookUnderWay? lookedAt = null;
+            if (windows == WindowsSearchCondition.Done)
+            {
+                AskToReadAgain(
+                    look!.Found.Missing.Where(m => look.MissingFor(new[] { m }, judged.Reading.ProcessId, now) >= DifferenceWatch.AnnouncementTime),
+                    m => look.MissingSince[m.EntryId], judged.Reading.ProcessId, now);
+                if (verdict == SearchVerdict.UnreadableMails
+                    && _readAgain.AskedUtc(missing, judged.Reading.ProcessId) is DateTime asked && look.TakenUtc - asked < MailsReadAgain.Time)
+                {
+                    // Only a look from after that time says what it did not bring in.
+                    verdict = SearchVerdict.Behind;
+                    readAgain = _readAgain.SecondsLeft(missing, judged.Reading.ProcessId, now);
+                    lookedAt = readAgain == null && kept ? LookBeside() : null;
+                }
+            }
+
+            return new SettledFolder(folder, verdict)
+            {
+                ReadAgainInSeconds = readAgain,
+                LookedAt = lookedAt,
+                Found = missing.Count == look!.Found.Missing.Count ? look.Found : look.Found.With(missing),
+                Missing = missing.Count,
+                LeftoverUrls = UrlsOf(look),
+            };
+        }
+
+        /// <summary>
+        /// Looks at a folder mail by mail and remembers what that found. <paramref name="stood"/> is how long its numbers have stood apart.
+        /// </summary>
+        private FolderLook LookMailByMail(
+            string key, MailboxToJudge mailbox, FolderVerdict folder, int? indexer, TimeSpan stood, Action? beforeStep)
+        {
+            DateTime taken = SearchCheckClock();
+            MissingMailsView found = FindMissingMails(
+                mailbox, mailbox.StoreEntryId!, folder.Path, folder.IndexPath, folder.Held, folder.FolderEntryIds, beforeStep);
+            FolderLook look = new FolderLook(found, taken, indexer, _looks.Find(key, taken), stood);
+            _looks.Remember(key, look, SearchCheckClock());
+            return look;
+        }
+
+        /// <summary>Asks Windows Search to read these mails again, each once; see <see cref="MailsReadAgain.Ask"/>.</summary>
+        private void AskToReadAgain(IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, int? indexer, DateTime now)
+        {
+            _readAgain.Ask(mails, missingSinceUtc, indexer, now, new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds).ReadAgain);
+        }
+
+        private static TimeSpan Longer(TimeSpan one, TimeSpan other) => one > other ? one : other;
+
+        /// <summary>What a search finds in this folder, without the entries known to be left over.</summary>
+        private static long FoundWithout(FolderLook? look, MailboxToJudge mailbox, FolderVerdict folder)
+        {
+            if (look == null)
+            {
+                return folder.InIndex;
+            }
+
+            // The index holding every mail by itself needs no help from the check of new mail.
+            long held = folder.Held - look.Leftovers.Count;
+            return !folder.WithNewMail || held == folder.InOutlook ? held : folder.InIndex - look.LeftoversBefore(mailbox.NewMailFromUtc);
+        }
+
+        /// <summary>
+        /// A folder by its place in the index and the Outlook folders behind it: of two folders the index files as one, a
+        /// search of the one has the mail of the other left over.
+        /// </summary>
+        private static string LookKeyOf(MailboxToJudge mailbox, FolderVerdict folder)
+        {
+            return mailbox.IndexStore!.StorePrefix + "\0" + folder.IndexPath + "\0"
+                + string.Join("\0", folder.FolderEntryIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+        }
+
+        private static IReadOnlyList<string> UrlsOf(FolderLook? look)
+        {
+            return look == null ? Array.Empty<string>() : look.Leftovers.Select(l => l.ItemUrl).OfType<string>().ToList();
+        }
+
+        /// <summary>One folder's outcome.</summary>
+        private sealed class SettledFolder
+        {
+            internal SettledFolder(FolderVerdict folder, SearchVerdict verdict)
+            {
+                Folder = folder;
+                Verdict = verdict;
+            }
+
+            internal FolderVerdict Folder { get; }
+
+            internal SearchVerdict Verdict { get; }
+
+            /// <summary>The mails missing, where they were looked up.</summary>
+            internal MissingMailsView? Found { get; set; }
+
+            internal long Missing { get; set; }
+
+            /// <summary>See <see cref="MailboxStanding.LookedAt"/>.</summary>
+            internal LookUnderWay? LookedAt { get; set; }
+
+            /// <summary>See <see cref="MailboxStanding.ReadAgainInSeconds"/>.</summary>
+            internal int? ReadAgainInSeconds { get; set; }
+
+            /// <summary>How long what it waits for takes, where that is known.</summary>
+            internal int InSeconds => LookedAt?.Seconds ?? ReadAgainInSeconds ?? 0;
+
+            internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
+        }
+    }
+}

@@ -99,7 +99,7 @@ public sealed class LiveShowMeTests
     {
         // A hub mail to display - prefer an already-read one (Display can mark unread
         // mail read; the hub grant S2 covers it, but why touch state needlessly).
-        List<HitSummary> hits = Service.Search(new SearchRequest
+        List<HitSummary> hits = Service.SearchWhenReady(new SearchRequest
         {
             IndexOnly = true,
             StoreId = LiveIds.StoreId(Service, Hub),
