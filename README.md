@@ -206,7 +206,8 @@ The add-in checks for updates automatically:
 - Uses ETags for conditional requests to minimize API rate limiting
 - When a new version is found, downloads the installer to a temp directory
 - Installs by itself once Outlook is closed — no manual download or re-installation needed. It asks nothing, shows only a progress window and keeps all your settings. Measured on a clean test machine that ran 3.1.0.325: it started 6 to 8 seconds after Outlook had closed and took about 30 seconds
-- Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time)
+- Retries on the next check and on each Outlook restart if an update doesn't complete (no retry limit; only one installer is launched at a time). An update that a program keeps from installing changes nothing; the second time it says which program is in the way
+- An update that is cut off half-way, by a power cut for example, is finished the next time you sign in to Windows
 - The version label at the bottom of the sidebar, and the **Updates** tab of OutlookAI Settings, show the version and the update state: "v3.1.0.325 - checked 4m ago", "downloading v3.2.0.2100…", or "close Outlook to install v3.2.0.2100"
 - **check for updates** in the sidebar, or **Check for updates** on the **Updates** tab, checks at once
 - Click the "update error" link (if visible) to see error details
@@ -416,7 +417,7 @@ The compose sidebar is focused on email composition assistance. The following ar
 5. Start a new mail: the AI Assistant sidebar opens beside it, and the **AI Assistant** button in the ribbon hides and shows it
 6. The [mail server](#mcp-server-mail-search-reading-and-drafting-for-ai-agents) is installed alongside the add-in and registered in the AI apps on your PC, Claude Code among them. **OutlookAI Settings**, behind the **Settings** button on Outlook's **Home** tab, shows each one on its **AI apps** tab, where you can switch an app off, or add the server to a single project with **Add to a specific project…**. See [Setup and Registration](#setup-and-registration).
 
-The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. The program lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder, its registrar in `RegisterAI` — and the mail server's .NET runtime beside it, in `%LOCALAPPDATA%\OutlookAI\dotnet`; no admin rights are needed for the install itself. To uninstall, use Add/Remove Programs; that removes the .NET runtime, OutlookAI's entries in your AI apps and its copies of changed contacts too, so those changes cannot be undone any more. If Outlook is open, the uninstaller asks you to close it before it changes anything. If an update is being installed at that moment, it asks you to try again once that has finished. Uninstalling leaves the audit log, the start log, the signature backups and the saved attachments in `%LOCALAPPDATA%\OutlookAI`, and your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
+The installer registers the add-in directly via the Windows registry and installs the signing certificate to your Trusted Publishers store. The program lands under `%LOCALAPPDATA%\OutlookAI\Setup` — the add-in at the top level, the mail server in the `McpServer` subfolder, its registrar in `RegisterAI` — and the mail server's .NET runtime beside it, in `%LOCALAPPDATA%\OutlookAI\dotnet`; no admin rights are needed for the install itself. OutlookAI is installed for the Windows user that the installer names on its page, so do not run it as administrator with the password of another account. To uninstall, use Add/Remove Programs; that removes the .NET runtime, OutlookAI's entries in your AI apps and its copies of changed contacts too, so those changes cannot be undone any more. If Outlook is open, the uninstaller asks you to close it before it changes anything. If an update is being installed at that moment, it asks you to try again once that has finished. Uninstalling leaves the audit log, the start log, the signature backups and the saved attachments in `%LOCALAPPDATA%\OutlookAI`, and your OutlookAI settings in the registry - your prompts, your quick buttons, your Outlook tuning preferences and the mail-server registration state - so a reinstall picks up where you left off, and your own prompt text is never thrown away. Your Outlook configuration itself is never reverted either.
 
 ### Building from Source
 
@@ -541,6 +542,8 @@ The first time Outlook starts after installing, Office shows a dialog like this:
 This is expected on every machine, and it is Office asking a normal question rather than reporting a fault. Click **Install**: the add-in loads within a few seconds, Office records the decision for that install path, and the prompt never appears again on this machine. Clicking **Don't Install** means the add-in never loads at all (see the next section).
 
 **Why it happens.** OutlookAI's manifests are signed with a self-signed certificate (`CN=OutlookAI`) rather than a commercial code-signing certificate, and the installer imports it into your **Trusted Publishers** store — the store Office consults. A self-signed certificate is its own root, though, and Windows will not silently trust a new root certificate. The chain therefore cannot be validated, and Office reports the publisher as unverified. Adding the certificate to the Trusted Root store instead was tested and rejected: Windows raises its own, more alarming confirmation for that, and it would hang unattended background updates.
+
+If setup says that it could not add the certificate to the publishers you trust, OutlookAI works all the same: Outlook asks this same question.
 
 **Want to verify it first?** Compare the certificate thumbprint shown under **More Details** before clicking Install:
 
@@ -683,7 +686,7 @@ You've hit Claude's rate limit for your subscription tier. Wait a moment and try
 <details>
 <summary><strong>Upgrade fails or add-in doesn't update</strong></summary>
 
-The installer overwrites files and re-registers the add-in on every run. It also stops any mail server processes running from the install directory before replacing files, so an active agent session does not block an upgrade. If an upgrade seems stuck:
+The installer replaces the whole install directory and re-registers the add-in on every run. It stops the mail servers that run from there first, so an active agent session does not block an upgrade. It cannot stop the mail server of an AI app that runs as administrator, and it changes nothing while Outlook, such a server, or a window that shows one of its folders keeps the directory in use. An automatic update then tries again after the next Outlook, and says what is in the way when that is refused too: close that program and click **Retry**. If an upgrade still seems stuck:
 
 1. Close Outlook
 2. Delete the install directory: `%LOCALAPPDATA%\OutlookAI\Setup`

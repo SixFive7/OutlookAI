@@ -167,7 +167,7 @@ Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Heale
 ; Without it the add-in fails to load with FileNotFoundException and Outlook sets
 ; LoadBehavior=2 (the defect shipped in v2.3.3.141 through v3.0.0.319).
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: dword; ValueName: "LoadBehavior"; ValueData: "3"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: dword; ValueName: "LoadBehavior"; ValueData: "3"; Flags: uninsdeletekey; Check: AddInGoesOn
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "FriendlyName"; ValueData: "OutlookAI"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Description"; ValueData: "OutlookAI"; Flags: uninsdeletekey
 
@@ -203,6 +203,8 @@ Type: filesandordirs; Name: "{localappdata}\OutlookAI\contacts"
 ; What a setup that was ended by force left: the version it was replacing, and what was on its way out (NewAppFolder).
 Type: filesandordirs; Name: "{app}.previous"
 Type: filesandordirs; Name: "{app}.unwanted"
+; The copy of itself that a setup left for the updater, or for the next sign-in.
+Type: files; Name: "{app}.update.exe"
 
 [UninstallRun]
 Filename: "certutil"; Parameters: "-user -delstore TrustedPublisher OutlookAI"; Flags: runhidden
@@ -276,6 +278,18 @@ begin
   Result := '';
 end;
 
+// A text between the quotes of a PowerShell command. A user folder's name can hold an apostrophe, which PowerShell reads as
+// the end of the text; two of them are one. It takes the four typographic ones, U+2018 to U+201B, for the same character.
+function ForPowerShell(Text: String): String;
+var
+  Quote: Integer;
+begin
+  StringChangeEx(Text, #39, #39#39, True);
+  for Quote := $2018 to $201B do
+    StringChangeEx(Text, Chr(Quote), Chr(Quote) + Chr(Quote), True);
+  Result := #39 + Text + #39;
+end;
+
 // The MCP server is spawned once per agent session, so several copies of
 // {app}\McpServer\OutlookAI.McpServer.exe are typically running and holding their own
 // image file open when an update lands. Each of those may in turn have spawned an
@@ -304,8 +318,6 @@ begin
   AppDir := ExpandConstant('{app}');
   if AppDir = '' then
     exit;
-  // A user folder's name can hold an apostrophe, which PowerShell reads as the end of the text; two of them are one.
-  StringChangeEx(AppDir, #39, #39#39, True);
 
   // Every image name, still matched by path under {app} so a developer build running
   // from a source tree is left alone. The COM host is stopped FIRST: stopping the parent
@@ -320,7 +332,7 @@ begin
   // best-effort outcome every other failure here already has.
   CmdLine := 'try { Get-CimInstance Win32_Process -OperationTimeoutSec 30 '
     + '| Where-Object { ($_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''OutlookAI.RuntimeSetup.exe'') '
-    + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + AppDir + ''', '
+    + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(' + ForPowerShell(AppDir) + ', '
     + '[StringComparison]::OrdinalIgnoreCase) } '
     + '| Sort-Object { if ($_.Name -eq ''OutlookAI.ComHost.exe'') { 0 } else { 1 } } '
     + '| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }';
@@ -879,18 +891,51 @@ end;
 // setup that ends before that - Cancel, a full disk - puts the old one back. Until 2026-12-29 setup deleted the old programs
 // first, so an aborted update left no mail server, and files of two versions side by side.
 //
-// Windows renames a folder in one step, and refuses that while a program has a file of the add-in's loaded, or works in the
-// folder. So the rename is also the question whether Outlook still uses OutlookAI, and a refusal has changed nothing.
+// Windows renames a folder in one step, and refuses that while a program runs from it, has a file of it loaded, or works in
+// it. So the rename is also the question whether OutlookAI is in use, and a refusal has changed nothing.
 //
-// {app}.previous is there only while an update is at work, and it is whole. A setup that finds one knows that the setup
-// before it was ended by force, and that {app} is half laid down. {app}.unwanted holds what nobody needs any more; it goes
-// whenever setup or the uninstaller sees it.
+// {app}.previous is there while an update is at work, and it is whole. {app} is whole once its last file is there, the mail
+// server's program. {app}.unwanted holds what nobody needs any more; it goes whenever setup or the uninstaller sees it.
+//
+// A SETUP THAT IS ENDED BY FORCE - a power cut, Task Manager - IS RUN AGAIN BY WINDOWS AT THE USER'S NEXT SIGN-IN. OutlookAI
+// itself cannot see to that: the updater is in the add-in, and Outlook cannot load half an add-in. So before its first change
+// setup puts a copy of itself at {app}.update.exe and names it in RunOnce, whose commands Windows runs once each; both go
+// when setup ends in any other way. Only the user can write to the two, and Windows starts nothing, without a word, when the
+// file is gone.
+//
+// A SILENT UPDATE THAT IS REFUSED LEAVES ITS COPY THERE, for the updater, which then downloads nothing
+// (McpServer/OutlookAI.Core/AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time:
+// that one says what is in its way.
 const
   AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
   AtNextSignInName = 'OutlookAI leftovers';
+  AtNextSignInSetup = 'OutlookAI setup';
+  AddInKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI';
+  AddInIsOn = 3;
 
 var
+  IsAtWork: Boolean;
+  WasRefusedBefore: Boolean;
+  IsRefused: Boolean;
   PreviousIsAside: Boolean;
+  LoadBehaviorBefore: Cardinal;
+
+// What uses a file, asked from Windows' Restart Manager.
+#define RestartManagerDll "rstrtmgr.dll"
+function RmStartSession(var Session: DWORD; Flags: DWORD; Key: String): DWORD;
+external 'RmStartSession@{#RestartManagerDll} stdcall setuponly delayload';
+function RmRegisterResources(Session, Files: DWORD; FileNames: TArrayOfString; Programs, NoPrograms, Services, NoServices: DWORD): DWORD;
+external 'RmRegisterResources@{#RestartManagerDll} stdcall setuponly delayload';
+function RmGetList(Session: DWORD; var Needed, Count: DWORD; Programs: String; var Reasons: DWORD): DWORD;
+external 'RmGetList@{#RestartManagerDll} stdcall setuponly delayload';
+function RmEndSession(Session: DWORD): DWORD;
+external 'RmEndSession@{#RestartManagerDll} stdcall setuponly delayload';
+
+function RegFlushKey(RootKey: Integer): Integer;
+external 'RegFlushKey@{#RegistryFunctionsDll} stdcall setuponly delayload';
+#define KernelDll "kernel32.dll"
+function FlushFileBuffers(FileHandle: THandle): Boolean;
+external 'FlushFileBuffers@{#KernelDll} stdcall setuponly delayload';
 
 function PreviousFolder: String;
 begin
@@ -918,10 +963,139 @@ begin
       Log(UnwantedFolder + ' could not be deleted whole. The next setup or uninstall tries again.');
 end;
 
+// Windows deletes a file at its next start only for an administrator, but it carries out a command at this user's next
+// sign-in for anybody. The command is Windows' own way to delete a folder without a window, and names the folder of what
+// nobody needs any more, never {app}: OutlookAI may be installed again by then.
+procedure DeleteUnwantedAtNextSignIn;
+begin
+  DeleteUnwanted;
+  if DirExists(UnwantedFolder) then
+    if RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 "' + UnwantedFolder + '"') then
+      Log('Windows deletes ' + UnwantedFolder + ' at your next sign-in.')
+    else
+      Log(UnwantedFolder + ' stays, and can be deleted once Outlook is closed.');
+end;
+
+function OwnCopy: String;
+begin
+  Result := ExpandConstant('{app}.update.exe');
+end;
+
+function RunsFromOwnCopy: Boolean;
+begin
+  Result := CompareText(ExpandConstant('{srcexe}'), OwnCopy) = 0;
+end;
+
+procedure CancelNextSignIn;
+begin
+  RegDeleteValue(HKCU, AtNextSignIn, AtNextSignInSetup);
+end;
+
+// Out of Windows' memory onto the disk. A virus scanner can have a new file to itself for a moment; then it is written a
+// little later, as any file is.
+procedure WriteThrough(const FileName: String);
+begin
+  try
+    with TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone) do
+    try
+      FlushFileBuffers(Handle);
+    finally
+      Free;
+    end;
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
+// Before the first change. The copy, because a downloads folder is emptied, a USB stick is taken along, and the updater
+// deletes its file. Both are written through to the disk, or a power cut a second later could leave half of them. Without
+// /NOCLOSEAPPLICATIONS Windows would close an Outlook that opened at the same sign-in.
+procedure FinishAtNextSignIn;
+begin
+  WasRefusedBefore := FileExists(OwnCopy) and not RunsFromOwnCopy;
+  IsAtWork := True;
+  CancelNextSignIn;
+  if RunsFromOwnCopy or CopyFile(ExpandConstant('{srcexe}'), OwnCopy, False) then
+  begin
+    WriteThrough(OwnCopy);
+    RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInSetup, '"' + OwnCopy + '" /SILENT /NORESTART /NOCLOSEAPPLICATIONS');
+    RegFlushKey(HKCU);
+  end
+  else
+    Log('This setup could not copy itself to ' + OwnCopy + '. Ended by force, it is not run again by itself.');
+end;
+
+// This setup is done, or has given up and left everything as it was. After a sign-in the copy is the program that runs, which
+// Windows deletes only once it has ended: a hidden command waits for that.
+procedure NothingLeftToFinish;
+var
+  ResultCode: Integer;
+begin
+  IsAtWork := False;
+  CancelNextSignIn;
+  if RunsFromOwnCopy then
+    Exec('powershell.exe',
+      '-NoProfile -ExecutionPolicy Bypass -Command "$f = ' + ForPowerShell(OwnCopy) + '; '
+      + 'for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $f); $i++) { Start-Sleep -Seconds 1; Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }"',
+      '', SW_HIDE, ewNoWait, ResultCode)
+  else
+    DeleteFile(OwnCopy);
+end;
+
 // What to do about a program that has OutlookAI's files open, for the two messages that ask for it.
 function CloseOutlookText: String;
 begin
   Result := 'Please close Outlook, then click Retry. If no Outlook window is open, an AI app is using Outlook: close that app.';
+end;
+
+// The name of a program that uses the add-in or a program of OutlookAI's, as Windows shows it; empty when there is none, or
+// Windows does not say. RM_PROCESS_INFO is 334 characters long, and the name stands from its 7th on, closed by a zero.
+function UserOfOurFiles: String;
+var
+  Session, Needed, Count, Reasons: DWORD;
+  Files: TArrayOfString;
+  Programs: String;
+begin
+  Result := '';
+  Files := [ExpandConstant('{app}\OutlookAI.dll'), ExpandConstant('{app}\McpServer\OutlookAI.McpServer.exe'), ExpandConstant('{app}\McpServer\OutlookAI.ComHost.exe')];
+  try
+    if RmStartSession(Session, 0, StringOfChar(' ', 33)) <> 0 then
+      exit;
+    try
+      Count := 16;
+      Programs := StringOfChar(#0, 334 * Count);
+      if (RmRegisterResources(Session, GetArrayLength(Files), Files, 0, 0, 0, 0) = 0)
+        and (RmGetList(Session, Needed, Count, Programs, Reasons) = 0) and (Count > 0) then
+      begin
+        Result := Copy(Programs, 7, 256);
+        Result := Copy(Result, 1, Pos(#0, Result) - 1);
+      end;
+    finally
+      RmEndSession(Session);
+    end;
+  except
+    Log('Windows did not say what uses OutlookAI''s files: ' + GetExceptionMessage);
+  end;
+end;
+
+// Setup stopped every mail server it may stop, so one that is left was started by an app that runs as administrator.
+function InUseText: String;
+var
+  User: String;
+begin
+  User := UserOfOurFiles;
+  Log('In use by: ' + User);
+  if Pos('OutlookAI', User) > 0 then
+    Result := 'An AI app that runs as administrator uses its mail server.' + #13#10 + #13#10 +
+      'Please close that app, then click Retry.'
+  else if (User <> '') and (Pos('Outlook', User) = 0) then
+    Result := User + ' has its files open.' + #13#10 + #13#10 +
+      'Please close ' + User + ', then click Retry.'
+  else if User <> '' then
+    Result := 'Outlook has its files open.' + #13#10 + #13#10 + CloseOutlookText
+  else
+    Result := 'A program has its files open, most likely Outlook.' + #13#10 + #13#10 + CloseOutlookText + #13#10 + #13#10 +
+      'An AI app that runs as administrator keeps them open too, and so does a window that shows a folder of ' + ExpandConstant('{app}') + '.';
 end;
 
 // Ten seconds, because an Outlook that was just closed, or Windows' virus scanner, lets go of a file a little later. A mail
@@ -942,40 +1116,51 @@ begin
     end;
     Sleep(500);
   end;
-  Log(Source + ' cannot be renamed: a program has a file in it open, or works in it.');
+  Log(Source + ' cannot be renamed: a program runs from it, has a file in it open, or works in it.');
+end;
+
+// {app}.previous is there when the setup before this one was ended by force, or could not get rid of it. With {app} whole it
+// is the older of two versions, and goes; otherwise it is the one that is whole, and stays until this setup is done.
+function SetAside(const App: String): Boolean;
+begin
+  if not DirExists(PreviousFolder) then
+    Result := MoveFolder(App, PreviousFolder)
+  else if FileExists(App + '\McpServer\OutlookAI.McpServer.exe') then
+    Result := MoveFolder(PreviousFolder, UnwantedPlace) and MoveFolder(App, PreviousFolder)
+  else
+  begin
+    Log('The setup before this one was ended half-way. ' + PreviousFolder + ' holds the version from before it, and stays until this setup is done.');
+    Result := MoveFolder(App, UnwantedPlace);
+  end;
 end;
 
 // [Dirs] reads this constant once, just before the first file is written. Abort ends setup there; out of a Check or a
-// BeforeInstall Inno Setup would catch it and go on. A silent setup ends without a message, and the updater of the next
-// Outlook start downloads the update again.
+// BeforeInstall Inno Setup would catch it and go on. A silent setup that is refused for the first time ends without a
+// message, and the updater of the next Outlook start tries again.
 function NewAppFolder(App: String): String;
 var
-  Target: String;
   Found: TFindRec;
 begin
   Result := App;
+  FinishAtNextSignIn;
   DeleteUnwanted;
-  Target := PreviousFolder;
-  if DirExists(PreviousFolder) then
-  begin
-    Log('The setup before this one was ended half-way. ' + PreviousFolder + ' holds the version from before it, and stays until this setup is done.');
-    Target := UnwantedPlace;
-  end;
+  if not RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore) or DirExists(PreviousFolder) then
+    LoadBehaviorBefore := AddInIsOn;
 
   // An empty folder, which Inno Setup has just made on a PC without OutlookAI, holds nothing to keep.
   if not RemoveDir(App) then
-    while not MoveFolder(App, Target) do
+    while not SetAside(App) do
     begin
-      if WizardSilent then
+      IsRefused := WizardSilent;
+      if WizardSilent and not WasRefusedBefore then
       begin
         Log('So this update does not start, and OutlookAI stays as it was.');
         Abort;
       end;
-      if MsgBox('OutlookAI cannot be updated yet: a program has its files open, most likely Outlook.' + #13#10 + #13#10 +
-          CloseOutlookText + #13#10 + #13#10 +
-          'A window that shows a folder of ' + App + ' keeps it open too.' + #13#10 + #13#10 +
-          'Cancel ends setup, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL) <> IDRETRY then
+      if SuppressibleMsgBox('OutlookAI cannot be updated yet. ' + InUseText + #13#10 + #13#10 +
+          'Cancel ends this update, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
         Abort;
+      IsRefused := False;
     end;
 
   PreviousIsAside := DirExists(PreviousFolder);
@@ -1023,19 +1208,43 @@ begin
   DeleteUnwanted;
 end;
 
-// Windows does not delete a file that Outlook has loaded, and it does let the file be moved. So what is still in use of the
-// add-in leaves {app}, for the folder of what nobody needs any more.
-procedure MoveHeldFiles;
-var
-  App: String;
-  Found: TFindRec;
+// Setup switches the add-in on, also where Outlook had switched it off because it could not load it. Only an update by the
+// updater finds one that a person switched off: the updater runs in the add-in, so it was on when the update was fetched.
+function AddInGoesOn: Boolean;
 begin
-  App := ExpandConstant('{app}\');
-  if FindFirst(App + '*.dll', Found) then
+  Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;
+end;
+
+// An Outlook that was opened in the second in which {app} was empty found no add-in there, and switched it off for good.
+procedure SwitchAddInOnAgain;
+var
+  Now: Cardinal;
+begin
+  if AddInGoesOn and RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> AddInIsOn) then
+  begin
+    Log('Outlook switched the add-in off while it was being replaced. It is on again.');
+    RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', AddInIsOn);
+  end;
+end;
+
+// Windows does not delete a file that a program has loaded or runs from, and it does let the file be moved. So what is still
+// in use leaves the folder, for the one of what nobody needs any more.
+procedure MoveHeldFiles(const Folder: String);
+var
+  Found: TFindRec;
+  Path: String;
+begin
+  if FindFirst(Folder + '\*', Found) then
   try
     repeat
-      if IsHeld(App + Found.Name) and RenameFile(App + Found.Name, UnwantedPlace) then
-        Log('In use, and moved to ' + UnwantedFolder + ': ' + Found.Name);
+      Path := Folder + '\' + Found.Name;
+      if Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+      begin
+        if (Found.Name <> '.') and (Found.Name <> '..') then
+          MoveHeldFiles(Path);
+      end
+      else if IsHeld(Path) and RenameFile(Path, UnwantedPlace) then
+        Log('In use, and moved to ' + UnwantedFolder + ': ' + Path);
     until not FindNext(Found);
   finally
     FindClose(Found);
@@ -1044,18 +1253,23 @@ end;
 
 // This setup ends without a complete version of its own. InstallDir is the first value setup writes in the registry, and Inno
 // Setup takes it away again when it undoes a setup that ended after that.
-procedure PutPreviousVersionBack;
+function PreviousVersionIsBack: Boolean;
 var
   App: String;
+  Now: Cardinal;
 begin
-  if not PreviousIsAside then
-    exit;
   PreviousIsAside := False;
   App := ExpandConstant('{app}');
-  MoveHeldFiles;
+  MoveHeldFiles(App);
   DelTree(App, True, True, True);
-  if (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir')) then
-    Log('This setup did not finish, and the version from before is back.')
+  Result := (not DirExists(App)) and MoveFolder(PreviousFolder, App) and ((not WasInstalled) or RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir'));
+  if Result then
+  begin
+    Log('This setup did not finish, and the version from before is back.');
+    // As in SwitchAddInOnAgain.
+    if RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Now) and (Now <> LoadBehaviorBefore) then
+      RegWriteDWordValue(HKCU, AddInKey, 'LoadBehavior', LoadBehaviorBefore);
+  end
   else
   begin
     Log('This setup did not finish, and the version from before is not whole.');
@@ -1065,9 +1279,20 @@ begin
   DeleteUnwanted;
 end;
 
+// Inno Setup's last event, which every end of setup reaches but one by force. What is still half laid down here is finished
+// at the next sign-in: by this setup's command, or by that of the one before it, when this one was refused.
 procedure DeinitializeSetup;
 begin
-  PutPreviousVersionBack;
+  if not IsAtWork then
+    exit;
+  if PreviousIsAside and not PreviousVersionIsBack then
+    exit;
+  if DirExists(PreviousFolder) and not FileExists(ExpandConstant('{app}\McpServer\OutlookAI.McpServer.exe')) then
+    exit;
+  if IsRefused then
+    CancelNextSignIn
+  else
+    NothingLeftToFinish;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -1123,7 +1348,19 @@ begin
     // After the runtime, which registering needs: the helper registers no server that could not
     // start (Q246).
     ReconcileClients;
+
+    // Last of all: an Outlook that opened meanwhile has found its add-in, or has not, by now.
+    SwitchAddInOnAgain;
+    NothingLeftToFinish;
   end;
+end;
+
+// The page an install by hand shows says for whom. Setup that is run as administrator with another account's password installs
+// for that account, and the person who ran it would look for OutlookAI in vain.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpReady then
+    WizardForm.ReadyLabel.Caption := 'OutlookAI is installed for the Windows user ' + GetUserNameString + '.' + #13#10 + #13#10 + WizardForm.ReadyLabel.Caption;
 end;
 
 // Setup and the uninstaller take turns (SetupMutex, above). An update that waited for Outlook to close could otherwise
@@ -1168,21 +1405,20 @@ begin
   end;
 end;
 
-// What was in use when its turn came: by an Outlook that a silent uninstall found open, or that was opened meanwhile. Windows
-// deletes a file at its next start only for an administrator, but it carries out a command at this user's next sign-in for
-// anybody. The command is Windows' own way to delete a folder without a window, and names the folder of what nobody needs any
-// more, never {app}: OutlookAI may be installed again by then.
+// What was in use when its turn came: by an Outlook that a silent uninstall found open or that was opened meanwhile, or by a
+// mail server that Windows does not let this uninstaller stop.
 procedure ClearUpAfterUninstall;
+var
+  App, Runtime: String;
 begin
-  MoveHeldFiles;
+  App := ExpandConstant('{app}');
+  Runtime := ExpandConstant('{localappdata}\OutlookAI\dotnet');
+  MoveHeldFiles(App);
   // Only folders that are empty now.
-  DelTree(ExpandConstant('{app}'), True, False, True);
-  DeleteUnwanted;
-  if DirExists(UnwantedFolder) then
-    if RegWriteStringValue(HKCU, AtNextSignIn, AtNextSignInName, ExpandConstant('{sys}\rundll32.exe') + ' advpack.dll,DelNodeRunDLL32 "' + UnwantedFolder + '"') then
-      Log('Windows deletes ' + UnwantedFolder + ' at your next sign-in.')
-    else
-      Log(UnwantedFolder + ' stays, and can be deleted once Outlook is closed.');
+  DelTree(App, True, False, True);
+  MoveHeldFiles(Runtime);
+  DelTree(Runtime, True, True, True);
+  DeleteUnwantedAtNextSignIn;
 end;
 
 // Uninstalling removes the compromised key's VSTO trust entries and its certificate too: an
@@ -1198,6 +1434,8 @@ begin
     // First of all, what an uninstall broken off before this one had set aside: which AI apps are
     // switched off is in it.
     PutSettingsBack;
+    // And what a setup that was ended by force had left to do: Windows would install OutlookAI again at the next sign-in.
+    CancelNextSignIn;
     RemoveCompromisedTrustEntries;
     RemoveCompromisedCertificate;
     UnregisterFromClients;
