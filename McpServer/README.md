@@ -1370,7 +1370,10 @@ are facts 3 and 4 here, Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12. "The ru
    to be caught too, as after a change.
 6. **A busy Outlook rejects calls** (`RPC_E_CALL_REJECTED`), for example right after `Explorer.Search`. The
    STA thread registers an `IMessageFilter` that tries again every 250 ms for up to 30 s
-   (`PumpedStaRunner`), so every call of the gateway has that.
+   (`PumpedStaRunner`), so every call of the gateway has that. **An STA thread never waits in `Thread.Join`:**
+   under .NET 11 it serves no calls to its own COM objects there, and under .NET 10 it did (measured
+   2026-12-29). A garbage collection in that wait then keeps every other thread from ending. An event, a lock
+   and a task are safe to wait for.
 7. **`MailItem.SendUsingAccount` is a PROPERTYPUTREF property.** An ordinary late-bound assignment does
    nothing and says nothing, and the DEFAULT account would send. Set it with
    `OutlookComSession.SetSendUsingAccount` and read it back **in the same session**, before any `Send()`. In

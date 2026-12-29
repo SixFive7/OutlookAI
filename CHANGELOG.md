@@ -3096,7 +3096,10 @@ published under the MIT License and stay under it.
   a .NET Framework project gets by default; `Properties/LanguageFeatureStandIns.cs` declares, as
   source, the few types records, init accessors, required members and argument-expression guards
   look up by name, and a feature that needs the modern runtime the compiler refuses there. What a
-  user sees of it is the runtime setup now brings for the mail server.
+  user sees of it is the runtime setup now brings for the mail server. One thing works otherwise
+  under .NET 11: a thread that holds Outlook's objects no longer serves calls to them while it waits
+  in `Thread.Join`, which made a live test's clean-up wait three minutes for work that was done
+  (2026-12-29). The tests now wait for an event there; the mail server has no such wait.
 
 - ✅ **A compose test names each window it finds on screen, at its start and in its failure.**
   `LiveHeadlessComposeParityTests` failed twice on 2026-11-18 with "user-visible windows 1 -> 3" and
