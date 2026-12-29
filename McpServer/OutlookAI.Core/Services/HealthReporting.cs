@@ -412,7 +412,7 @@ namespace OutlookAI.Core.Services
         // That one is the installed BUILD (OUTLOOK.EXE's file version, e.g. 16.0.14332.20255);
         // this one is the registry HIVE MAJOR - which Software\Microsoft\Office\<major>\ subtree
         // every registry-backed answer in this server is read out of. The server used to assume
-        // 16.0 for all of them, so a 15.0 or 17.0 machine got empty accounts, empty signature
+        // 16.0 for all of them, so a 17.0 machine got empty accounts, empty signature
         // defaults and a default-looking search setting, with nothing anywhere saying why.
 
         /// <summary>
@@ -435,7 +435,7 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// The same detection driven by a caller-supplied "does this HKCU key exist?" predicate
         /// (pure, T1-tested exactly the way <see cref="ReadTuningState"/> is). This machine has a
-        /// single Office version installed, so the 15.0, 17.0 and nothing-found branches have no
+        /// single Office version installed, so the 17.0 and nothing-found branches have no
         /// other way of being exercised without a second Outlook.
         /// </summary>
         public static string? DetectOfficeVersion(Func<string, bool> outlookKeyExists)

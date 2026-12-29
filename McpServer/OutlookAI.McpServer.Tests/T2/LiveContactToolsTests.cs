@@ -30,12 +30,14 @@ public sealed class LiveContactToolsTests : IDisposable
     private readonly LiveContactFixture _fixture;
     private readonly ITestOutputHelper _output;
     private readonly List<string> _copies = new();
+    private readonly (int Contacts, int Deleted) _held;
 
     public LiveContactToolsTests(LiveContactFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;
         _fixture.Begin(output);
+        _held = Held();
     }
 
     private MailService Service => _fixture.Service;
@@ -54,6 +56,9 @@ public sealed class LiveContactToolsTests : IDisposable
         _copies.ForEach(ScratchFiles.TryDeleteTree);
         Assert.Equal(0, left);
         Assert.DoesNotContain(_copies, Directory.Exists);
+
+        // What a test made without its tag, the cleanup leaves and nothing else would show.
+        Assert.Equal(_held, Held());
     }
 
     // ------------------------------------------------------------------ the tests
@@ -82,6 +87,7 @@ public sealed class LiveContactToolsTests : IDisposable
 
         FullContact held = Assert.Single(Own());
         ContactView read = Read(made.Entries[0].Id!);
+        Assert.Null(read.NotesHaveFormatting);
         Same(Expected(new Dictionary<string, string>(), asked, made.Entries[0]), held.Contact.Values);
         Same(read.Fields!, held.Contact.Values);
         Assert.Equal(contactsFolder, read.FolderId);
@@ -108,6 +114,7 @@ public sealed class LiveContactToolsTests : IDisposable
         Look(contacts => Samples.MakeFull(contacts, Hub));
         FullContact before = Assert.Single(Own());
         ContactView read = Read(Row(string.Empty).Id);
+        Assert.True(read.NotesHaveFormatting);
         Dictionary<string, object?> asked = new()
         {
             ["JobTitle"] = "Something else",
@@ -118,7 +125,8 @@ public sealed class LiveContactToolsTests : IDisposable
             ["NoAging"] = false,
             ["Hobby"] = string.Empty,
         };
-        ContactChangeView told = Change(Entry("change", read, asked)).Entries[0];
+        ContactChangesOutcome changed = Change(Entry("change", read, asked));
+        ContactChangeView told = changed.Entries[0];
 
         FullContact after = Assert.Single(Own());
         Assert.DoesNotContain("Hobby", after.Contact.Values.Keys);
@@ -141,6 +149,59 @@ public sealed class LiveContactToolsTests : IDisposable
         FullContact still = Assert.Single(Own());
         Assert.Equal(after.Contact.MarkUtc, still.Contact.MarkUtc);
         Same(after.Contact.Values, still.Contact.Values);
+
+        _ = Undo(changed);
+        AsBefore(before, Assert.Single(Own()));
+    }
+
+    /// <summary>Outlook fills in fields beside the one that is set: a name behind an address, an address out of its parts.</summary>
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    public void AnUndo_LeavesNothingOfWhatOutlookFilledIn()
+    {
+        Look(contacts => contacts.Create(Hub, Values(("FirstName", "Anna"), ("HomeAddressStreet", "1 Made-up Street"))));
+        FullContact before = Assert.Single(Own());
+        ContactChangesOutcome changed = Change(Entry("change", Read(Row(string.Empty).Id), new Dictionary<string, object?>
+        {
+            ["LastName"] = "Voorbeeld",
+            ["HomeAddressCity"] = "Elsewhere",
+            ["OtherAddress"] = "2 Made-up Street\n1234 AB Voorbeeldstad\nNederland",
+            ["Email1Address"] = "anna@example.com",
+        }));
+        Assert.NotEmpty(changed.Entries[0].FilledIn!);
+
+        _ = Undo(changed);
+        AsBefore(before, Assert.Single(Own()));
+    }
+
+    [Fact]
+    [Trait("Requires", "OutlookInstance")]
+    public void AnEditInAnOpenWindow_IsNotOverwritten()
+    {
+        string entryId = Look(contacts => contacts.Create(Hub, Values(("FullName", "Anna Voorbeeld"), ("JobTitle", "Baker"))));
+        string id = Row(string.Empty).Id;
+        FullContact before = Assert.Single(Own());
+
+        ContactChangesOutcome WhileOpen(string action, Action<object>? edit) => Look(contacts => contacts.WhileOpen(Hub, entryId, edit, () =>
+            Service.ChangeContacts(new[]
+            {
+                Entry(action, Read(id), action == "change" ? new Dictionary<string, object?> { ["CompanyName"] = "Example" } : null),
+            })));
+
+        foreach (string action in new[] { "change", "delete" })
+        {
+            ContactChangesOutcome refused = WhileOpen(action, item => LiveContacts.SetProperty(item, "JobTitle", "Typed by a person"));
+            Assert.Null(refused.Run);
+            Assert.Contains("it is open in Outlook with changes that are not saved", Assert.Single(refused.Entries).Error, StringComparison.Ordinal);
+            FullContact still = Assert.Single(Own());
+            AsBefore(before, still);
+            Assert.Equal(before.Contact.MarkUtc, still.Contact.MarkUtc);
+        }
+
+        // A window in which nothing was typed is in nobody's way.
+        ContactChangesOutcome changed = WhileOpen("change", null);
+        Keep(changed.Run, changed.Entries);
+        Assert.Equal(("Example", "Baker"), (Own()[0].Contact.Values["CompanyName"], Own()[0].Contact.Values["JobTitle"]));
     }
 
     [Fact]
@@ -280,17 +341,47 @@ public sealed class LiveContactToolsTests : IDisposable
 
     [Fact]
     [Trait("Requires", "OutlookInstance")]
-    public void ADeletedContactThatIsGoneForGood_IsMadeAgainFromItsCopy()
+    public void AContactAndAGroup_ThatAreGoneForGood_AreMadeAgainFromTheirCopies()
     {
-        Look(contacts => Samples.MakeFull(contacts, Hub));
-        FullContact before = Assert.Single(Own());
-        ContactChangesOutcome deleted = Change(Entry("delete", Read(Row(string.Empty).Id)));
-        Assert.Equal(0, LiveContacts.RemoveAll(_fixture.Settings, Marker));
+        bool dated = _fixture.Settings.MachineProfile == LiveMachineProfile.Portable;
+        Look(contacts =>
+        {
+            Samples.MakeFull(contacts, Hub, dated ? [("Birthday", "1980-04-12"), ("Anniversary", "2005-06-18")] : []);
+            return contacts.Create(
+                Hub,
+                Values((ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "Anna Voorbeeld <anna@example.com>\nberta@example.com"), ("Categories", "One")),
+                beforeSave: LiveContactSamples.FormatNotes);
+        });
+        static bool IsGroup(FullContact contact) => contact.Contact.Values.ContainsKey(ContactFields.GroupName);
+        Dictionary<bool, FullContact> before = Own().ToDictionary(IsGroup);
+        (int Contacts, int Deleted) held = Held();
+        int days = Look(contacts => contacts.Appointments().Items.Count);
+        Assert.Equal(dated ? 2 : 0, days);
+        ContactChangesOutcome deleted = Change(Entry("delete", Read(Row("maria").Id)), Entry("delete", Read(Row("voorbeelden").Id)));
 
-        ContactChangeView back = Assert.Single(Undo(deleted).Entries);
-        Assert.True(back.MadeAgain);
-        AsBefore(before, Assert.Single(Own()));
-        Assert.Equal(ContactsFolder(), Read(back.Id!).FolderId);
+        // Outlook made nothing else of them.
+        Assert.Equal((held.Contacts - 2, held.Deleted + 2), Held());
+
+        // Deleted Items is emptied. The days in the calendar stay, as they do for a person.
+        foreach (FullContact gone in Own())
+        {
+            _ = LiveOutlookTestMailer.DeleteItemByEntryId(Hub, gone.Contact.EntryId, Marker);
+        }
+
+        Assert.Empty(Own());
+        Assert.All(Undo(deleted).Entries, back =>
+        {
+            Assert.True(back.MadeAgain);
+            Assert.Equal(ContactsFolder(), Read(back.Id!).FolderId);
+        });
+        Dictionary<bool, FullContact> after = Own().ToDictionary(IsGroup);
+        Assert.Equal(before.Count, after.Count);
+        AsBefore(before[false], after[false]);
+        AsBefore(before[true], after[true]);
+
+        // Each is there once, and so is each of its days.
+        Assert.Equal(held, Held());
+        Assert.Equal(days, Look(contacts => contacts.Appointments().Items.Count));
     }
 
     /// <summary>
@@ -477,7 +568,7 @@ public sealed class LiveContactToolsTests : IDisposable
     {
         if (run != null)
         {
-            _copies.Add(ContactCopyFolder.OfRun(run));
+            Keep(ContactCopyFolder.OfRun(run), run);
         }
 
         Assert.All(entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
@@ -488,12 +579,26 @@ public sealed class LiveContactToolsTests : IDisposable
     private string KeepWired(string run)
     {
         Assert.True(ContactCopyFolder.IsPlainName(run));
-        _copies.Add(Path.Combine(AuditLog.DefaultDirectory, "contacts", run));
-        Assert.True(Directory.Exists(_copies[^1]), "The server did not copy the contact before it wrote.");
+        string folder = Path.Combine(AuditLog.DefaultDirectory, "contacts", run);
+        Assert.True(Directory.Exists(folder), "The server did not copy the contact before it wrote.");
+        Keep(folder, run);
         return run;
     }
 
+    /// <summary>Notes the folder of a run, and in the ledger each entry id the run left a contact under.</summary>
+    private void Keep(string folder, string run)
+    {
+        _copies.Add(folder);
+        foreach (ContactRunEntry entry in ContactJournal.Read(run, DateTime.UtcNow, File.ReadLines(Path.Combine(folder, "journal.jsonl"))).Entries)
+        {
+            LiveArtifactLedger.Record(Hub, entry.After?.EntryId ?? entry.WrittenEntryId, Marker, "contact run");
+        }
+    }
+
     // ------------------------------------------------------------------ past the product
+
+    /// <summary>How many items the hub's Contacts and Deleted Items hold in all.</summary>
+    private (int Contacts, int Deleted) Held() => Look(contacts => (contacts.Holds(Hub, LiveContacts.ContactsFolder), contacts.Holds(Hub, LiveContacts.DeletedItemsFolder)));
 
     private T Look<T>(Func<LiveContacts, T> look) => LiveContacts.Run(_fixture.Settings, Marker, look);
 

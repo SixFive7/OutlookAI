@@ -138,8 +138,8 @@ namespace OutlookAI.Core.Services
 
             /// <summary>
             /// What the answer says of mail in the mailboxes searched that it does not cover: a sentence for each with
-            /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, and one for
-            /// <see cref="MailboxToJudge.SyncIssues"/>.
+            /// <see cref="MailboxStanding.MissingSetAside"/> and for each with <see cref="MailboxToJudge.StillComing"/>, one for all others with
+            /// <see cref="MailboxToJudge.ServerDidNotSay"/>, and one for <see cref="MailboxToJudge.SyncIssues"/>.
             /// </summary>
             internal List<string> StandingApart { get; set; } = new List<string>();
 
@@ -177,13 +177,14 @@ namespace OutlookAI.Core.Services
         /// <paramref name="given"/> is what Outlook already gave of one mailbox.
         /// </summary>
         private ProvenSearch Prove(
-            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<NewMailCheck> checkNewMail, GivenByOutlook? given = null)
+            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<IReadOnlyCollection<string>, NewMailCheck> checkNewMail,
+            GivenByOutlook? given = null)
         {
             SearchStanding? asked = null;
             NewMailCheck? newMail = null;
             try
             {
-                return ProveNow(request, query, folderScope, () => newMail = checkNewMail(), given, standing => asked = standing);
+                return ProveNow(request, query, folderScope, leavingOut => newMail = checkNewMail(leavingOut), given, standing => asked = standing);
             }
             catch (SearchRefusedException refused) when (refused.Refusal.Waits.Count > 0 && asked != null)
             {
@@ -195,7 +196,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The same without a word to a caller that has to wait. <paramref name="judged"/> is told of each comparison.</summary>
         private ProvenSearch ProveNow(
-            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<NewMailCheck> checkNewMail, GivenByOutlook? given,
+            SearchRequest request, IndexQuery? query, FolderScopeResolution? folderScope, Func<IReadOnlyCollection<string>, NewMailCheck> checkNewMail,
+            GivenByOutlook? given,
             Action<SearchStanding> judged)
         {
             SearchCheckScope scope = new SearchCheckScope
@@ -211,7 +213,7 @@ namespace OutlookAI.Core.Services
                 throw SearchRefusalTexts.LeftOut(leftOut.Out, leftOut.StoreIdOf(leftOut.Out[0]));
             }
 
-            NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail();
+            NewMailCheck? newMail = request.IndexOnly ? null : checkNewMail(scope.LeavingOut);
 
             // An attachment is matched by the index alone, and so is everything when the caller wants the index alone.
             bool askedAgain = request.IndexOnly || request.AttachmentHitsOnly;
@@ -259,7 +261,7 @@ namespace OutlookAI.Core.Services
                     // A mail that came in since Outlook was asked shows as missing: these few folders are read once more. One that Windows Search
                     // passed over has been missing for longer than that.
                     askedAgain = true;
-                    newMail = checkNewMail();
+                    newMail = checkNewMail(scope.LeavingOut);
                     OutlookSide side = outlook;
                     OrRefuse("Outlook's count per folder", () => CountAgain(side, new HashSet<string>(notComplete, StringComparer.OrdinalIgnoreCase)));
                     continue;
@@ -387,6 +389,8 @@ namespace OutlookAI.Core.Services
                         m.MissingSetAside > 0 ? SearchRefusalTexts.StandingApart(m.Compared.Mailbox.Name, m.MissingSetAside) : null,
                         m.Compared.Mailbox.StillComing,
                     })
+                    .Append(SearchRefusalTexts.ServerDidNotSay(
+                        asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList()))
                     .Append(SyncIssuesNotSearched(asked))
                     .OfType<string>()
                     .ToList(),

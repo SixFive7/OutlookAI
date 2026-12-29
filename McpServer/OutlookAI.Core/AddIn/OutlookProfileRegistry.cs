@@ -20,7 +20,7 @@ namespace OutlookAI.Core.AddIn
     /// </para>
     /// <para>
     /// The Office MAJOR in those addresses used to be a hardcoded 16.0, which was the same
-    /// defect one level up: on Outlook 2013 (15.0) or a future 17.0 every read landed in a hive
+    /// defect one level up: on a future 17.0 every read landed in a hive
     /// Outlook never writes, so accounts, signature defaults and the Outlook search settings all
     /// came back EMPTY - identical in the payload to a healthy machine with nothing configured,
     /// and with no diagnostic anywhere. It is now detected once per process from the registry,
@@ -149,8 +149,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The HKCU Outlook root for an arbitrary Office major. Pure, so the 15.0 and 17.0
-        /// shapes are assertable on a machine that has neither installed.
+        /// The HKCU Outlook root for an arbitrary Office major. Pure, so the 17.0 shape is
+        /// assertable on a machine that does not have it.
         /// </summary>
         public static string BuildOutlookRootKeyPath(string officeVersion)
         {
@@ -168,9 +168,9 @@ namespace OutlookAI.Core.AddIn
         /// <para>
         /// This is not pedantry, it is the whole detection. <c>Installer.iss</c> writes a
         /// resiliency exemption under EVERY supported major, and creating that value creates the
-        /// <c>Outlook</c> key above it - so on every machine this product is installed on, all
-        /// three keys exist and a bare "does the key exist?" probe answers the FIRST version
-        /// tried, 16.0, on a 2013 or 17.0 machine as readily as on a 2016 one. That is the very
+        /// <c>Outlook</c> key above it - so on every machine this product is installed on, both
+        /// keys exist and a bare "does the key exist?" probe answers the FIRST version
+        /// tried, 16.0, on a 17.0 machine as readily as on a 2016 one. That is the very
         /// defect the detection was added to remove. The rule: at least one value, or at least
         /// one subkey that is not <c>Resiliency</c>.
         /// </para>
@@ -191,7 +191,7 @@ namespace OutlookAI.Core.AddIn
         /// predicate (handed the FULL HKCU path), returning null when none of
         /// <see cref="SupportedOfficeVersions"/> qualifies. The pure seam behind
         /// <see cref="DetectedOfficeVersion"/>: this machine has exactly one Office version
-        /// really installed, so the 15.0, 17.0 and nothing-found paths are unreachable in a real
+        /// really installed, so the 17.0 and nothing-found paths are unreachable in a real
         /// registry without a second Outlook installation.
         /// </summary>
         public static string? DetectOfficeVersion(Func<string, bool> outlookKeyExists)

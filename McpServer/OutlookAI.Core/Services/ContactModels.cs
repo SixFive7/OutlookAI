@@ -64,6 +64,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The filled ones of the fields a list shows, under Outlook's own names.</summary>
         public IReadOnlyDictionary<string, object> Fields { get; set; } = new Dictionary<string, object>();
+
+        /// <summary>The fields whose text goes on after what is here: a list has the first 255 characters.</summary>
+        public IReadOnlyList<string>? CutOff { get; set; }
     }
 
     /// <summary>A mailbox or a folder that could not be read.</summary>
@@ -121,6 +124,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>Every filled field, under Outlook's own name.</summary>
         public IReadOnlyDictionary<string, object>? Fields { get; set; }
+
+        /// <summary>True when the notes, Body in <see cref="Fields"/>, have formatting, which a new Body takes away.</summary>
+        public bool? NotesHaveFormatting { get; set; }
 
         /// <summary>The fields a person or a program added.</summary>
         public IReadOnlyDictionary<string, string>? OwnFields { get; set; }
@@ -181,6 +187,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>What became of each entry, in the order asked.</summary>
         public IReadOnlyList<ContactChangeView> Entries { get; set; } = Array.Empty<ContactChangeView>();
+
+        /// <summary>Which entries this answer has no room for, and what became of them.</summary>
+        public string? LeftOut { get; set; }
+
+        /// <summary>Which entries come after the one the run stopped at.</summary>
+        public string? NotAttempted { get; set; }
     }
 
     /// <summary>What became of one entry of a run, or of its undoing.</summary>
@@ -241,6 +253,9 @@ namespace OutlookAI.Core.Services
     {
         /// <summary>The runs, newest first.</summary>
         public IReadOnlyList<ContactRunView> Runs { get; set; } = Array.Empty<ContactRunView>();
+
+        /// <summary>How many older runs there are, which can be undone by their name as well.</summary>
+        public int? Older { get; set; }
     }
 
     /// <summary>One run of changes, without a name or a value of any contact.</summary>
@@ -294,5 +309,11 @@ namespace OutlookAI.Core.Services
 
         /// <summary>What became of each entry, the last one first, which is the order they are undone in.</summary>
         public IReadOnlyList<ContactChangeView> Entries { get; set; } = Array.Empty<ContactChangeView>();
+
+        /// <summary>Which entries this answer has no room for, and what became of them.</summary>
+        public string? LeftOut { get; set; }
+
+        /// <summary>Which entries come after the one the undoing stopped at.</summary>
+        public string? NotAttempted { get; set; }
     }
 }

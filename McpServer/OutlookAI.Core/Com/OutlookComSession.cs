@@ -10,6 +10,7 @@ using System.Threading;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -2508,7 +2509,7 @@ namespace OutlookAI.Core.Com
         }
 
         // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk, and the two that are read whole.
-        private static readonly (int FolderId, string Kind)[] DefaultSweepFolders =
+        internal static readonly IReadOnlyList<(int FolderId, string Kind)> DefaultSweepFolders = new[]
         {
             (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
             (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
@@ -2640,7 +2641,8 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null)
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null)
         {
             EnsureNotDisposed();
             if (perFolderCap < 1)
@@ -2649,6 +2651,8 @@ namespace OutlookAI.Core.Com
             }
 
             IReadOnlyDictionary<string, DateTime> windows = NormalizeSweepWindows(perStoreSinceUtc);
+            bool Covers(string storeId) =>
+                onlyStore != null ? onlyStore.Is(storeId) : leaveOut == null || !leaveOut.Contains(storeId, StringComparer.OrdinalIgnoreCase);
 
             return _runner.Run(() =>
             {
@@ -2684,6 +2688,7 @@ namespace OutlookAI.Core.Com
                     // Every store fetched ONCE for the whole sweep (question 243 (b)): one walk gives the entries
                     // the twin rule reads and the store objects swept below.
                     using HeldStores held = HoldStoreEntries(stores);
+                    IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = DefaultFoldersOf(held, windows, Covers, timeBudgetMs);
 
                     // A second view of an indexed mailbox - the online entry Exchange automaps beside the
                     // mailbox's own cached store - is the same mail: the search covers the mailbox once, through
@@ -2705,7 +2710,7 @@ namespace OutlookAI.Core.Com
                             // matched against the requested store nor ruled out.
                             if (onlyStore == null)
                             {
-                                skipped += DefaultSweepFolders.Length;
+                                skipped += DefaultSweepFolders.Count;
                             }
 
                             continue;
@@ -2724,7 +2729,7 @@ namespace OutlookAI.Core.Com
                         string storeName = entry.DisplayName;
                         string storeId = entry.StoreId;
 
-                        if (onlyStore != null && !onlyStore.Is(storeId))
+                        if (!Covers(storeId))
                         {
                             // Another store, whatever its name. One that will not say its id can be neither
                             // matched nor ruled out, and sweeping it would answer a store-scoped search with
@@ -2760,11 +2765,21 @@ namespace OutlookAI.Core.Com
                                 break;
                             }
 
+                            DefaultFolder? own = known.TryGetValue(k, out IReadOnlyDictionary<int, DefaultFolder>? itsOwn)
+                                && itsOwn.TryGetValue(folderId, out DefaultFolder? said) ? said : null;
+                            if (own?.Items == 0)
+                            {
+                                AddEmptyFolder(own, folderKind, storeName, storeId, sweptFolders, tally);
+                                continue;
+                            }
+
                             object? folder = null;
                             try
                             {
-                                DefaultFolderResolution resolution =
-                                    ResolveDefaultFolder(special, folderId, out folder);
+                                folder = own == null ? null : TryGetFolder(ns, own.EntryId, storeId);
+                                DefaultFolderResolution resolution = folder != null
+                                    ? DefaultFolderResolution.Resolved
+                                    : ResolveDefaultFolder(special, folderId, out folder);
                                 if (folderKind == DraftsFolderKind
                                     && (resolution == DefaultFolderResolution.Absent
                                         || (resolution == DefaultFolderResolution.Unreadable && entry.ExchangeStoreType is 1 or 2)))
@@ -2790,15 +2805,9 @@ namespace OutlookAI.Core.Com
                                     continue;
                                 }
 
-                                string label = DescribeSweptFolder(storeName, folder!, folderKind);
-
-                                // The folder as its hits print it, as read prints a mail's folder:
-                                // one read per folder, never one per item.
-                                string defaultFolderPath = ToStoreRelativeFolderPath(
-                                    TryGetString(() => (string?)((dynamic)folder!).FolderPath), storeName);
+                                string label = own != null ? storeName + "/" + own.Name : DescribeSweptFolder(storeName, folder!, folderKind);
                                 SweepOutcome outcome = SweepFolder(
-                                    ns, folder!, storeName, storeId, folderKind,
-                                    defaultFolderPath.Length == 0 ? null : defaultFolderPath,
+                                    ns, folder!, storeName, storeId, folderKind, null, own,
                                     WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
                                     tally,
                                     out int rowsUnreadable,
@@ -2852,6 +2861,69 @@ namespace OutlookAI.Core.Com
                     foldersSkipped: skipped,
                     foldersAbsent: absent);
             });
+        }
+
+        /// <summary>
+        /// STA-side: the default folders of each mailbox as the mailboxes themselves have them, by the mailbox's place in the list, in one
+        /// question. Outlook is asked for the rest. Of a mailbox that is in the profile twice it is asked for all: an id does not say
+        /// through which of the two entries it opens. And of one that is read from its server, because a server that does not answer would
+        /// keep this question, and every one after it, waiting. A mailbox has a window in <paramref name="windows"/> when the index holds mail
+        /// of it.
+        /// </summary>
+        private IReadOnlyDictionary<int, IReadOnlyDictionary<int, DefaultFolder>> DefaultFoldersOf(
+            HeldStores held, IReadOnlyDictionary<string, DateTime> windows, Func<string, bool> covers, int timeBudgetMs)
+        {
+            Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>> known = new Dictionary<int, IReadOnlyDictionary<int, DefaultFolder>>();
+            string? profile = TryGetString(() => (string?)((dynamic)_namespace!).CurrentProfileName);
+            List<int> asked = Enumerable.Range(0, held.Entries.Count)
+                .Where(k => held.Entries[k].OpenFailure == null && held.Entries[k].StoreId.Length > 0 && held.KeptEntryOf[k] < 0 && !held.KeptEntryOf.Contains(k)
+                    && covers(held.Entries[k].StoreId) && held.Entries[k].IsOnThisPc(windows.ContainsKey(held.Entries[k].StoreId)))
+                .ToList();
+            if (string.IsNullOrEmpty(profile) || asked.Count == 0)
+            {
+                return known;
+            }
+
+            IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> read = DefaultFolders.Read(
+                profile!, asked.Select(k => new ComMailboxToCount(held.Entries[k].StoreId, held.Entries[k].RootFolderEntryId)).ToList(),
+                DefaultSweepFolders.Select(f => f.FolderId).ToList(),
+                timeBudgetMs > 0 ? Math.Min(timeBudgetMs, MapiQuestions.TimeLimitMs) : MapiQuestions.TimeLimitMs);
+            for (int i = 0; i < asked.Count; i++)
+            {
+                known.Add(asked[i], read[i]);
+            }
+
+            return known;
+        }
+
+        /// <summary>A folder without an item counts as one a sweep read to its end.</summary>
+        private static void AddEmptyFolder(
+            DefaultFolder folder, string folderKind, string storeName, string storeId, List<string> sweptFolders, SweepTally tally)
+        {
+            sweptFolders.Add(storeName + "/" + folder.Name);
+            _ = tally.StoresRead.Add(storeId);
+            if (IsReadWhole(folderKind))
+            {
+                tally.ReadWhole.Add(folder.EntryId);
+            }
+
+            if (folderKind == DraftsFolderKind)
+            {
+                _ = tally.DraftsNotRead.Remove(storeId);
+            }
+        }
+
+        /// <summary>The folder with this id, or null when Outlook does not open it by that.</summary>
+        private static object? TryGetFolder(dynamic ns, string entryId, string storeId)
+        {
+            try
+            {
+                return ns.GetFolderFromID(entryId, storeId);
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -3232,7 +3304,7 @@ namespace OutlookAI.Core.Com
             {
                 string label = storeName + "/" + relativePath;
                 SweepOutcome outcome = SweepFolder(
-                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
+                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath, null,
                     sinceUtc, perFolderCap, includeBodies, items,
                     tally,
                     out int rowsUnreadable,
@@ -9135,6 +9207,9 @@ namespace OutlookAI.Core.Com
         /// "exactly 200 existed" - and the table is sorted newest-first, so the OLDEST
         /// items in the freshness window were the ones silently dropped).
         /// <para>
+        /// <paramref name="own"/> is what the mailbox itself said of the folder, null when it was not asked: then Outlook is.
+        /// </para>
+        /// <para>
         /// <paramref name="rowsUnreadable"/> closes the last silent drop in here (gap H1):
         /// a row with no usable EntryID column, or one <c>GetItemFromID</c> refuses, is
         /// skipped, so a folder where every row fails returns
@@ -9158,6 +9233,7 @@ namespace OutlookAI.Core.Com
             string storeId,
             string? folderKind,
             string? folderPath,
+            DefaultFolder? own,
             DateTime sinceUtc,
             int cap,
             bool includeBodies,
@@ -9169,13 +9245,20 @@ namespace OutlookAI.Core.Com
             rowsUnreadable = 0;
             sortRefused = false;
             dynamic folder = folderObject;
-            string? folderName = TryGetString(() => (string?)folder.Name);
-            string? sweptFolderEntryId = TryReadFolderEntryId(folderObject);
+            string? sweptFolderEntryId = own?.EntryId ?? TryReadFolderEntryId(folderObject);
+
+            // The folder as its hits print it, as read prints a mail's folder: one read per folder, and only of one with a hit.
+            string? PathForHits()
+            {
+                string path = folderPath ?? ToStoreRelativeFolderPath(TryGetString(() => (string?)folder.FolderPath), storeName);
+                return path.Length == 0 ? null : path;
+            }
+
             string? wholeKind = IsReadWhole(folderKind) ? folderKind : null;
             if (wholeKind != null || (sweptFolderEntryId != null && tally.FoldersToReadWhole.TryGetValue(sweptFolderEntryId, out wholeKind)))
             {
                 SweepOutcome waiting = ReadWaitingMail(
-                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, folderPath, results, tally, out rowsUnreadable);
+                    folderObject, wholeKind!, storeName, storeId, sweptFolderEntryId, PathForHits(), results, tally, out rowsUnreadable);
                 if (waiting == SweepOutcome.Complete && rowsUnreadable == 0 && sweptFolderEntryId != null)
                 {
                     tally.ReadWhole.Add(sweptFolderEntryId);
@@ -9201,6 +9284,14 @@ namespace OutlookAI.Core.Com
             {
                 table = folder.GetTable(filter);
                 dynamic t = (dynamic)table!;
+                if ((bool)t.EndOfTable)
+                {
+                    // Nothing came in, as in nearly every folder: the some twenty calls below would find the same.
+                    return SweepOutcome.Complete;
+                }
+
+                string? folderName = own?.Name ?? TryGetString(() => (string?)folder.Name);
+                folderPath = PathForHits();
 
                 // Until 2026-08-23 both calls below passed a NAMESPACE reference, which
                 // Microsoft's Table.Sort reference documents as invalid ("by their explicit
@@ -11083,6 +11174,7 @@ namespace OutlookAI.Core.Com
             }
 
             _disposed = true;
+            MapiQuestions.LetGo();
             Process? watched = _watchedProcess;
             _watchedProcess = null;
             if (watched != null)

@@ -189,7 +189,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The theme Windows takes the window's parts from, its scroll bars for one; null for the one it has by itself. Zero when Windows took it.</summary>
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
-        public static extern int SetWindowTheme(IntPtr hWnd, string? application, string? parts);
+        public static extern int SetWindowTheme(IntPtr hWnd, string application, string parts);
 
         /// <summary>The window's class name, into <paramref name="className"/>.</summary>
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]

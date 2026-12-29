@@ -1555,6 +1555,42 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// READ-ONLY: the ids and names of a mailbox's default folders as Outlook gives them, by Outlook's numbers. One the mailbox does not
+    /// have is not there, and none is made.
+    /// </summary>
+    public static IReadOnlyDictionary<int, (string Id, string Name)> DefaultFoldersOf(string storeEntryId, IReadOnlyList<int> folderIds)
+    {
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            object? store = null;
+            Dictionary<int, (string Id, string Name)> found = new();
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                store = ns.GetStoreFromID(storeEntryId);
+                foreach (int id in folderIds)
+                {
+                    if (ResolveWithoutCreating((object)ns, store!, id, out object? folder, out _) == OutlookComSession.DefaultFolderResolution.Resolved)
+                    {
+                        found.Add(id, ((string)((dynamic)folder!).EntryID, (string)((dynamic)folder!).Name));
+                        Release(folder);
+                    }
+                }
+
+                return found;
+            }
+            finally
+            {
+                Release(store);
+                Release((object?)ns);
+                Release((object?)app);
+            }
+        });
+    }
+
+    /// <summary>
     /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
     /// quote and the wildcard a DASL LIKE restriction would read as its own.
     /// </summary>
