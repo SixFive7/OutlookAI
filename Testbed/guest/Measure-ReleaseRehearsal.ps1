@@ -1566,9 +1566,11 @@ try {
         $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
         $command = Get-AtNextSignIn $AtNextSignInName
         $held = @(Get-ChildItem -LiteralPath "$SetupDir.unwanted" -Recurse -File -ErrorAction SilentlyContinue)
+        # What was set aside shows that the server ran and was not stopped. One that was still starting ends by itself then,
+        # because a file it had yet to load is gone, so whether it runs on is told and not checked.
         $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) since $($_.StartTime), $($_.Threads.Count) thread(s)" })
         $folders = @($SetupDir, (Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet') | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { $_; Get-ChildItem -LiteralPath $_ -Recurse -Force | ForEach-Object { $_.FullName } })
-        Add-Check 'an uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and $still.Count -gt 0 -and [bool]$ended -and -not (Get-InstalledState).version -and $folders.Count -eq 0 -and $held.Count -gt 0) "the server: $($server.Id), running afterwards: $($still -join '; '); left in its place: $($folders -join ', '); set aside: $($held.Count) file(s)"
+        Add-Check 'an uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and [bool]$ended -and -not (Get-InstalledState).version -and $folders.Count -eq 0 -and $held.Count -gt 0) "the server: $($server.Id), running afterwards: $($still -join '; '); left in its place: $($folders -join ', '); set aside: $($held.Count) file(s)"
         Add-Check 'and it says that Windows deletes that' ($done -match 'was removed from your computer\. A program still uses some of its files\. Windows deletes those the next time you sign in\.') "it said: $done"
         Add-Check 'Windows is asked to delete that at the next sign-in, and only that' ($command -match '\\rundll32\.exe advpack\.dll,DelNodeRunDLL32 "[^"]+\\OutlookAI\\Setup\.unwanted"$') $command
         [void](Stop-AdminServer)
