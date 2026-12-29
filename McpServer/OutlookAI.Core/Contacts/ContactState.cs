@@ -29,8 +29,17 @@ namespace OutlookAI.Core.Contacts
         /// <summary>The mailbox's name, to read.</summary>
         public string? Store { get; set; }
 
+        /// <summary>Whether that folder was the Deleted Items of its mailbox.</summary>
+        public bool InDeletedItems { get; set; }
+
         /// <summary>Whether it had a picture.</summary>
         public bool HasPhoto { get; set; }
+
+        /// <summary>How many bytes the picture was: Outlook gives every picture the same name.</summary>
+        public int? PhotoBytes { get; set; }
+
+        /// <summary><see cref="ComContact.FormattedNotes"/>.</summary>
+        public string? FormattedNotes { get; set; }
 
         /// <summary>
         /// Everything filled in it that a change or a move could lose: the fields under their own names, the own fields and
@@ -62,7 +71,10 @@ namespace OutlookAI.Core.Contacts
                 FolderEntryId = contact.Folder?.EntryId,
                 Folder = contact.Folder?.Path,
                 Store = contact.Folder?.StoreDisplayName,
+                InDeletedItems = contact.Folder?.DeletedItems == true,
                 HasPhoto = contact.PhotoIndex != null,
+                PhotoBytes = (int?)contact.Attachments.FirstOrDefault(a => a.Index == contact.PhotoIndex)?.SizeBytes,
+                FormattedNotes = contact.FormattedNotes,
                 Facts = facts,
                 Unread = contact.Unread,
             };
@@ -102,6 +114,17 @@ namespace OutlookAI.Core.Contacts
             return HasPhoto == other.HasPhoto
                 && string.Equals(FolderEntryId, other.FolderEntryId, StringComparison.OrdinalIgnoreCase)
                 && DifferencesFrom(other).Count == 0;
+        }
+
+        /// <summary>
+        /// Whether it still is what an entry that set <paramref name="asked"/> left: the same as <paramref name="left"/>, in the bytes
+        /// of its picture and the formatting of its notes too where the entry set them.
+        /// </summary>
+        public bool IsAsLeft(ContactState left, IReadOnlyDictionary<string, string> asked)
+        {
+            return IsLike(left)
+                && (!asked.ContainsKey(ContactFields.Photo) || PhotoBytes == left.PhotoBytes)
+                && (!(asked.ContainsKey("Body") || asked.ContainsKey(ContactFields.NotesFile)) || FormattedNotes == left.FormattedNotes);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
 using OutlookAI.McpServer.Tests.T1;
 using OutlookAI.RemediationTools;
@@ -91,14 +92,29 @@ internal sealed class LiveContactSamples
             values[field] = value;
         }
 
-        return contacts.Create(store, values, beforeSave: i =>
-        {
-            LiveContacts.SetProperty(i, "RTFBody", Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Plain and {\b bold} and {\i italic}.\par}"));
-            AttachText(i);
-            using ComScope com = new();
-            dynamic property = com.Keep(com.Keep(((dynamic)i).UserProperties).Add(UserProperty, 1, false));
-            property.Value = "kept";
-        });
+        return contacts.Create(
+            store,
+            values,
+            beforeSave: i =>
+            {
+                FormatNotes(i);
+                AttachText(i);
+                using ComScope com = new();
+                dynamic property = com.Keep(com.Keep(((dynamic)i).UserProperties).Add(UserProperty, 1, false));
+                property.Value = "kept";
+            },
+            afterSave: i =>
+            {
+                // Outlook made its own of it at the first save.
+                LiveContacts.SetProperty(i, "Email1DisplayName", values["Email1DisplayName"]);
+                ((dynamic)i).Save();
+            });
+    }
+
+    /// <summary>Gives an item notes with a word in bold and one in italic.</summary>
+    internal static void FormatNotes(object item)
+    {
+        FormattedNotes.Set(item, Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Plain and {\b bold} and {\i italic}.\par}"));
     }
 
     /// <summary>Reads a contact with what it holds beside its fields.</summary>
@@ -107,15 +123,9 @@ internal sealed class LiveContactSamples
         TestContactReading contact = contacts.ReadItem(item);
         using ComScope com = new();
         string folderId = (string)com.Keep(((dynamic)item).Parent).EntryID;
-        string? own = null;
-        byte[] notes = Array.Empty<byte>();
-        if (!contact.Values.ContainsKey(ContactFields.GroupName))
-        {
-            dynamic? property = com.Keep(((dynamic)item).UserProperties).Find(UserProperty);
-            own = property == null ? null : (string?)com.Keep(property).Value;
-            notes = LiveContacts.GetProperty(item, "RTFBody") as byte[] ?? notes;
-        }
-
+        dynamic? property = com.Keep(((dynamic)item).UserProperties).Find(UserProperty);
+        string? own = property == null ? null : (string?)com.Keep(property).Value;
+        byte[] notes = LiveContacts.GetProperty(item, "RTFBody") as byte[] ?? Array.Empty<byte>();
         string formatted = Encoding.ASCII.GetString(notes);
         return new FullContact(folderId, contact, new Dictionary<string, object?>
         {

@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
+using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
@@ -169,6 +171,17 @@ public static class StandInContacts
         /// <summary>Its table.</summary>
         public Table GetTable() => Rows!.FromTheTop();
 
+        /// <summary>The ids of the contacts, or of the groups, that are in it.</summary>
+        public Table GetTable(string filter)
+        {
+            int kind = filter.Contains("'IPM.DistList%'", StringComparison.Ordinal) ? 69 : 40;
+            string[] ids = Holds!(this).Where(c => c.Class == kind).Select(c => c.EntryID).ToArray();
+            return new Table(ids.Length, (row, _) => ids[row]);
+        }
+
+        /// <summary>Finds the contacts in a folder.</summary>
+        public Func<Folder, IEnumerable<Contact>>? Holds { get; set; }
+
         /// <summary>The properties of a walk: name, count, whether it has folders, id, container class, whether it is hidden, type.</summary>
         public object?[] GetProperties(object[] names)
         {
@@ -309,7 +322,7 @@ public static class StandInContacts
     /// A contact, and a group when <see cref="Class"/> says so. It has a few fields of every kind; asking for another of the
     /// properties fails, as Outlook can. <see cref="Written"/> is what was done to it, in order.
     /// </summary>
-    public sealed class Contact
+    public sealed class Contact : IContactNotes
     {
         private readonly Dictionary<string, object?> _fields = new();
         private string? _savedAddress;
@@ -405,8 +418,18 @@ public static class StandInContacts
         /// <summary>The notes.</summary>
         public string? Body { get => Get<string>(); set => Set(value); }
 
-        /// <summary>The notes with their formatting.</summary>
-        public object? RTFBody { get => Value(); set => Set(value); }
+        /// <summary>The notes with their formatting, which Outlook gives a late-bound call and takes only through its interface.</summary>
+        public object? RTFBody => _fields.TryGetValue(nameof(RTFBody), out object? notes) ? notes
+            : string.IsNullOrEmpty(Body) ? null : Encoding.ASCII.GetBytes(@"{\rtf1\ansi " + Body + "}");
+
+        object? IContactNotes.RTFBody { get => throw Failed(); set => Set(value, nameof(RTFBody)); }
+
+        /// <summary>Gives it these notes.</summary>
+        public Contact WithNotes(object? rtf)
+        {
+            _fields[nameof(RTFBody)] = rtf;
+            return this;
+        }
 
         /// <summary>The group's name.</summary>
         public string? DLName { get => Get<string>(); set => Set(value); }
@@ -469,6 +492,16 @@ public static class StandInContacts
         /// <summary>Told of the contact a move gives.</summary>
         public Action<Contact>? Moved { get; set; }
 
+        /// <summary>Deletes it, which Outlook does without giving anything back.</summary>
+        public void Delete()
+        {
+            Written.Add("Delete");
+            Deleted!(this);
+        }
+
+        /// <summary>Told that it is deleted.</summary>
+        public Action<Contact>? Deleted { get; set; }
+
         private T? Get<T>([CallerMemberName] string name = "")
             where T : class
             => (T?)Value(name);
@@ -501,7 +534,20 @@ public static class StandInContacts
         private readonly Dictionary<string, Contact> _contacts = new();
 
         /// <summary>Creates an Outlook with these mailboxes.</summary>
-        public Outlook(params Mailbox[] mailboxes) => _mailboxes = mailboxes;
+        public Outlook(params Mailbox[] mailboxes)
+        {
+            _mailboxes = mailboxes;
+            foreach (Folder folder in mailboxes.SelectMany(m => m.Top.All()))
+            {
+                folder.Holds = here => _contacts.Values.Where(c => c.Parent == here);
+            }
+        }
+
+        /// <summary>The user's own mailbox.</summary>
+        public Mailbox DefaultStore => _mailboxes[0];
+
+        /// <summary>The folder deleted contacts go to; null for the Deleted Items of their own mailbox, where they keep their id.</summary>
+        public string? DeletesInto { get; init; }
 
         /// <summary>The mailboxes, which a folder id is tried against when it opens without one; none here.</summary>
         public ListOf<Mailbox> Stores { get; } = new();
@@ -509,7 +555,7 @@ public static class StandInContacts
         /// <summary>The open windows.</summary>
         public ListOf<Window> Inspectors { get; set; } = new();
 
-        /// <summary>The file that was opened.</summary>
+        /// <summary>The file a contact was made of.</summary>
         public string? OpenedFile { get; private set; }
 
         /// <summary>Puts a contact in a folder.</summary>
@@ -526,6 +572,19 @@ public static class StandInContacts
         {
             _contacts[contact.EntryID] = contact;
             contact.Moved = Keep;
+            contact.Deleted = Bin;
+        }
+
+        private void Bin(Contact contact)
+        {
+            if (DeletesInto == null)
+            {
+                contact.Parent = ((Folder)contact.Parent!).Store!.GetDefaultFolder(3);
+                return;
+            }
+
+            _contacts.Remove(contact.EntryID);
+            Keep(new Contact(contact.EntryID + " deleted") { Class = contact.Class, FullName = contact.FullName, Parent = GetFolderFromID(DeletesInto) });
         }
 
         /// <summary>Opens an item.</summary>
@@ -547,12 +606,13 @@ public static class StandInContacts
             return new Part { Name = parts[0].Trim(), Address = parts[^1] };
         }
 
-        /// <summary>Opens a file of a contact.</summary>
-        public object OpenSharedItem(string path)
+        /// <summary>Makes a contact of a file of one, not saved.</summary>
+        public object CreateItemFromTemplate(string path, object folder)
         {
             OpenedFile = path;
-            Contact opened = new("file") { FullName = File.ReadAllText(path), Moved = Keep };
-            return opened;
+            Contact made = new("made of a file") { FullName = File.ReadAllText(path), Email1Address = "jane@example.com", Email1DisplayName = "Jane at work", Parent = folder };
+            Keep(made);
+            return made;
         }
     }
 }

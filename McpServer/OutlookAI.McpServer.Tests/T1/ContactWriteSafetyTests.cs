@@ -174,8 +174,8 @@ public sealed class ContactWriteSafetyTests
 
         Refused(written, () => session.TryCopyContact(ContactId, null, "made-up folder", "1", out _));
         Refused(written, () => session.TryChangeContact(ContactId, null, null, Fields("JobTitle", "Engineer"), out _));
-        Refused(written, () => session.TryMoveContact(ContactId, null, null, null, out _));
-        Refused(written, () => session.TryMoveContact(ContactId, null, null, InHub, out _));
+        Refused(written, () => session.TryMoveContact(ContactId, null, null, null, out _, out _));
+        Refused(written, () => session.TryMoveContact(ContactId, null, null, InHub, out _, out _));
     }
 
     [Fact]
@@ -184,14 +184,14 @@ public sealed class ContactWriteSafetyTests
         List<string> written = new();
         LiveGuardedOutlookSession session = Session(written, Contact(Hub, Own));
 
-        Refused(written, () => session.TryMoveContact(ContactId, null, null, Elsewhere, out _));
+        Refused(written, () => session.TryMoveContact(ContactId, null, null, Elsewhere, out _, out _));
         Refused(written, () => session.TryChangeContact(ContactId, null, null, Fields("Birthday", "1990-04-01"), out _));
         Refused(written, () => session.TryChangeContact(ContactId, null, null, Fields("FullName", "Ada Example"), out _));
 
         session.TryCopyContact(ContactId, null, "made-up folder", "1", out _);
         session.TryChangeContact(ContactId, null, null, Fields("JobTitle", "Engineer"), out _);
-        session.TryMoveContact(ContactId, null, null, InHub, out _);
-        session.TryMoveContact(ContactId, null, null, null, out _);
+        session.TryMoveContact(ContactId, null, null, InHub, out _, out _);
+        session.TryMoveContact(ContactId, null, null, null, out _, out _);
         Assert.Equal(
             new[]
             {
@@ -205,9 +205,9 @@ public sealed class ContactWriteSafetyTests
     public void AContactThatDoesNotRead_IsRefused_AndOneThatIsNotThere_IsTheProductsToAnswer()
     {
         List<string> written = new();
-        Refused(written, () => Session(written, null, "NotAContact").TryMoveContact(ContactId, null, null, null, out _));
+        Refused(written, () => Session(written, null, "NotAContact").TryMoveContact(ContactId, null, null, null, out _, out _));
 
-        Session(written, null).TryMoveContact(ContactId, null, null, null, out _);
+        Session(written, null).TryMoveContact(ContactId, null, null, null, out _, out _);
         Assert.Single(written);
     }
 
@@ -217,8 +217,8 @@ public sealed class ContactWriteSafetyTests
         List<string> written = new();
         LiveGuardedOutlookSession session = Session(written, null);
 
-        Refused(written, () => session.TryRestoreContact("made-up.msg", Elsewhere, out _));
-        session.TryRestoreContact("made-up.msg", InHub, out _);
+        Refused(written, () => session.TryRestoreContact("made-up.msg", Elsewhere, out _, out _));
+        session.TryRestoreContact("made-up.msg", InHub, out _, out _);
         Assert.Single(written);
     }
 

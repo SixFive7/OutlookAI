@@ -201,7 +201,7 @@ public sealed class LiveContactMeasurementTests
     {
         Step(place + ": everything removed", seen =>
         {
-            int left = LiveContacts.RemoveAll(_fixture.Settings, contacts.Marker);
+            int left = contacts.RemoveItems();
             IReadOnlyDictionary<string, int> growth = Growth(before, contacts.Appointments());
             seen["left"] = left;
             seen["items more than at the start"] = growth;
@@ -638,7 +638,7 @@ public sealed class LiveContactMeasurementTests
                 (ContactFields.GroupName, "Voorbeelden"),
                 (ContactFields.Members, "Anna Voorbeeld <anna@example.com>\nberta@example.com"),
                 ("Body", "Notes of the group"),
-                ("Categories", "One")));
+                ("Categories", "One")), beforeSave: LiveContactSamples.FormatNotes);
             RoundTrip(contacts, seen, id, folder);
         });
     });
@@ -911,178 +911,11 @@ public sealed class LiveContactMeasurementTests
             .ToArray();
     }
 
-    // ------------------------------------------------------------------ J: what the first run left open
+    // ------------------------------------------------------------------ J
 
     [Fact]
     [Trait("Requires", "PstStore")]
-    public void J_BirthdaysDeletedAndPutBack() => Measure("J birthday", 15, contacts =>
-    {
-        string folder = contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!;
-        string deletedItems = contacts.DefaultFolderId(Hub, LiveContacts.DeletedItemsFolder)!;
-        string[] places = { folder, contacts.DefaultFolderId(Hub, LiveContacts.CalendarFolder)!, deletedItems };
-        HashSet<string> atTheStart = Everything().Select(i => i.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        IEnumerable<(string Id, string Text)> Everything()
-        {
-            foreach (string place in places)
-            {
-                using ComScope com = new();
-                dynamic table = com.Keep(((dynamic)com.Keep(contacts.Folder(Hub, place))).GetTable());
-                while (!(bool)table.EndOfTable)
-                {
-                    dynamic row = com.Keep(table.GetNextRow());
-                    string id = (string)row["EntryID"];
-                    yield return (id, new[] { "contacts", "calendar", "deleted items" }[Array.IndexOf(places, place)] + ": "
-                        + (string?)row["MessageClass"] + " '" + (string?)row["Subject"] + "' " + id[^12..]);
-                }
-            }
-        }
-
-        void Look(Dictionary<string, object?> seen, string id)
-        {
-            seen["new"] = Everything().Where(i => !atTheStart.Contains(i.Id)).Select(i => i.Text).ToArray();
-            seen["the contact"] = Refusable(() => contacts.With(Hub, id, i => (object)new Dictionary<string, object?>
-            {
-                ["id"] = id[^12..],
-                ["class"] = LiveContacts.GetProperty(i, "MessageClass"),
-                ["fields"] = Fields("Subject", "FullName", "Suffix", "FileAs", "Birthday", "Email1Address")(i),
-                ["birthday link"] = LiveContacts.LinkId(i, LiveContacts.BirthdayLink)?[^12..],
-            }));
-        }
-
-        string Made() => contacts.Create(Hub, Values(("FullName", "Anna Voorbeeld"), ("Email1Address", "anna@example.com"), ("Birthday", "1980-04-12")));
-        string id = string.Empty;
-
-        void Act(string step, Func<string> action) => Step(step, seen =>
-        {
-            id = action();
-            Look(seen, id);
-        });
-
-        Act("one made", Made);
-        Act("moved to Deleted Items", () => contacts.Move(Hub, id, Hub, deletedItems));
-        Act("moved back", () => contacts.Move(Hub, id, Hub, folder));
-        Act("saved after that", () => contacts.Change(Hub, id, i => LiveContacts.SetProperty(i, "JobTitle", "Tester")));
-        Act("another one made", Made);
-        Act("deleted as Outlook does it", () =>
-        {
-            _ = LiveOutlookTestMailer.DeleteItemByEntryId(Hub, id, contacts.Marker);
-            return id;
-        });
-        string file = NewFile("birthday-j.msg");
-        Act("a third one made, and written to a file", () =>
-        {
-            string made = Made();
-            contacts.SaveToFile(Hub, made, file);
-            return made;
-        });
-        Act("put back from its file, moved", () => contacts.PutBackFromFile(file, Hub, folder));
-        Act("put back from its file, as a template", () => FromTemplate(contacts, file, folder));
-    });
-
-    /// <summary>A contact made of a .msg file in the way Outlook makes one of a template, saved in the folder.</summary>
-    private string FromTemplate(LiveContacts contacts, string file, string folderId)
-    {
-        using ComScope com = new();
-        dynamic item = com.Keep(contacts.App.CreateItemFromTemplate(file, com.Keep(contacts.Folder(Hub, folderId))));
-        item.Save();
-        return (string)item.EntryID;
-    }
-
-    [Fact]
-    [Trait("Requires", "PstStore")]
-    public void K_ThePartsOfAWholeCopy() => Measure("K parts", 12, contacts =>
-    {
-        string folder = contacts.DefaultFolderId(Hub, LiveContacts.ContactsFolder)!;
-        byte[] rtf = Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Plain and {\b bold}.\par}");
-        foreach ((string part, Action<object> put) in new (string, Action<object>)[]
-        {
-            ("notes with formatting, set by name", i => LiveContacts.SetProperty(i, "RTFBody", rtf)),
-            ("notes with formatting, set dynamically", i => ((dynamic)i).RTFBody = rtf),
-            ("notes with formatting that Outlook wrote", i =>
-            {
-                LiveContacts.SetProperty(i, "Body", "Made up notes");
-                LiveContacts.SetProperty(i, "RTFBody", LiveContacts.GetProperty(i, "RTFBody"));
-            }),
-            ("a file", Samples.AttachText),
-            ("a property of a person's own", i =>
-            {
-                using ComScope com = new();
-                dynamic property = com.Keep(com.Keep(((dynamic)i).UserProperties).Add("OutlookAITest", 1, false));
-                property.Value = "kept";
-            }),
-            ("a property of a person's own, without the third argument", i =>
-            {
-                using ComScope com = new();
-                dynamic property = com.Keep(com.Keep(((dynamic)i).UserProperties).Add("OutlookAITest", 1));
-                property.Value = "kept";
-            }),
-        })
-        {
-            Stages(contacts, part + ", before the first save", Values(("FullName", "Anna Voorbeeld"), ("Body", "Notes")), i => (string?)LiveContacts.GetProperty(i, "Body"), ("it was put in", put));
-            Step(part + ", on one not saved", seen => seen["answer"] = contacts.Unsaved(Values(("FullName", "Anna Voorbeeld")), i => Refusable(() =>
-            {
-                put(i);
-                return "taken";
-            })));
-        }
-
-        Dictionary<string, string> contact = Values(
-            ("FullName", "Anna Voorbeeld"), ("Email1Address", "anna@example.com"), ("MobileTelephoneNumber", "020 7946 0123"), ("Body", "Notes"),
-            ("Children", "One, Two"), (ContactFields.Photo, Samples.Picture("k.png", 40)));
-        Dictionary<string, string> group = Values(
-            (ContactFields.GroupName, "Voorbeelden"), (ContactFields.Members, "Anna Voorbeeld <anna@example.com>\nberta@example.com"), ("Body", "Notes"), ("Categories", "One"));
-        foreach ((string who, Dictionary<string, string> values) in new[] { ("a contact", contact), ("a group", group) })
-        {
-            string id = string.Empty;
-            FullContact before = null!;
-            string file = NewFile("k-" + who[2..] + ".msg");
-            Step(who + " made and written to a file", seen =>
-            {
-                id = contacts.Create(Hub, values);
-                before = Samples.ReadFull(contacts, Hub, id);
-                contacts.SaveToFile(Hub, id, file);
-            });
-            foreach ((string way, Func<string> back) in new (string, Func<string>)[]
-            {
-                ("moved", () => contacts.PutBackFromFile(file, Hub, folder)),
-                ("as a template", () => FromTemplate(contacts, file, folder)),
-                ("copied, then moved", () =>
-                {
-                    using ComScope com = new();
-                    dynamic copy = com.Keep(com.Keep(contacts.Session.OpenSharedItem(file)).Copy());
-                    return (string)com.Keep(copy.Move(com.Keep(contacts.Folder(Hub, folder)))).EntryID;
-                }),
-                ("saved", () =>
-                {
-                    using ComScope com = new();
-                    dynamic item = com.Keep(contacts.Session.OpenSharedItem(file));
-                    item.Save();
-                    return (string)item.EntryID;
-                }),
-            })
-            {
-                Step(who + " put back from its file, " + way, seen =>
-                {
-                    FullContact after = Samples.ReadFull(contacts, Hub, back());
-                    seen["in the folder"] = string.Equals(after.FolderId, folder, StringComparison.OrdinalIgnoreCase);
-                    Compare(seen, before, after);
-                });
-            }
-
-            Step(who + " to Deleted Items and back", seen =>
-            {
-                string there = contacts.Move(Hub, id, Hub, contacts.DefaultFolderId(Hub, LiveContacts.DeletedItemsFolder)!);
-                string back = contacts.Move(Hub, there, Hub, folder);
-                seen["same entry id there and back"] = new[] { id == there, id == back };
-                Compare(seen, before, Samples.ReadFull(contacts, Hub, back));
-            });
-        }
-    });
-
-    [Fact]
-    [Trait("Requires", "PstStore")]
-    public void L_NamesShownWithAddresses_AndPictures() => Measure("L names and pictures", 8, contacts =>
+    public void J_NamesShownWithAddresses_AndPictures() => Measure("J names and pictures", 8, contacts =>
     {
         void Both(object i, string address, string name)
         {

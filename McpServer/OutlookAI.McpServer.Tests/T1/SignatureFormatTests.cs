@@ -233,4 +233,20 @@ public sealed class SignatureFormatTests
         Assert.True(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".PNG"));
         Assert.False(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".jpg"));
     }
+
+    // ------------------------------------------------------------------ whether there is any formatting
+
+    [Theory]
+    [InlineData(@"{\rtf1\ansi\ansicpg1252\deff0\nouicompat{\fonttbl{\f0\fnil Calibri;}}{\colortbl ;\red0\green0\blue0;}{\*\generator Riched20}\viewkind4\uc1\pard\f0\fs22 Plain \'e9\par}", false)]
+    [InlineData(@"{\rtf1\ansi{\stylesheet{\s1\b\fs32\cf2 heading 1;}}{\*\listtable{\list\ls1}}\pard\plain\b0\i0\ulnone\cf0\highlight0 A slash \\b and a brace \{\b0\par}", false)]
+    [InlineData(@"{\rtf1\ansi One {\b word}\par}", true)]
+    [InlineData(@"{\rtf1\ansi One {\i word}\par}", true)]
+    [InlineData(@"{\rtf1\ansi One \ul word\ulnone\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\colortbl ;\red255\green0\blue0;}One \cf1 word\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\pntext\'b7\tab}One\par}", true)]
+    [InlineData(@"{\rtf1\ansi{\*\shppict{\pict\pngblip 89504e47}}\par}", true)]
+    public void Formatting_IsWhatPlainTextCannotSay(string rtf, bool formatted)
+    {
+        Assert.Equal(formatted, SignatureRtf.HasFormatting(rtf));
+    }
 }
