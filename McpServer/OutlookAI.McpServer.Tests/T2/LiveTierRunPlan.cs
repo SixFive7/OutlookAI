@@ -74,6 +74,15 @@ public static class LiveTierRunPlan
         }
     }
 
+    /// <summary>
+    /// Whether a run holds <paramref name="collectionName"/> and nothing else: what tests that take the machine over ask
+    /// before they do, so that no other collection meets what they leave. An unpublished plan answers false. Pure.
+    /// </summary>
+    public static bool SelectsOnly(IReadOnlyList<string>? ordered, string collectionName)
+    {
+        return ordered is { Count: > 0 } && ordered.All(c => string.Equals(c, collectionName, StringComparison.Ordinal));
+    }
+
     /// <summary>Where <paramref name="collectionName"/> sits in the run being executed.</summary>
     public static GuardedCollectionPosition PositionOf(string collectionName)
     {

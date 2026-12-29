@@ -10,7 +10,7 @@ namespace OutlookAI.Core.Com
     /// it waits. Its message is the whole report: what is stuck and why, the process, how to end it and
     /// what ending it risks (<see cref="OutlookHangReport"/>).
     /// </summary>
-    public sealed class OutlookNotRespondingException : OutlookNotReadyException
+    public sealed class OutlookNotRespondingException : OutlookNotReadyException, IOutlookAway
     {
         /// <summary>
         /// What the agent is told to do with the report (Q177 (a), decided by the maintainer 2026-11-18:
@@ -21,7 +21,7 @@ namespace OutlookAI.Core.Com
         public const string AgentAdvice =
             "TELL THE USER what the message says: what is stuck and why, the process ID, how to end it and what ending it "
             + "risks. Let the user decide; end the process yourself only if the user asks you to. OutlookAI never ends "
-            + "Outlook itself. search still returns indexed mail meanwhile, and outlook_health shows the details. If it "
+            + "Outlook itself. outlook_health shows the details. If it "
             + "happens again, the start log named in the message is what a report to OutlookAI's developers needs.";
 
         /// <summary>Creates the exception.</summary>
@@ -34,6 +34,9 @@ namespace OutlookAI.Core.Com
             RetryAfterSeconds = retryAfterSeconds;
             ProcessId = processId;
         }
+
+        /// <inheritdoc />
+        public string? NextStep => OutlookNextSteps.DecideAboutIt;
 
         /// <summary>When a caller should look again.</summary>
         public int RetryAfterSeconds { get; }
@@ -219,7 +222,7 @@ namespace OutlookAI.Core.Com
             if (facts.Kind == OutlookStuckKind.ConnectStuck)
             {
                 text.Append(" Outlook may be waiting for an answer in a dialog - a security prompt about a program "
-                    + "using it, say: if one is on screen, answering it may be enough.");
+                    + "using it, say: if one is on screen, answering it may be enough. " + OutlookNextSteps.NotAsAdministrator);
             }
 
             if (windowless)

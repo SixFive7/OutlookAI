@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -41,7 +42,7 @@ public sealed class LiveMailServiceTests
     /// test guest, none Exchange - is tied to its index store by its OWN name AND its hash, and a
     /// search scoped to it reaches that index store and comes back with its mail under its own
     /// name. Read-only: health and index-only searches. A store the rule could not tie would read
-    /// <c>none</c> here and <c>storeNotIndexed</c> in its search - which is what a root-folder name
+    /// <c>none</c> here and have its search refused - which is what a root-folder name
     /// that differs from the index's spelling would do, the one input this rule adds that no
     /// earlier guest run read.
     /// </summary>
@@ -68,16 +69,14 @@ public sealed class LiveMailServiceTests
             Assert.False(string.IsNullOrEmpty(row.IndexStore));
             Assert.True(row.InLocalIndex);
 
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
                 IncludeAttachmentHits = false,
                 Top = 3,
             });
-            _output.WriteLine("indexed store #" + i + ": scoped search hits=" + outcome.Hits.Count
-                + " storeNotIndexed=" + outcome.Index?.StoreNotIndexed);
-            Assert.NotEqual(true, outcome.Index?.StoreNotIndexed);
+            _output.WriteLine("indexed store #" + i + ": scoped search hits=" + outcome.Hits.Count);
             Assert.NotEmpty(outcome.Hits);
             Assert.All(outcome.Hits, h => Assert.Equal(store, h.Store, ignoreCase: true));
         }
@@ -93,7 +92,7 @@ public sealed class LiveMailServiceTests
         List<HitSummary> hits = new();
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -107,7 +106,7 @@ public sealed class LiveMailServiceTests
         hits = hits.Take(10).ToList();
         if (hits.Count < 10)
         {
-            SearchOutcome extra = Service.Search(new SearchRequest
+            SearchOutcome extra = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, Indexed[0]),
@@ -171,7 +170,7 @@ public sealed class LiveMailServiceTests
         ReadOutcome? full = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -254,7 +253,7 @@ public sealed class LiveMailServiceTests
             List<HitSummary> candidates;
             try
             {
-                candidates = Service.Search(new SearchRequest
+                candidates = Service.SearchWhenReady(new SearchRequest
                 {
                     IndexOnly = true,
                     StoreId = LiveIds.StoreId(Service, store),
@@ -269,7 +268,7 @@ public sealed class LiveMailServiceTests
                 // ORDER BY System.Size unsupported would surface here - fall back to a
                 // date-ordered pull filtered by size.
                 _output.WriteLine($"size ordering failed ({ex.GetType().Name}); falling back to client-side size filter");
-                candidates = Service.Search(new SearchRequest
+                candidates = Service.SearchWhenReady(new SearchRequest
                 {
                     IndexOnly = true,
                     StoreId = LiveIds.StoreId(Service, store),
@@ -312,7 +311,7 @@ public sealed class LiveMailServiceTests
         HitSummary? attachmentHit = null;
         foreach (string store in Indexed)
         {
-            SearchOutcome outcome = Service.Search(new SearchRequest
+            SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 Query = _fixture.Settings.ProbeTerm,
@@ -456,16 +455,13 @@ public sealed class LiveMailServiceTests
     [Trait("Writes", "Nothing")]
     public void Thread_IndexPath_AndComFallback()
     {
-        // Recent hits with a conversation id from a busy store. SEVERAL of them, on
-        // purpose: the COM fallback below walks a REAL production item, and any single
-        // one of them can be unwalkable right now (a stale index row whose item has moved
-        // or gone). Pinning the walk on one arbitrary item pins the corpus, not the
-        // contract - it failed exactly that way, twice, with the index tier happily
-        // returning 50 members for the same conversation.
+        // Recent hits with a conversation id from a busy store. SEVERAL of them, on purpose: any single one can be
+        // unwalkable right now (a stale index row whose item has moved or gone), and pinning the walk on one arbitrary
+        // item pins the corpus, not the contract - it failed exactly that way, twice.
         List<HitSummary> candidates = new();
         foreach (string store in Indexed)
         {
-            candidates.AddRange(Service.Search(new SearchRequest
+            candidates.AddRange(Service.SearchWhenReady(new SearchRequest
             {
                 IndexOnly = true,
                 StoreId = LiveIds.StoreId(Service, store),
@@ -478,48 +474,39 @@ public sealed class LiveMailServiceTests
             }
         }
 
-        HitSummary? seed = candidates.FirstOrDefault();
-        Assert.NotNull(seed);
+        Assert.NotEmpty(candidates);
 
-        // Index path.
-        ThreadOutcome indexThread = Service.Thread(seed!.ConversationId, seed.Id, seed.StoreId);
-        _output.WriteLine($"thread(index) source={indexThread.Source} members={indexThread.Hits.Count} ms={indexThread.ElapsedMs}");
-        Assert.True(indexThread.Hits.Count >= 1);
-        if (indexThread.Source == "index")
-        {
-            // Index-sourced members carry the conversation id the row was matched on. The
-            // LIVE members merged in beside them (gap C1: thread now walks Outlook's
-            // conversation on every call that has an anchor) come from a COM snapshot that
-            // reads no ConversationID column, so they carry none - claiming the requested id
-            // for them would be inventing a value nothing read, and thread is called with a
-            // deliberately wrong conversation id further down this very test.
-            Assert.All(
-                indexThread.Hits.Where(h => h.Source == "index"),
-                h => Assert.Equal(seed.ConversationId, h.ConversationId));
-        }
-
-        // COM fallback path: a conversation id that cannot exist in the index forces the
-        // Outlook Conversation walk over the referenced item.
-        // The walk itself is a COM call against a live Outlook, and a busy one can answer
-        // a conversation query with nothing at all (measured: source=com, members=0, in
-        // 69 ms, on an item whose conversation the index tier had just returned 50
-        // members for). That is the documented busy-Outlook shape, not a contract
-        // violation - retry rather than pin the race.
-        ThreadOutcome comThread = Service.Thread("zzzznonexistentconversationzzzz", seed.Id, seed.StoreId);
+        // The index and Outlook together, in the mailbox of the hit: another one that is not complete refuses the call.
+        HitSummary? seed = null;
+        ThreadOutcome? byHit = null;
         foreach (HitSummary candidate in candidates.Take(5))
         {
-            if (comThread.Hits.Count > 0)
+            byHit = LiveSearches.WhenReady(() => Service.Thread(candidate.ConversationId, candidate.Id, candidate.StoreId), Thread.Sleep);
+            _output.WriteLine($"thread(hit) source={byHit.Source} members={byHit.Hits.Count} walked={byHit.Live!.MembersWalked} notWhole={byHit.Live.Error} ms={byHit.ElapsedMs}");
+            if (byHit.Live.Performed)
             {
+                seed = candidate;
                 break;
             }
-
-            comThread = Service.Thread("zzzznonexistentconversationzzzz", candidate.Id, candidate.StoreId);
         }
 
-        _output.WriteLine($"thread(com) source={comThread.Source} members={comThread.Hits.Count} ms={comThread.ElapsedMs}");
-        Assert.Equal("com", comThread.Source);
-        Assert.True(comThread.Hits.Count >= 1, "COM conversation walk must return at least the item itself");
-        Assert.All(comThread.Hits, h => Assert.False(string.IsNullOrEmpty(h.Id)));
+        Assert.True(seed != null, "Outlook gave the conversation of none of the candidates");
+        Assert.Equal("index", byHit!.Source);
+        Assert.All(byHit.Hits, h => Assert.False(string.IsNullOrEmpty(h.Id)));
+        Assert.All(byHit.Hits.Where(h => h.Source == "index"), h => Assert.Equal(seed!.ConversationId, h.ConversationId));
+
+        // By the mail's own EntryID the conversation ID is the one Outlook gives, and the index is asked by it: that
+        // finds the same conversation only while Outlook and the index write the ID alike.
+        ThreadOutcome byMail = Service.Thread(null, Service.Read(seed!.Id, maxBodyChars: 0).EntryId, seed.StoreId);
+        _output.WriteLine($"thread(EntryID) source={byMail.Source} members={byMail.Hits.Count} ms={byMail.ElapsedMs}");
+        Assert.Equal(seed.ConversationId, byMail.ConversationId, ignoreCase: true);
+        Assert.Equal(byHit.Hits.Count, byMail.Hits.Count);
+
+        // A conversation id the index does not know, beside a mail that it does: refused, never an answer that lacks what
+        // the index holds of the conversation.
+        SearchRefusedException refused = Assert.Throws<SearchRefusedException>(
+            () => Service.Thread("zzzznonexistentconversationzzzz", seed.Id, seed.StoreId));
+        Assert.Equal("notChecked", refused.Refusal.Reason);
     }
 
     [Fact]

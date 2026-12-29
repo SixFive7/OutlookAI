@@ -68,9 +68,9 @@ namespace OutlookAI.ComHost.Host
             // the confirm code or the user's words - is checked on the parent before the call
             // is ever sent. A re-run after RPC_S_CALL_FAILED - the HRESULT that means the call
             // MAY ALREADY have executed - would therefore have sent a second copy past it.
-            ComSessionRecovery recovery = ComSessionOperations.IsRetryable(targetMethod.Name)
-                ? ComSessionRecovery.RebuildOnce
-                : ComSessionRecovery.None;
+            ComSessionRecovery recovery = !ComSessionOperations.IsRetryable(targetMethod.Name)
+                ? ComSessionRecovery.None
+                : ComSessionOperations.NeverStartsOutlook(targetMethod.Name) ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce;
 
             return _gateway.Run<object?>(session => InvokeSession(targetMethod, session, args), recovery);
         }

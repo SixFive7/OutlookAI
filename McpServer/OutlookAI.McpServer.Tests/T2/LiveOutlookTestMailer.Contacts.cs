@@ -1,0 +1,544 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using OutlookAI.Core.Com;
+using OutlookAI.RemediationTools;
+
+namespace OutlookAI.McpServer.Tests.T2;
+
+/// <summary>
+/// The mailer's contacts and calendars: the count guard's lists, the sweep of tagged contacts, contact groups
+/// and appointments (a contact's birthday is one), and the look into every other store. All by table; an item is
+/// opened only to delete it.
+/// </summary>
+public static partial class LiveOutlookTestMailer
+{
+    /// <summary>olFolderCalendar, swept in the hub alone.</summary>
+    internal const int CalendarFolderId = CorpusItemKinds.CalendarFolderId;
+
+    /// <summary>olFolderContacts, swept in the hub alone.</summary>
+    internal const int ContactsFolderId = CorpusItemKinds.ContactsFolderId;
+
+    private const int DeletedItemsFolderId = ConfirmedLeftover.DeletedItemsFolderId;
+
+    /// <summary>PR_STORE_RECORD_KEY: the mailbox or data file a store entry is.</summary>
+    private const string StoreRecordKeyTag = "http://schemas.microsoft.com/mapi/proptag/0x0FFA0102";
+
+    private const string ContainerClassTag = "http://schemas.microsoft.com/mapi/proptag/0x3613001F";
+
+    private const string HiddenFolderTag = "http://schemas.microsoft.com/mapi/proptag/0x10F4000B";
+
+    /// <summary>
+    /// The columns a tag is looked for in: EntryID, subject, message class, full name, company, notes. By the numbers MAPI
+    /// gives them, which a folder of mail has too, and else by Outlook's names. A table cuts a text at 255 characters.
+    /// </summary>
+    private static readonly IReadOnlyList<string>[] TagColumns =
+    {
+        CensusTableRow.IdColumnNames,
+        CensusTableRow.SubjectColumnNames,
+        new[] { "MessageClass", "http://schemas.microsoft.com/mapi/proptag/0x001A001F" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3001001F", "FullName" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x3A16001F", "CompanyName" },
+        new[] { "http://schemas.microsoft.com/mapi/proptag/0x1000001F", "Body" },
+    };
+
+    // ------------------------------------------------------------------ the text that carries the tag
+
+    /// <summary>
+    /// The texts of an item a tag is looked for in, the subject first. Outlook builds a contact's subject from its
+    /// name, so a contact or a contact group without the tag there may carry it in its full name, its company or the
+    /// first line of its notes. Mail and appointments have the subject alone.
+    /// </summary>
+    internal static IEnumerable<string?> TagTexts(
+        string? messageClass, string? subject, Func<string?> fullName, Func<string?> company, Func<string?> notes)
+    {
+        yield return subject;
+        if (messageClass != null
+            && (messageClass.StartsWith("IPM.Contact", StringComparison.OrdinalIgnoreCase)
+                || messageClass.StartsWith("IPM.DistList", StringComparison.OrdinalIgnoreCase)))
+        {
+            yield return fullName();
+            yield return company();
+            yield return FirstLine(notes());
+        }
+    }
+
+    /// <summary>A text up to its first line break.</summary>
+    internal static string? FirstLine(string? text)
+    {
+        int end = text == null ? -1 : text.AsSpan().IndexOfAny('\r', '\n');
+        return end < 0 ? text : text![..end];
+    }
+
+    /// <summary>The texts of an opened item, each read only when it is asked for.</summary>
+    private static IEnumerable<string?> TagTextsOf(object item)
+    {
+        dynamic opened = item;
+        return TagTexts(
+            TryRead<string>(() => (string?)opened.MessageClass),
+            TryRead<string>(() => (string?)opened.Subject),
+            () => TryRead<string>(() => (string?)opened.FullName) ?? TryRead<string>(() => (string?)opened.DLName),
+            () => TryRead<string>(() => (string?)opened.CompanyName),
+            () => TryRead<string>(() => (string?)opened.Body));
+    }
+
+    /// <summary>The text of an opened item that carries the tag, or its subject when none does: what a delete judges.</summary>
+    private static string? TagCarrier(object item)
+    {
+        string? subject = null;
+        bool first = true;
+        foreach (string? text in TagTextsOf(item))
+        {
+            if (CarriesSubjectTag(text))
+            {
+                return text;
+            }
+
+            subject = first ? text : subject;
+            first = false;
+        }
+
+        return subject;
+    }
+
+    // ------------------------------------------------------------------ the count guard
+
+    /// <summary>
+    /// What a folder holds, or null when it is neither mail, contacts nor appointments. A folder that does not say is
+    /// thrown over, not passed by: a change in its contacts would go unseen.
+    /// </summary>
+    private static CensusFolderKind? KindOfFolder(dynamic folder)
+    {
+        return (int)folder.DefaultItemType switch
+        {
+            0 => CensusFolderKind.Mail,
+            1 => CensusFolderKind.Calendar,
+            2 => CensusFolderKind.Contacts,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Whether a contacts folder is one Exchange keeps for itself - the addresses lately written to, the company's own
+    /// list. They change by themselves, so the count guard notes a change there and does not fail on it.
+    /// </summary>
+    private static bool IsExchangesOwnContactsFolder(dynamic folder)
+    {
+        return ReadProperty(folder, HiddenFolderTag) is true
+            || (ReadProperty(folder, ContainerClassTag) is string held
+                && !string.Equals(held, "IPF.Contact", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// One contacts folder or calendar for the count guard: every item by its EntryID, a contact with its last change
+    /// and size. A list that did not read is read once more. When that fails too the reading stops here, because a
+    /// folder nobody could read is not proven untouched. Only counted where a change fails nothing: the hub, and a
+    /// folder that changes by itself.
+    /// </summary>
+    internal static FolderCensus CaptureContactsOrCalendar(
+        dynamic folder, string key, bool isVolatile, CensusFolderKind kind, CensusIdentityPlan plan)
+    {
+        plan.NoteFolderMeasured();
+        if (isVolatile || plan.CountsOnly)
+        {
+            return FolderCensus.CountOnly(
+                CountItems(folder), isVolatile ? CensusCountReason.SelfPruningFolder : CensusCountReason.PlanIsCountOnly, kind);
+        }
+
+        for (bool secondRead = false; ; secondRead = true)
+        {
+            try
+            {
+                List<CensusItem> listed = ListContactsOrCalendar(folder, kind);
+                plan.NoteListed(listed.Count);
+                return FolderCensus.WithItems(listed, kind);
+            }
+            catch (Exception ex) when (IsReadingFailure(ex))
+            {
+                if (secondRead)
+                {
+                    throw new InvalidOperationException(
+                        "'" + key + "' could not be listed in two tries (" + ex.GetType().Name + ": " + ex.Message + "), so nothing in it is proven untouched.", ex);
+                }
+            }
+        }
+    }
+
+    private static List<CensusItem> ListContactsOrCalendar(dynamic folder, CensusFolderKind kind)
+    {
+        List<object?[]> rows = ReadRows(
+            folder, CensusTableRow.IdColumnNames, CensusTableRow.SubjectColumnNames, new[] { LastModificationTimeUtcColumn }, CensusTableRow.SizeColumnNames);
+        int held = CountItems(folder);
+        if (held != rows.Count)
+        {
+            throw new InvalidDataException("its table gave " + rows.Count.ToString(CultureInfo.InvariantCulture) + " rows and it holds "
+                + held.ToString(CultureInfo.InvariantCulture) + " items");
+        }
+
+        List<CensusItem> listed = new(rows.Count);
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (object?[] row in rows)
+        {
+            CensusItem? item = CensusTableRow.ProjectContactOrAppointment(row, withState: kind == CensusFolderKind.Contacts);
+            if (item == null || !seen.Add(item.Value.Id))
+            {
+                throw new InvalidDataException("a row of its table names no item, or one named already");
+            }
+
+            listed.Add(item.Value);
+        }
+
+        return listed;
+    }
+
+    // ------------------------------------------------------------------ the sweep
+
+    /// <summary>
+    /// The folders a sweep of one store takes: those asked for, or the default set. Contacts and the Calendar belong to
+    /// the hub alone; no test may write a contact anywhere else, so nothing is deleted there.
+    /// </summary>
+    internal static IReadOnlyList<int> FoldersToSweep(int[]? asked, bool isHub)
+    {
+        return (asked ?? SweepFolderIds).Where(id => isHub || (id != ContactsFolderId && id != CalendarFolderId)).ToList();
+    }
+
+    /// <summary>
+    /// How many contacts, contact groups and appointments of one of the hub's folders carry <paramref name="wanted"/>: in
+    /// Contacts and the Calendar and every folder beneath them; in Deleted Items only the contacts the count by subject
+    /// misses. A folder that is there and does not read throws; it is never counted as empty.
+    /// </summary>
+    internal static int CountTaggedContacts(object session, object store, int folderId, string wanted)
+    {
+        int tagged = 0;
+        OnTaggedContacts(session, store, folderId, wanted, (_, _, ids) => tagged += ids.Count);
+        return tagged;
+    }
+
+    /// <summary>
+    /// Deletes what <see cref="CountTaggedContacts"/> finds, each opened by its EntryID and judged again: one of its
+    /// texts must carry the tag and <paramref name="uniqueMarker"/>. One in a folder beneath is moved to the main folder
+    /// first and deleted there, so that a test folder can be removed after it (see <see cref="DeleteTestFolders"/>).
+    /// </summary>
+    internal static int DeleteTaggedContacts(object session, object store, int folderId, string uniqueMarker)
+    {
+        string storeId = (string)((dynamic)store).StoreID;
+        int deleted = 0;
+        OnTaggedContacts(session, store, folderId, uniqueMarker, (main, isMain, ids) =>
+        {
+            foreach (string id in ids)
+            {
+                dynamic? item = null;
+                object? moved = null;
+                try
+                {
+                    item = ((dynamic)session).GetItemFromID(id, storeId);
+                    IEnumerable<string?> texts = TagTextsOf((object)item);
+                    if (!texts.Any(t => CarriesSubjectTag(t) && t.Contains(uniqueMarker, StringComparison.Ordinal)))
+                    {
+                        continue;
+                    }
+
+                    if (isMain)
+                    {
+                        item.Delete();
+                        deleted++;
+                    }
+                    else
+                    {
+                        moved = item.Move((dynamic)main);
+                    }
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    // Left where it is: the count after every purge still finds it.
+                }
+                finally
+                {
+                    Release(moved);
+                    Release(item);
+                }
+            }
+        });
+        return deleted;
+    }
+
+    /// <summary>
+    /// The folder a test folder's items are deleted from: Contacts for a contacts folder, the Calendar for a calendar,
+    /// the Inbox for everything else.
+    /// </summary>
+    private static object PermanentFolderFor(object store, object folder)
+    {
+        int folderId = TryRead<int?>(() => (int?)((dynamic)folder).DefaultItemType) switch
+        {
+            1 => CalendarFolderId,
+            2 => ContactsFolderId,
+            _ => SpecialFolders.OlFolderInbox,
+        };
+        object? session = null;
+        try
+        {
+            session = ((dynamic)store).Session;
+            return folderId != SpecialFolders.OlFolderInbox
+                && ResolveWithoutCreating(session!, store, folderId, out object? permanent, out _) == OutlookComSession.DefaultFolderResolution.Resolved
+                ? permanent!
+                : (object)((dynamic)store).GetDefaultFolder(SpecialFolders.OlFolderInbox);
+        }
+        finally
+        {
+            Release(session);
+        }
+    }
+
+    /// <summary>
+    /// Hands <paramref name="found"/> the main folder, whether the folder looked in is it, and the EntryIDs of the
+    /// tagged items in it - the folders beneath before the main one.
+    /// </summary>
+    private static void OnTaggedContacts(
+        object session, object store, int folderId, string wanted, Action<object, bool, IReadOnlyList<string>> found)
+    {
+        object? main = null;
+        try
+        {
+            switch (ResolveWithoutCreating(session, store, folderId, out main, out _))
+            {
+                case OutlookComSession.DefaultFolderResolution.Absent:
+                    return;
+                case OutlookComSession.DefaultFolderResolution.Unreadable:
+                    throw new InvalidOperationException(DescribeUnprovenFolder(folderId));
+                default:
+                    break;
+            }
+
+            if (folderId == DeletedItemsFolderId)
+            {
+                found(main!, true, FindTagged(main!, wanted, onlyWhereTheSubjectLacksIt: true));
+                return;
+            }
+
+            VisitFolders(main!, 0, (folder, depth) => found(main!, depth == 0, FindTagged(folder, wanted)));
+        }
+        catch (Exception ex) when (IsReadingFailure(ex))
+        {
+            throw new InvalidOperationException(
+                "Default folder " + folderId.ToString(CultureInfo.InvariantCulture) + " or one beneath it did not read ("
+                + ex.GetType().Name + ": " + ex.Message + "), so it is not proven free of tagged contacts and appointments.", ex);
+        }
+        finally
+        {
+            Release(main);
+        }
+    }
+
+    /// <summary>The EntryIDs of the items of one folder that carry <paramref name="wanted"/>, matched ordinally on every row.</summary>
+    internal static IReadOnlyList<string> FindTagged(object folder, string wanted, bool onlyWhereTheSubjectLacksIt = false)
+    {
+        List<string> ids = new();
+        foreach (object?[] row in ReadRows(folder, TagColumns))
+        {
+            string? subject = row[1] as string;
+            IEnumerable<string?> texts = TagTexts(row[2] as string, subject, () => row[3] as string, () => row[4] as string, () => row[5] as string);
+            if (!texts.Any(t => t != null && t.Contains(wanted, StringComparison.Ordinal))
+                || (onlyWhereTheSubjectLacksIt && subject != null && subject.Contains(wanted, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            ids.Add(row[0] as string ?? throw new InvalidDataException("a tagged row of the table has no EntryID"));
+        }
+
+        return ids;
+    }
+
+    /// <summary>Visits every folder beneath <paramref name="folder"/>, then the folder itself, with its depth.</summary>
+    private static void VisitFolders(object folder, int depth, Action<object, int> visit)
+    {
+        if (depth > 32)
+        {
+            throw new InvalidDataException("the folders go deeper than 32");
+        }
+
+        dynamic? children = null;
+        try
+        {
+            children = ((dynamic)folder).Folders;
+            int count = (int)children.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object? child = null;
+                try
+                {
+                    child = children[i];
+                    VisitFolders(child!, depth + 1, visit);
+                }
+                finally
+                {
+                    Release(child);
+                }
+            }
+        }
+        finally
+        {
+            Release(children);
+        }
+
+        visit(folder, depth);
+    }
+
+    // ------------------------------------------------------------------ every other store
+
+    /// <summary>
+    /// READ-ONLY: how many tagged contacts, contact groups and appointments stand in the contacts folders and calendars
+    /// of every store of the profile but the hub. Outlook may put a contact's birthday in another store's calendar than
+    /// the contact's own. The hub's mailbox under another entry is the hub, and public folders are passed over; both are
+    /// said. Counts only.
+    /// </summary>
+    public static IReadOnlyList<ContactsElsewhere> ReadContactsOutsideTheHub(string hubStoreDisplayName)
+    {
+        return RunSta<IReadOnlyList<ContactsElsewhere>>(
+            () =>
+            {
+                dynamic app = CreateOutlookApplication();
+                dynamic? ns = null;
+                dynamic? stores = null;
+                dynamic? hub = null;
+                try
+                {
+                    ns = app.GetNamespace("MAPI");
+                    stores = ns.Stores;
+                    hub = FindStore(stores, hubStoreDisplayName)
+                        ?? throw new InvalidOperationException("Store not found for the look outside the hub.");
+                    string? hubKey = ReadHexProperty(hub, StoreRecordKeyTag);
+                    List<ContactsElsewhere> readings = new();
+                    foreach (StoreSlot slot in StoreWalker.Walk((object)stores))
+                    {
+                        if (!slot.Opened)
+                        {
+                            readings.Add(new ContactsElsewhere(
+                                "store " + slot.Position.ToString(CultureInfo.InvariantCulture) + " of the profile", 0, "it did not open: " + slot.OpenFailure));
+                            continue;
+                        }
+
+                        ContactsElsewhere? reading = ReadContactsOf(slot.Store!, hubStoreDisplayName, hubKey);
+                        if (reading != null)
+                        {
+                            readings.Add(reading);
+                        }
+                    }
+
+                    return readings;
+                }
+                finally
+                {
+                    Release(hub);
+                    Release(stores);
+                    Release(ns);
+                    Release(app);
+                }
+            },
+            CensusStaBudget);
+    }
+
+    /// <summary>One store for <see cref="ReadContactsOutsideTheHub"/>; null for the hub itself.</summary>
+    internal static ContactsElsewhere? ReadContactsOf(object store, string hubStoreDisplayName, string? hubRecordKey)
+    {
+        dynamic opened = store;
+        string? name = TryRead<string>(() => (string?)opened.DisplayName);
+        if (string.Equals(name, hubStoreDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        name ??= "a store without a name";
+        if (hubRecordKey != null && string.Equals(ReadHexProperty(opened, StoreRecordKeyTag), hubRecordKey, StringComparison.Ordinal))
+        {
+            return new ContactsElsewhere(name, 0, null, "the hub's own mailbox under another entry");
+        }
+
+        if (TryRead<int?>(() => (int?)opened.ExchangeStoreType) == 2)
+        {
+            return new ContactsElsewhere(name, 0, null, "public folders");
+        }
+
+        object? root = null;
+        int tagged = 0;
+        try
+        {
+            root = opened.GetRootFolder();
+            VisitFolders(root!, 0, (folder, depth) =>
+            {
+                CensusFolderKind? kind = depth == 0 ? null : KindOfFolder(folder);
+                if (kind == CensusFolderKind.Calendar || (kind == CensusFolderKind.Contacts && !IsExchangesOwnContactsFolder(folder)))
+                {
+                    tagged += FindTagged(folder, SubjectTag).Count;
+                }
+            });
+            return new ContactsElsewhere(name, tagged);
+        }
+        catch (Exception ex) when (IsReadingFailure(ex))
+        {
+            return new ContactsElsewhere(name, tagged, "a contacts folder or calendar did not read: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            Release(root);
+        }
+    }
+
+    // ------------------------------------------------------------------ reading a folder
+
+    /// <summary>
+    /// Every row of a folder's table with the columns asked for, in that order, each given in its accepted spellings.
+    /// Throws when a column is not taken or a block has another shape: "could not look" is never "empty".
+    /// </summary>
+    private static List<object?[]> ReadRows(object folder, params IReadOnlyList<string>[] wanted)
+    {
+        dynamic? table = null;
+        dynamic? before = null;
+        dynamic? columns = null;
+        try
+        {
+            table = ((dynamic)folder).GetTable();
+            before = table.Columns;
+            before.RemoveAll();
+            foreach (IReadOnlyList<string> spellings in wanted)
+            {
+                AddCensusColumn(table, spellings);
+            }
+
+            columns = table.Columns;
+            if ((int)columns.Count != wanted.Length)
+            {
+                throw new InvalidDataException("the table did not take every column asked for");
+            }
+
+            List<object?[]> rows = new();
+            while (!(bool)table.EndOfTable)
+            {
+                object? block = table.GetArray(CensusTableRowBatch);
+                if (block is not Array { Rank: 2 } values || values.GetLength(0) == 0 || values.GetLength(1) != wanted.Length)
+                {
+                    throw new InvalidDataException("the table gave a block of another shape than it was asked for");
+                }
+
+                rows.AddRange(CensusTableRow.Rows(values));
+            }
+
+            return rows;
+        }
+        finally
+        {
+            Release(columns);
+            Release(before);
+            Release(table);
+        }
+    }
+
+    /// <summary>A folder that did not read: a failed call, or an answer of a shape nobody can use.</summary>
+    private static bool IsReadingFailure(Exception ex) => ex is InvalidDataException || OutlookComSession.IsComCallFailure(ex);
+}
+
+/// <summary>What <see cref="LiveOutlookTestMailer.ReadContactsOutsideTheHub"/> found in one store. Counts only.</summary>
+/// <param name="Store">The store's display name.</param>
+/// <param name="Tagged">Its tagged contacts, contact groups and appointments.</param>
+/// <param name="NotRead">Why the count is not whole, or null.</param>
+/// <param name="PassedOver">Why the store was not looked in, or null.</param>
+public sealed record ContactsElsewhere(string Store, int Tagged, string? NotRead = null, string? PassedOver = null);

@@ -92,8 +92,37 @@ public sealed class SearchCompletenessTests
         Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 90));
         Assert.Equal(TimeSpan.FromSeconds(10), Look(6, 4, true, 100));
 
+        // Nobody looked for longer than anybody is told to wait: the numbers can be another mail's by now.
+        Assert.Equal(TimeSpan.FromSeconds(300), Look(6, 4, true, 390));
+        Assert.Equal(TimeSpan.Zero, Look(6, 4, true, 691));
+        Assert.Equal(TimeSpan.FromSeconds(300), Look(6, 4, true, 991));
+
         // Another folder is another clock.
-        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(105)));
+        Assert.Equal(TimeSpan.Zero, watch.StoodFor("Sent Items", 6, 4, true, Start.AddSeconds(992)));
+    }
+
+    [Fact]
+    public void AFolderLookedAtByItself_AndTogetherWithItsNamesake_HaveAClockEach()
+    {
+        // The index files a shared mailbox's folders by name: "Inbox/Offers" and "Old/Offers" are one place there.
+        List<string> clocks = new();
+        void Look(params string[] paths)
+        {
+            MailboxToJudge sales = Mailbox("Sales", Alice, paths.Select(p => Folder(p, 4)).ToArray());
+            sales.FiledAs = "Sales";
+            SearchCompleteness.Judge(new[] { sales }, Index(("/alice@example.com/Sales/Offers", 6)), WindowsSearchCondition.Done, (clock, _, _) =>
+            {
+                clocks.Add(clock);
+                return TimeSpan.Zero;
+            });
+        }
+
+        Look("Inbox/Offers", "Old/Offers");
+        Look("Old/Offers", "Inbox/Offers");
+        Look("Old/Offers");
+        Assert.Equal(3, clocks.Count);
+        Assert.Equal(clocks[0], clocks[1]);
+        Assert.NotEqual(clocks[0], clocks[2]);
     }
 
     [Fact]
@@ -176,6 +205,24 @@ public sealed class SearchCompletenessTests
     }
 
     [Fact]
+    public void WhatTheIndexHoldsOfAMailboxItself_IsNoFolderThatIsGone()
+    {
+        // A shared mailbox has a blank entry there for about each of its folders.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Inbox", 4));
+        shared.FiledAs = "Sales";
+        MailboxToJudge account = Mailbox("alice@example.com", Alice, Folder("Inbox", 1));
+        account.SharedMailboxes = new[] { "Sales" };
+        IReadOnlyList<MailboxVerdict> verdicts = SearchCompleteness.Judge(
+            new[] { account, shared },
+            Index(("/alice@example.com", 2), ("/alice@example.com/Inbox", 1), ("/alice@example.com/Sales", 58), ("/alice@example.com/Sales/Inbox", 4), ("/alice@example.com/Sales/Old", 3)),
+            WindowsSearchCondition.Done, AtRest);
+
+        Assert.Equal(new[] { SearchVerdict.Complete, SearchVerdict.Complete }, verdicts.Select(v => v.Verdict));
+        Assert.Equal(new[] { 0L, 3L }, verdicts.Select(v => v.Leftover));
+        Assert.Equal(new[] { 1L, 7L }, verdicts.Select(v => v.InIndex));
+    }
+
+    [Fact]
     public void AFolderTheIndexStillHolds_AndOutlookDoesNot_IsALeftoverThatHidesNoMail_UnlessItIsOutOfScope()
     {
         IndexFolderCounts index = Index(("/Archive/Inbox", 2), ("/Archive/Old", 9));
@@ -187,6 +234,23 @@ public sealed class SearchCompletenessTests
         // Asked about one folder only, the others are nobody's concern.
         whole.WholeMailbox = false;
         Assert.Equal(0, JudgeOne(whole, index, WindowsSearchCondition.Done).Leftover);
+    }
+
+    [Fact]
+    public void WhatIsMissingFromNotSearchable_IsComparedByItself_UnlessTheIndexFilesTheFolderWithAnother()
+    {
+        MailboxVerdict verdict = JudgeOne(
+            Mailbox("Archive", Archive, Folder("Inbox", 2), Folder("Not searchable", 3), Folder("Not searchable/2026", 1)),
+            Index(("/Archive/Inbox", 2), ("/Archive/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((SearchVerdict.Complete, 0L, 2L), (verdict.Verdict, verdict.Missing, verdict.InOutlook));
+        Assert.Equal(new[] { ("Not searchable", 3L, 1L), ("Not searchable/2026", 1L, 0L) }, verdict.SetAside.Select(f => (f.Path, f.InOutlook!.Value, f.InIndex)));
+        Assert.Equal(new[] { "Inbox", "Not searchable", "Not searchable/2026" }, verdict.Searched.Select(f => f.Path));
+
+        // In a shared mailbox the index files folders of one name as one, so what is missing there can be missing from the other.
+        MailboxToJudge shared = Mailbox("Sales", Alice, Folder("Not searchable", 1), Folder("Inbox/Not searchable", 1));
+        shared.FiledAs = "Sales";
+        MailboxVerdict together = JudgeOne(shared, Index(("/alice@example.com/Sales/Not searchable", 1)), WindowsSearchCondition.Done);
+        Assert.Equal((1L, 0), (together.Missing, together.SetAside.Count));
     }
 
     [Fact]
@@ -220,6 +284,7 @@ public sealed class SearchCompletenessTests
         { "sharedNotIndexed", MailboxObstacle.SharedNotInTheIndex },
         { "cachedUnknown", MailboxObstacle.NotKeptOnThisPc },
         { "partly", MailboxObstacle.KeptOnlyPartly },
+        { "notRestarted", MailboxObstacle.OutlookNotRestarted },
         { "periodUnknown", MailboxObstacle.OfflinePeriodUnknown },
         { "offline", MailboxObstacle.NotConnected },
         { "disconnected", MailboxObstacle.NotConnected },
@@ -237,6 +302,8 @@ public sealed class SearchCompletenessTests
         { "imap", MailboxObstacle.SyncedWithItsServer },
         { "accountsUnread", MailboxObstacle.OfflinePeriodUnknown },
         { "nothingHereYet", MailboxObstacle.NoMailHereYet },
+        { "moreOnTheServer", MailboxObstacle.NotAllHereYet },
+        { "allOnTheServer", MailboxObstacle.NotAllHereYet },
         { "sharedAndEmpty", MailboxObstacle.NoMailHereYet },
     };
 
@@ -251,6 +318,7 @@ public sealed class SearchCompletenessTests
             case "sharedNotIndexed": facts.IsShared = true; facts.IsCached = false; facts.InTheIndex = false; break;
             case "cachedUnknown": facts.IsCached = null; break;
             case "partly": facts.KeepsAllMail = false; break;
+            case "notRestarted": facts.KeepsAllMail = false; facts.WaitsForRestart = true; break;
             case "periodUnknown": facts.KeepsAllMail = null; break;
             case "offline": facts.ConnectionMode = 200; break;
             case "disconnected": facts.ConnectionMode = 400; break;
@@ -266,6 +334,8 @@ public sealed class SearchCompletenessTests
             case "walkCut": facts.FoldersAllRead = false; break;
             case "notOpened": facts.Opened = false; break;
             case "imap": (facts.IsExchange, facts.IsServerCopy) = (false, true); break;
+            case "moreOnTheServer": (facts.OnServerOnly, facts.KeepsAllMail) = (3, null); break;
+            case "allOnTheServer": (facts.OnServerOnly, facts.IsEmpty, facts.HoldsMail) = (3, true, false); break;
             case "accountsUnread": (facts.IsExchange, facts.IsServerCopy) = (false, null); break;
             case "nothingHereYet": (facts.HoldsMail, facts.IsEmpty) = (false, true); break;
             case "sharedAndEmpty": (facts.IsShared, facts.IsCached, facts.InTheIndex, facts.HoldsMail, facts.IsEmpty) = (true, false, false, false, true); break;
@@ -273,6 +343,19 @@ public sealed class SearchCompletenessTests
 
         Assert.Equal(expected, Assert.Single(MailboxReadiness.ObstaclesOf(facts)));
         Assert.Contains("'Sales'", MailboxReadiness.Describe(expected, "Sales"), StringComparison.Ordinal);
+    }
+
+    /// <summary>With a longer period the older mail comes without its text too, so that is what a refusal names first.</summary>
+    [Fact]
+    public void WhereOnlyHeadersComeAndOnlyOfTheLastMonths_TheHeadersAreFirst()
+    {
+        MailboxFacts facts = Exchange();
+        (facts.ConnectionMode, facts.KeepsAllMail) = (500, false);
+        Assert.Equal(new[] { MailboxObstacle.HeadersOnly, MailboxObstacle.KeptOnlyPartly }, MailboxReadiness.ObstaclesOf(facts));
+
+        // An Outlook that is not connected is over sooner than a period that is too short.
+        (facts.ConnectionMode, facts.KeepsAllMail) = (400, false);
+        Assert.Equal(new[] { MailboxObstacle.KeptOnlyPartly, MailboxObstacle.NotConnected }, MailboxReadiness.ObstaclesOf(facts));
     }
 
     [Fact]
@@ -423,6 +506,40 @@ public sealed class SearchCompletenessTests
         watch.Observe(Reading(5, 100, items: 100), 50, Start, out _);
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, waiting, items: items), mails, Start.AddHours(1), out TimeSpan standstill));
         Assert.Equal(TimeSpan.Zero, standstill);
+    }
+
+    /// <summary>Another process is a service that was started anew, by whomever, whatever its numbers say.</summary>
+    [Fact]
+    public void AServiceThatWasRestarted_HasNotBeenStandingStill()
+    {
+        WindowsSearchWatch watch = new();
+        WindowsSearchReading Of(int? process)
+        {
+            WindowsSearchReading reading = Reading(5, 100);
+            reading.ProcessId = process;
+            return reading;
+        }
+
+        watch.Observe(Of(4711), 50, Start, out _);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4712), 50, Start.AddHours(1), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.Zero, standstill);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(4712), 50, Start.AddHours(2), out _));
+
+        // A process that does not read is no other process, and the one read before it is still remembered.
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(null), 50, Start.AddHours(3), out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4713), 50, Start.AddHours(4), out _));
+    }
+
+    /// <summary>A look that counted no mails says nothing of their number, and starts no clock.</summary>
+    [Fact]
+    public void ALookWithoutACount_NeitherMovesAnythingNorHidesWhatMoved()
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 100), null, Start, out _);
+        watch.Observe(Reading(5, 100), 50, Start.AddMinutes(4), out _);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), null, Start.AddMinutes(9), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromMinutes(9), standstill);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 51, Start.AddMinutes(10), out _));
     }
 
     [Fact]

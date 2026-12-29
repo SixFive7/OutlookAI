@@ -219,6 +219,13 @@
     none of that. An indexed guest from its frozen checkpoint only, which the restore at REST brings back whole; never
     the Exchange VM, whose state is carried from run to run.
 
+.PARAMETER SearchRepairs
+    For T2 LiveSearchRepairTests (question 260): -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1,
+    which makes two services that depend on Windows Search and lets a program ask for administrator rights without the
+    question Windows shows for it, which nobody can answer here. An indexed guest from its frozen checkpoint only, which
+    the restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
+    e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
+
 .PARAMETER ReleasedServer
     A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
     for the target framework that tree names, put on the guest in its own folder, and named to the suite in
@@ -432,6 +439,7 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
     [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [switch] $SearchServiceRequests,
+    [Parameter(ParameterSetName = 'Run')] [switch] $SearchRepairs,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
     [Parameter(ParameterSetName = 'Run')] [string] $ReleasedServer = '',
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
@@ -543,6 +551,8 @@ $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
 $ReleasedServerVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER'
 # -SearchServiceRequests: the guest script that serves them, staged with the rest of the commit's guest scripts.
 $SearchRequestsScript = 'Serve-SearchServiceRequests.ps1'
+# -SearchRepairs: what the repairs of a search need of a guest beside it, made before the suite starts.
+$SearchRepairsScript = 'Set-SearchRepairTestState.ps1'
 $ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
 $ReleasedServerFolder = 'released-server'
 $ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
@@ -2711,6 +2721,7 @@ if (-not $Kind) {
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
 # The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
+if ($SearchRepairs) { $SearchServiceRequests = $true }
 if ($SearchServiceRequests -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint, which the run restores at its end.' }
 if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
 if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithAddIn installs the add-in on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
@@ -3455,6 +3466,11 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 $o = Invoke-Guest 'search-requests' "& '$GuestRoot\$SearchRequestsScript' -Start" 180 -Session0
                 if ($o -notmatch '(?m)^SERVING') { throw "$SearchRequestsScript did not start - guest\search-requests.log" }
                 Say 'search     requests to Windows Search are served on the guest, elevated, for this run'
+            }
+            if ($SearchRepairs) {
+                $o = Invoke-Guest 'search-repairs' "& '$GuestRoot\$SearchRepairsScript'" 300 -Session0
+                if ($o -notmatch '(?m)^PREPARED') { throw "$SearchRepairsScript did not prepare the guest - guest\search-repairs.log" }
+                Say 'search     two services depend on Windows Search, and administrator rights are given without a question, for this run'
             }
             # The state step 9a hands the suite over in, without its rebuild: Outlook running NOT elevated on
             # the tier profile, its window up. The frozen checkpoint holds Outlook closed so STAGE could swap.

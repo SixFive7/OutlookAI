@@ -76,7 +76,7 @@ public sealed class SendWaysTests
         }
 
         Assert.Equal(0, draft.SendCalls);
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
         Assert.Equal(3, lines.Count);
         Assert.All(lines, line => Assert.Contains("reason=\"draft_not_read_whole\"", line, StringComparison.Ordinal));
     }
@@ -181,7 +181,7 @@ public sealed class SendWaysTests
         Assert.DoesNotContain("user_direction", preview.Warning, StringComparison.Ordinal);
 
         Assert.Equal(0, draft.SendCalls);
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
         Assert.Contains(lines, l => l.Contains(" op=send_token_issued ", StringComparison.Ordinal)
             && l.Contains("token=\"" + preview.ConfirmToken + "\"", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(" op=send_started ", StringComparison.Ordinal));
@@ -217,9 +217,9 @@ public sealed class SendWaysTests
         Assert.Null(sent.UserDirection);
         Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
 
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
-        int started = IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token\"");
-        int done = IndexOf(lines, " op=send ", "approvedBy=\"confirm_token\"");
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
+        int started = AuditLines.IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token\"");
+        int done = AuditLines.IndexOf(lines, " op=send ", "approvedBy=\"confirm_token\"");
         Assert.True(started >= 0, "no send_started line says the code approved the send");
         Assert.True(done > started, "the send line must follow its send_started line");
         Assert.DoesNotContain(lines, l => l.Contains("userDirection=", StringComparison.Ordinal));
@@ -300,7 +300,7 @@ public sealed class SendWaysTests
         Assert.Equal("draft_changed", stale.Reason);
         Assert.Equal("wrong_confirm_token", madeUp.Reason);
         Assert.Equal(0, draft.SendCalls);
-        Assert.DoesNotContain(AuditLinesOf(draft.EntryId), l => l.Contains(" op=send_started ", StringComparison.Ordinal));
+        Assert.DoesNotContain(AuditLines.Of(draft.EntryId), l => l.Contains(" op=send_started ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -363,13 +363,13 @@ public sealed class SendWaysTests
         Assert.Equal(UserWords, sent.UserDirection);
         Assert.Equal(new[] { draft.Hash() }, draft.SentWithHash);
 
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
         string words = "userDirection=\"" + UserWords + "\"";
         Assert.DoesNotContain(lines, l => l.Contains(" op=send_token_issued ", StringComparison.Ordinal));
-        int started = IndexOf(lines, " op=send_started ", "approvedBy=\"user_direction\"");
+        int started = AuditLines.IndexOf(lines, " op=send_started ", "approvedBy=\"user_direction\"");
         Assert.True(started >= 0, "no send_started line says the user's words approved the send");
         Assert.Contains(words, lines[started], StringComparison.Ordinal);
-        int done = IndexOf(lines, " op=send ", words);
+        int done = AuditLines.IndexOf(lines, " op=send ", words);
         Assert.True(done > started, "the send line must carry the words and follow its send_started line");
     }
 
@@ -384,9 +384,9 @@ public sealed class SendWaysTests
         Assert.Equal("sent", sent.Status);
         Assert.Null(sent.ConfirmTokenIgnored);
 
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
         Assert.True(
-            IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token+user_direction\"") >= 0,
+            AuditLines.IndexOf(lines, " op=send_started ", "approvedBy=\"confirm_token+user_direction\"") >= 0,
             "the send_started line must say both approved it");
         Assert.DoesNotContain(lines, l => l.Contains("confirmTokenIgnored=", StringComparison.Ordinal));
     }
@@ -555,9 +555,9 @@ public sealed class SendWaysTests
         Assert.Throws<OperationCanceledException>(() => service.Send(draft.EntryId, userDirection: UserWords));
 
         Assert.True(
-            IndexOf(AuditLinesOf(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
+            AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0,
             "a send cancelled before Outlook had it must leave a line that says so");
-        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", string.Empty) < 0);
+        Assert.True(AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send_outcome_unknown ", string.Empty) < 0);
 
         draft.Gone = true;
         InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
@@ -576,9 +576,9 @@ public sealed class SendWaysTests
 
         Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
         Assert.Equal(NotReadyFailures.Create(why).Message, error.GetProperty("message").GetString());
-        IReadOnlyList<string> lines = AuditLinesOf(draft.EntryId);
-        Assert.True(IndexOf(lines, " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0, "the send_started line was left open");
-        Assert.True(IndexOf(lines, " op=send_outcome_unknown ", string.Empty) < 0);
+        IReadOnlyList<string> lines = AuditLines.Of(draft.EntryId);
+        Assert.True(AuditLines.IndexOf(lines, " op=send_refused ", "reason=\"send_not_dispatched\"") >= 0, "the send_started line was left open");
+        Assert.True(AuditLines.IndexOf(lines, " op=send_outcome_unknown ", string.Empty) < 0);
 
         draft.Gone = true;
         InvalidOperationException repeat = Assert.Throws<InvalidOperationException>(
@@ -597,7 +597,7 @@ public sealed class SendWaysTests
 
         Assert.Equal(MutationOutcome.Unknown, lost.Outcome);
         Assert.Contains("Call send again with the SAME id", lost.Message, StringComparison.Ordinal);
-        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send_outcome_unknown ", string.Empty) >= 0);
+        Assert.True(AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send_outcome_unknown ", string.Empty) >= 0);
     }
 
     [Fact]
@@ -669,7 +669,7 @@ public sealed class SendWaysTests
             preview.Warning);
         Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
         Assert.Equal(1, draft.SendCalls);
-        Assert.DoesNotContain(AuditLinesOf(draft.EntryId), l => l.Contains(" op=send_held_back ", StringComparison.Ordinal));
+        Assert.DoesNotContain(AuditLines.Of(draft.EntryId), l => l.Contains(" op=send_held_back ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -690,7 +690,7 @@ public sealed class SendWaysTests
             + "If you meant it, send exactly the same call again and it will go through.",
             error.GetProperty("message").GetString());
         Assert.Equal(0, draft.SendCalls);
-        string line = Assert.Single(AuditLinesOf(draft.EntryId));
+        string line = Assert.Single(AuditLines.Of(draft.EntryId));
         Assert.Contains(" op=send_held_back ", line, StringComparison.Ordinal);
         Assert.Contains("reason=\"in_deleted_items\"", line, StringComparison.Ordinal);
         Assert.Contains("userDirection=\"" + UserWords + "\"", line, StringComparison.Ordinal);
@@ -774,7 +774,7 @@ public sealed class SendWaysTests
         Assert.Equal("sent", service.Send(draft.EntryId, preview.ConfirmToken).Status);
 
         held.Unlock(0, 1);
-        Assert.True(IndexOf(AuditLinesOf(draft.EntryId), " op=send ", "approvedBy=\"confirm_token\"") >= 0);
+        Assert.True(AuditLines.IndexOf(AuditLines.Of(draft.EntryId), " op=send ", "approvedBy=\"confirm_token\"") >= 0);
     }
 
     [Fact]
@@ -838,40 +838,16 @@ public sealed class SendWaysTests
             .Substring(0, 80);
     }
 
-    /// <summary>The lines of this process's audit log that name <paramref name="entryId"/>, oldest first.</summary>
-    private static IReadOnlyList<string> AuditLinesOf(string entryId)
-    {
-        if (!File.Exists(AuditLog.EffectiveLogPath))
-        {
-            return Array.Empty<string>();
-        }
-
-        // Shared for writing: other test classes append to the same log while this one reads it.
-        using FileStream stream = new FileStream(
-            AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using StreamReader reader = new StreamReader(stream);
-        List<string> lines = new List<string>();
-        for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
-        {
-            if (line.Contains(entryId, StringComparison.OrdinalIgnoreCase))
-            {
-                lines.Add(line);
-            }
-        }
-
-        return lines;
-    }
-
     /// <summary>
     /// The send_started line and the send line after it both say the user's words approved the mail, carry
     /// the words, and name why the code beside them was set aside.
     /// </summary>
     private static void AssertBothLinesSayTheWordsApproved(string entryId, string reason)
     {
-        IReadOnlyList<string> lines = AuditLinesOf(entryId);
+        IReadOnlyList<string> lines = AuditLines.Of(entryId);
         string setAside = "confirmTokenIgnored=\"" + reason + "\"";
-        int started = IndexOf(lines, " op=send_started ", setAside);
-        int done = IndexOf(lines, " op=send ", setAside);
+        int started = AuditLines.IndexOf(lines, " op=send_started ", setAside);
+        int done = AuditLines.IndexOf(lines, " op=send ", setAside);
         Assert.True(started >= 0, "no send_started line names the code set aside (" + reason + ")");
         Assert.True(done > started, "the send line must name the code set aside too, and follow its send_started line");
         foreach (int i in new[] { started, done })
@@ -879,19 +855,6 @@ public sealed class SendWaysTests
             Assert.Contains("approvedBy=\"user_direction\"", lines[i], StringComparison.Ordinal);
             Assert.Contains("userDirection=\"" + UserWords + "\"", lines[i], StringComparison.Ordinal);
         }
-    }
-
-    private static int IndexOf(IReadOnlyList<string> lines, string operation, string field)
-    {
-        for (int i = 0; i < lines.Count; i++)
-        {
-            if (lines[i].Contains(operation, StringComparison.Ordinal) && lines[i].Contains(field, StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 
     /// <summary>

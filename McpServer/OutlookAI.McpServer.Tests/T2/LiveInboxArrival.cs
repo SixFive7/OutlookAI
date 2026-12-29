@@ -89,6 +89,7 @@ internal static class LiveInboxArrival
         int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(deadline);
         bool askedAgain = false;
+        string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         int polls = 0;
         while (wait.HasTimeLeft)
         {
@@ -103,7 +104,7 @@ internal static class LiveInboxArrival
                 sentUtc.AddMinutes(-WindowLeadMinutes),
                 perFolderCap: PerFolderCap,
                 includeBodies: false,
-                onlyStoreDisplayName: hubStore);
+                onlyStore: new(hubStoreId));
             ComMailBrief? hit = sweep.Items.FirstOrDefault(
                 i => i.FolderKind == folderKind && string.Equals(i.Subject, subject, StringComparison.Ordinal));
             if (hit != null)

@@ -119,7 +119,11 @@ namespace OutlookAI.Core.AddIn
         public const string ExistingAccountPeriodSteps =
             "An account you already have keeps its own offline period: the one above applies to accounts "
             + "you add later. To keep all of an existing account's mail offline, where OutlookAI can search "
-            + "it: in Outlook, choose File > Account Settings > Account Settings, double-click the account on "
+            + "it: " + KeepAllMailSteps;
+
+        /// <summary>The steps themselves, for a refused search as well.</summary>
+        public const string KeepAllMailSteps =
+            "in Outlook, choose File > Account Settings > Account Settings, double-click the account on "
             + "the Email tab, drag \"Download email for the past\" (\"Mail to keep offline\" in older "
             + "versions) to All, choose Next, and restart Outlook.";
 

@@ -16,17 +16,18 @@ namespace OutlookAI.McpServer.Tests.T3;
 public sealed class Phase7LiveMcpToolShapeTests
 {
     [Fact]
+    [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "SmallHubStore")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
     public async Task Search_TopOne_OnHubStore_SetsTruncated_AndTopHundredDoesNot()
     {
         LiveTestSettings settings = LiveTestSettings.Load();
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
         // The hub store holds a small double-digit mail corpus (v3.MD Phase-1 oracle):
         // top=1 must cut the list and say so.
-        JsonElement capped = await client.CallToolAsync("search", new
+        JsonElement capped = await client.CallWhenReadyAsync("search", new
         {
             store_id = WireIds.StoreId(settings.TestHubStoreDisplayName),
             top = 1,
@@ -41,7 +42,7 @@ public sealed class Phase7LiveMcpToolShapeTests
         Assert.True(adviceMentionsTop, "truncated results must carry raise-top/narrow advice");
 
         // top=100 fits the whole hub corpus: no truncation.
-        JsonElement uncapped = await client.CallToolAsync("search", new
+        JsonElement uncapped = await client.CallWhenReadyAsync("search", new
         {
             store_id = WireIds.StoreId(settings.TestHubStoreDisplayName),
             top = 100,

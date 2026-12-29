@@ -106,8 +106,9 @@ to its own deadline (`Tools/RunningCalls.cs`, `McpServer/README.md`). A Timeout 
 under that value.
 
 The check of recent mail has a class of its own precisely so that giving it ten minutes does
-not give every other tool ten minutes: its budget expiry is a documented partial answer
-rather than an incident. Every other tool keeps a 300 s hang detector. The ordinary budgets are sized against measurement rather than habit - on a real
+not give every other tool ten minutes: when its budget runs out the search is refused where mail
+could be missing, and no other tool waits longer for it. Every other tool keeps a 300 s hang
+detector. The ordinary budgets are sized against measurement rather than habit - on a real
 5-store profile a whole-store 7-day sweep is 36.6 s and a scan of an Inbox with its
 subfolders, a mode since removed, 66.5 s, so the previous 120 s was under 2x the slowest HEALTHY operation observed,
 which is a second work limit rather than a hang detector.
@@ -182,9 +183,9 @@ would make every cooldown expiry cost two minutes again. Any success closes it, 
 who restarts Outlook is picked up automatically.
 
 The freshness sweep also got its own budget: 600 s today, with a deadline of 675 s (it was 30 s
-against the ordinary 120 s when this was written). It is an *enhancement*: search already holds
-its indexed answer before the sweep runs, and the tool's own description promises
-"sub-second and cheap". Healthy sweeps measure 0.5–6 s.
+against the ordinary 120 s when this was written). It was sized as an *enhancement* to an answer
+search already held from the index; since question 260 a search without it is refused where mail
+could be missing. Healthy sweeps measure 0.5–6 s.
 
 That budget was raised on 2026-08-19 against a measurement, and the measured tables in this
 section are historical - they were taken at the budgets in force in August 2026, so the
@@ -225,7 +226,9 @@ since it started (next section). What the gate finds:
   Outlook is starting.
 - **Not running** - that warm-up starts Outlook, at most once per 20 s
   (`AutostartCooldownMilliseconds`), and the call waits for it in the same way. While OutlookAI's setup
-  runs nothing is started, and the answer is `OutlookUnavailable`.
+  runs nothing is started, and the answer is `OutlookUnavailable`. Reading a folder mail by mail
+  (`ReadFolderRows`) starts nothing either and waits for no start
+  (`ComSessionOperations.NeverStartsOutlook`): it can run beside the searches with nobody waiting for it.
 - **Ready** - the request goes on, to the breaker and then to the child.
 
 Measured on 2026-08-16 against a wedged Outlook, first call: `outlook_health` 0.6 s, `search` 0.2 s,
@@ -310,21 +313,19 @@ session, and only one that reads: `RPC_S_CALL_FAILED` is among the disconnects, 
 call may already have run (`ComGateway.Run`). The rebuild attaches, or the caller is told of the
 disconnect. Only the next request, through its own gate, starts Outlook (Q150 (a)).
 
-## Degraded results are stated, not implied
+## Without Outlook there is no search
 
-When the live check cannot run, `search` still **succeeds** and returns its indexed answer
-- discarding results we already hold would be the worse failure, and `isError` would
-invite clients to throw them away. It carries `degraded: true` and
-`freshness: "index-only"` alongside prose opening with `INCOMPLETE RESULTS - TELL THE
-USER`. `degraded: true` means "not fully fresh" and now has two shapes: the sweep did not
-run at all (`freshness: "index-only"`, above), or it ran and covered only part of its
-scope (`freshness: "partial"`, with `sweep.coverageGaps` naming which
-coverage holes fired - failed folders, the per-folder item cap, the time budget, skipped
-folders and the rest of `FreshMerge.DescribeCoverageGaps`). Read the
-flag, not either value: a partial sweep used to report `freshness: "live"` with no
-degradation, so a caller reading fields rather than prose was told a partial answer was
-complete. A result that looks complete and quietly is not is the one failure mode here that
-misleads a reader rather than merely inconveniencing them.
+A search compares the index with Outlook's own numbers before it answers (question 260), so
+while Outlook cannot be asked - it hangs, its helper was replaced, an add-in update holds it -
+`search` and `thread` **refuse**: an error of type `SearchRefused` with the reason
+`outlookDoesNotAnswer` and what to do, which changes nothing and can be tried again. What to do
+comes from the failure itself (`IOutlookAway`): its one next step for the user, or none where it
+passes by itself. A start that failed is said with its
+reason and with "Start Outlook, then ask again", until a new one is tried 20 seconds later; before
+question 260 every call was told that Outlook was being started. When only the check of new mail
+fails, the search refuses as well: for the mails that are missing where the numbers show them, and
+else with `newMailNotRead`, because a draft that was changed or a mail that took the place of another
+changes no number.
 
 ## Lifetime
 

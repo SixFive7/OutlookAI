@@ -26,6 +26,12 @@ namespace OutlookAI.Core.Com
         /// the operation is a single read (see <c>GatewayRoutingProxy</c>).
         /// </summary>
         RebuildOnce = 1,
+
+        /// <summary>
+        /// As <see cref="RebuildOnce"/>, and only while Outlook runs: with none it is refused, and none is started
+        /// (<see cref="ComSessionOperations.NeverStartsOutlook"/>).
+        /// </summary>
+        WhileOutlookRuns = 2,
     }
 
     /// <summary>

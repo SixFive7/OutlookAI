@@ -62,7 +62,8 @@ namespace OutlookAI.TaskPane
     ///     secondary, warning) are registered by <see cref="NewLabel"/>, the factory that makes
     ///     the label, so forgetting to register is not a thing you can do.
     ///
-    /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs.
+    /// The prompts and buttons half of the window lives in SettingsDialog.Prompts.cs, the AI apps tab in
+    /// SettingsDialog.AiApps.cs, and the mailboxes left out of searches in SettingsDialog.LeftOut.cs.
     /// </summary>
     public partial class SettingsDialog : Form
     {
@@ -189,7 +190,8 @@ namespace OutlookAI.TaskPane
             get { return _open != null && !_open.IsDisposed; }
         }
 
-        internal static void ShowSettings()
+        /// <summary>Opens the window, or brings the open one to the front. Null when it is there, and else a sentence that says why not.</summary>
+        internal static string ShowSettings()
         {
             // Callers must be on the UI thread (ribbon callbacks are; the COM automation
             // surface marshals via the add-in's UI-thread control before calling this).
@@ -201,7 +203,7 @@ namespace OutlookAI.TaskPane
                     if (_open.WindowState == FormWindowState.Minimized)
                         _open.WindowState = FormWindowState.Normal;
                     _open.Activate();
-                    return;
+                    return null;
                 }
                 dlg = new SettingsDialog();
                 var opened = dlg;
@@ -209,14 +211,16 @@ namespace OutlookAI.TaskPane
                 dlg.Show();
                 dlg.Activate();
                 _open = dlg;
+                return null;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("ShowSettings: " + ex.Message);
+                Debug.WriteLine("ShowSettings: " + ex);
                 // Never leave a half-shown zombie registered as "open".
                 if (ReferenceEquals(_open, dlg))
                     _open = null;
                 try { if (dlg != null) dlg.Dispose(); } catch { }
+                return "OutlookAI Settings could not be opened: " + ex.Message;
             }
         }
 
@@ -280,7 +284,7 @@ namespace OutlookAI.TaskPane
                 + "'show me' results may no longer match what the agent finds.",
                 LabelRole.Secondary, wrap: true);
             grpSearch = NewGroup("grpSearch", "Search",
-                                 chkSearch, lblSearchValues, lblSearchWarning);
+                                 chkSearch, lblSearchValues, lblSearchWarning, BuildLeftOutControls());
 
             chkCaching = NewCheck("chkCaching", "Keep full Cached Mode sync applied");
 
@@ -958,6 +962,7 @@ namespace OutlookAI.TaskPane
 
                 ApplyPromptMetrics(pad, gap, rowHeight);
                 ApplyAiAppsMetrics(pad, gap, rowHeight);
+                ApplyLeftOutMetrics(gap, rowHeight);
             }
             catch (Exception ex)
             {
@@ -1857,6 +1862,7 @@ namespace OutlookAI.TaskPane
             // Shows the shared RegisterAI reading when it is fresh, else takes one on the thread pool;
             // either repaints the AI apps tab: a switch and a line for every app.
             RefreshApps();
+            ShowLeftOut();
             // Result ignored on purpose: this method re-lays the window out at the end either way.
             RefreshVersionLine();
 
@@ -1891,6 +1897,10 @@ namespace OutlookAI.TaskPane
                 RefreshCachedModeGrid(snap);
 
                 lblRestart.Visible = snap.RestartNeeded;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Settings Outlook tab: " + ex.Message);
             }
             finally
             {

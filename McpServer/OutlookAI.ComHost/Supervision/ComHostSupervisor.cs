@@ -190,7 +190,7 @@ namespace OutlookAI.ComHost.Supervision
             return Enum.TryParse(raw, ignoreCase: true, out OutlookLivenessState parsed) ? parsed : null;
         }
 
-        private void GateOutlookLiveness()
+        private void GateOutlookLiveness(string operation)
         {
             long sinceStart = MillisecondsSince(Volatile.Read(ref _lastStartAttemptTimestamp));
             LivenessVerdict verdict;
@@ -228,7 +228,15 @@ namespace OutlookAI.ComHost.Supervision
                 _lastLivenessDetail = observation?.Describe() ?? reason;
             }
 
-            if ((verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed) && _setupIsRunning())
+            bool notRunning = verdict == LivenessVerdict.MayStart || verdict == LivenessVerdict.StartSuppressed;
+
+            // An Outlook on its way out counts as starting: one that ends a moment later would be started again by the wait for it.
+            if ((notRunning || verdict == LivenessVerdict.Starting) && ComSessionOperations.NeverStartsOutlook(operation))
+            {
+                throw new OutlookUnavailableException("Outlook was closed, or is starting or closing, while a folder was read from it.");
+            }
+
+            if (notRunning && _setupIsRunning())
             {
                 // D17: Outlook is closed and may not be started while setup runs. The COM host refuses that itself,
                 // but its answer never came out: this gate had already said "Outlook is being started", for as long
@@ -260,7 +268,7 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.StartSuppressed:
                     if (!_allowStartingOutlook)
                     {
-                        throw new ComHostUnavailableException("Outlook is not running, and starting it was not allowed.");
+                        throw new OutlookUnavailableException(OutlookComSession.MayNotStartMessage);
                     }
 
                     if (Volatile.Read(ref _warmUpFailure) is string failure)
@@ -452,7 +460,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (throughGates)
             {
-                GateOutlookLiveness();
+                GateOutlookLiveness(operation);
 
                 BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
@@ -499,7 +507,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 if (queuedMilliseconds > 0)
                 {
-                    RecheckAfterTheQueue(throughGates);
+                    RecheckAfterTheQueue(operation, throughGates);
                 }
 
                 _runningOperation = operation;
@@ -664,7 +672,7 @@ namespace OutlookAI.ComHost.Supervision
         /// What a request that had to wait for its turn asks again: the supervisor may be gone, and the request
         /// before it may have found Outlook hung or deaf.
         /// </summary>
-        private void RecheckAfterTheQueue(bool throughGates)
+        private void RecheckAfterTheQueue(string operation, bool throughGates)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!throughGates)
@@ -672,7 +680,7 @@ namespace OutlookAI.ComHost.Supervision
                 return;
             }
 
-            GateOutlookLiveness();
+            GateOutlookLiveness(operation);
             if (ComHostPolicy.DecideBreaker(new BreakerInput(
                     Volatile.Read(ref _consecutiveTimeouts),
                     MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) == BreakerVerdict.Open)

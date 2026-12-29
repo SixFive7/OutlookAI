@@ -158,7 +158,7 @@ public sealed class LiveSearchCheckTests
     {
         WindowsSearchView? windows = check.WindowsSearch;
         _output.WriteLine($"verdict={check.Verdict} ms={check.ElapsedMs} windows={windows?.Condition}/{windows?.Status} waiting={windows?.Waiting} "
-            + $"stuckAfter={windows?.StuckAfterSeconds}s error={windows?.Error} askAgainIn={check.AskAgainInSeconds} message={Nameless(check.Message, check)}");
+            + $"stuckAfter={windows?.StuckAfterSeconds}s error={windows?.Error} message={Nameless(check.Message, check)}");
         if (check.Failure != null)
         {
             _output.WriteLine(check.Failure.ToString());

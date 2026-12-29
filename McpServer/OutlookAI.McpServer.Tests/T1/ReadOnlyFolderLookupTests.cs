@@ -517,6 +517,31 @@ public sealed class ReadOnlyFolderLookupTests
         AssertCreatedNothing(pst);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SyncIssues_IsFoundByWhatTheInboxSaysOfIt_AndNeverAskedForByItsKind(bool exchange)
+    {
+        FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.MeasuredTierPst();
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+
+        // The three others stand below "Sync Issues", so they count only where that one is not known.
+        store.AddSpecial(SpecialFolders.OlFolderConflicts, "Conflicten");
+        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderConflicts), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
+        store.AddSpecial(SpecialFolders.OlFolderSyncIssues, "Synchronisatieproblemen");
+        Assert.Equal(store.EntryIdOfSpecial(SpecialFolders.OlFolderSyncIssues), Assert.Single(SpecialFolders.SyncIssuesEntryIds(store)));
+
+        Assert.All(store.GetDefaultFolderCalls, kind => Assert.Equal(SpecialFolders.OlFolderInbox, kind));
+        AssertCreatedNothing(store);
+
+        // An Inbox that does not open, or does not say, leaves the folders like any other.
+        store.InboxDesignationRead = PropertyReadStatus.Failed;
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+        store.InboxDesignationRead = PropertyReadStatus.Found;
+        store.DefaultFolderCallFails.Add(SpecialFolders.OlFolderInbox);
+        Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
+    }
+
     [Fact]
     public void Resolve_TheSweepsFourFolders_OnTheMeasuredPst_CreatesNothing()
     {
@@ -1165,6 +1190,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(SpecialFolderGuards.TargetIsOutbox)]
     [InlineData(SpecialFolderGuards.TargetIsDeletedItems)]
     [InlineData(SpecialFolderGuards.TargetGuardUnreadable)]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable)]
     public void EveryMoveGuardRefusal_IsNamed_AndProvablyMovedNothing(string code)
     {
         // An unnamed code falls into the catch-all, which tells the caller the move MAY have
@@ -1176,8 +1202,149 @@ public sealed class ReadOnlyFolderLookupTests
             StringComparison.Ordinal);
     }
 
+    // ------------------------------------------------------------------ the walk up from a folder
+
+    /// <summary>What can go wrong on the way up from a folder two levels under another one.</summary>
+    public enum Broken
+    {
+        /// <summary>The folder above gives no parent.</summary>
+        Parent,
+
+        /// <summary>The folder above gives no EntryID.</summary>
+        EntryId,
+
+        /// <summary>The store's top folder is not known, so nothing says that the walk came to the end.</summary>
+        Top,
+    }
+
+    [Fact]
+    public void TheWalkUp_FindsTheFolderAtEveryLevel_AndSaysNoOnlyAtTheTopOfTheStore()
+    {
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeFolder deleted = pst.Special(SpecialFolders.OlFolderDeletedItems);
+        FakeFolder old = pst.AddPlain("Old", under: deleted);
+        FakeFolder deep = pst.AddPlain("2024", under: old);
+        FakeFolder plain = pst.AddPlain("Invoices", under: pst.AddPlain("Projects"));
+
+        Assert.True(Walk(pst, deleted)(deleted.EntryId));
+        Assert.True(Walk(pst, old)(deleted.EntryId));
+        Assert.True(Walk(pst, deep)(deleted.EntryId.ToLowerInvariant()));
+        Assert.False(Walk(pst, plain)(deleted.EntryId));
+        Assert.False(Walk(pst, pst.Root)(deleted.EntryId));
+
+        // Where the root's own id does not read, the session above it ends the walk.
+        pst.RootSaysAnotherId = true;
+        Assert.False(Walk(pst, plain)(deleted.EntryId));
+        Assert.True(Walk(pst, deep)(deleted.EntryId));
+
+        // Every folder the walk was handed is released, once, and the one it was given is not.
+        Assert.NotEmpty(pst.Released);
+        Assert.Equal(pst.ParentsHandedOut, pst.Released);
+    }
+
+    [Theory]
+    [InlineData(Broken.Parent)]
+    [InlineData(Broken.EntryId)]
+    [InlineData(Broken.Top)]
+    public void TheWalkUp_DoesNotKnow_WhereAFolderOnTheWayDoesNotRead(Broken what)
+    {
+        // It used to say "no" here, so a move went into a folder under Deleted Items.
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeFolder deleted = pst.Special(SpecialFolders.OlFolderDeletedItems);
+        FakeFolder above = pst.AddPlain("Projects");
+        FakeFolder folder = pst.AddPlain("Invoices", under: above);
+        Assert.False(Walk(pst, folder)(deleted.EntryId));
+
+        pst.Break(what, above);
+
+        Assert.Null(Walk(pst, folder)(deleted.EntryId));
+
+        // What it met before that is known all the same.
+        Assert.True(Walk(pst, folder)(folder.EntryId));
+        Assert.Equal(pst.ParentsHandedOut, pst.Released);
+    }
+
+    [Fact]
+    public void TheWalkUp_DoesNotKnow_PastItsDepthGuard_NorFromAFolderThatDoesNotSayWhoItIs()
+    {
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
+        FakeFolder folder = pst.AddPlain("1");
+        for (int level = 2; level < OutlookComSession.FolderWalkDepthGuard; level++)
+        {
+            folder = pst.AddPlain(level.ToString(System.Globalization.CultureInfo.InvariantCulture), under: folder);
+        }
+
+        // The last folder whose way to the top, the top included, is no longer than the guard.
+        Assert.False(Walk(pst, folder)(deleted));
+        Assert.Null(Walk(pst, pst.AddPlain("one deeper", under: folder))(deleted));
+
+        FakeFolder nameless = pst.AddPlain("Projects");
+        pst.EntryIdUnreadable.Add(nameless.EntryId);
+        Assert.Null(SpecialFolderGuards.IsOrIsUnder(pst, nameless, null, deleted));
+    }
+
+    [Theory]
+    [InlineData(Broken.Parent)]
+    [InlineData(Broken.EntryId)]
+    [InlineData(Broken.Top)]
+    public void MoveGuard_RefusesATargetWhosePlaceIsNotKnown_WithAReasonOfItsOwn(Broken what)
+    {
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeFolder above = pst.AddPlain("Projects");
+        FakeFolder target = pst.AddPlain("Invoices", under: above);
+        Assert.Null(SpecialFolderGuards.MoveTargetRefusal(pst, target.EntryId, Walk(pst, target)));
+
+        pst.Break(what, above);
+        Assert.Equal(SpecialFolderGuards.TargetPathUnreadable, SpecialFolderGuards.MoveTargetRefusal(pst, target.EntryId, Walk(pst, target)));
+
+        // What is proven is named all the same.
+        FakeFolder outbox = pst.Special(SpecialFolders.OlFolderOutbox);
+        FakeFolder deleted = pst.Special(SpecialFolders.OlFolderDeletedItems);
+        Assert.Equal(SpecialFolderGuards.TargetIsOutbox, SpecialFolderGuards.MoveTargetRefusal(pst, outbox.EntryId, Walk(pst, outbox)));
+        Assert.Equal(SpecialFolderGuards.TargetIsDeletedItems, SpecialFolderGuards.MoveTargetRefusal(pst, deleted.EntryId, Walk(pst, deleted)));
+
+        // Which folder is the Outbox is not known either: that is the wider reason.
+        pst.EntryIdUnreadable.Add(outbox.EntryId);
+        Assert.Equal(SpecialFolderGuards.TargetGuardUnreadable, SpecialFolderGuards.MoveTargetRefusal(pst, target.EntryId, Walk(pst, target)));
+        AssertCreatedNothing(pst);
+
+        // Where the store has no Deleted Items there is nothing to stand under.
+        FakeStore bare = FakeStore.WithoutSpecialFolders();
+        FakeFolder there = bare.AddPlain("Projects");
+        bare.Break(Broken.Parent, there);
+        Assert.Null(SpecialFolderGuards.MoveTargetRefusal(bare, there.EntryId, Walk(bare, there)));
+    }
+
+    [Theory]
+    [InlineData(Broken.Parent)]
+    [InlineData(Broken.EntryId)]
+    [InlineData(Broken.Top)]
+    public void DraftsGate_RefusesAnItemWhosePlaceIsNotKnown_WithAReasonOfItsOwn(Broken what)
+    {
+        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeFolder drafts = pst.Special(SpecialFolders.OlFolderDrafts);
+        FakeFolder above = pst.AddPlain("Projects");
+        FakeFolder folder = pst.AddPlain("Invoices", under: above);
+        Assert.Equal(SpecialFolderGuards.NotInDraftsFolder, SpecialFolderGuards.DraftsFolderRefusal(pst, Walk(pst, folder)));
+
+        pst.Break(what, above);
+
+        Assert.Equal(SpecialFolderGuards.ItemFolderUnreadable, SpecialFolderGuards.DraftsFolderRefusal(pst, Walk(pst, folder)));
+
+        // A draft in Drafts is one, whatever stands above that.
+        Assert.Null(SpecialFolderGuards.DraftsFolderRefusal(pst, Walk(pst, drafts)));
+        AssertCreatedNothing(pst);
+    }
+
+    /// <summary>The walk as the session makes it, from a folder whose EntryID it has read.</summary>
+    private static Func<string, bool?> Walk(FakeStore store, FakeFolder from)
+    {
+        return wanted => SpecialFolderGuards.IsOrIsUnder(store, from, from.EntryId, wanted);
+    }
+
     /// <summary>A folder chain, the item's or target's own folder first: true for any EntryID on it.</summary>
-    private static Func<string, bool> Chain(params string[] entryIds)
+    private static Func<string, bool?> Chain(params string[] entryIds)
     {
         return wanted => entryIds.Any(entryId => string.Equals(entryId, wanted, StringComparison.OrdinalIgnoreCase));
     }
@@ -1187,7 +1354,7 @@ public sealed class ReadOnlyFolderLookupTests
     /// call for call: <c>GetDefaultFolder(3)</c>, then <c>(4)</c>, a failed lookup read as "no
     /// such folder" and its check skipped.
     /// </summary>
-    private static string? PreFixMoveGuard(FakeStore store, string targetEntryId, Func<string, bool> targetIsOrIsUnder)
+    private static string? PreFixMoveGuard(FakeStore store, string targetEntryId, Func<string, bool?> targetIsOrIsUnder)
     {
         string? deletedItemsEntryId = PreFixEntryId(store, SpecialFolders.OlFolderDeletedItems);
         string? outboxEntryId = PreFixEntryId(store, SpecialFolders.OlFolderOutbox);
@@ -1196,16 +1363,16 @@ public sealed class ReadOnlyFolderLookupTests
             return SpecialFolderGuards.TargetIsOutbox;
         }
 
-        return deletedItemsEntryId != null && targetIsOrIsUnder(deletedItemsEntryId)
+        return deletedItemsEntryId != null && targetIsOrIsUnder(deletedItemsEntryId) == true
             ? SpecialFolderGuards.TargetIsDeletedItems
             : null;
     }
 
     /// <summary>The update_draft/discard_draft gate as it was: <c>GetDefaultFolder(16)</c>, a failed lookup read as "not in Drafts".</summary>
-    private static string? PreFixDraftsGate(FakeStore store, Func<string, bool> itemFolderIsOrIsUnder)
+    private static string? PreFixDraftsGate(FakeStore store, Func<string, bool?> itemFolderIsOrIsUnder)
     {
         string? draftsEntryId = PreFixEntryId(store, SpecialFolders.OlFolderDrafts);
-        return draftsEntryId != null && itemFolderIsOrIsUnder(draftsEntryId) ? null : SpecialFolderGuards.NotInDraftsFolder;
+        return draftsEntryId != null && itemFolderIsOrIsUnder(draftsEntryId) == true ? null : SpecialFolderGuards.NotInDraftsFolder;
     }
 
     private static string? PreFixEntryId(FakeStore store, int folderId)
@@ -1584,8 +1751,9 @@ public sealed class ReadOnlyFolderLookupTests
     /// <summary>One folder of a <see cref="FakeStore"/>.</summary>
     private sealed class FakeFolder
     {
-        internal FakeFolder(string entryId, string name, string folderPath, int defaultItemType)
+        internal FakeFolder(string entryId, string name, string folderPath, int defaultItemType, FakeFolder? above = null)
         {
+            Above = above;
             EntryId = entryId;
             Name = name;
             FolderPath = folderPath;
@@ -1599,6 +1767,9 @@ public sealed class ReadOnlyFolderLookupTests
         internal string FolderPath { get; }
 
         internal int DefaultItemType { get; }
+
+        /// <summary>The folder it stands in; null for the store's top folder.</summary>
+        internal FakeFolder? Above { get; }
     }
 
     /// <summary>
@@ -1738,6 +1909,50 @@ public sealed class ReadOnlyFolderLookupTests
             return store;
         }
 
+        /// <summary>The store's top folder, above which stands the session.</summary>
+        internal FakeFolder Root { get; } = new FakeFolder("0000000038A1BB1005E5101AA1BB08002B2A56C200000001", "Top", "\\\\Top", 0);
+
+        private bool _rootUnreadable;
+
+        private readonly HashSet<FakeFolder> _parentUnreadable = new HashSet<FakeFolder>();
+
+        internal List<object> ParentsHandedOut { get; } = new List<object>();
+
+        internal List<object> Released { get; } = new List<object>();
+
+        internal FakeFolder Special(int folderId) => _special[folderId];
+
+        /// <summary>From here on this does not read any more, of <paramref name="folder"/> or of the store.</summary>
+        internal void Break(Broken what, FakeFolder folder)
+        {
+            _ = what switch
+            {
+                Broken.Parent => _parentUnreadable.Add(folder),
+                Broken.EntryId => EntryIdUnreadable.Add(folder.EntryId),
+                _ => _rootUnreadable = true,
+            };
+        }
+
+        public string? RootEntryId => _rootUnreadable || RootSaysAnotherId ? null : Root.EntryId;
+
+        /// <summary>The store's root folder does not give the EntryID a walk up ends with.</summary>
+        internal bool RootSaysAnotherId { get; set; }
+
+        public bool IsSession(object parent) => !_rootUnreadable && parent is string;
+
+        public object? ParentOf(object folder)
+        {
+            FakeFolder of = (FakeFolder)folder;
+            if (_parentUnreadable.Contains(of))
+            {
+                return null;
+            }
+
+            object parent = (object?)of.Above ?? "the session";
+            ParentsHandedOut.Add(parent);
+            return parent;
+        }
+
         internal string? EntryIdOfSpecial(int folderId)
         {
             return _special.TryGetValue(folderId, out FakeFolder? folder) ? folder.EntryId : null;
@@ -1785,12 +2000,16 @@ public sealed class ReadOnlyFolderLookupTests
             return blob.ToArray();
         }
 
-        internal FakeFolder AddPlain(string name, int defaultItemType = 0)
+        internal FakeFolder AddPlain(string name, int defaultItemType = 0, FakeFolder? under = null)
         {
             string entryId = "0000000038A1BB1005E5101AA1BB08002B2A56C2" + (_nextId++).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
-            FakeFolder folder = new FakeFolder(entryId, name, "\\\\" + _displayName + "\\" + name, defaultItemType);
+            FakeFolder folder = new FakeFolder(entryId, name, "\\\\" + _displayName + "\\" + name, defaultItemType, under ?? Root);
             _byEntryId[entryId] = folder;
-            _rootChildren.Add(entryId);
+            if (under == null)
+            {
+                _rootChildren.Add(entryId);
+            }
+
             return folder;
         }
 
@@ -1981,8 +2200,8 @@ public sealed class ReadOnlyFolderLookupTests
 
         public string? EntryIdOf(object folder)
         {
-            string entryId = ((FakeFolder)folder).EntryId;
-            return EntryIdUnreadable.Contains(entryId) ? null : entryId;
+            string? entryId = (folder as FakeFolder)?.EntryId;
+            return entryId == null || EntryIdUnreadable.Contains(entryId) ? null : entryId;
         }
 
         public SpecialFolderFacts Describe(object folder)
@@ -1993,6 +2212,10 @@ public sealed class ReadOnlyFolderLookupTests
 
         public void Release(object? comObject)
         {
+            if (comObject != null)
+            {
+                Released.Add(comObject);
+            }
         }
     }
 

@@ -1,13 +1,12 @@
 # TODO
 
-- [ ] **Search answers or refuses: the index, a count per folder, and a fix for each refusal (Q260 (e), decided by the
-  maintainer 2026-12-26; `QUESTIONS.md` decision log).** Two parts are left, on branches of their own: what the index,
-  Outlook's search box and Windows Search's state really do, measured on a test machine; and the refusals, which rest on
-  the check that `outlook_health` reports as `searchCheck`, with the fix that moves unreadable mails to a folder
-  "Not searchable" - and the tool description, the server's instructions and the refusal itself all tell the agent to
-  get the user's approval before it moves any mail. A stuck index - one that stops growing while Outlook gets
-  mail - must show in the health check. Done when a test machine whose index is stopped, stuck, half built, missing a
-  mail or missing a mailbox gets a refusal each time, and a healthy one gets answers.
+- [ ] **Search answers or refuses: what nobody has seen or measured yet (Q260 (e), Q270; `QUESTIONS.md` decision log).**
+  The searches, the refusals and `fix_search` are built. Left: (1) a test machine whose index is stopped, stuck, half
+  built, missing a mail or missing a mailbox has to get a refusal each time, and a healthy one answers. (2) The
+  restart of Windows Search has to be seen on a test machine: a service that is off, one that is stuck, the question
+  for administrator rights, a service that depends on it. (3) Whether Outlook fetches the older mail after
+  `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
+  seen on a machine.
 
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -143,22 +142,6 @@
   is in, or he has decided otherwise.
 
 
-- [ ] **Match a cached Exchange account to the search index by its name and its hash together, as every other mailbox
-  is (Q113 (b)).** Its hash is measured: `profileMappingSignature` for the first account and for an added one
-  (Exchange VM, 2026-10-03 and 2026-12-16). Not measured is whether the name the index gives it is the mailbox's own
-  name, its top folder's. Let `T2/LiveExchangeStoreHashTests` print both for each cached account and run it on that
-  VM. If they are equal, take types 0 and 4 out of `StoreIndexIdentity.InExchangeException` and hand on their own name
-  in `GetStoreDetails`; public folders and a store of unknown type keep the old rule. If they differ, leave the code
-  and write the reason beside that switch. Done either way.
-
-- [ ] **A search over all mailboxes also returns mail of another Outlook profile, which cannot be opened.** Windows
-  keeps one search index for all Outlook profiles of a Windows user (measured, `Docs/live-tier-on-the-vm.md` section 8
-  item 24), and today the search leaves out another profile's store only when it carries the name of one of the open
-  profile's. Wanted: it reads only the index stores of mailboxes that are open in Outlook, by the rule with which
-  `outlook_health` lists `storesNotInProfile`, so that an Exchange mailbox known by its name alone stays in. Comes
-  with the refusals of question 260 (`stream/s4-search-refusals`). Done when a T1 test with another profile's store,
-  under a name of its own, gets no hit from it.
-
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;
   BrowserAI and RegisterAI have the same line. No copyright line, because the maintainer's name stands only in
@@ -181,9 +164,5 @@
 
 - [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
   changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`McpServer/README.md` does not say yet, on search:** the time limit of an index question; that the live check waits for
-    its turn; that `folders_skipped` counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`;
-    that a folder's own index row is dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed
-    call stands (fact 5); that the index matches no scope that ends in a space.
   - **`Docs/screenshot-light.png` and `Docs/screenshot-dark.png`** are from 2026-03-24 and show the old pane, without Stop, the
     running time, "Select the best signature" and the version line.

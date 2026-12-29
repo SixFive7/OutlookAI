@@ -464,9 +464,9 @@ namespace OutlookAI.ComHost.Supervision
         /// for a full-budget request to succeed.
         /// </para>
         /// <para>
-        /// Crucially this makes SEARCH good rather than merely survivable: with the
-        /// breaker open the freshness sweep fails in microseconds, so search returns its
-        /// indexed results immediately with advice, instead of stalling two minutes first.
+        /// Crucially this makes SEARCH say at once what is wrong: with the breaker open its
+        /// questions to Outlook fail in microseconds, so it is refused immediately with the
+        /// reason, instead of stalling two minutes first.
         /// </para>
         /// </summary>
         internal static BreakerVerdict DecideBreaker(BreakerInput input)
@@ -495,8 +495,8 @@ namespace OutlookAI.ComHost.Supervision
         /// </para>
         /// <para>
         /// THE RULE. A caller that hands the gateway its own budget is stating how much of
-        /// ITS work it is prepared to pay for, and it always has somewhere to degrade to -
-        /// the sweep falls back to index-only results and says so. Reaching that budget
+        /// ITS work it is prepared to pay for, and it always has an answer for when that runs out -
+        /// a search then refuses and says why. Reaching that budget
         /// says the work was big, not that the host is deaf. The unqualified class
         /// deadlines are the hang detectors, and their expiry does count: the ordinary
         /// operation deadline, the connect deadline, and the health probe - which is dispatched for the
