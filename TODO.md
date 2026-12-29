@@ -450,22 +450,10 @@
 
 - [ ] **Texts that a reading against the code before this release found short or stale, and that could wait.** Nothing here
   changes the product. Done when each line below is repaired, or left on purpose with the reason in the commit.
-  - **`McpServer/README.md` does not say yet:** (a) for whoever changes the code: how the hidden lifetime pin is shared and
-    closed; that a window opened for a person goes through one class; that another Windows user's Outlook does not count;
-    that the server watches no file and keeps to its own folder; that a COM object an `Add` hands back is held and
-    released; that a time to live runs on `MonotonicClock`; which second walks and second tries the code allows; that a new
-    package needs its licence named, or the installer is not built; one trap of Outlook's and one of the SDK's at the build.
-    (b) On tests: the mark for a test that reads the machine's time zone; the ledger of items by EntryID; how a live test
-    says that it found nothing to test, and how it waits for its mail; the fields of the live-test settings.
-    (c) On the tools: what `find_folder` and `create_folder` do; that text goes above the quoted message's block in the
-    Normal style; which field says how a draft was composed; the subject's limit; what "in the session registry" covers;
-    how long a repeated call can finish the first; a file Outlook refuses after every check; the time of a batch of moves.
-    (d) On search: the time limit of an index question; that the live check waits for its turn; that `folders_skipped`
-    counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`; that a folder's own index row is
-    dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed call stands (fact 5); that the
-    index matches no scope that ends in a space. (e) On health and the server's end: what `outlook_health` says of the
-    sessions and the hidden window, and its other blocks; a third way for Outlook to be stuck; that the start log is cut at
-    1 MB; that a server that ends lets a change finish.
+  - **`McpServer/README.md` does not say yet, on search:** the time limit of an index question; that the live check waits for
+    its turn; that `folders_skipped` counts a store that will not open; `sweep.sortRefusedFolders`; `scope.folderFoundVia`;
+    that a folder's own index row is dropped; that a delegate's folders are filed flat (fact 3); where the test for a failed
+    call stands (fact 5); that the index matches no scope that ends in a space.
   - **`McpServer/Docs/com-host.md`:** "Remembering, not just bounding" gives the check for new mail 180 s (it has 600 s, and a
     deadline of 675 s), and "Degraded results are stated, not implied" counts seven coverage holes (`FreshMerge` has 14).
   - **An Office licence past its grace "costs nothing":** so say `Testbed/MEDIA.md` ("The licence clocks"), `Testbed/README.md`

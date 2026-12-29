@@ -95,7 +95,7 @@ public sealed class LiveTierInventoryTests
 
         // Signatures written on the machine stay on it - nothing there roams them into a mailbox. Declared by
         // every test that writes a signature or sets or reads an account's default one; the Exchange VM lacks
-        // it until its Office's signature roaming is measured (Q147 R1, decided 2026-11-17).
+        // it, because its Office can roam them (T2/LiveRunFilters.cs, LocalSignatures).
         "LocalSignatures",
 
         // A populated Windows Search index.
