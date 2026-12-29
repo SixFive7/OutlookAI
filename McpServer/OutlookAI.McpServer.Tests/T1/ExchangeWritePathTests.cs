@@ -19,8 +19,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// Pinned here. (1) The two decisions the COM layer makes on these paths, extracted as pure
 /// seams the shipped code calls: which <c>SentOnBehalfOfName</c> a confirmed send writes
-/// (<see cref="OutlookComSession.OnBehalfOfToApply"/>), and whether an account delivers into the
-/// store a draft lives in (<see cref="OutlookComSession.IsDeliveryStoreFor"/>). A source-level
+/// (<see cref="OutlookComSession.OnBehalfOfToApply"/>), and which account delivers into the
+/// store a draft lives in (<see cref="OutlookComSession.AccountDeliveringInto"/>). A source-level
 /// check holds the call sites to them: <c>TrySendDraft</c> writes the on-behalf name only through
 /// the seam, only after the sending identity is verified and before <c>Send()</c>, and never
 /// picks the sending account from it. (2) The service layer's handling of
@@ -146,7 +146,7 @@ public sealed class ExchangeWritePathTests
         string code = CodeOf(SessionSource, "FindAccountByDeliveryStore");
 
         Assert.Contains(
-            "IsDeliveryStoreFor(storeId, storeDisplayName, deliveryStoreId, deliveryStoreName)", code, StringComparison.Ordinal);
+            "AccountDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName)", code, StringComparison.Ordinal);
         Assert.DoesNotContain("string.Equals(", code, StringComparison.Ordinal);
     }
 
@@ -154,12 +154,12 @@ public sealed class ExchangeWritePathTests
     public void TheAccountsOwnStore_IsMatchedByStoreId_InAnyCase()
     {
         // The StoreID alone settles it: a display name the user renamed does not unmatch it.
-        Assert.True(OutlookComSession.IsDeliveryStoreFor(OwnStoreId, "Renamed by the user", OwnStoreId, OwnStore));
+        Assert.True(IsDeliveryStoreFor(OwnStoreId, "Renamed by the user", OwnStoreId, OwnStore));
 
         // ...whatever case the hex was read in. The names differ here on purpose: with equal
         // names the display-name fallback matches on its own, and a case-sensitive StoreID
         // comparison would pass unnoticed.
-        Assert.True(OutlookComSession.IsDeliveryStoreFor(OwnStoreId.ToLowerInvariant(), "Renamed by the user", OwnStoreId, OwnStore));
+        Assert.True(IsDeliveryStoreFor(OwnStoreId.ToLowerInvariant(), "Renamed by the user", OwnStoreId, OwnStore));
     }
 
     [Fact]
@@ -168,8 +168,28 @@ public sealed class ExchangeWritePathTests
         // The fallback exists because store EntryID wrappings can differ between retrieval
         // paths. Without it, a mailbox whose StoreID came back wrapped differently reads as one
         // no account delivers into, and a send from it is refused as no_sending_account.
-        Assert.True(OutlookComSession.IsDeliveryStoreFor(OwnStoreIdWrappedElsewhere, OwnStore, OwnStoreId, "ME@example.test"));
+        Assert.True(IsDeliveryStoreFor(OwnStoreIdWrappedElsewhere, OwnStore, OwnStoreId, "ME@example.test"));
     }
+
+    [Fact]
+    public void OfTwoMailboxesOfOneName_ADraftGoesOutFromTheAccountOfItsOwn_AndFromNoneWhereNothingSaysWhich()
+    {
+        (string?, string?)[] deliveryStores = { ("AA01", "Mail"), ("AA02", "Mail"), ("AA03", "Other") };
+        int AccountFor(string? storeId, string? name) =>
+            OutlookComSession.AccountDeliveringInto(storeId, name, deliveryStores, isOneMailboxesName: asked => asked == "Other");
+
+        Assert.Equal(0, AccountFor("AA01", "Mail"));
+        Assert.Equal(1, AccountFor("aa02", "Mail"));
+
+        // A third of that name, into which no account delivers, and a store that gives only its name.
+        Assert.Equal(-1, AccountFor("AA09", "Mail"));
+        Assert.Equal(-1, AccountFor(null, "Mail"));
+        Assert.Equal(2, AccountFor("AA03, wrapped elsewhere", "Other"));
+    }
+
+    /// <summary>Whether the one account there is delivers into the store, whose name is no other mailbox's.</summary>
+    private static bool IsDeliveryStoreFor(string? storeId, string? storeName, string? deliveryStoreId, string? deliveryStoreName) =>
+        OutlookComSession.AccountDeliveringInto(storeId, storeName, new[] { (deliveryStoreId, deliveryStoreName) }, _ => true) == 0;
 
     [Fact]
     public void ADelegateMailbox_IsNoAccountsDeliveryStore()
@@ -177,7 +197,7 @@ public sealed class ExchangeWritePathTests
         // THE Exchange-only case: an additional (delegate or shared) mailbox that is not itself
         // an account of the profile. No account delivers into it, so a draft there is refused
         // by send and a reply to mail there is not pinned to any account.
-        Assert.False(OutlookComSession.IsDeliveryStoreFor(DelegateStoreId, DelegateStore, OwnStoreId, OwnStore));
+        Assert.False(IsDeliveryStoreFor(DelegateStoreId, DelegateStore, OwnStoreId, OwnStore));
     }
 
     [Theory]
@@ -189,7 +209,7 @@ public sealed class ExchangeWritePathTests
     {
         // Whole-string equality only: a looser match would adopt a delegate mailbox whose name
         // merely contains an account's, and send from that account.
-        Assert.False(OutlookComSession.IsDeliveryStoreFor(DelegateStoreId, storeName, OwnStoreId, deliveryStoreName));
+        Assert.False(IsDeliveryStoreFor(DelegateStoreId, storeName, OwnStoreId, deliveryStoreName));
     }
 
     [Theory]
@@ -203,7 +223,7 @@ public sealed class ExchangeWritePathTests
     {
         // Two unreadable values are not "the same store": that would hand a draft whose store
         // could not be read to the first account whose delivery store could not be read either.
-        Assert.False(OutlookComSession.IsDeliveryStoreFor(storeId, storeName, deliveryStoreId, deliveryStoreName));
+        Assert.False(IsDeliveryStoreFor(storeId, storeName, deliveryStoreId, deliveryStoreName));
     }
 
     // ------------------------------------------------------------------ send: sent_on_behalf_of through the service

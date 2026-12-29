@@ -8081,15 +8081,16 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the account whose DeliveryStore matches the given StoreID or (as a
-        /// robustness fallback - store EntryID wrappings can differ between retrieval
-        /// paths) the given store display name. Caller releases; null when no match.
+        /// STA-side: the account that delivers into the store with this StoreID or, where no account's store reads with it, this display name
+        /// (<see cref="AccountDeliveringInto"/>). Caller releases; null when no match.
         /// </summary>
         private object? FindAccountByDeliveryStore(string? storeId, string? storeDisplayName)
         {
             dynamic ns = _namespace!;
             object? session = null;
             object? accounts = null;
+            List<object?> found = new List<object?>();
+            List<(string? StoreId, string? Name)> deliveryStores = new List<(string?, string?)>();
             try
             {
                 session = ns.Session;
@@ -8099,46 +8100,43 @@ namespace OutlookAI.Core.Com
                 for (int i = 1; i <= count; i++)
                 {
                     object? account = collection[i];
-                    object? deliveryStore = null;
-                    try
-                    {
-                        deliveryStore = ((dynamic)account!).DeliveryStore;
-                        if (deliveryStore != null)
-                        {
-                            string? deliveryStoreId = TryGetString(() => (string?)((dynamic)deliveryStore!).StoreID);
-                            string? deliveryStoreName = TryGetString(() => (string?)((dynamic)deliveryStore!).DisplayName);
-                            if (IsDeliveryStoreFor(storeId, storeDisplayName, deliveryStoreId, deliveryStoreName))
-                            {
-                                return account;
-                            }
-                        }
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(deliveryStore);
-                    }
-
-                    Release(account);
+                    found.Add(account);
+                    object? deliveryStore = ComObjects.TryRead(() => (object?)((dynamic)account!).DeliveryStore, out object? read) ? read : null;
+                    deliveryStores.Add(deliveryStore == null
+                        ? (null, null)
+                        : (TryGetString(() => (string?)((dynamic)deliveryStore).StoreID), TryGetString(() => (string?)((dynamic)deliveryStore).DisplayName)));
+                    Release(deliveryStore);
                 }
 
-                return null;
+                int at = AccountDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName);
+                object? delivers = at < 0 ? null : found[at];
+                if (at >= 0)
+                {
+                    found[at] = null;
+                }
+
+                return delivers;
             }
             finally
             {
+                found.ForEach(Release);
                 Release(accounts);
                 Release(session);
             }
         }
 
+        /// <summary>STA-side: whether one mailbox of the profile has this name, and no other.</summary>
+        private bool IsOneMailboxesName(string displayName)
+        {
+            object? store = FindStore(displayName, null, out _);
+            Release(store);
+            return store != null;
+        }
+
         /// <summary>
-        /// Whether an account whose delivery store reads (<paramref name="deliveryStoreId"/>,
-        /// <paramref name="deliveryStoreName"/>) delivers into the store an item lives in
-        /// (<paramref name="storeId"/>, <paramref name="storeDisplayName"/>) - the one decision
-        /// <see cref="FindAccountByDeliveryStore"/> makes per account. It is the whole of the
-        /// send identity: the account a confirmed send goes out as, and the account a reply or
+        /// Which account delivers into the store an item lives in (<paramref name="storeId"/>, <paramref name="storeDisplayName"/>), by what
+        /// each account's delivery store reads; -1 for none - the one decision of <see cref="FindAccountByDeliveryStore"/>. It is the whole of
+        /// the send identity: the account a confirmed send goes out as, and the account a reply or
         /// forward is pinned to. It is also why a draft in a delegate or shared mailbox that is
         /// not itself an account of the profile cannot be sent (send refuses it as
         /// <c>no_sending_account</c>) and why a reply to mail there reports
@@ -8146,24 +8144,27 @@ namespace OutlookAI.Core.Com
         /// InternalsVisibleTo (V5) - so T1 pins it (Q74 D1): delegate
         /// mailboxes exist only on Exchange, so no live tier can write into one.
         /// <para>
-        /// StoreID first, display name as the fallback, because store EntryID wrappings can
-        /// differ between retrieval paths. Both comparisons are whole-string and
+        /// By StoreID over all the accounts first. By display name only when no account's store has that id, because store EntryID wrappings can
+        /// differ between retrieval paths, and only when one mailbox of the profile has the name: with two data files of one name, a draft in
+        /// the one went out from the account of the other. Both comparisons are whole-string and
         /// case-insensitive, and a value that would not read matches nothing: a delivery store
         /// whose identity could not be read must never adopt a draft, or the send would go out
         /// from whichever such account the profile happens to list first.
         /// </para>
         /// </summary>
-        internal static bool IsDeliveryStoreFor(
+        internal static int AccountDeliveringInto(
             string? storeId,
             string? storeDisplayName,
-            string? deliveryStoreId,
-            string? deliveryStoreName)
+            IReadOnlyList<(string? StoreId, string? Name)> deliveryStores,
+            Func<string, bool> isOneMailboxesName)
         {
-            bool idMatch = storeId != null && deliveryStoreId != null
-                && string.Equals(deliveryStoreId, storeId, StringComparison.OrdinalIgnoreCase);
-            bool nameMatch = storeDisplayName != null && deliveryStoreName != null
-                && string.Equals(deliveryStoreName, storeDisplayName, StringComparison.OrdinalIgnoreCase);
-            return idMatch || nameMatch;
+            int First(string? value, Func<(string? StoreId, string? Name), string?> of) => value == null
+                ? -1
+                : deliveryStores.ToList().FindIndex(d => string.Equals(of(d), value, StringComparison.OrdinalIgnoreCase));
+
+            int byId = First(storeId, d => d.StoreId);
+            int byName = byId >= 0 ? -1 : First(storeDisplayName, d => d.Name);
+            return byName >= 0 && isOneMailboxesName(storeDisplayName!) ? byName : byId;
         }
 
         // ------------------------------------------------------------------ folder tables: sort, dates, one folder's sweep

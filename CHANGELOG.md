@@ -3800,6 +3800,15 @@ published under the MIT License and stay under it.
 
 ### Fixed
 
+- 🐛 **With two mailboxes of one name, a reply and a sent draft use the account of their own mailbox.**
+  The account that a reply is written from, whose signature a draft gets and that `send` sends from
+  is the one that delivers into the mail's mailbox. It was the first account whose mailbox had the
+  same id or the same name. So with two data files of one name, a draft in the second went out from
+  the account of the first. The id decides now, over all accounts. The name counts only when no
+  account's mailbox has the id and one mailbox alone has the name; else a reply says that no account
+  was found (`accountResolved: false`), and `send` refuses the draft. v3.1.0.325 has the same fault.
+  Found by reading the code; no machine with two such mailboxes has run it.
+
 - 🐛 **A mail is archived in its own mailbox, also when another one has the same name.**
   Outlook can show two mailboxes under one name: two data files, or a data file called as a shared
   mailbox is. `archive_mail` asked for the Archive folder of the mailbox with the mail's mailbox's
