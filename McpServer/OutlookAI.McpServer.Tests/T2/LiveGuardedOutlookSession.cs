@@ -355,8 +355,9 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         bool includeSubfolders = true,
         IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
         int timeBudgetMs = 0,
-        string? folderEntryId = null)
-        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId);
+        string? folderEntryId = null,
+        IReadOnlyCollection<string>? leaveOut = null)
+        => _inner.SweepFoldersNewerThan(sinceUtc, perFolderCap, includeBodies, onlyStore, includeSubfolders, perStoreSinceUtc, timeBudgetMs, folderEntryId, leaveOut);
 
     /// <inheritdoc/>
     public ComItemDetail? TryReadItem(string entryIdHex, string? storeId, bool includeHeaders, bool includeBody, out string? error, bool includeHtml = false)
@@ -420,7 +421,10 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.CountFolders(storeEntryId, storePosition, folderEntryId, includeSubfolders, maxFolders, untilMail, timeBudgetMs);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs)
+    public IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs)
+        => _inner.CountMailboxes(mailboxes, maxFolders, timeLimitMs);
+
+    public IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs)
         => _inner.CountFoldersOnServer(mailboxes, timeLimitMs);
 
     /// <inheritdoc/>

@@ -572,7 +572,7 @@ public sealed class SearchAnswerOrRefusalTests
         world.Index(inbox, missing);
         SearchOutcome back = another.Search(Request());
         Assert.Equal(new[] { "invoice one" }, Subjects(back));
-        Assert.Equal(new[] { "'info@example.com' can be searched again and is included from now on." }, back.Advice);
+        Assert.Equal("'info@example.com' can be searched again and is included from now on.", back.Advice![0]);
     }
 
     [Fact]

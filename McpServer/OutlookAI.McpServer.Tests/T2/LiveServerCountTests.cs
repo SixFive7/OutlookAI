@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -33,7 +34,7 @@ public sealed class LiveServerCountTests
     [Fact]
     [Trait("Requires", "CachedExchange")]
     [Trait("Writes", "Nothing")]
-    public void EveryFolderOfTheMailbox_IsFoundOnItsServer_WithItsNumber() => InTheHelper(outlook =>
+    public void EveryFolderOfTheMailbox_IsFoundOnItsServer_WithItsNumber() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] kept = outlook.Run(s => s.GetStoreDetails())
             .Where(s => s.OpenFailure == null && s.ExchangeStoreType != SpecialFolders.OlNotExchange && s.IsCachedExchange == true).ToArray();
@@ -67,7 +68,7 @@ public sealed class LiveServerCountTests
     [Fact]
     [Trait("Requires", "PstStore")]
     [Trait("Writes", "Nothing")]
-    public void ADataFile_IsAnsweredInWords_AndOutlookWorksOn() => InTheHelper(outlook =>
+    public void ADataFile_IsAnsweredInWords_AndOutlookWorksOn() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] files = outlook.Run(s => s.GetStoreDetails())
             .Where(s => s.OpenFailure == null && s.ExchangeStoreType == SpecialFolders.OlNotExchange).ToArray();
@@ -80,58 +81,16 @@ public sealed class LiveServerCountTests
     private IReadOnlyList<ComServerFolders> Ask(RemoteComGateway outlook, ComStoreDetail[] stores)
     {
         Assert.NotEmpty(stores);
-        ComServerQuestion[] questions = stores.Select(s => new ComServerQuestion(s.StoreId, s.RootFolderEntryId)).ToArray();
+        ComMailboxToCount[] questions = stores.Select(s => new ComMailboxToCount(s.StoreId, s.RootFolderEntryId)).ToArray();
         IReadOnlyList<ComServerFolders> answers = Array.Empty<ComServerFolders>();
         for (int time = 1; time <= 2; time++)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            answers = outlook.Run(s => s.CountFoldersOnServer(questions, ServerCounts.TimeLimitMs));
+            answers = outlook.Run(s => s.CountFoldersOnServer(questions, MapiQuestions.TimeLimitMs));
             _output.WriteLine($"{stores.Length} mailboxes asked in {clock.Elapsed.TotalSeconds:F1} s, time {time}");
         }
 
         Assert.Equal(stores.Length, answers.Count);
         return answers;
-    }
-
-    /// <summary>
-    /// Runs it over a helper of its own and has that one end as it ends with the server: by itself and in order, with Outlook in the
-    /// process it was in. A program that switched MAPI off at its end crashed there (measured 2026-12-28).
-    /// </summary>
-    private void InTheHelper(Action<RemoteComGateway> work)
-    {
-        int[] before = Outlooks();
-        Assert.NotEmpty(before); // the helper would start one
-        Process helper;
-        using (RemoteComGateway outlook = new())
-        {
-            _ = outlook.Run(s => s.GetStoreDetails());
-            int process = outlook.ChildProcessId!.Value;
-            helper = Process.GetProcessById(process);
-            _ = helper.SafeHandle; // its exit code can be read only through a handle from before
-            work(outlook);
-            Assert.Equal(process, outlook.ChildProcessId);
-        }
-
-        using (helper)
-        {
-            Assert.True(helper.WaitForExit(30_000), "the helper did not end");
-            _output.WriteLine($"the helper ended with {helper.ExitCode}");
-            Assert.Equal(0, helper.ExitCode);
-        }
-
-        Assert.Equal(before, Outlooks());
-    }
-
-    private static int[] Outlooks()
-    {
-        Process[] running = OutlookProcesses.InThisSession();
-        try
-        {
-            return running.Select(p => p.Id).Order().ToArray();
-        }
-        finally
-        {
-            Array.ForEach(running, p => p.Dispose());
-        }
     }
 }

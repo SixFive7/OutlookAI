@@ -1964,9 +1964,10 @@ published under the MIT License and stay under it.
   first search over such a mailbox gives no hits and says so, for the last kind with the number of
   mails. The same search sent again answers from what is on this PC, with that sentence before the
   hits (`notOnThisPc`). No IMAP or Outlook.com mailbox was searched with this yet, because no test
-  machine has one. Where the server of an Exchange account cannot be asked how much it holds, and
-  the account is new on this PC or was just set to keep all its mail, the answer says for three days
-  that Outlook may still be fetching older mail. Drafts are read from Outlook itself, so a draft
+  machine has one. Where the server of an Exchange mailbox does not say how much it holds, the
+  answer says that nobody checked whether all mail of that mailbox is on this PC; while the account
+  is new here or was just set to keep all its mail, it says for three days that Outlook may still be
+  fetching older mail. Drafts are read from Outlook itself, so a draft
   made a second ago is found and a sent one is not. Entries of mail that is gone are no longer hits,
   nor are the blank ones without subject, sender and date that Windows Search keeps for a shared
   mailbox, and a mailbox opened or a folder made a minute ago takes part at once. What is compared

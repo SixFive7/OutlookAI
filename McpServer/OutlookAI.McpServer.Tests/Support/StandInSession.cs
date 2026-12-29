@@ -61,6 +61,10 @@ internal class StandInSession : DispatchProxy
             case nameof(IOutlookSession.TryDescribeFolder):
                 return TestFolders.Describe(args);
 
+            // No mailbox gives a table here, so each is counted folder by folder.
+            case nameof(IOutlookSession.CountMailboxes):
+                return new ComFolderCounts?[((IReadOnlyList<ComMailboxToCount>)args![0]!).Count];
+
             default:
                 throw new NotSupportedException(
                     "The stand-in session was asked for " + (member ?? "an unnamed member")

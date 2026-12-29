@@ -79,6 +79,7 @@ namespace OutlookAI.Core.Com
         /// is what a store not named in it gets.
         /// </summary>
         /// <param name="onlyStore">The one store to sweep, or null for all.</param>
+        /// <param name="leaveOut">The stores of a sweep of all that are not to be opened, by entry id; null for none.</param>
         /// <param name="timeBudgetMs">
         /// Wall clock the walk may spend before it stops at the next store or folder
         /// boundary and returns what it covered: a folder it did not reach is in none of its lists.
@@ -99,7 +100,8 @@ namespace OutlookAI.Core.Com
             bool includeSubfolders = true,
             IReadOnlyDictionary<string, DateTime>? perStoreSinceUtc = null,
             int timeBudgetMs = 0,
-            string? folderEntryId = null);
+            string? folderEntryId = null,
+            IReadOnlyCollection<string>? leaveOut = null);
 
         /// <summary>Opens one item and snapshots it. Null with <paramref name="error"/> set when it cannot be opened.</summary>
         ComItemDetail? TryReadItem(
@@ -335,13 +337,22 @@ namespace OutlookAI.Core.Com
             string storeEntryId, int? storePosition, string? folderEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs);
 
         /// <summary>
+        /// What <see cref="CountFolders"/> says of a whole mailbox, for these mailboxes together and from one table each: Outlook is not
+        /// asked folder by folder, which takes many times as long. It opens a mailbox by its id alone, so one that the profile lists
+        /// twice is not asked for here. The answers stand in the order of the mailboxes, and one is null where no table came within
+        /// <paramref name="timeLimitMs"/>, or one that has more than <paramref name="maxFolders"/> folders: <see cref="CountFolders"/>
+        /// says of it what there is to say.
+        /// </summary>
+        IReadOnlyList<ComFolderCounts?> CountMailboxes(IReadOnlyList<ComMailboxToCount> mailboxes, int maxFolders, int timeLimitMs);
+
+        /// <summary>
         /// How many items the server holds in each folder of these mailboxes, which Outlook keeps a copy of on this PC: what the copy
         /// lacks is on the server alone. Outlook itself has no word for that, so this is a session with the server of its own on the
         /// profile that runs, for which Outlook is not used and no window is shown. The answers stand in the order of the mailboxes, and one that
         /// was not read says why (<see cref="ComServerFolders.NotReadBecause"/>). After <paramref name="timeLimitMs"/> the question is
         /// given up, with the answers there are.
         /// </summary>
-        IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComServerQuestion> mailboxes, int timeLimitMs);
+        IReadOnlyList<ComServerFolders> CountFoldersOnServer(IReadOnlyList<ComMailboxToCount> mailboxes, int timeLimitMs);
 
         /// <summary>
         /// One page of a folder's own table, for the lookup that names a folder's missing mails (question 260):
