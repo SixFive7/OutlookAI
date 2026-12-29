@@ -371,8 +371,7 @@ public sealed class LiveSearchRepairTests
         IReadOnlyList<string> addresses = IndexAsks.Urls(scope, "System.Message.MessageClass IS NOT NULL");
         try
         {
-            CrawlScope.SetUserRule(scope + "/", false, false, 0);
-            Assert.True(CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0, "Windows Search was told to leave the hub out and still says it takes it in" + NothingShown);
+            Say(SearchGuest.LeaveOut(scope));
             AskedSearch refused = Ask(service, everywhere);
             Assert.True(refused.Reason == "leftOutOfWindowsSearch", refused.Describe());
             Assert.Equal(Hub, refused.Refused!.Refusal.Store, ignoreCase: true);
@@ -397,7 +396,7 @@ public sealed class LiveSearchRepairTests
             Assert.Equal(
                 "done",
                 Fix(service, new SearchFixRequest { Fix = SearchFixNames.LeaveMailboxOut, StoreId = hubId, UserDirection = "Leave out what cannot be searched, do not ask me." }).Status);
-            TakeIn(scope);
+            Say(SearchGuest.TakeIn(scope));
             HaveItsMailReadAgain(scope, addresses);
             AskedSearch back = AskUntil(service, everywhere, a => a.Answer is { NotSearched: not { Count: > 0 } }, TimeSpan.FromMinutes(12));
             if (back.Answer is not { NotSearched: not { Count: > 0 } })
@@ -417,7 +416,7 @@ public sealed class LiveSearchRepairTests
                 Say("taken back at the end: " + service.LeftOut.TakeBack(mark.StoreEntryId));
             }
 
-            TakeIn(scope);
+            Say(SearchGuest.TakeIn(scope));
         }
     }
 
@@ -464,18 +463,6 @@ public sealed class LiveSearchRepairTests
         NotSearchedMailbox named = Assert.Single(answer.NotSearched!);
         Assert.Equal((storeId, "leftOutOfWindowsSearch"), (named.StoreId, named.Reason));
         Assert.DoesNotContain(answer.Hits, h => string.Equals(h.Store, Hub, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>Takes the rule away that left the hub out; where Windows Search still leaves it out then, a rule takes it in.</summary>
-    private void TakeIn(string scope)
-    {
-        string removed = CatalogAsks.Code(CrawlScope.RemoveUserRule(scope + "/"));
-        if (CrawlScope.IncludedInCrawlScope(scope + "/")[0] == 0)
-        {
-            CrawlScope.SetUserRule(scope + "/", true, true, 0);
-        }
-
-        Say("the hub in Windows Search again: rule removed " + removed + ", taken in " + CrawlScope.IncludedInCrawlScope(scope + "/")[0]);
     }
 
     /// <summary>

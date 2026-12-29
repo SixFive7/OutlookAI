@@ -424,5 +424,6 @@ only in a run given `-SearchServiceRequests`: in any other it writes a NOT RUN l
 | `QA` | whether a word begins after an apostrophe, by the language of the mail | measured, section 2 |
 | `QD` | a full disk | measured, section 3 |
 | `QR` | an index built again, and whether Windows says that it is done before it is | measured for its first 22 minutes, section 3 |
+| `QS` | a mailbox that was left out and is taken in again: whether going through one mailbox, or through all mail of the user, brings it back, and what the others answer meanwhile | not run yet |
 | `Q4` | leftover entries after a delete | measured, section 4 |
 | `Q3` | the states of Windows Search while mail comes in and while its service is stopped | measured, section 3 |
