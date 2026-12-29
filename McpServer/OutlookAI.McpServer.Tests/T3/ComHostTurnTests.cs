@@ -379,7 +379,7 @@ public sealed class ComHostTurnTests
         string answer = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.Contains("\"type\":\"OutlookUnavailable\"", answer, StringComparison.Ordinal);
         Assert.Contains("could not: Injected COM failure", answer, StringComparison.Ordinal);
-        Assert.Contains("ask the user to start it", answer, StringComparison.Ordinal);
+        Assert.Contains(OutlookNextSteps.StartIt, answer, StringComparison.Ordinal);
         Assert.Contains("\"outcome\":\"" + MutationOutcome.Unchanged + "\"", answer, StringComparison.Ordinal);
     }
 

@@ -53,13 +53,19 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>
         /// "Working... 3 min 20 s", with what Claude Code last said it was doing when that helps. While it works in what the
-        /// person typed since it was last asked, the line says that, in the maintainer's words (question 264).
+        /// person typed since it was last asked, the line says that, in the maintainer's words (question 264). Below it stands
+        /// which pictures and attachments went along (<see cref="DraftParcel.Sentence"/>).
         /// </summary>
-        public static string Working(TimeSpan running, string? detail, bool incorporating = false)
+        public static string Working(TimeSpan running, string? detail, bool incorporating = false, string? files = null)
         {
             string text = (incorporating ? "Incorporating changes since the last AI call... " : "Working... ") + Duration(running);
-            return string.IsNullOrEmpty(detail) ? text : text + " (" + detail + ")";
+            if (!string.IsNullOrEmpty(detail))
+                text += " (" + detail + ")";
+            return string.IsNullOrEmpty(files) ? text : text + "\n" + files;
         }
+
+        /// <summary>What it is doing before Claude is asked, when the draft has pictures or attachments.</summary>
+        public const string Reads = "reading your draft";
 
         /// <summary>"45 s", "3 min 20 s", "1 h 2 min".</summary>
         public static string Duration(TimeSpan time)

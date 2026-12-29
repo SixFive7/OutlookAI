@@ -85,6 +85,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void NewDraft_BodyHtml_RichStructuresSurviveInTheDraftRegion_AboveAnIntactSignature()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -189,6 +190,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void PlainTextBody_IsUnchanged_ByTheHtmlOption()
     {
         using TestSignature sig = TestSignature.Create(Marker);
@@ -222,6 +224,7 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "LocalSignatures")]
     public void MalformedBodyHtml_IsRepaired_AndTheAdjustmentsAreReported()
     {
         using TestSignature sig = TestSignature.Create(Marker);

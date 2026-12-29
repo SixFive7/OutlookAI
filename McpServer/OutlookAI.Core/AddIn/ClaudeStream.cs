@@ -17,6 +17,8 @@ namespace OutlookAI.Core.AddIn
 
         private readonly StringBuilder _raw = new StringBuilder();
         private object? _result;
+        private bool _tryingAgain;
+        private bool _shortened;
         private bool _wroteText;
         private bool _cutOff;
 
@@ -25,6 +27,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>What Claude Code said about answering with another model than the one asked for, or null.</summary>
         public string? ModelNotice { get; private set; }
+
+        /// <summary>
+        /// "document" or "image" when Claude Code said that Anthropic refused one and that it took it out, else null. It
+        /// says so in a document that looks like an answer of the assistant's, and the result that follows is a success.
+        /// </summary>
+        public string? RemovedMedia { get; private set; }
 
         /// <summary>Whether the result document has come.</summary>
         public bool HasResult
@@ -68,7 +76,12 @@ namespace OutlookAI.Core.AddIn
                     ReadSystem(document);
                     break;
                 case "stream_event":
+                    _tryingAgain = false;
                     ReadEvent(document);
+                    break;
+                case "assistant":
+                    if (JsonTree.Text(document, "api_error") == "media_removed")
+                        RemovedMedia = JsonTree.Text(JsonTree.Member(document, "api_error_params"), "media") ?? "document";
                     break;
             }
         }
@@ -82,23 +95,62 @@ namespace OutlookAI.Core.AddIn
         {
             if (_result == null)
                 return ClaudeAnswer.Failed(ClaudeFailure.WithoutResult(stderr, exitCode, _raw.ToString()));
-
-            string? text = JsonTree.Text(_result, "result") ?? JsonTree.Text(_result, "text");
-            string? subtype = JsonTree.Text(_result, "subtype");
-            bool failed = JsonTree.Member(_result, "is_error") is bool isError && isError;
-            if (!failed && subtype != null && subtype.StartsWith("error", StringComparison.Ordinal))
-                failed = true;
-            if (!failed && string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal))
+            if (Failed(exitCode))
+                return ClaudeAnswer.Failed(ClaudeFailure.OfResult(JsonTree.Text(_result, "subtype"), ResultText, stderr));
+            if (string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal))
                 return ClaudeAnswer.Failed("Claude declined this request, so your draft stays as you have it.");
-            if (!failed && exitCode.HasValue && exitCode.Value != 0)
-                failed = true;
-            if (failed)
-                return ClaudeAnswer.Failed(ClaudeFailure.OfResult(subtype, text, stderr));
             if (_cutOff)
                 return ClaudeAnswer.Failed("Claude's answer was too long and came back incomplete, so your draft stays as you have it. Please try again, or ask for a shorter text.");
-            if (string.IsNullOrWhiteSpace(text))
+            if (string.IsNullOrWhiteSpace(ResultText))
                 return ClaudeAnswer.Failed("Claude returned an empty answer, so your draft stays as you have it. Please try again.");
-            return ClaudeAnswer.Of(text!);
+            return ClaudeAnswer.Of(ResultText!);
+        }
+
+        /// <summary>
+        /// What kind of trouble left it without an answer, by the kind of error Claude Code names in its result (2.1.358). A
+        /// conversation it shortened counts as one that cannot go on, also with an answer: a summary took the place of the
+        /// files. OutlookAI switches that off (<see cref="ClaudeCommand"/>), so this is for a version that does it anyway.
+        /// </summary>
+        public ClaudeTrouble Trouble(int? exitCode)
+        {
+            if (_shortened)
+                return ClaudeTrouble.Conversation;
+            if (_result == null)
+                return ClaudeTrouble.Conversation;
+            if (!Failed(exitCode))
+                return Answer(null, exitCode).Text == null ? ClaudeTrouble.Other : ClaudeTrouble.None;
+
+            int? status = JsonTree.Integer(_result, "api_error_status");
+            switch (JsonTree.Text(_result, "api_error"))
+            {
+                case "prompt_too_long":
+                case "request_too_large":
+                case "pdf_too_large":
+                    return ClaudeTrouble.TooMuch;
+                case "pdf_invalid":
+                case "pdf_password_protected":
+                    return ClaudeTrouble.Refused;
+            }
+
+            if (status == 413)
+                return ClaudeTrouble.TooMuch;
+            if (status == 400)
+                return ClaudeTrouble.Refused;
+            bool service = _tryingAgain || status == 401 || status == 403 || status == 429 || status >= 500 || ClaudeFailure.IsAboutSigningIn(ResultText);
+            return service ? ClaudeTrouble.Other : ClaudeTrouble.Conversation;
+        }
+
+        private string? ResultText
+        {
+            get { return JsonTree.Text(_result, "result") ?? JsonTree.Text(_result, "text"); }
+        }
+
+        private bool Failed(int? exitCode)
+        {
+            string? subtype = JsonTree.Text(_result, "subtype");
+            return (JsonTree.Member(_result, "is_error") is bool isError && isError)
+                || (subtype != null && subtype.StartsWith("error", StringComparison.Ordinal))
+                || (exitCode.HasValue && exitCode.Value != 0 && !string.Equals(JsonTree.Text(_result, "stop_reason"), "refusal", StringComparison.Ordinal));
         }
 
         private void ReadSystem(object? document)
@@ -108,7 +160,11 @@ namespace OutlookAI.Core.AddIn
                 case "status":
                     Detail = "waiting for Claude";
                     break;
+                case "compact_boundary":
+                    _shortened = true;
+                    break;
                 case "api_retry":
+                    _tryingAgain = true;
                     int? attempt = JsonTree.Integer(document, "attempt");
                     int? most = JsonTree.Integer(document, "max_retries");
                     Detail = "no answer from Claude yet, trying again"
@@ -257,6 +313,12 @@ namespace OutlookAI.Core.AddIn
         public static string Cut(string text)
         {
             return text.Length <= Excerpt ? text : text.Substring(0, Excerpt) + "...";
+        }
+
+        /// <summary>Whether a failure is about the sign-in.</summary>
+        internal static bool IsAboutSigningIn(string? text)
+        {
+            return ContainsAny(text, SignInWords);
         }
 
         private const string NotSignedIn =

@@ -5,6 +5,8 @@ using System.Text;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
+using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
@@ -72,8 +74,8 @@ public static class LiveOutlookRestart
 
     /// <summary>What a stop for recent input means on a machine nobody uses during a run.</summary>
     internal const string RecentInputOnAnUnattendedMachine =
-        "Nothing in the suite synthesizes input, so on a test guest recent keyboard or mouse input means a person, or "
-        + "a console session left connected, was using the guest during the run - which the live tier assumes never "
+        "The input that the suite sends itself is left out, so on a test guest recent keyboard or mouse input means a person, "
+        + "or a console session left connected, was using the guest during the run - which the live tier assumes never "
         + "happens. Disconnect from the guest's console and re-run.";
 
     /// <summary>What a stop for an open Inspector means on a machine nobody uses during a run.</summary>
@@ -407,6 +409,21 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
+    /// Outlook running with no window, started by the product's own first call when none runs - after <see cref="Stop"/>, as
+    /// an agent's first question starts it. Fails when Outlook shows a window.
+    /// </summary>
+    internal static void StartWithNoWindow(MailService service, string step, Action<string> log)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(log);
+        bool wasRunning = OutlookProcessCount() > 0;
+        Assert.True(service.ListAccounts().Accounts.Count > 0, "the product reached no account");
+        IReadOnlyList<IntPtr> visible = WindowProbe.VisibleOutlookWindows();
+        log(step + ": " + (wasRunning ? "it was running" : "OutlookAI started it") + ", " + visible.Count.ToString(CultureInfo.InvariantCulture) + " window(s) shown");
+        Assert.True(visible.Count == 0, step + ": Outlook shows a window, so nothing here is about an Outlook with none");
+    }
+
+    /// <summary>
     /// Ends Outlook (<see cref="Stop"/>) and starts it again with its window (<see cref="StartWindowed"/>): a new
     /// OUTLOOK.EXE, so a new Outlook session, which is what a person's restart is. Null where the stop stood aside for a
     /// person at the keyboard, and nothing was ended.
@@ -532,13 +549,27 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
+    /// For a test that typed or clicked itself: waits until the desktop has had no input for as long as
+    /// <see cref="NobodyAtTheKeyboard"/> asks, so that the next test can close Outlook's windows.
+    /// </summary>
+    internal static void WaitUntilNobodyIsAtTheKeyboard()
+    {
+        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(600);
+        while (WindowProbe.UserIdleSeconds() < IdleSecondsBeforeClosing + 2)
+        {
+            Assert.True(wait.HasTimeLeft, "the desktop kept receiving input");
+            Thread.Sleep(5_000);
+        }
+    }
+
+    /// <summary>
     /// Whether a window may be closed or shown now: true once nobody has touched the keyboard or mouse for
     /// <see cref="IdleSecondsBeforeClosing"/> seconds. Otherwise the user-protection stop, which fails on every profile
     /// but Production and there says so in one line and leaves Outlook alone (false).
     /// </summary>
     private static bool NobodyAtTheKeyboard(LiveTestSettings settings, string observed, string scenario, Action<string> log)
     {
-        double idle = WindowProbe.UserIdleSeconds();
+        double idle = WindowProbe.PersonIdleSeconds();
         if (idle >= IdleSecondsBeforeClosing)
         {
             return true;
@@ -551,23 +582,6 @@ public static class LiveOutlookRestart
             RecentInputOnAnUnattendedMachine,
             log);
         return false;
-    }
-
-    /// <summary>
-    /// Waits, after input a test made itself, until the desktop has had none for as long as a stop asks before it closes a window.
-    /// </summary>
-    internal static void WaitUntilNobodyIsAtTheKeyboard()
-    {
-        LiveWaitBudget wait = LiveWaitBudget.OfSeconds(600);
-        while (WindowProbe.UserIdleSeconds() < IdleSecondsBeforeClosing + 2)
-        {
-            if (!wait.HasTimeLeft)
-            {
-                throw new InvalidOperationException("the desktop kept receiving input");
-            }
-
-            Thread.Sleep(5_000);
-        }
     }
 
     /// <summary>Waits for OUTLOOK.EXE to end after a rung, and settles when it did.</summary>
@@ -791,19 +805,23 @@ internal static class WindowProbe
         _ = TestWin32.PostMessageW(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
     }
 
-    /// <summary>Seconds since the interactive user's last keyboard/mouse input.</summary>
-    internal static double UserIdleSeconds()
+    /// <summary>Seconds since the desktop's last keyboard or mouse input, whoever sent it: what Windows' foreground lock counts.</summary>
+    internal static double UserIdleSeconds() => SecondsSince(LastInputTick());
+
+    /// <summary>Seconds since a person's last keyboard or mouse input: the run's own (<see cref="TestInput"/>) is left out.</summary>
+    internal static double PersonIdleSeconds() => SecondsSince(TestInput.Own.LastOfAPerson(LastInputTick()));
+
+    // Unknown counts as somebody who was active just now, the careful side.
+    private static double SecondsSince(int? tick) => tick is int at ? (Environment.TickCount - at) / 1000.0 : 0;
+
+    /// <summary>The tick of the desktop's last input, or null when Windows does not say.</summary>
+    internal static int? LastInputTick()
     {
         NativeMethods.LASTINPUTINFO info = new()
         {
             cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>(),
         };
-        if (!NativeMethods.GetLastInputInfo(ref info))
-        {
-            return 0; // Unknown - treat as "user just active" (the conservative direction).
-        }
-
-        return (Environment.TickCount - (int)info.dwTime) / 1000.0;
+        return NativeMethods.GetLastInputInfo(ref info) ? (int)info.dwTime : null;
     }
 
     private static class NativeMethods

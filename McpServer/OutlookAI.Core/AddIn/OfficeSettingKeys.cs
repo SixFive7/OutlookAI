@@ -10,8 +10,12 @@ namespace OutlookAI.Core.AddIn
     /// priority)" (bb742499), and Cloud Policy takes precedence over Group Policy (the Cloud Policy overview). OutlookAI
     /// writes the user's own and reads the other two.
     /// <para>
-    /// NOT MEASURED: that Outlook reads a cloud policy for every setting OutlookAI goes by. Where it does not, a value there
-    /// would be reported as the organization's while Outlook goes by another.
+    /// NOT KNOWN: whether Outlook follows a cloud policy for every setting OutlookAI goes by. Cloud Policy offers the user
+    /// policies Microsoft makes for Office (the same overview). Their templates (outlk16.admx and office16.admx of 5568.1000, August
+    /// 2026) hold the offline period, the shared mail, the data file's sizes, the search scope and signatures switched off. They
+    /// do not hold DisableServerAssistedSearch, for which Microsoft names the Group Policy key alone, nor the names of default
+    /// signatures or the switch for roaming ones. A cloud policy that Outlook passed over would be reported here as the
+    /// organization's.
     /// </para>
     /// </summary>
     public sealed class OfficeSettingKeys

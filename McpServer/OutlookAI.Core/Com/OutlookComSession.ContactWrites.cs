@@ -266,20 +266,18 @@ namespace OutlookAI.Core.Com
             /// <summary>Reads what was just written, under the id it has now. A contact that does not read back was written all the same.</summary>
             private ComContact? ReadBack(string entryId, string? storeId, out string? error)
             {
+                ComContact? read = null;
                 try
                 {
-                    ComContact? read = Read(entryId, storeId, out error);
-                    if (read != null)
-                    {
-                        return read;
-                    }
+                    read = Read(entryId, storeId, out error);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
+                    error = DescribeComFailure(ex);
                 }
 
-                error = ComErrorTokens.With(ContactErrorTokens.WrittenUnreadable, entryId);
-                return null;
+                error = read != null ? null : ComErrorTokens.With(ContactErrorTokens.WrittenUnreadable, error);
+                return read;
             }
 
             /// <summary>How far a write is: whether the one call that writes was made, and whether it came back.</summary>
@@ -301,7 +299,7 @@ namespace OutlookAI.Core.Com
                     case WriteStage.Under:
                         return described;
                     default:
-                        return ComErrorTokens.With(ContactErrorTokens.WrittenUnreadable, "unknown");
+                        return ComErrorTokens.With(ContactErrorTokens.WrittenUnreadable, described);
                 }
             }
 

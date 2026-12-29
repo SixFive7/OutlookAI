@@ -1002,10 +1002,12 @@ public sealed class SearchCheckTests
         SearchCheckView check = service.CheckSearch();
 
         MailboxCheckView info = Assert.Single(check.Mailboxes!, m => m.Store == "info@example.com");
-        Assert.Equal(("complete", 3L, 59L, null, 56L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
+
+        // The 48 at the top of the mailbox are blank entries, which no mail stands behind; the 8 of a folder that is gone are left over.
+        Assert.Equal(("complete", 3L, 11L, null, 8L), (info.Verdict, info.InOutlook, info.InIndex, info.Missing, info.Leftover));
         Assert.Null(info.Obstacles);
         Assert.Equal("complete", check.Verdict);
-        Assert.Contains("56 entries", check.Message, StringComparison.Ordinal);
+        Assert.Contains("8 entries", check.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1115,6 +1117,32 @@ public sealed class SearchCheckTests
 
         // Two sections claim the address: neither is believed.
         Assert.Null(new MailboxOfflinePeriods(new[] { sections[0], Section("c", Mail, 12, 0) }, null, null, false).KeepsAllMail(Mail));
+    }
+
+    /// <summary>An account that keeps a year of its mail: a cloud policy comes before a group policy, and the user's own setting is for accounts added later.</summary>
+    [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData(null, null, 0, false)]
+    [InlineData(0, null, null, true)]
+    [InlineData(null, 0, null, true)]
+    [InlineData(0, 6, null, true)]
+    [InlineData(6, 0, null, false)]
+    public void TheOfflinePeriod_IsTheStrongestPolicys(int? cloud, int? group, int? user, bool all)
+    {
+        OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+        FakeTuningStore store = new();
+        foreach ((string key, int? months) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
+        {
+            if (months.HasValue)
+            {
+                store.Set(key, CachedModeSettings.SyncWindowSetting, months.Value);
+            }
+        }
+
+        MailboxOfflinePeriods periods = MailboxOfflinePeriods.From(new[] { Section("a", Mail, 12, 0) }, store.ReadDword);
+
+        Assert.Equal(all, periods.KeepsAllMail(Mail));
+        Assert.Equal(cloud.HasValue || group.HasValue, periods.SetByPolicy);
     }
 
     // ================================================================ the lookup, and what crosses to the Outlook helper

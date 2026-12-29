@@ -776,7 +776,8 @@ public static partial class OutlookTools
         + "attach the copy. Every path is checked BEFORE anything is written: if even one is missing, unreadable, empty, a "
         + "directory or refused, NOTHING is attached and no draft is created/changed, and the error names each bad path with "
         + "its own reason, so fix them and call again. Max 20 files and 150 MB per call. The result reports the files that "
-        + "ended up on the saved draft with their names and sizes, and in attachmentsFailed any that Outlook itself refused. "
+        + "ended up on the saved draft with their names and sizes. One that Outlook itself refuses is named: by update_draft in "
+        + "attachmentsFailed, and by a tool that makes a draft in an error, the draft being saved without it. "
         + "A send confirm_token given for the draft "
         + "before a file was attached no longer fits it.";
 
@@ -911,10 +912,13 @@ public static partial class OutlookTools
         + "not pass is left untouched.\n\n"
         + "ATTACHMENTS ARE ADDED: attachments adds files; remove_attachments removes them by file name. Both in one call "
         + "replaces the old copy.\n\n"
-        + "SIGNATURE IMAGES survive a revision: they are stored embedded in the draft, so re-rendering keeps them. The one "
-        + "exception is a draft composed by an older version of this server, whose signature image is still LINKED to a "
-        + "file on disk - such a link cannot survive the re-render. That is never silent: the result reports "
-        + "inlineImagesDropped with advice, and passing signature restores the signature and its images in embedded form.\n\n"
+        + "PICTURES, TABLES, CHARTS AND OFFICE OBJECTS somebody put in the draft STAY, whatever body you pass: the new text "
+        + "goes above the first one, and a table you put in with an earlier body_html goes with that body. The result lists what "
+        + "stayed in objectsKept, each as a marker such as [[picture:1 320x200]] or [[table:2 holding: Item | Cost]]. Put a marker in body "
+        + "(not in body_html) to say which text goes above and which below it. To take one out, name it in remove_objects.\n\n"
+        + "SIGNATURE IMAGES survive a revision when they are embedded in the draft. One that is still LINKED to a file on "
+        + "disk, as in a draft composed by an older version of this server, does not. That is never silent: the result "
+        + "reports inlineImagesDropped with advice, and passing signature restores the signature and its images in embedded form.\n\n"
         + "Only saved, UNSENT drafts in a Drafts folder can be updated - ANY such draft, the user's own included, and a "
         + "draft you revise can then be discarded with discard_draft in this session. A sent mail, a received mail or "
         + "an item elsewhere is refused with a clear reason and nothing is changed. A send confirm_token given "
@@ -952,8 +956,15 @@ public static partial class OutlookTools
             + "the file. When Outlook refuses the new file, the old one stays and is named in attachmentsKept. Names that "
             + "match nothing come back in attachmentsNotFound instead of failing.")]
         string[]? remove_attachments = null,
-        [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
-            + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]
+        [Description("Pictures, tables, charts or Office objects to TAKE OUT of the draft, each by the marker objectsKept gave "
+            + "for it, such as \"[[table:2 holding: Item | Cost]]\"; \"table:2\" is enough in a draft with one table. Works with a new body or on its "
+            + "own, which leaves the text as it is. Only when the user wants it gone, or your body takes its place. The numbers are "
+            + "those of the draft as it stands now, so take the markers from the latest result. A name that fits nothing changes nothing "
+            + "and the error lists what the draft holds.")]
+        string[]? remove_objects = null,
+        [Description("Show the revised draft in an Outlook window (default true, like the draft tools). Pass false when the "
+            + "user is not watching. A draft the user has open is always changed in that window, which stays open; false then "
+            + "only means that it is not brought to the front.")]
         bool display = true,
         CancellationToken cancellationToken = default)
     {
@@ -962,7 +973,7 @@ public static partial class OutlookTools
         // rules about wording would be a rejection with nothing to act on.
         return await WritingDraftAsync(body, body_html, cancellationToken, () => ServerRuntime.Service.UpdateDraft(
             id, body, body_html, subject, to, cc, bcc, importance, request_read_receipt, signature,
-            attachments, remove_attachments, display));
+            attachments, remove_attachments, display, remove_objects));
     }
 
     [McpServerTool(Name = "discard_draft")]
@@ -1102,7 +1113,9 @@ public static partial class OutlookTools
     /// </summary>
     internal static string DraftRefusalAdvice(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason)
+        return IsNotAsAskedRefusal(reason)
+            ? "The draft WAS changed, and it is not what was asked. The message says which parts differ and what to do."
+            : IsUnknownOutcomeRefusal(reason)
             ? "WHETHER THE DRAFT WAS CHANGED IS UNKNOWN - this failure comes from inside the sequence, not from a "
                 + "precondition, so read the draft before deciding what to do next. The message says which remedy fits."
             : "Nothing was changed or deleted. Check the draft with read, or create a new draft instead.";
@@ -1111,7 +1124,14 @@ public static partial class OutlookTools
     /// <summary>The machine-readable half of <see cref="DraftRefusalAdvice"/>.</summary>
     internal static string DraftRefusalOutcome(string? reason)
     {
-        return IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+        return IsNotAsAskedRefusal(reason) ? MutationOutcome.Applied
+            : IsUnknownOutcomeRefusal(reason) ? MutationOutcome.Unknown : MutationOutcome.Unchanged;
+    }
+
+    /// <summary>The one refusal of a draft that was changed: it read back differently from what was asked.</summary>
+    private static bool IsNotAsAskedRefusal(string? reason)
+    {
+        return string.Equals(reason, DraftNotAsAsked.Reason, StringComparison.Ordinal);
     }
 
     /// <summary>

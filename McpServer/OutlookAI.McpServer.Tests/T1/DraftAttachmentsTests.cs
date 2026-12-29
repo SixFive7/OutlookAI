@@ -1,3 +1,4 @@
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
 
@@ -174,9 +175,9 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void FormatBytes_ReadsAsHumanSizes()
     {
-        Assert.Equal("512 B", DraftAttachments.FormatBytes(512));
-        Assert.Equal("1.0 KB", DraftAttachments.FormatBytes(1024));
-        Assert.Equal("150.0 MB", DraftAttachments.FormatBytes(DraftAttachments.MaxTotalBytes));
+        Assert.Equal("512 B", ByteSize.Text(512));
+        Assert.Equal("1.0 KB", ByteSize.Text(1024));
+        Assert.Equal("150.0 MB", ByteSize.Text(DraftAttachments.MaxTotalBytes));
     }
 
     [Fact]

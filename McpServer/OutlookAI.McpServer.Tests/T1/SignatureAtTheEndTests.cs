@@ -53,7 +53,7 @@ public sealed class SignatureAtTheEndTests : IDisposable
         Assert.Equal(text + "\rKind regards,\rJane\r\r", mail.Content.Text);
 
         mail.Range(text.Length, text.Length).Text = " Bye.";
-        Assert.Equal(text + " Bye.", ComposeDocument.ReadDraftText(mail));
+        Assert.Equal(text.Replace('\r', '\n') + " Bye.", ComposeDocument.ReadDraftText(mail));
         Assert.Equal("Kind regards,\rJane", ComposeDocument.ReadSignatureText(mail));
     }
 

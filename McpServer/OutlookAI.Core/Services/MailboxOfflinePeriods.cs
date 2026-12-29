@@ -48,17 +48,23 @@ namespace OutlookAI.Core.Services
                     return null;
                 }
 
-                OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
-                return new MailboxOfflinePeriods(
-                    new LiveProfileSectionRegistry(profile!).ReadSections(),
-                    keys.ByPolicy(ReadDword, CachedModeSettings.SyncWindowSetting),
-                    keys.ByPolicy(ReadDword, CachedModeSettings.SyncWindowSettingDays),
-                    keys.Effective(ReadDword, CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
+                return From(new LiveProfileSectionRegistry(profile!).ReadSections(), ReadDword);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
             }
+        }
+
+        /// <summary>A profile's sections with the settings that stand above them; <paramref name="readDword"/> reads a number by key and value name.</summary>
+        internal static MailboxOfflinePeriods From(IReadOnlyList<ProfileRegistryEntry> sections, Func<string, string, int?> readDword)
+        {
+            OfficeSettingKeys keys = CachedModeSettings.Keys(OutlookProfileRegistry.OfficeVersion);
+            return new MailboxOfflinePeriods(
+                sections,
+                keys.ByPolicy(readDword, CachedModeSettings.SyncWindowSetting),
+                keys.ByPolicy(readDword, CachedModeSettings.SyncWindowSettingDays),
+                keys.Effective(readDword, CachedModeSettings.DisableSyncSliderForSharedMailbox) == 1);
         }
 
         /// <summary>

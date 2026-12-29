@@ -197,7 +197,7 @@ public sealed class KeepAllMailTests
         // outlook_health compares what is here, and says beside it what is not.
         MailboxCheckView checkedOne = Assert.Single(scene.Service.CheckSearch(new SearchCheckScope()).Mailboxes!);
         Assert.Equal(
-            ("complete", $"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here)."),
+            ("complete", FormattableString.Invariant($"Not all mail of 'alice@example.com' is on this PC yet: its server holds 1,020 mails more, most of them in 'Inbox' ({here} of {here + 1_000:N0} are here).")),
             (checkedOne.Verdict, checkedOne.NotEstablished));
 
         // One folder that is whole by itself is searched without a word.
@@ -506,6 +506,29 @@ public sealed class KeepAllMailTests
 
         Assert.All(scene.ReadProfiles, name => Assert.Equal("Second profile", name));
         Assert.Equal(new[] { "Second profile" }, scene.World.WrittenProfiles);
+    }
+
+    /// <summary>The same account in two profiles, of which one keeps all its mail: the search goes by the one Outlook runs with.</summary>
+    [Theory]
+    [InlineData("Home", true)]
+    [InlineData("Work", false)]
+    public void ASearchGoesByTheProfileOutlookRunsWith(string running, bool keepsAll)
+    {
+        using Scene scene = new();
+        FakeProfile home = new(), work = new();
+        home.AddAccount(Alice, 0);
+        work.AddAccount(Alice, 12);
+        scene.Service.ReadOfflinePeriods = name => new MailboxOfflinePeriods((name == "Home" ? home : work).ReadSections(), null, null, sharedKeptWhole: false);
+        scene.World.RunsWithProfile = running;
+
+        if (keepsAll)
+        {
+            Assert.NotEmpty(scene.Service.Search(Request(scene.Account.Id)).Hits);
+        }
+        else
+        {
+            Assert.Equal("keptOnlyPartly", Refused(scene.Service).Refusal.Reason);
+        }
     }
 
     [Fact]

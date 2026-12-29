@@ -57,7 +57,6 @@ internal static class DraftResultKeyOrder
         nameof(DraftOutcome.Attachments),
         nameof(DraftOutcome.AttachmentsTotalBytes),
         nameof(DraftOutcome.AttachmentsRequested),
-        nameof(DraftOutcome.AttachmentsFailed),
     };
 
     /// <summary>update_draft's keys, in the order they are written.</summary>

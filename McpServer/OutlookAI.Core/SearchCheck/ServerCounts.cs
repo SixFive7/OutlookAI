@@ -85,9 +85,11 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Takes one answer into account. The folders the server holds more of, none when all of it is here; null when the answer says
-        /// nothing, because it did not come or lacks a number.
+        /// nothing, because it did not come or lacks a number. <paramref name="staysHere"/>: Outlook keeps all of it on this PC, so that a folder
+        /// that was whole lacks no older mail since. Where that is not known, mail can leave this PC again, and the numbers of this moment count.
         /// </summary>
-        internal IReadOnlyList<ServerShortFolder>? Take(string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, ComServerFolders answer, DateTime nowUtc)
+        internal IReadOnlyList<ServerShortFolder>? Take(
+            string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, bool staysHere, ComServerFolders answer, DateTime nowUtc)
         {
             lock (_lock)
             {
@@ -111,7 +113,7 @@ namespace OutlookAI.Core.SearchCheck
                     {
                         seen![key] = nowUtc;
                     }
-                    else if (!seen!.TryGetValue(key, out DateTime at) || nowUtc - at >= WholeFor)
+                    else if (!staysHere || !seen!.TryGetValue(key, out DateTime at) || nowUtc - at >= WholeFor)
                     {
                         shortOf.AddRange(missing);
                     }

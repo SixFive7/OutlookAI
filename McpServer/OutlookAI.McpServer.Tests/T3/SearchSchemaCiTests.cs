@@ -322,7 +322,7 @@ public sealed class SearchSchemaCiTests
             .Single(t => t.GetProperty("name").GetString() == "search")
             .GetProperty("description").GetString()!;
 
-        foreach (string rule in new[] { "one Windows Search did not read", "'Sync Issues' unless folder_id names it" })
+        foreach (string rule in new[] { "one Windows Search did not read", "'Sync Issues' is left out too unless folder_id names it" })
         {
             int at = description.IndexOf(rule, StringComparison.Ordinal);
             Assert.True(at >= 0, "the description no longer says: " + rule);

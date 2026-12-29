@@ -82,7 +82,8 @@ namespace OutlookAI.Core.Services
                 }
 
                 IReadOnlyList<ServerShortFolder>? found =
-                    _serverCounts.Take(asked[i].Store.StoreId, asked[i].Folders, asked[i].Mailbox.WholeMailbox, answers[i], now);
+                    _serverCounts.Take(
+                        asked[i].Store.StoreId, asked[i].Folders, asked[i].Mailbox.WholeMailbox, asked[i].Facts.KeepsAllMail == true, answers[i], now);
                 if (found != null)
                 {
                     Settle(asked[i], found);

@@ -9,8 +9,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The paragraph above holds text: an empty paragraph is split off its end, with its formatting.</summary>
         SplitLastParagraph = 1,
 
-        /// <summary>The header block is the document's first paragraph: an empty one is put before it, unformatted.</summary>
-        InsertAtTop = 2,
+        /// <summary>
+        /// The header block is the document's first paragraph, or a table ends right above it: an empty paragraph is put before
+        /// it, unformatted.
+        /// </summary>
+        InsertAboveTheBlock = 2,
     }
 
     /// <summary>
@@ -45,17 +48,18 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// How to have the empty paragraph above the header block, given where the block's first paragraph starts and
-        /// whether the paragraph right above it is blank.
+        /// How to have the empty paragraph above the header block, given where the block's first paragraph starts and the text
+        /// of the paragraph right above it (null when that could not be read).
         /// </summary>
-        public static QuoteSlotAction Decide(int headerParagraphStart, bool paragraphAboveIsBlank)
+        public static QuoteSlotAction Decide(int headerParagraphStart, string? paragraphAbove)
         {
-            if (headerParagraphStart <= 0)
+            // Word ends a cell and a row with U+0007: a paragraph put in before that one would stand in the table.
+            if (headerParagraphStart <= 0 || paragraphAbove?.IndexOf('\a') >= 0)
             {
-                return QuoteSlotAction.InsertAtTop;
+                return QuoteSlotAction.InsertAboveTheBlock;
             }
 
-            return paragraphAboveIsBlank ? QuoteSlotAction.UseLastParagraph : QuoteSlotAction.SplitLastParagraph;
+            return IsBlankParagraphText(paragraphAbove) ? QuoteSlotAction.UseLastParagraph : QuoteSlotAction.SplitLastParagraph;
         }
     }
 }

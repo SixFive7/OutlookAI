@@ -29,6 +29,7 @@ public sealed class UiSearchBackendTests
     [InlineData(null, 0, 1, "server-assisted")]
     [InlineData(null, 0, null, "server-assisted")]
     [InlineData(null, 2, 0, "local")]
+    [InlineData(1, null, null, "local")]
     [InlineData(1, 0, 0, "local")]
     [InlineData(0, 1, 1, "server-assisted")]
     [InlineData(0, null, 1, "server-assisted")]

@@ -153,15 +153,20 @@ public static partial class LiveOutlookTestMailer
         string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false, TimeSpan? heldFor = null)
     {
         return SendSelfMailWithAttachments(
-            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText, heldFor);
+            smtpAddress, subject, body, attachmentPath == null ? null : new[] { attachmentPath }, plainText ? 1 : null, heldFor: heldFor);
     }
 
     /// <summary>
     /// As above with SEVERAL attachments - the attachment-recall proof needs a mail
     /// carrying more than one attachment type at once (soak fix 16).
     /// </summary>
+    /// <param name="bodyFormat">
+    /// Outlook's <c>BodyFormat</c> for the mail - 1 plain text, 3 rich text - or null for what this Outlook writes by itself.
+    /// </param>
+    /// <param name="html">Whether <paramref name="body"/> is HTML, which a body format given then turns into that format.</param>
     public static DateTime SendSelfMailWithAttachments(
-        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, bool plainText = false, TimeSpan? heldFor = null)
+        string smtpAddress, string subject, string body, IReadOnlyList<string>? attachmentPaths, int? bodyFormat = null, bool html = false,
+        TimeSpan? heldFor = null)
     {
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
@@ -195,12 +200,21 @@ public static partial class LiveOutlookTestMailer
                 {
                     mail = app.CreateItem(0); // olMailItem
                     mail.Subject = subject;
-                    if (plainText)
+                    if (html)
                     {
-                        mail.BodyFormat = 1; // olFormatPlain
+                        mail.HTMLBody = body;
                     }
 
-                    mail.Body = body;
+                    if (bodyFormat != null)
+                    {
+                        mail.BodyFormat = bodyFormat.Value;
+                    }
+
+                    if (!html)
+                    {
+                        mail.Body = body;
+                    }
+
                     mail.To = smtpAddress;
                     if (heldFor != null)
                     {
@@ -5053,11 +5067,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A draft of this run's message class and the form-definition properties it carries (READ-ONLY, tag and marker
-    /// checked first, S3): <see cref="LiveComposeProbe.FormPropertiesPresent"/>. A draft with a form of its own is sent as
-    /// plain text with a winmail.dat.
+    /// A mail of this run's message class, what it carries of a custom form (<see cref="FormProperties"/>) and its body format
+    /// (READ-ONLY, tag and marker checked first, S3). A draft of the product's may carry no form: Outlook sends one that does
+    /// as a <c>winmail.dat</c>.
     /// </summary>
-    public static (string MessageClass, IReadOnlyList<string> FormPropertiesPresent) ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
@@ -5066,7 +5080,7 @@ public static partial class LiveOutlookTestMailer
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
 
-        return RunSta<(string, IReadOnlyList<string>)>(() =>
+        return RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? ns = null;
@@ -5088,7 +5102,7 @@ public static partial class LiveOutlookTestMailer
                         "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                return ((string?)item.MessageClass ?? string.Empty, LiveComposeProbe.FormPropertiesPresent((object)item));
+                return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
             }
             finally
             {
@@ -5310,13 +5324,59 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Changes a tagged draft in its OPEN compose window and saves nothing, as a person who is working in it does:
+    /// <paramref name="subjectAddition"/> behind its subject, the test mailbox itself as a Cc recipient, and
+    /// <paramref name="text"/> before its first line. False, with nothing changed, when no open window shows the draft or
+    /// its editor is not there yet.
+    /// </summary>
+    public static bool ChangeOpenDraftWithoutSaving(string storeDisplayName, string entryIdHex, string uniqueMarker, string subjectAddition, string text)
+    {
+        RequireStrongMarker(uniqueMarker);
+        _ = LiveStoreWriteGuard.Writable(storeDisplayName, StoreWriteKind.Draft, nameof(ChangeOpenDraftWithoutSaving));
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ChangeOpenDraftWithoutSaving));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            if (document == null)
+            {
+                return null;
+            }
+
+            object? item = null;
+            object? recipients = null;
+            object? recipient = null;
+            object? start = null;
+            try
+            {
+                item = ((dynamic)inspector).CurrentItem;
+                ((dynamic)item!).Subject = (string)((dynamic)item).Subject + subjectAddition;
+                recipients = ((dynamic)item).Recipients;
+                recipient = ((dynamic)recipients!).Add(storeDisplayName);
+                ((dynamic)recipient!).Type = 2; // olCC
+                _ = (bool)((dynamic)recipient).Resolve();
+                start = ((dynamic)document).Range(0, 0);
+                ((dynamic)start!).InsertBefore(text);
+                return true;
+            }
+            finally
+            {
+                Release(start);
+                Release(recipient);
+                Release(recipients);
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
-    /// question 262): the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is stored unless
-    /// <paramref name="saveAndClose"/> closes the window with olSave. False when no open window shows the draft.
+    /// question 262): the write guard, and the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is
+    /// stored unless <paramref name="saveAndClose"/> closes the window with olSave, or Outlook saves the draft by itself. False
+    /// when no open window shows the draft.
     /// </summary>
     internal static bool WorkInOpenDraft(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object> work, bool saveAndClose = false)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkInOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
@@ -5332,11 +5392,37 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
+    /// Runs <paramref name="work"/> on the mail item of a tagged draft's OPEN compose window, for what a person does there
+    /// outside the text: attach a file, take one off. The same checks as <see cref="WorkInOpenDraft"/>, and nothing is
+    /// saved. False when no open window shows the draft.
+    /// </summary>
+    internal static bool WorkOnOpenDraftItem(string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object, object> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkOnOpenDraftItem));
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(WorkOnOpenDraftItem));
+        return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
+        {
+            object item = ((dynamic)inspector).CurrentItem;
+            try
+            {
+                work(item, document);
+                return true;
+            }
+            finally
+            {
+                Release(item);
+            }
+        }) ?? false);
+    }
+
+    /// <summary>
     /// Saves a tagged draft from its open compose window and leaves the window open, as Outlook does by itself every few
     /// minutes (question 264). False when no open window shows the draft.
     /// </summary>
     internal static bool SaveOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveOpenDraft));
         RequireStrongMarker(uniqueMarker);
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SaveOpenDraft));
         return RunSta(() => WithOpenDraft<bool?>(storeDisplayName, entryIdHex, uniqueMarker, (inspector, document) =>
@@ -5352,6 +5438,329 @@ public static partial class LiveOutlookTestMailer
                 Release(item);
             }
         }) ?? false);
+    }
+
+    /// <summary>
+    /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window that is on the
+    /// screen shows the mail's folder with its reading pane, the mail is selected, and the ribbon's own Reply is run. Nothing is
+    /// saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again and gives the window back what it showed.
+    /// </summary>
+    internal static ReadingPaneReply ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(ReplyInReadingPane));
+        RequireStrongMarker(uniqueMarker);
+        LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReplyInReadingPane));
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            dynamic? stores = null;
+            dynamic? store = null;
+            object? mail = null;
+            object? folder = null;
+            object? explorer = null;
+            object? shown = null;
+            object? shownIn = null;
+            object? bars = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                stores = ns.Stores;
+                store = FindStore(stores, storeDisplayName)
+                    ?? throw new InvalidOperationException("Store not found for the mail to reply to.");
+                mail = ns.GetItemFromID(entryIdHex, (string)store.StoreID);
+                RequireTagged((string?)((dynamic)mail!).Subject, uniqueMarker);
+                folder = ((dynamic)mail).Parent;
+                explorer = MainWindow((object)app, _ => true)
+                    ?? throw new InvalidOperationException("Outlook shows no main window, so nobody can reply in its reading pane.");
+                dynamic window = explorer;
+                shown = window.CurrentFolder;
+                shownIn = ((dynamic)shown!).Store;
+                ReadingPaneReply reply = new(
+                    NativeWindows.WindowOf(explorer), (string)((dynamic)shown).EntryID, (string)((dynamic)shownIn!).StoreID, (bool)window.IsPaneVisible(ReadingPane));
+
+                window.CurrentFolder = folder;
+                window.ShowPane(ReadingPane, true);
+                window.Activate();
+                object listed = mail;
+                WaitForOutlook("the mail in the main window's list", () => (bool)window.IsItemSelectableInView(listed));
+                window.ClearSelection();
+                window.AddToSelection(listed);
+                Thread.Sleep(2000); // the pane loads the mail, and the ribbon's Reply is for what it shows
+                bars = window.CommandBars;
+                ((dynamic)bars!).ExecuteMso("Reply");
+                WaitForOutlook("the reply in the reading pane", () =>
+                {
+                    object? begun = window.ActiveInlineResponse;
+                    Release(begun);
+                    return begun != null;
+                });
+                return reply;
+            }
+            finally
+            {
+                Release(bars);
+                Release(shownIn);
+                Release(shown);
+                Release(explorer);
+                Release(folder);
+                Release(mail);
+                Release(store);
+                Release(stores);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on the reply that stands in a main window's reading pane - its mail and its Word document -
+    /// after the same checks as <see cref="WorkInOpenDraft"/>. False when none stands there.
+    /// </summary>
+    internal static bool WorkInReadingPane(string storeDisplayName, string uniqueMarker, Action<object, object> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInReadingPane));
+        RequireStrongMarker(uniqueMarker);
+        return RunSta(() =>
+        {
+            object app = CreateOutlookApplication();
+            object? explorer = null;
+            object? reply = null;
+            object? document = null;
+            try
+            {
+                explorer = MainWindow(app, HoldsAReply);
+                if (explorer == null)
+                {
+                    return false;
+                }
+
+                reply = ((dynamic)explorer).ActiveInlineResponse;
+                RequireTagged((string?)((dynamic)reply!).Subject, uniqueMarker);
+                RequireInStore(reply!, storeDisplayName);
+                document = ((dynamic)explorer).ActiveInlineResponseWordEditor;
+                work(reply!, document!);
+                return true;
+            }
+            finally
+            {
+                Release(document);
+                Release(reply);
+                Release(explorer);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>Saves the reply in the reading pane, as Outlook does by itself, and returns the EntryID the draft has since.</summary>
+    internal static string SaveReadingPaneReply(string storeDisplayName, string uniqueMarker)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveReadingPaneReply));
+        string? saved = null;
+        bool there = WorkInReadingPane(storeDisplayName, uniqueMarker, (reply, _) =>
+        {
+            ((dynamic)reply).Save();
+            saved = (string)((dynamic)reply).EntryID;
+        });
+        if (!there || saved == null)
+        {
+            throw new InvalidOperationException("No reply stands in the reading pane to be saved.");
+        }
+
+        LiveArtifactLedger.Record(storeDisplayName, saved, uniqueMarker, nameof(SaveReadingPaneReply));
+        return saved;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on every compose window whose mail carries the test tag and this run's marker - the
+    /// inspector, its mail and its window - for a draft that is not known by its EntryID, because nobody saved it or because it
+    /// came out of the reading pane. Returns how many there were.
+    /// </summary>
+    internal static int WorkInTaggedWindows(string storeDisplayName, string uniqueMarker, Action<object, object, IntPtr> work)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(WorkInTaggedWindows));
+        RequireStrongMarker(uniqueMarker);
+        return RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            object? inspectors = null;
+            int worked = 0;
+            try
+            {
+                inspectors = app.Inspectors;
+                for (int i = (int)((dynamic)inspectors!).Count; i >= 1; i--)
+                {
+                    object? inspector = null;
+                    object? mail = null;
+                    try
+                    {
+                        inspector = ((dynamic)inspectors).Item(i);
+                        mail = ((dynamic)inspector!).CurrentItem;
+                        object of = mail!;
+                        string? subject = TryRead(() => (string?)((dynamic)of).Subject);
+                        if (CarriesSubjectTag(subject) && subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+                        {
+                            RequireInStore(of, storeDisplayName);
+                            work(inspector!, of, NativeWindows.WindowOf(inspector));
+                            worked++;
+                        }
+                    }
+                    finally
+                    {
+                        Release(mail);
+                        Release(inspector);
+                    }
+                }
+
+                return worked;
+            }
+            finally
+            {
+                Release(inspectors);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Ends what <see cref="ReplyInReadingPane"/> began: a reply that still stands in the reading pane is taken out of it, every
+    /// compose window with a mail of this run is closed without saving, and the main window shows again what it showed.
+    /// </summary>
+    internal static void LeaveReadingPane(string storeDisplayName, string uniqueMarker, ReadingPaneReply begun)
+    {
+        LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(LeaveReadingPane));
+        if (WorkInReadingPane(storeDisplayName, uniqueMarker, (reply, _) => ((dynamic)reply).Display()))
+        {
+            Thread.Sleep(2000);
+        }
+
+        _ = WorkInTaggedWindows(storeDisplayName, uniqueMarker, (inspector, _, _) => ((dynamic)inspector).Close(1)); // olDiscard
+        _ = RunSta(() =>
+        {
+            dynamic app = CreateOutlookApplication();
+            dynamic? ns = null;
+            object? explorer = null;
+            object? folder = null;
+            try
+            {
+                ns = app.GetNamespace("MAPI");
+                explorer = MainWindow((object)app, window => NativeWindows.WindowOf(window) == begun.Window);
+                if (explorer != null)
+                {
+                    folder = ns.GetFolderFromID(begun.FolderId, begun.FolderStoreId);
+                    ((dynamic)explorer).CurrentFolder = folder;
+                    ((dynamic)explorer).ShowPane(ReadingPane, begun.HadReadingPane);
+                }
+
+                return true;
+            }
+            finally
+            {
+                Release(folder);
+                Release(explorer);
+                Release(ns);
+                Release(app);
+            }
+        });
+    }
+
+    /// <summary>OlPane.olPreview, the reading pane.</summary>
+    private const int ReadingPane = 3;
+
+    private static bool HoldsAReply(object explorer)
+    {
+        object? reply = ((dynamic)explorer).ActiveInlineResponse;
+        Release(reply);
+        return reply != null;
+    }
+
+    /// <summary>The first main window on the screen that <paramref name="isIt"/>, for the caller to release; null when there is none.</summary>
+    private static object? MainWindow(object app, Func<object, bool> isIt)
+    {
+        object? explorers = null;
+        try
+        {
+            explorers = ((dynamic)app).Explorers;
+            int count = (int)((dynamic)explorers!).Count;
+            for (int i = 1; i <= count; i++)
+            {
+                object explorer = ((dynamic)explorers).Item(i);
+                if (NativeWindows.IsWindowVisible(NativeWindows.WindowOf(explorer)) && isIt(explorer))
+                {
+                    return explorer;
+                }
+
+                Release(explorer);
+            }
+
+            return null;
+        }
+        finally
+        {
+            Release(explorers);
+        }
+    }
+
+    private static void RequireTagged(string? subject, string uniqueMarker)
+    {
+        if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Refusing to work on this mail: its subject does not carry both the test tag and this run's marker (S3).");
+        }
+    }
+
+    /// <summary>Refuses a mail that lies in another store. One that was never saved lies nowhere yet, and may say so.</summary>
+    private static void RequireInStore(object mail, string storeDisplayName)
+    {
+        object? folder = null;
+        object? store = null;
+        string? name = null;
+        try
+        {
+            folder = ((dynamic)mail).Parent;
+            store = ((dynamic)folder!).Store;
+            name = (string?)((dynamic)store!).DisplayName;
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex) && string.IsNullOrEmpty(TryRead(() => (string?)((dynamic)mail).EntryID)))
+        {
+            return;
+        }
+        finally
+        {
+            Release(store);
+            Release(folder);
+        }
+
+        if (!string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Refusing to work on this mail: it does not lie in the test mailbox.");
+        }
+    }
+
+    private static void WaitForOutlook(string what, Func<bool> there)
+    {
+        System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
+        Exception? last = null;
+        while (waited.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            try
+            {
+                last = null;
+                if (there())
+                {
+                    return;
+                }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                last = ex; // a view that is still loading does not answer
+            }
+
+            Thread.Sleep(500);
+        }
+
+        throw new TimeoutException("waited 60 s for " + what, last);
     }
 
     private static void RequireStrongMarker(string uniqueMarker)
@@ -5686,6 +6095,12 @@ public sealed record FolderListing(
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
 
+/// <summary>What <see cref="LiveOutlookTestMailer.ReadFormFacts"/> reads of a mail.</summary>
+/// <param name="MessageClass">Its message class.</param>
+/// <param name="Form">What it carries of a custom form.</param>
+/// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
+public sealed record MailFormFacts(string MessageClass, FormPropertyReading Form, int BodyFormat);
+
 /// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
 public sealed record OpenDraftReading(
     IntPtr Window,
@@ -5696,3 +6111,9 @@ public sealed record OpenDraftReading(
     int SignaturePicturesLinked,
     int MailParagraphs,
     int MailPictures);
+
+/// <summary>
+/// Outlook's main window with a reply in its reading pane, and what it showed before
+/// (<see cref="LiveOutlookTestMailer.ReplyInReadingPane"/>).
+/// </summary>
+internal sealed record ReadingPaneReply(IntPtr Window, string FolderId, string FolderStoreId, bool HadReadingPane);

@@ -131,8 +131,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// alone for a plain-text draft; the signature's picture stands in the HTML and is not an attachment beside it, which a
     /// rich-text draft, where Outlook decides, is not held to; and OutlookAI is named nowhere but in
     /// what the test itself wrote (the maintainer's wish of question 248: nothing OutlookAI notes on a draft for its own use
-    /// reaches a recipient). <paramref name="signed"/> is false for a draft made without a signature, or left without one by a
-    /// fault of its own (<see cref="KnownFault"/>). Pure.
+    /// reaches a recipient). <paramref name="signed"/> is false for a draft made without a signature. Pure.
     /// </summary>
     public static string? WhatIsWrong(MailOnTheWire left, string kind, string token, bool signed = true)
     {
@@ -213,17 +212,6 @@ internal sealed class DraftsOnTheWire : IDisposable
         string text = PlainTextOf(left);
         List<int> places = words.Select(w => text.IndexOf(w, StringComparison.Ordinal)).Where(at => at >= 0).ToList();
         return places.SequenceEqual(places.OrderBy(at => at));
-    }
-
-    /// <summary>
-    /// What an updated reply to a plain-text mail met of its known fault, for the run's output. It is not a way a draft leaves
-    /// Outlook wrong, so it turns no test here red: such a case is held to the rest (<see cref="WhatIsWrong"/>, signed: false)
-    /// and says what it met. Whoever repairs the fault takes this member out and holds the case to the signature. Pure.
-    /// </summary>
-    public static string KnownFault(MailOnTheWire left)
-    {
-        return "KNOWN FAULT, not held against this run (TODO.md, \"Two faults in drafts\", (2); question 223): update_draft on a reply"
-            + " to a plain-text mail writes over its signature, which is " + (left.TextHolds(SignatureWord) ? "there" : "MISSING") + " here";
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 # Manual checks before a release
 
-**For the maintainer, by hand, on his own PC and mailbox: about 45 minutes** (an estimate, not measured),
-the first five checks about 25 of them. These checks show what no test machine can: his Office, which is not
+**For the maintainer, by hand, on his own PC and mailbox: about 48 minutes** (an estimate, not measured),
+the first five checks about 28 of them. These checks show what no test machine can: his Office, which is not
 the Office LTSC 2021 and 2024 of the test machines, and an Exchange mailbox shared with him, which none of
 them has. Decided 2026-10-03 (Q74, "D1 + D2"); the decisions behind checks 6 to 8 are also held by
 `T1/ExchangeWritePathTests`.
@@ -33,7 +33,7 @@ A check that fails holds the release until it is understood. Write down what the
    the app holds, or that it is not on this PC. Turn one off: the line changes with it, and a new conversation
    in that app has no mail tools. Turn it on again: the tools are back in the next new conversation. A
    conversation that was open keeps what it had.
-3. **The pane** (7 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
+3. **The pane** (10 minutes). Open a reply to a long mail and write three sentences with a spelling mistake.
    - Press **Proofread** and type another sentence while Claude works. *See:* the running time counts; then
      "Incorporating changes since the last AI call..."; in the end the draft has the correction AND your new
      sentence, and the signature and the quoted mail are whole. Then press Ctrl+Z, twice when the AI also chose
@@ -42,6 +42,13 @@ A check that fails holds the release until it is understood. Write down what the
      and it does.
    - Type an instruction and press **Draft new email**. *See:* nothing is replaced; the button reads "Replace
      the draft? Press again" for 5 seconds. Press it again within that time: a new text comes.
+   - In a new mail of your Exchange account, paste a photo of your phone into the text, turn it once with **Rotate**
+     and crop a part away. Attach a PDF with a price in it. Type "Write what you see in the picture, and the
+     price in the PDF" and press **Edit current draft**. *See:* "1 picture and <the PDF's name> go to Claude", and
+     an answer that is right about both, with the photo upright and nothing in it from the part you cropped away.
+     Press again: "1 picture and <the PDF's name> were already sent".
+     *Why by hand:* the test machines never ask the real Claude, and how Outlook hands out the bytes of an
+     attachment was measured on a mailbox without Exchange.
 
 ## The mail server
 

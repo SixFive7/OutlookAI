@@ -8,22 +8,9 @@
   `keep_all_mail` is not measured; the server's own number of mails per folder shows it. Done when (1) to (3) have been
   seen on a machine.
 
-- [ ] **Two faults in drafts, found on 2026-12-21 and 26 beside other work.** (1) The pane's "Edit selection only"
-  writes the whole draft anew, as its tooltip says since this release, where only the selection should change. (2)
-  `update_draft` on a reply to a plain-text mail writes over its signature, which Outlook marks nowhere in plain text
-  (3 of 3 on 2026-12-28). The live tests that read a mail as it leaves name (2) in their output and do not fail on it
-  (`DraftsOnTheWire.KnownFault`); whoever repairs it takes that out. (1) goes with the drafts that keep their objects,
-  (2) with question 223.
-
 - [ ] **"Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
   RegisterAI 1.0.1 registers for the user alone.
-
-- [ ] **Two leftovers of our live tests still stand in the test account.** Read on the server on 2026-12-28: an empty
-  test folder in Deleted Items and one tagged mail in the Outbox, which the Exchange VM's own Outlook does not show. The
-  sweep at a run's end now cleans the server's copy too, so the next run on that VM removes both. Run it with
-  `-FilterSuffix '&(FullyQualifiedName~LiveExchangeHubArtifactTests|FullyQualifiedName~LiveServerCopySweepTests)'`.
-  Done when that run's line `sweep[..., on the server]` says it removed them.
 
 - [ ] **Take the personal data out of the public history, at a quiet point and on the maintainer's word (Q183 to Q196;
   `QUESTIONS.md` has the decisions, AGENTS.md the conditions).** Rehearsed three times, last on 2026-11-18, with
@@ -136,40 +123,6 @@
   needs the volume key (SPLA MAK) that he said he will supply, and that is obtained in no other way. Done when the key
   is in, or he has decided otherwise.
 
-- [ ] **The first draft after each start of an Outlook with no window still shows its compose window.**
-  Q208 B (2026-11-18) promotes a compose window once per Outlook process instead of once per draft:
-  the first draft in a window-less Outlook activates its window, which on Office LTSC 2024 shows where
-  Outlook places it, (25,25) to (156,156), 768 x 519, for 81-410 ms (Q149 stage 4, 15 timed
-  promotions; 130-646 ms in stage 1); every later draft in that process, from any session, reads its
-  editor directly and shows nothing (152 of 152). On the test guests the window took neither the
-  foreground (GetForegroundWindow, every 10 ms) nor a key from a person typing in another program, but
-  their foreground lock time-out never runs out (2147483647 ms). With Windows' default of 200 s in
-  effect (Q223 (b), measured 2026-12-15, the research README's stage 5) the window took the
-  foreground once in 12 first drafts made after more than 200 s without input, and left it on a hidden
-  Outlook window; four trials arranged like that one, two of them with the person's program in a
-  process of its own, did not repeat it. **The maintainer's answers to Q223, 2026-12-21** (`QUESTIONS.md`
-  decision log, two entries): find a way that neither takes the focus nor flashes; no window with a taskbar
-  button may stand off the screen, so Outlook's main window parked there is out; and research in depth
-  before anything is built, then explain every way to him. Two streams measure: whether Outlook's editor can
-  be had with no window seen, from outside and through the add-in, or an Outlook started minimised in the
-  ordinary way serves; and whether a draft can be written without that editor, as OutlookAI's own HTML -
-  which lost to Word in stage 3 mostly over two differences that Q209 (a) and Q222 (a) have since removed -
-  or with a Word that OutlookAI starts itself.
-
-- [ ] **`update_draft` leaves a draft's open window open.** To write the new text it closes the window the person has
-  open, and shows a new one when `display` is on. On Office LTSC 2024, when that was Outlook's last window, Outlook
-  then ends, and the answer still says `displayed: true` (5 of 5, runbook 4.17). Wanted: write in the window that is
-  open, save, do not close it, and say `displayed: true` only when a window of the draft stands on the screen
-  afterwards. Try first, on a guest, whether text written in an open window is kept by a save without a close. After
-  `stream/w-word-message-page` and `stream/e-embedded-objects`, which rewrite the same function
-  (`ReviseHeldDocument`). Done when a live test, in an Outlook with and without a main window, finds the same window
-  open with the new text, saved, and Outlook still running.
-
-- [ ] **`OpenedWindows` moves no window it is not sure it opened.** When Windows does not answer the first look at
-  Outlook's windows, `BringBackStranded` returns an empty list, so every window counts as new, and one the person
-  placed half off a screen is moved. Return null for "unknown" and judge every window then as one that was already
-  there, as `SelectMoves` does with null. The same for a window whose place could not be read, and for a listing that
-  failed. Read in the code, never seen. Done when T1 holds the three.
 
 - [ ] **Every source file names its licence in one line: `SPDX-License-Identifier:
   LicenseRef-OutlookAI-FSL-1.1-MIT-5yr`.** So a file that is copied out of the repository does not lose its licence;

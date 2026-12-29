@@ -59,6 +59,12 @@ public sealed class LiveSharedMailboxTests
     [Trait("Requires", "Transport")]
     public void TaggedMails_ArePutInTheTestAccount_ForTheNextRunToRead()
     {
+        // Before anything is sent: without this entry - the test account's mailbox through the other account's access - the
+        // next run has no mailbox to open. Its name goes on that run's command line; the console stays on the host.
+        StoreView elsewhere = Assert.Single(
+            Service.ListAccounts().Stores, s => string.Equals(s.SecondViewOf, Hub, StringComparison.OrdinalIgnoreCase));
+        _output.WriteLine("THE NEXT RUN: -SharedMailboxName '" + elsewhere.DisplayName + "'");
+
         string marker = LiveRunMarker.ForFixture(MarkerPrefix);
         List<string> nested = Enumerable.Range(1, NestedMails)
             .Select(i => LiveOutlookTestMailer.TaggedSubject(marker, "shared-nested-" + i.ToString(CultureInfo.InvariantCulture))).ToList();

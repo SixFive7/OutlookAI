@@ -84,9 +84,10 @@ namespace OutlookAI.Core.SearchCheck
                 .Where(p => string.Equals(p.Mailbox.IndexStore!.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase)
                     && SearchCompleteness.BelongsTo(p.Mailbox, path))
                 .ToList();
-            return here.Any(p => ((path.Length == 0 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)) && !IsBlank(hit))
-                || (p.Searched.Contains(path) && (!_everywhere || !p.NotForMail.Contains(path) || hit.Kinds.Any(IndexRowFilter.UnscopedKinds.Contains)))
-                || (!p.InIndex.ContainsKey(path) && !p.Mailbox.LeavesOut(path)));
+            return here.Any(p => path.Length == 0 || string.Equals(path, p.Mailbox.FiledAs, StringComparison.OrdinalIgnoreCase)
+                ? !IsBlank(hit)
+                : (p.Searched.Contains(path) && (!_everywhere || !p.NotForMail.Contains(path) || hit.Kinds.Any(IndexRowFilter.UnscopedKinds.Contains)))
+                    || (!p.InIndex.ContainsKey(path) && !p.Mailbox.LeavesOut(path)));
         }
 
         private static bool IsBlank(IndexHit hit) => !hit.IsAttachmentHit && hit.DateReceivedUtc == null
