@@ -1119,12 +1119,15 @@ published under the MIT License and stay under it.
   that waits asks Hyper-V nothing. Whether the process of a lease still lives is asked by its id,
   0.4 ms where `Get-Process` took 21 ms (238 (b)). `pwsh -File Testbed/host/Set-TestbedPause.ps1
   -On` holds every new run back until `-Off`, for when the maintainer needs the PC, for gaming for
-  example, and runs already going finish. The build runner looks at the switch and the load on every
-  turn of its queue, before it touches a build machine; the live runner before its build and on
-  every turn of its wait for a guest; the clone maker before it takes its source. A waiting run
-  holds no machine's lock or lease, keeps its place in the queue, sleeps until a file of the testbed
-  changes or 30 seconds pass, says what it waits for and since when once a minute, and is listed by
-  `Set-TestbedPause.ps1`.
+  example, and runs already going finish. A run waits up to eight hours for its turn, and one that
+  gives up says as its last line and as the first of its summary that it is not tested, gave up its
+  place in the line, and that nothing is red. Until 2026-12-28 a run for a build machine gave up
+  after two hours, and one did in the minute it had become the first in line. The build runner looks
+  at the switch and the load on every turn of its queue, before it touches a build machine; the live
+  runner before its build and on every turn of its wait for a guest; the clone maker before it takes
+  its source. A waiting run holds no machine's lock or lease, keeps its place in the queue, sleeps
+  until a file of the testbed changes or 30 seconds pass, says what it waits for and since when once
+  a minute, and is listed by `Set-TestbedPause.ps1`.
 
 - ✅ **An old test item is gone from the real mailbox on the Exchange test machine.**
   The maintainer confirmed it by its EntryID on 2026-11-18 (Q138): an item the live tests left in
@@ -3568,6 +3571,16 @@ published under the MIT License and stay under it.
   Five values in the registry that v3.1.0.325 wrote about its registration in Claude Code, and that
   nothing reads any more, go as well. An uninstall now also takes OutlookAI's own working files: the
   texts of drafts it had handed to Outlook, and its note of the Outlooks it uses.
+
+- 🗑️ **The copy of Claude Code's settings file that v3.1.0.325 kept is deleted.**
+  That version wrote its entry into Claude Code's `.claude.json` itself, and each time it did, it kept
+  the file it replaced beside it, in your user folder, as `.claude.json.outlookai-backup`. That is a
+  full copy, so it can hold keys that were set for other programs, and it stayed for good, also after
+  an uninstall. Nothing reads it. Decided by the maintainer on 2026-12-28 (question 289 (a)): the
+  update deletes that one file as soon as OutlookAI is registered in Claude Code the new way. If that
+  does not work yet, or you switched Claude Code off in OutlookAI Settings, the copy stays until it
+  does; one that cannot be deleted is tried again at the next Outlook start. It cannot be brought
+  back, so keep a copy of your own first if you want that file.
 
 - 🐛 **Setup stops the running mail servers when your Windows user folder has an apostrophe too.**
   With an apostrophe in the path, as in `O'Brien`, the line that stops them was no valid PowerShell. An
