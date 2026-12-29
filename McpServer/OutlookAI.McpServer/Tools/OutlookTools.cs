@@ -788,7 +788,8 @@ public static partial class OutlookTools
         + "attach the copy. Every path is checked BEFORE anything is written: if even one is missing, unreadable, empty, a "
         + "directory or refused, NOTHING is attached and no draft is created/changed, and the error names each bad path with "
         + "its own reason, so fix them and call again. Max 20 files and 150 MB per call. The result reports the files that "
-        + "ended up on the saved draft with their names and sizes. A send confirm_token given for the draft "
+        + "ended up on the saved draft with their names and sizes, and in attachmentsFailed any that Outlook itself refused. "
+        + "A send confirm_token given for the draft "
         + "before a file was attached no longer fits it.";
 
     // The conversationId sentence is a decision (2026-10-03, QUESTIONS.md decision log): measured on a
@@ -960,7 +961,8 @@ public static partial class OutlookTools
         [Description("File names to REMOVE from the draft, exactly as reported in the attachments list (e.g. "
             + "\"offer.pdf\"). Listing a name here and attaching a new file with the same name REPLACES it - the new file "
             + "goes on first and the old copy is deleted after, so an interruption leaves a duplicate rather than losing "
-            + "the file. Names that match nothing come back in attachmentsNotFound instead of failing.")]
+            + "the file. When Outlook refuses the new file, the old one stays and is named in attachmentsKept. Names that "
+            + "match nothing come back in attachmentsNotFound instead of failing.")]
         string[]? remove_attachments = null,
         [Description("Re-open the revised draft in an Outlook window for the user (default true, like the draft tools). "
             + "Pass false when the user is not watching or the draft is already open and you do not want it refocused.")]

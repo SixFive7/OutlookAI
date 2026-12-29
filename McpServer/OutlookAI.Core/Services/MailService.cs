@@ -4617,6 +4617,9 @@ namespace OutlookAI.Core.Services
                     ("attachmentBytes", attachments.Count > 0
                         ? DraftAttachments.TotalBytes(attachments).ToString(CultureInfo.InvariantCulture)
                         : null),
+                    ("attachmentsFailed", created.AttachmentsFailed.Count > 0
+                        ? created.AttachmentsFailed.Count.ToString(CultureInfo.InvariantCulture)
+                        : null),
                     ("entryId", created.Draft.EntryId),
                     ("store", created.Draft.StoreDisplayName),
                     ("account", created.Draft.SendUsingAccountSmtp ?? requestedAccount),
@@ -4678,6 +4681,7 @@ namespace OutlookAI.Core.Services
                     ? attachmentViews.Sum(a => a.SizeBytes ?? 0)
                     : (long?)null,
                 AttachmentsRequested = attachments.Count > 0 ? attachments.Count : (int?)null,
+                AttachmentsFailed = created.AttachmentsFailed.Count > 0 ? created.AttachmentsFailed : null,
                 Kind = kind,
                 Id = hitId,
                 SourceEntryId = sourceEntryId,
@@ -5457,9 +5461,14 @@ namespace OutlookAI.Core.Services
                 updated.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
                 VerifiedAttachments(updated.Draft, updated.Attachments), out int _, out bool _);
-            IReadOnlyList<string>? notRemoved = requestedRemovals
+            IReadOnlyList<string> notRemoved = requestedRemovals
                 .Where(n => !updated.AttachmentsRemoved.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
+            IReadOnlyList<string> kept = notRemoved
+                .Where(n => updated.AttachmentsFailed.Contains(n, StringComparer.OrdinalIgnoreCase)
+                    && updated.Attachments.Any(a => string.Equals(a.FileName, n, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            IReadOnlyList<string> notFound = notRemoved.Except(kept).ToList();
 
             return new UpdateDraftOutcome
             {
@@ -5499,8 +5508,9 @@ namespace OutlookAI.Core.Services
                 AttachmentsTotalBytes = attachmentViews.Count > 0 ? attachmentViews.Sum(a => a.SizeBytes ?? 0) : (long?)null,
                 AttachmentsAdded = updated.AttachmentsAdded.Count > 0 ? updated.AttachmentsAdded : null,
                 AttachmentsRemoved = updated.AttachmentsRemoved.Count > 0 ? updated.AttachmentsRemoved : null,
-                AttachmentsNotFound = notRemoved.Count > 0 ? notRemoved : null,
+                AttachmentsNotFound = notFound.Count > 0 ? notFound : null,
                 AttachmentsFailed = updated.AttachmentsFailed.Count > 0 ? updated.AttachmentsFailed : null,
+                AttachmentsKept = kept.Count > 0 ? kept : null,
                 InlineImagesDropped = updated.InlineImagesDropped > 0 ? updated.InlineImagesDropped : (int?)null,
                 InlineImagesAdvice = updated.InlineImagesDropped > 0 ? InlineImagesDroppedAdvice : null,
             };
@@ -6388,6 +6398,9 @@ namespace OutlookAI.Core.Services
             int itemBudgetMs,
             out bool auditFailed)
         {
+            // Up to three calls share the item's budget, so each gets what the ones before it left.
+            Stopwatch itemClock = Stopwatch.StartNew();
+            int TimeLeft() => (int)Math.Max(0, itemBudgetMs - itemClock.ElapsedMilliseconds);
             auditFailed = false;
             MoveItemView? unresolved = ResolveMoveId(id, out string entryId, out string? storeId, out string? hitId);
             if (unresolved != null)
@@ -6421,7 +6434,7 @@ namespace OutlookAI.Core.Services
 
                     return r;
                 },
-                    itemBudgetMs,
+                    TimeLeft(),
                     allowConnectFloor: true);
                 if (info?.StoreDisplayName == null)
                 {
@@ -6431,6 +6444,11 @@ namespace OutlookAI.Core.Services
                 if (!archiveByStore.TryGetValue(
                     info.StoreDisplayName, out (ComArchiveFolderInfo? Info, string? Error, string? CreatedPath) archive))
                 {
+                    if (TimeLeft() < MinimumItemBudgetMs)
+                    {
+                        return FailedItem(id, BatchBudgetExhaustedMessage);
+                    }
+
                     // The create-allowed resolution (Q84 (c)): the one lookup that may make the
                     // Archive folder, because this call is moving mail into it.
                     archive = _gateway.Run(
@@ -6440,7 +6458,7 @@ namespace OutlookAI.Core.Services
                                 info.StoreDisplayName, out string? createdPath, out string? resolveError);
                             return (resolvedInfo, resolveError, createdPath);
                         },
-                        itemBudgetMs,
+                        TimeLeft(),
                         allowConnectFloor: true);
                     archiveByStore[info.StoreDisplayName] = archive;
                 }
@@ -6454,6 +6472,11 @@ namespace OutlookAI.Core.Services
                                 archive.CreatedPath == null ? null : new[] { archive.CreatedPath }));
                 }
 
+                if (TimeLeft() < MinimumItemBudgetMs)
+                {
+                    return FailedItem(id, BatchBudgetExhaustedMessage);
+                }
+
                 ComArchiveFolderInfo target = archive.Info;
                 (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
                     s =>
@@ -6461,7 +6484,7 @@ namespace OutlookAI.Core.Services
                         ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
                         return (r, e);
                     },
-                    itemBudgetMs,
+                    TimeLeft(),
                     allowConnectFloor: true);
                 if (moved == null)
                 {

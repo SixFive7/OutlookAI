@@ -3360,6 +3360,14 @@ published under the MIT License and stay under it.
   same fault. The tests hold it for both tools, and for two cases that had none: a mail that moved
   while its audit line could not be written is reported as moved and the rest as not attempted.
 
+- 🐛 **A file Outlook refuses to attach is named, and never costs you the file it was to replace.**
+  Every file is checked before a draft is touched, and Outlook can still refuse one. `update_draft`
+  then removed the old file of that name all the same, so the draft had neither. The old file stays
+  now, and `attachmentsKept` names it. The four tools that make a draft left the refused file
+  unnamed: only the number of files asked for beside a shorter list of attachments gave it away.
+  They name it in `attachmentsFailed` now, as `update_draft` did, and the audit log has the number.
+  Read in the code, not seen with a person's mail; v3.1.0.325 has the same fault.
+
 - 🐛 **A refused send gives its reason also when the audit log cannot be written.**
   `send` wrote the refusal to the audit log first, and when that line could not be written the
   assistant got an error about the log in place of the reason: a wrong code, a draft that changed, or
