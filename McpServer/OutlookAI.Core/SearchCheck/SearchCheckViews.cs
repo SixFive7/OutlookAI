@@ -15,12 +15,6 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What that means, in a sentence.</summary>
         public string Message { get; set; } = string.Empty;
 
-        /// <summary>
-        /// Seconds after which to look again, while Windows Search is idle and may not have heard of the latest changes yet:
-        /// first when it has as a rule, then when a difference that still stands is final. Absent when nothing is waited for.
-        /// </summary>
-        public int? AskAgainInSeconds { get; set; }
-
         /// <summary>What Windows Search is doing.</summary>
         public WindowsSearchView? WindowsSearch { get; set; }
 

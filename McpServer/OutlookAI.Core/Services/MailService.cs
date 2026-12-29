@@ -596,15 +596,16 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// Runs one search: the index and the mail Outlook has that the index has not, merged and deduped. It answers only
         /// when the index is shown to hold every other mail of the folders searched, and else it is refused with what is
-        /// wrong and what helps (<see cref="SearchRefusedException"/>, question 260; <c>MailService.SearchFrame.cs</c>).
+        /// wrong and what helps (<see cref="SearchRefusedException"/>, question 260; <c>MailService.SearchFrame.cs</c>). What comes by
+        /// itself it waits for first (<c>MailService.Waiting.cs</c>).
         /// </summary>
         public SearchOutcome Search(SearchRequest request)
         {
-            if (request == null)
-            {
-                throw new ArgumentNullException(nameof(request));
-            }
+            return request == null ? throw new ArgumentNullException(nameof(request)) : WaitingForWhatComes(() => SearchNow(request));
+        }
 
+        private SearchOutcome SearchNow(SearchRequest request)
+        {
             int top = Clamp(request.Top, 1, SearchTopCap);
             int snippetChars = Clamp(request.SnippetChars, 0, SnippetCharsCap);
             SearchWords? words = SearchWords.Parse(request.Query, "query");

@@ -169,6 +169,15 @@ internal sealed class SearchWorld
     /// <summary>The clock the search check measures on.</summary>
     internal DateTime Now { get; set; } = Noon;
 
+    /// <summary>
+    /// What happens while a search waits for something that comes by itself, after which it looks again. <see cref="Now"/> has moved by the pause
+    /// then. Null: nobody waits any more, as in a server that is closing, so that a refusal is seen at its first look.
+    /// </summary>
+    internal Action? DuringAPause { get; set; }
+
+    /// <summary>How many seconds the searches waited, pause by pause.</summary>
+    internal List<double> Pauses { get; } = new();
+
     /// <summary>Whether the index has a row for every folder itself, by which a folder of a data file is found without Outlook.</summary>
     internal bool FoldersHaveRows { get; set; }
 
@@ -456,6 +465,18 @@ internal sealed class SearchWorld
             ReadOfflinePeriods = _ => Periods,
             PeriodHistory = () => new OfflinePeriodHistory(PeriodNotes, () => Outlooks.ToList(), Now, file => DataFileMade(file)),
             SearchCheckClock = () => Now,
+            Pause = pause =>
+            {
+                if (DuringAPause == null)
+                {
+                    return false;
+                }
+
+                Pauses.Add(pause.TotalSeconds);
+                Now += pause;
+                DuringAPause();
+                return true;
+            },
         };
         service.LeftOut = leftOut ?? new LeftOutInMemory();
 
@@ -480,6 +501,17 @@ internal sealed class SearchWorld
     /// <summary>The refusal of a search that has to refuse, with its text.</summary>
     internal static SearchRefusedException Refused(MailService service, SearchRequest? request = null) =>
         Xunit.Assert.Throws<SearchRefusedException>(() => service.Search(request ?? Request()));
+
+    /// <summary>
+    /// What a search waits for before it refuses with this: "a change", "a look of 10 s", "130 s to read again", "3 to take in", one after the other for
+    /// several mailboxes. "nothing, and time helps" where nobody knows how long it takes, and "nothing" where time does not help.
+    /// </summary>
+    internal static string WaitsFor(SearchRefusal refusal) => refusal.Waits.Count == 0
+        ? (refusal.TimeHelps ? "nothing, and time helps" : "nothing")
+        : string.Join(", ", refusal.Waits.Select(w => w.Look != null ? $"a look of {w.Look.Seconds} s"
+            : w.ReadAgain != null ? $"{w.ReadAgain.Value.TotalSeconds} s to read again"
+            : w.ToTakeIn != null ? $"{w.ToTakeIn} to take in"
+            : "a change"));
 
     /// <summary>
     /// Goes through what it takes until a mail that stays out of the index is called unreadable: the difference stands, Windows Search

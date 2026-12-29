@@ -1037,7 +1037,6 @@ namespace OutlookAI.Core.Services
                     ? "No mailbox is open in Outlook that searches cover."
                     : SearchRefusalTexts.Join(MessageFor(worst, verdicts, reading, windows), NotOnThisPc(verdicts)),
                 WindowsSearch = DescribeWindowsSearch(reading, windows, standstill),
-                AskAgainInSeconds = NextLook(verdicts, windows)?.Seconds,
                 Mailboxes = verdicts.Select(v => DescribeMailbox(v, windows)).ToList(),
                 ElapsedMs = elapsedMs,
             };
@@ -1047,18 +1046,6 @@ namespace OutlookAI.Core.Services
         private static string? NotOnThisPc(IReadOnlyList<MailboxVerdict> verdicts)
         {
             return SearchRefusalTexts.NotOnThisPc(verdicts.Select(v => v.Mailbox), "counted");
-        }
-
-        /// <summary>
-        /// While Windows Search is idle and a difference is too young to be final: in how many seconds to look again, and
-        /// whether a difference that still stands then is final. Null in every other case.
-        /// </summary>
-        private static (int Seconds, bool Final)? NextLook(IReadOnlyList<MailboxVerdict> verdicts, WindowsSearchCondition windows)
-        {
-            List<FolderVerdict> young = windows != WindowsSearchCondition.Done
-                ? new List<FolderVerdict>()
-                : verdicts.SelectMany(v => v.Folders).Where(f => f.Verdict == SearchVerdict.Behind).ToList();
-            return young.Count == 0 ? ((int Seconds, bool Final)?)null : DifferenceWatch.NextLook(young.Min(f => f.Stood));
         }
 
         private static WindowsSearchView DescribeWindowsSearch(WindowsSearchReading reading, WindowsSearchCondition windows, TimeSpan standstill)
@@ -1150,18 +1137,15 @@ namespace OutlookAI.Core.Services
                     return "Windows Search is done and " + missing + " mail(s) are not in the index, in " + names
                         + ". A search there has Windows Search read them again, and says what can be done when that does not help.";
                 case SearchVerdict.Behind when windows == WindowsSearchCondition.Done:
-                    (int seconds, bool final) = NextLook(verdicts, windows)!.Value;
                     return "Outlook and the index do not hold the same mails in " + names + ", and " + missing + " mail(s) are not in the index. "
-                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. Ask again in "
-                        + seconds.ToString(CultureInfo.InvariantCulture) + " seconds"
-                        + (final ? ": if the numbers are still the same then, they stay so." : "; by then it has heard of it as a rule.");
+                        + "Windows Search is idle, but it hears of a change in Outlook only after a while. A search there waits for that by itself.";
                 case SearchVerdict.Behind:
                     return "Windows Search is still working on " + names + ": " + missing + " mail(s) are not in the index yet, and "
                         + reading.Waiting.ToString(CultureInfo.InvariantCulture) + " item(s) wait"
                         + (reading.PausedBecause == null ? "." : ". It is paused because " + reading.PausedBecause + ", and goes on by itself.");
                 case SearchVerdict.NoAnswer:
                     return "Windows Search did not say what it is doing (" + reading.Error + "), so whether the index still takes in mail is not known."
-                        + knownMissing + " Ask again: a busy PC is late too.";
+                        + knownMissing + " A busy PC is late too.";
                 case SearchVerdict.Stopped:
                     return (windows == WindowsSearchCondition.Stuck
                             ? "Windows Search has stopped moving. Restarting the Windows Search service has cured that before."

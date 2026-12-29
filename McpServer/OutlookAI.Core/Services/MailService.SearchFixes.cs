@@ -81,7 +81,8 @@ namespace OutlookAI.Core.Services
         /// into the audit log. They decide: a code beside them that does not fit is set aside, and the audit log says so.</item>
         /// </list>
         /// A repair that only takes an earlier one back needs neither, and one that reaches further than such words can have meant
-        /// (<see cref="SearchFixPlan.AlwaysAsks"/>) goes by the code alone. Refusals throw <see cref="SearchFixRefusedException"/>.
+        /// (<see cref="SearchFixPlan.AlwaysAsks"/>) goes by the code alone. Refusals throw <see cref="SearchFixRefusedException"/>, one for something that
+        /// comes by itself only after it was waited for as a search does.
         /// </summary>
         public SearchFixOutcome FixSearch(SearchFixRequest request)
         {
@@ -96,7 +97,7 @@ namespace OutlookAI.Core.Services
             bool showing = code == null && direction == null;
             try
             {
-                SearchFixPlan plan = fix.Plan(request);
+                SearchFixPlan plan = WaitingForWhatComes(() => fix.Plan(request));
                 showing = plan.NeedsYes && code == null && (direction == null || plan.AlwaysAsks);
                 return showing ? Preview(fix, plan) : CarryOut(fix, request, Approve(fix, plan, code, direction));
             }

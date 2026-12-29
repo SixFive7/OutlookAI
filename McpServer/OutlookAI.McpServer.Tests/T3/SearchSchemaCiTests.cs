@@ -182,16 +182,16 @@ public sealed class SearchSchemaCiTests
         Assert.DoesNotContain("Allowed characters", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
-        // Answer or refusal (question 260): what an answer rests on, that a refusal is relayed with its reason, that
-        // waiting means waiting, that one held back once is called again, that a repair needs the user's yes, and what
+        // Answer or refusal (question 260): what an answer rests on, that a call can take minutes because it waits by
+        // itself, that a refusal is relayed with its reason, that one held back once is called again, that a repair needs the user's yes, and what
         // is left out or not on this PC and has to be said (275, 284).
         string[] rules =
         {
             "answers only when Windows Search holds every mail of the folders searched",
             "an empty one too",
             "Mail that came in just now is read from Outlook",
+            "It waits for what comes soon, which can take minutes",
             "Otherwise it is refused and says why: relay that",
-            "'Search again in N seconds'",
             "held back once is answered when called again",
             "except what is not on this PC",
             "Relay notOnThisPc",

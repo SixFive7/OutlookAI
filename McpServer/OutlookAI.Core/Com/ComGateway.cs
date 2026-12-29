@@ -35,7 +35,7 @@ namespace OutlookAI.Core.Com
         /// <inheritdoc />
         public string? NextStep => IsForSetup ? null : OutlookNextSteps.StartIt;
 
-        /// <inheritdoc />
+        /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
         public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
     }
 

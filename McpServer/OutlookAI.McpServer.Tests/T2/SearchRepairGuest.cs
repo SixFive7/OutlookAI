@@ -144,7 +144,7 @@ internal sealed record AskedSearch(SearchOutcome? Answer, SearchRefusedException
         ? "answered, " + Answer!.Hits.Count + " mail(s)" + (Answer.Advice is { Count: > 0 } says ? ", and says: " + string.Join(" | ", says) : string.Empty)
         : "refused, " + Refused.Refusal.Reason + ": " + LiveSearches.WithoutOthersSubjects(Refused.Message, Refused.Refusal.Mails?.Select(m => m.Subject));
 
-    /// <summary>Asks, and again after the time each refusal names, until it is <paramref name="enough"/> or the time is up; the last one.</summary>
+    /// <summary>Asks, and again after a few seconds, for the search itself waits for what comes by itself, until it is <paramref name="enough"/> or the time is up; the last one.</summary>
     public static AskedSearch Until(MailService service, SearchRequest question, Predicate<AskedSearch> enough, TimeSpan atMost, Action<string> say)
     {
         LiveWaitBudget budget = LiveWaitBudget.Of(atMost);
@@ -157,7 +157,7 @@ internal sealed record AskedSearch(SearchOutcome? Answer, SearchRefusedException
                 return asked;
             }
 
-            Thread.Sleep(TimeSpan.FromSeconds(Math.Clamp(asked.Refused?.Refusal.AskAgainInSeconds ?? 5, 2, 20)));
+            Thread.Sleep(TimeSpan.FromSeconds(5));
         }
     }
 

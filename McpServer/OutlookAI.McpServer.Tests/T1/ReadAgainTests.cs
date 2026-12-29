@@ -18,6 +18,9 @@ public sealed class ReadAgainTests
 {
     private static readonly int Time = (int)MailsReadAgain.Time.TotalSeconds;
 
+    /// <summary>What a search waits for that has asked for a mail just now.</summary>
+    private const string ToReadAgain = "130 s to read again";
+
     /// <summary>An Inbox of five mails and one the index lacks, for as long as a difference has to stand.</summary>
     private static MailService Standing(SearchWorld world, Folder inbox, out Mail damaged)
     {
@@ -36,7 +39,7 @@ public sealed class ReadAgainTests
         using MailService service = Standing(world, inbox, out Mail damaged);
 
         SearchRefusedException asked = Refused(service);
-        Assert.Equal(("behind", "Inbox", Time), (asked.Refusal.Reason, asked.Refusal.Folder, asked.Refusal.AskAgainInSeconds));
+        Assert.Equal(("behind", "Inbox", ToReadAgain), (asked.Refusal.Reason, asked.Refusal.Folder, WaitsFor(asked.Refusal)));
         Assert.Contains(
             "Windows Search passed over 1 mail in 'Inbox' of 'alice@example.com' although it says it is done, and OutlookAI has asked it to read it again.",
             asked.Message, StringComparison.Ordinal);
@@ -44,7 +47,7 @@ public sealed class ReadAgainTests
         Assert.Equal(AddressOf(inbox, damaged), Assert.Single(world.ReadAgain));
 
         world.Now += TimeSpan.FromSeconds(Time - 1);
-        Assert.Equal(("behind", 1), (Refused(service).Refusal.Reason, Refused(service).Refusal.AskAgainInSeconds));
+        Assert.Equal(("behind", "1 s to read again"), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
         world.Now += TimeSpan.FromSeconds(1);
 
         SearchRefusal unreadable = Refused(service).Refusal;
@@ -78,7 +81,7 @@ public sealed class ReadAgainTests
 
         Assert.Equal(("unreadableMails", 1), (Refused(service).Refusal.Reason, world.ReadAgain.Count));
         world.TakesReadAgain = true;
-        Assert.Equal(("behind", Time), (Refused(service).Refusal.Reason, Refused(service).Refusal.AskAgainInSeconds));
+        Assert.Equal(("behind", ToReadAgain), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal)));
         Assert.Equal(2, world.ReadAgain.Count);
     }
 
@@ -109,7 +112,7 @@ public sealed class ReadAgainTests
 
         // The first one's time is over and the second is asked for now: neither is called unreadable before the second had its time.
         SearchRefusal both = Refused(service).Refusal;
-        Assert.Equal(("behind", Time, null), (both.Reason, both.AskAgainInSeconds, both.Repair));
+        Assert.Equal(("behind", ToReadAgain, null), (both.Reason, WaitsFor(both), both.Repair));
         Assert.Equal(new[] { AddressOf(inbox, damaged), AddressOf(inbox, second) }, world.ReadAgain);
         world.Now += MailsReadAgain.Time;
         Assert.Equal(("unreadableMails", 2), (Refused(service).Refusal.Reason, Refused(service).Refusal.MailsInAll));
@@ -142,7 +145,7 @@ public sealed class ReadAgainTests
         world.Now += DifferenceWatch.AnnouncementTime;
 
         SearchRefusal asked = Refused(service).Refusal;
-        Assert.Equal(("behind", "Drafts", Time), (asked.Reason, asked.Folder, asked.AskAgainInSeconds));
+        Assert.Equal(("behind", "Drafts", ToReadAgain), (asked.Reason, asked.Folder, WaitsFor(asked)));
         Assert.Equal(made.Select(m => AddressOf(drafts, m)).Order(StringComparer.Ordinal), world.ReadAgain.Order(StringComparer.Ordinal));
         world.Now += MailsReadAgain.Time;
         SearchRefusal still = Refused(service).Refusal;

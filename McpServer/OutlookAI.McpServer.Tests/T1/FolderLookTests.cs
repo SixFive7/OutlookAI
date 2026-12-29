@@ -32,7 +32,7 @@ public sealed class FolderLookTests
     private static void ReadAgainInVain(SearchWorld world, MailService service, Queue<Action> beside)
     {
         SearchRefusal refusal = Refused(service).Refusal;
-        Assert.Equal(("behind", (int)MailsReadAgain.Time.TotalSeconds, null), (refusal.Reason, refusal.AskAgainInSeconds, refusal.Repair));
+        Assert.Equal(("behind", "130 s to read again", null), (refusal.Reason, WaitsFor(refusal), refusal.Repair));
         world.Now += MailsReadAgain.Time;
         SearchRefusal after = Refused(service).Refusal;
         if (service.MostMailsLookedAt < after.InOutlook)
@@ -57,17 +57,17 @@ public sealed class FolderLookTests
 
         // A mail that was deleted just now leaves the index in seconds, which is sooner than a look at all of them.
         SearchRefusedException young = Refused(service);
-        Assert.Equal(("behind", 20, 0), (young.Refusal.Reason, young.Refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal(("behind", "a change", 0), (young.Refusal.Reason, WaitsFor(young.Refusal), beside.Count));
         Assert.Equal((6L, 7L), (young.Refusal.InOutlook, young.Refusal.InIndex));
         Assert.Contains("mail in 'Inbox' of 'alice@example.com' has just changed", young.Message, StringComparison.Ordinal);
         world.Now += TimeSpan.FromSeconds(30);
-        Assert.Equal(("behind", 10, 0), (Refused(service).Refusal.Reason, Refused(service).Refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal(("behind", "a change", 0), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal), beside.Count));
         world.Now += TimeSpan.FromSeconds(10);
 
         SearchRefusedException refused = Refused(service);
         SearchRefusal refusal = refused.Refusal;
         Assert.Equal(("beingLookedAt", "Inbox", 6L, 7L), (refusal.Reason, refusal.Folder, refusal.InOutlook, refusal.InIndex));
-        Assert.Equal(FolderLooker.FewestSeconds, refusal.AskAgainInSeconds);
+        Assert.Equal("a look of 10 s", WaitsFor(refusal));
         Assert.Null(refusal.Repair);
         Assert.Null(refusal.LeaveOut);
         Assert.Contains("comparing 'Inbox' of 'alice@example.com' with the index mail by mail now", refused.Message, StringComparison.Ordinal);
@@ -245,7 +245,7 @@ public sealed class FolderLookTests
             }
         };
         SearchRefusal refusal = Refused(service).Refusal;
-        Assert.Equal(("behind", 20, 0), (refusal.Reason, refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal(("behind", "a change", 0), (refusal.Reason, WaitsFor(refusal), beside.Count));
 
         // The index has followed: nothing had to be looked at.
         inbox.InIndex.Remove(gone);
@@ -267,7 +267,7 @@ public sealed class FolderLookTests
         // An hour later another mail is deleted: as many too many, and just as young.
         world.Now += TimeSpan.FromHours(1);
         world.Leftover(inbox, "another that is gone");
-        Assert.Equal(("behind", 20, 0), (Refused(service).Refusal.Reason, Refused(service).Refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal(("behind", "a change", 0), (Refused(service).Refusal.Reason, WaitsFor(Refused(service).Refusal), beside.Count));
     }
 
     // ================================================================ a folder that changes while it is looked at
@@ -419,7 +419,7 @@ public sealed class FolderLookTests
         world.Now += TimeSpan.FromHours(1);
         world.Leftover(inbox, "another that is gone");
         SearchRefusal refusal = Refused(service).Refusal;
-        Assert.Equal(("behind", 20, 0), (refusal.Reason, refusal.AskAgainInSeconds, beside.Count));
+        Assert.Equal(("behind", "a change", 0), (refusal.Reason, WaitsFor(refusal), beside.Count));
     }
 
     /// <summary>What a look found while a mail came or went is about numbers that are past, and settles nothing for the next search.</summary>
@@ -509,18 +509,25 @@ public sealed class FolderLookTests
         Queue<Action> beside = new();
         looker.Start = beside.Enqueue;
         List<string> done = new();
-        Assert.Equal(20, looker.Ask("large", 20_000, _ => done.Add("large")));
-        Assert.Equal(50, looker.Ask("second", 30_000, _ => done.Add("second")));
-        Assert.Equal(20, looker.Ask("LARGE", 20_000, _ => done.Add("twice")));
-        Assert.Equal(FolderLooker.MostSeconds, looker.Ask("huge", 1_000_000, _ => done.Add("huge")));
+        (int Number, int Seconds) Ask(string folder, long mails, string says)
+        {
+            LookUnderWay look = looker.Ask(folder, mails, _ => done.Add(says));
+            return (look.Number, look.Seconds);
+        }
+
+        Assert.Equal((1, 20), Ask("large", 20_000, "large"));
+        Assert.Equal((2, 50), Ask("second", 30_000, "second"));
+        Assert.Equal((1, 20), Ask("LARGE", 20_000, "twice"));
+        Assert.Equal((3, FolderLooker.MostSeconds), Ask("huge", 1_000_000, "huge"));
         Assert.Single(beside);
         beside.Dequeue()();
         Assert.Equal(new[] { "large", "second", "huge" }, done);
+        Assert.Equal(3, looker.Done);
 
         // It has stopped, and starts again for the next one.
-        looker.Ask("large", 1, _ => done.Add("again"));
+        Assert.Equal((4, FolderLooker.FewestSeconds), Ask("large", 1, "again"));
         beside.Dequeue()();
-        Assert.Equal("again", done[^1]);
+        Assert.Equal(("again", 4), (done[^1], looker.Done));
     }
 
     [Fact]
@@ -549,6 +556,85 @@ public sealed class FolderLookTests
         another.Dispose();
         Assert.True(over.Wait(TimeSpan.FromSeconds(30)));
         Assert.Equal(new[] { "first step", "second step" }, done);
+    }
+
+    /// <summary>A search that waits for a look does not count as one that waits for its answer, and does again when it goes on.</summary>
+    [Fact]
+    public void ASearchThatWaits_LetsTheLookGoOn_AndIsWokenByItsEnd()
+    {
+        using FolderLooker looker = new();
+        List<string> done = new();
+        using ManualResetEventSlim begun = new();
+        using ManualResetEventSlim over = new();
+        using (looker.StandAside())
+        {
+            looker.Ask("folder", 100, beforeStep =>
+            {
+                beforeStep();
+                done.Add("the look");
+            });
+            Assert.True(looker.Wait(TimeSpan.FromMinutes(10), 0, CancellationToken.None));
+            Assert.Equal(("the look", 1), (Assert.Single(done), looker.Done));
+
+            looker.Ask("another", 100, beforeStep =>
+            {
+                begun.Set();
+                beforeStep();
+                over.Set();
+            });
+            Assert.True(begun.Wait(TimeSpan.FromSeconds(30)));
+            Assert.False(over.Wait(TimeSpan.FromMilliseconds(200)));
+        }
+
+        Assert.True(over.Wait(TimeSpan.FromSeconds(30)));
+    }
+
+    /// <summary>One that ended between the search's own look and its waiting is not waited for.</summary>
+    [Fact]
+    public void ALookThatHasEndedByThen_IsNotWaitedFor()
+    {
+        using FolderLooker looker = new();
+        Queue<Action> beside = new();
+        looker.Start = beside.Enqueue;
+        looker.Ask("folder", 100, _ => { });
+        int before = looker.Done;
+        beside.Dequeue()();
+        Assert.True(looker.Wait(TimeSpan.FromMinutes(10), before, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ASearchThatWaits_LetsGoOfNoOtherSearch()
+    {
+        using FolderLooker looker = new();
+        using ManualResetEventSlim over = new();
+        IDisposable other = await Task.Run(() => looker.StandAside());
+        using (looker.StandAside())
+        {
+            looker.Ask("folder", 100, beforeStep =>
+            {
+                beforeStep();
+                over.Set();
+            });
+            Assert.True(looker.Wait(TimeSpan.FromMilliseconds(200), 0, CancellationToken.None));
+            Assert.False(over.IsSet);
+            other.Dispose();
+            Assert.True(looker.Wait(TimeSpan.FromMinutes(10), 0, CancellationToken.None));
+            Assert.True(over.IsSet);
+        }
+    }
+
+    [Fact]
+    public async Task AWait_EndsWhenItsCallerGoesAway_AndWhenTheServerCloses()
+    {
+        FolderLooker looker = new();
+        using CancellationTokenSource gone = new();
+        Task<bool> waiting = Task.Run(() => looker.Wait(TimeSpan.FromMinutes(10), 0, gone.Token));
+        gone.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+
+        Task<bool> another = Task.Run(() => looker.Wait(TimeSpan.FromMinutes(10), 0, CancellationToken.None));
+        looker.Dispose();
+        Assert.False(await another);
     }
 
     [Fact]

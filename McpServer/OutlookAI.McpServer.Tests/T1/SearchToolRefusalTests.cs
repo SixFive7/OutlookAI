@@ -33,7 +33,10 @@ public sealed class SearchToolRefusalTests
             ("SearchRefused", "behind", "unchanged"),
             (error.GetProperty("type").GetString(), error.GetProperty("reason").GetString(), error.GetProperty("outcome").GetString()));
         Assert.StartsWith("No answer, because mail could be missing from it: ", error.GetProperty("message").GetString(), StringComparison.Ordinal);
-        Assert.Equal(first.GetProperty("refused").GetProperty("askAgainInSeconds").GetInt32(), error.GetProperty("retryAfterSeconds").GetInt32());
+
+        // The search has waited for that, so there is no time after which it is to be called again.
+        Assert.Contains(" Search again later.", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.False(error.TryGetProperty("retryAfterSeconds", out _));
 
         world.StaysOut(service);
         JsonElement refused = (await Answer(service, isError: true)).GetProperty("refused");

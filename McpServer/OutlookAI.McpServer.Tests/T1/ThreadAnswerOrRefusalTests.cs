@@ -302,7 +302,7 @@ public sealed class ThreadAnswerOrRefusalTests
         SearchRefusedException refused = AssertRefused("outlookDoesNotAnswer", null, () => service.Thread(Talk, asked.EntryId, null));
 
         Assert.EndsWith(OutlookNextSteps.StartIt, refused.Message, StringComparison.Ordinal);
-        Assert.Equal((OutlookNextSteps.StartIt, null), (refused.Refusal.ByHand, refused.Refusal.AskAgainInSeconds));
+        Assert.Equal((OutlookNextSteps.StartIt, "nothing"), (refused.Refusal.ByHand, WaitsFor(refused.Refusal)));
         Assert.Equal(Assert.Throws<SearchRefusedException>(() => service.Search(new SearchRequest { Query = "mail" })).Message, refused.Message);
     }
 
@@ -319,7 +319,7 @@ public sealed class ThreadAnswerOrRefusalTests
         SearchRefusedException refused = AssertRefused("behind", archive.Mailbox, () => service.Thread(Talk, asked.EntryId, null));
         SearchRefusal behind = refused.Refusal;
         Assert.Equal(("Projects", projects.Id, 4L, 3L), (behind.Folder, behind.FolderId, behind.InOutlook, behind.InIndex));
-        Assert.NotNull(behind.AskAgainInSeconds);
+        Assert.Equal("a change", WaitsFor(behind));
 
         // The way on, and it answers: the mailbox the mail stands in, alone.
         Assert.EndsWith(WayOn + "thread with this id and store_id=" + alice.Mailbox.Id + ", for the conversation's mails in '" + Alice + "' alone.", refused.Message, StringComparison.Ordinal);
@@ -329,7 +329,7 @@ public sealed class ThreadAnswerOrRefusalTests
         AssertRefused("behind", archive.Mailbox, () => service.Thread(Talk, asked.EntryId, null));
         world.Now += MailsReadAgain.Time;
         SearchRefusal unreadable = AssertRefused("unreadableMails", archive.Mailbox, () => service.Thread(Talk, asked.EntryId, null)).Refusal;
-        Assert.Equal((null, 1), (unreadable.AskAgainInSeconds, unreadable.MailsInAll));
+        Assert.Equal(("nothing", 1), (WaitsFor(unreadable), unreadable.MailsInAll));
 
         // Taken into the index after all.
         world.Index(projects, projects.InOutlook[^1]);
@@ -575,7 +575,7 @@ public sealed class ThreadAnswerOrRefusalTests
         using MailService service = world.Service();
 
         SearchRefusedException refused = AssertRefused("indexChanging", null, () => service.Thread(Talk, asked.EntryId, null));
-        Assert.NotNull(refused.Refusal.AskAgainInSeconds);
+        Assert.Equal("a change", WaitsFor(refused.Refusal));
     }
 
     [Theory]

@@ -255,7 +255,7 @@ public sealed class MoveUnreadableMailTests
 
         NothingHappened(world, inbox, refused, "behind");
         Assert.Contains("this repair does not help with what is wrong now: mail in 'Inbox' of 'alice@example.com' has just changed", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Search again in 20 seconds", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" Search again later: a refusal names the repair, if one is needed.", refused.Message, StringComparison.Ordinal);
         Assert.Null(refused.Instead);
     }
 

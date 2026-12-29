@@ -42,6 +42,13 @@ namespace OutlookAI.Core.Services
             }
 
             Stopwatch stopwatch = Stopwatch.StartNew();
+            ThreadOutcome answer = WaitingForWhatComes(() => ThreadNow(conversationId, id, storeId, top));
+            answer.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            return answer;
+        }
+
+        private ThreadOutcome ThreadNow(string? conversationId, string? id, string? storeId, int top)
+        {
             CachedHit? referenced = null;
             bool waits = id != null && _hits.TryGetValue(id, out referenced)
                 && referenced.Live != null && WaitsToBeSent(referenced.Live);
@@ -128,7 +135,6 @@ namespace OutlookAI.Core.Services
             advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
                 proven.WaitingInDoubt.Select(m => ToUtc(m.CreatedTime)).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
-            stopwatch.Stop();
             return new ThreadOutcome
             {
                 NotOnThisPc = notOnThisPc,
@@ -140,7 +146,6 @@ namespace OutlookAI.Core.Services
                 NotSearched = proven.NotSearched,
                 Live = live,
                 Advice = advice.Count == 0 ? null : advice,
-                ElapsedMs = stopwatch.ElapsedMilliseconds,
             };
         }
 

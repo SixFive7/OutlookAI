@@ -87,6 +87,27 @@ public sealed class SearchFixFrameTests
     /// <summary>The operations in the audit log about this repair, oldest first.</summary>
     private static IEnumerable<string> Audited(Repair repair) => repair.AuditLines.Select(l => Regex.Match(l, " op=(\\S+)").Groups[1].Value);
 
+    /// <summary>A repair waits as a search does. What it saw on the way is no refusal, and the audit log has the one that was given, once.</summary>
+    [Fact]
+    public void WhatComesByItself_IsWaitedForBeforeARepairRefuses()
+    {
+        SearchFixRefusedException notYet = new("behind", "Not yet.") { Waits = new[] { SearchWait.ForAChange } };
+        Repair repair = new() { LookFails = notYet };
+        SearchWorld world = new();
+        world.DuringAPause = () => repair.LookFails = world.Pauses.Count == 2 ? null : notYet;
+        using MailService service = world.Service();
+        service.SearchFixes = new[] { repair };
+
+        Assert.Equal("done", service.FixSearch(Ask(repair, words: UserWords)).Status);
+        Assert.Equal((3, 1), (repair.Looks, repair.Applied));
+        Assert.DoesNotContain(MailService.FixRefusedOperation, Audited(repair));
+
+        repair.LookFails = notYet;
+        Assert.Same(notYet, Refused(service, Ask(repair, words: UserWords)));
+        Assert.Equal(1, repair.Applied);
+        Assert.Single(Audited(repair), o => o == MailService.FixRefusedOperation);
+    }
+
     // ================================================================ the user's yes
 
     [Theory]

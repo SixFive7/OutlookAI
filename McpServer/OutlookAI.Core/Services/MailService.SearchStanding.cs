@@ -17,7 +17,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The most mails one search looks at one by one while somebody waits for it: some 8 seconds (0.75 ms a mail, measured
-        /// 2026-12-28). A folder over it is looked at beside the search, which refuses until that is done.
+        /// 2026-12-28). A folder over it is looked at beside the search, which waits for that.
         /// </summary>
         internal long MostMailsLookedAt { get; set; } = 10_000;
 
@@ -108,9 +108,8 @@ namespace OutlookAI.Core.Services
                 MailsMissing = missing,
                 MissingSetAside = missingSetAside,
                 FolderMissing = worst?.Missing ?? 0,
-                FolderStood = worst?.Stood ?? TimeSpan.Zero,
                 FoldersNotComplete = notComplete,
-                LookedAtInSeconds = worst?.LookedAtInSeconds,
+                LookedAt = worst?.LookedAt,
                 ReadAgainInSeconds = worst?.ReadAgainInSeconds,
             };
         }
@@ -220,8 +219,7 @@ namespace OutlookAI.Core.Services
                 bool dropped = verdict == SearchVerdict.Behind && !small && !explained && look != null && look.Leftovers.Count > 0;
                 return new SettledFolder(folder, verdict)
                 {
-                    Stood = stood,
-                    LookedAtInSeconds = dropped && off >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo() ? LookBeside() : (int?)null,
+                    LookedAt = dropped && off >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo() ? LookBeside() : null,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
                     LeftoverUrls = UrlsOf(look),
                 };
@@ -241,19 +239,11 @@ namespace OutlookAI.Core.Services
             {
                 // After a mail was deleted or moved the index follows in 8 to 17 seconds, which is sooner than a look at all of them. So
                 // none begins before the difference has stood for longer than that, and not for a number that has changed meanwhile.
-                TimeSpan apart = verdict == SearchVerdict.UnreadableMails ? stood : off;
-                bool due = apart >= DifferenceWatch.AnnouncementTime;
-                if (due && !OutlookStillSaysSo())
-                {
-                    due = false;
-                    apart = TimeSpan.Zero;
-                }
-
+                bool due = (verdict == SearchVerdict.UnreadableMails ? stood : off) >= DifferenceWatch.AnnouncementTime && OutlookStillSaysSo();
                 return new SettledFolder(folder, SearchVerdict.Behind)
                 {
-                    Stood = apart,
                     Missing = Math.Max(0, folder.InOutlook.Value - found),
-                    LookedAtInSeconds = due ? LookBeside() : (int?)null,
+                    LookedAt = due ? LookBeside() : null,
                 };
             }
             else if (kept && now - look!.TakenUtc >= DifferenceWatch.AnnouncementTime)
@@ -262,7 +252,7 @@ namespace OutlookAI.Core.Services
             }
 
             bool OutlookStillSaysSo() => folder.FolderEntryIds.Sum(id => CountItems(mailbox, id)) == folder.InOutlook;
-            int LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
+            LookUnderWay LookBeside() => _looker.Ask(key, mails, beforeStep => TakeLook(beforeStep));
             FolderLook TakeLook(Action? beforeStep) => LookMailByMail(key, mailbox, folder, judged.Reading.ProcessId, numbers, beforeStep);
             List<MissingMailView> missing = MissingIn(look!);
             stood = windows == WindowsSearchCondition.Done ? look!.MissingFor(missing, judged.Reading.ProcessId, now) : numbers;
@@ -270,7 +260,7 @@ namespace OutlookAI.Core.Services
                 ? SearchVerdict.Complete
                 : SearchCompleteness.Judge(folder.InOutlook, folder.InOutlook.Value - missing.Count, windows, stood);
             int? readAgain = null;
-            int? lookedAt = null;
+            LookUnderWay? lookedAt = null;
             if (windows == WindowsSearchCondition.Done)
             {
                 AskToReadAgain(
@@ -282,15 +272,14 @@ namespace OutlookAI.Core.Services
                     // Only a look from after that time says what it did not bring in.
                     verdict = SearchVerdict.Behind;
                     readAgain = _readAgain.SecondsLeft(missing, judged.Reading.ProcessId, now);
-                    lookedAt = readAgain == null && kept ? LookBeside() : (int?)null;
+                    lookedAt = readAgain == null && kept ? LookBeside() : null;
                 }
             }
 
             return new SettledFolder(folder, verdict)
             {
-                Stood = stood,
                 ReadAgainInSeconds = readAgain,
-                LookedAtInSeconds = lookedAt,
+                LookedAt = lookedAt,
                 Found = missing.Count == look!.Found.Missing.Count ? look.Found : look.Found.With(missing),
                 Missing = missing.Count,
                 LeftoverUrls = UrlsOf(look),
@@ -365,17 +354,14 @@ namespace OutlookAI.Core.Services
 
             internal long Missing { get; set; }
 
-            /// <summary>How long its numbers have stood apart (<see cref="MailboxStanding.FolderStood"/>).</summary>
-            internal TimeSpan Stood { get; set; }
-
-            /// <summary>See <see cref="MailboxStanding.LookedAtInSeconds"/>.</summary>
-            internal int? LookedAtInSeconds { get; set; }
+            /// <summary>See <see cref="MailboxStanding.LookedAt"/>.</summary>
+            internal LookUnderWay? LookedAt { get; set; }
 
             /// <summary>See <see cref="MailboxStanding.ReadAgainInSeconds"/>.</summary>
             internal int? ReadAgainInSeconds { get; set; }
 
             /// <summary>How long what it waits for takes, where that is known.</summary>
-            internal int InSeconds => LookedAtInSeconds ?? ReadAgainInSeconds ?? 0;
+            internal int InSeconds => LookedAt?.Seconds ?? ReadAgainInSeconds ?? 0;
 
             internal IReadOnlyList<string> LeftoverUrls { get; set; } = Array.Empty<string>();
         }

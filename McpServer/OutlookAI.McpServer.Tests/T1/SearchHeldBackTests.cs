@@ -88,7 +88,7 @@ public sealed class SearchHeldBackTests
             + "Send/Receive tab has to be off. The answer will be without that mail. If you meant it, send exactly the same call again and it will go through.",
             held.Message);
         Assert.Equal(("notConnected", Alice, inbox.Mailbox.Id), (held.Refusal.Reason, held.Refusal.Store, held.Refusal.StoreId));
-        Assert.Equal((null, null, null), (held.Refusal.AskAgainInSeconds, held.Refusal.LeaveOut, held.Refusal.Repair));
+        Assert.Equal(("nothing", null, null), (WaitsFor(held.Refusal), held.Refusal.LeaveOut, held.Refusal.Repair));
 
         SearchOutcome answer = service.Search(Request());
         Assert.Equal(new[] { "invoice one" }, Subjects(answer));
@@ -158,7 +158,10 @@ public sealed class SearchHeldBackTests
         HeldBack(service, Before(null));
     }
 
-    /// <summary>What stops an answer for another reason comes first, and does not count as having been told.</summary>
+    /// <summary>
+    /// What stops an answer for another reason does not count as having been told. What the search waits for comes after the telling: nobody waits for
+    /// an answer that is held back then (<see cref="ASearchThatIsHeldBack_IsThatBeforeItWaits"/>).
+    /// </summary>
     [Fact]
     public void ARefusalForAnotherReason_UsesNothingUp()
     {
@@ -172,12 +175,32 @@ public sealed class SearchHeldBackTests
         world.Index(inbox.Mailbox["Projects"], late);
         Assert.NotNull(service.Search(Request()).NotOnThisPc);
 
-        // The other way round: refused first, then held back like any.
-        LacksAMail(world, inbox.Mailbox);
+        // The other way round: refused for what nothing waits for first, then held back like any.
+        world.InWindowsSearchScope = _ => false;
         SearchRequest other = Request(storeId: inbox.Mailbox.Id);
-        Assert.Equal("behind", Refused(service, other).Refusal.Reason);
-        world.Index(inbox.Mailbox["Projects"], inbox.Mailbox["Projects"].InOutlook[^1]);
+        Assert.Equal("leftOutOfWindowsSearch", Refused(service, other).Refusal.Reason);
+        world.InWindowsSearchScope = _ => true;
         Assert.NotNull(Again(service, other).NotOnThisPc);
+    }
+
+    /// <summary>The caller is not made to wait for being told, and its repeat waits for what the index lacks and is answered in one call.</summary>
+    [Fact]
+    public void ASearchThatIsHeldBack_IsThatBeforeItWaits()
+    {
+        SearchWorld world = One(out Folder inbox);
+        Folder projects = LacksAMail(world, inbox.Mailbox);
+        world.DuringAPause = () => world.Index(projects, projects.InOutlook[^1]);
+        using MailService service = world.Service();
+
+        HeldBack(service);
+        Assert.Empty(world.Pauses);
+        Assert.Equal(OfAlice, service.Search(Request()).NotOnThisPc);
+        Assert.Single(world.Pauses);
+
+        // Answered, so the same search later is a new asking, and is told anew before anything is waited for.
+        projects.InIndex.RemoveAt(0);
+        HeldBack(service);
+        Assert.Single(world.Pauses);
     }
 
     [Theory]
@@ -365,7 +388,7 @@ public sealed class SearchHeldBackTests
             + "will go through.",
             held.Message);
         Assert.Equal(("syncedWithItsServer", Dave, inbox.Mailbox.Id), (held.Refusal.Reason, held.Refusal.Store, held.Refusal.StoreId));
-        Assert.Equal((null, null, null), (held.Refusal.AskAgainInSeconds, held.Refusal.LeaveOut, held.Refusal.Repair));
+        Assert.Equal(("nothing", null, null), (WaitsFor(held.Refusal), held.Refusal.LeaveOut, held.Refusal.Repair));
 
         // Nothing closes that gap, so nothing in between makes the repeat a new search.
         service.CheckSearch();
@@ -426,9 +449,10 @@ public sealed class SearchHeldBackTests
         SearchWorld world = One(out Folder inbox);
         LacksAMail(world, inbox.Mailbox);
         using MailService service = world.Service();
+        HeldBack(service);
         Assert.Equal("behind", Refused(service).Refusal.Reason);
 
-        world.Now += DifferenceWatch.AnnouncementTime;
+        world.StaysOut(service);
         Assert.Equal("unreadableMails", Refused(service).Refusal.Reason);
     }
 
