@@ -114,8 +114,7 @@ namespace OutlookAI.ComHost.Supervision
     /// Outlook call becomes a bounded, structured failure instead of silence" - is
     /// otherwise only observable by wedging a real Outlook, which is neither
     /// reproducible nor safe in CI. Keeping the decision pure lets T1 pin every branch
-    /// with a synthetic clock, exactly as SweepWalkBoundsTests does for the sweep
-    /// bounds, and leaves only the mechanical act of killing a process to the live tier.
+    /// with a synthetic clock, and leaves only the mechanical act of killing a process to the live tier.
     /// </para>
     /// </summary>
     internal static class ComHostPolicy

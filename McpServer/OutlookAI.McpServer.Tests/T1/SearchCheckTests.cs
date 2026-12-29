@@ -440,7 +440,8 @@ public sealed class SearchCheckTests
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData("time", "seconds outlook_health has for it were used up")]
-    [InlineData("folder", "Outlook did not open every folder")]
+    [InlineData("folder", "'Projects': Outlook does not open a folder in it")]
+    [InlineData("folders", "more than 10,000 folders")]
     [InlineData("count", "does not say how many mails its folder 'Inbox' holds")]
     [InlineData("index", "more than 10,000 folders")]
     public void AMailboxThatIsNotCountedWhole_SaysWhy(string what, string expected)
@@ -450,7 +451,8 @@ public sealed class SearchCheckTests
             s.Answering(nameof(IOutlookSession.ReadConnectionModes), _ => new ComConnectionModes(0, Array.Empty<ComAccountConnection>()));
             s.Answering(nameof(IOutlookSession.CountFolders), _ => new ComFolderCounts(
                 new[] { new ComFolderCount("Inbox", "Inbox", "01", what == "count" ? null : 7) },
-                allRead: what is "count" or "index", mailFound: false, timeUsedUp: what == "time"));
+                allRead: what is "count" or "index", mailFound: false, timeUsedUp: what == "time",
+                notRead: what == "folder" ? new[] { new ComNotRead(null, "Projects", "Outlook does not open a folder in it") } : null));
         });
         CountedIndex index = new(PrefixOf(Mail)) { Folders = { ["/" + Mail + "/Inbox"] = 7 } };
         for (int i = 0; what == "index" && i < 10_000; i++)
@@ -1234,8 +1236,10 @@ public sealed class SearchCheckTests
             rows.Rows.Select(r => (r.EntryId, r.Subject, r.MessageClass, r.Size, r.ReceivedUtc, r.ModifiedUtc)));
         Assert.Equal(DateTimeKind.Utc, rows.Rows[0].ReceivedUtc!.Value.Kind);
 
-        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true));
+        ComFolderCounts counts = RoundTrip(new ComFolderCounts(new[] { new ComFolderCount("Contacts/Old", "Old", "01", null, isMailFolder: false, isSyncIssues: true, isOutbox: true) }, allRead: false, mailFound: true, timeUsedUp: true,
+            notRead: new[] { new ComNotRead(null, "Projects", "it did not open") }));
         Assert.Equal((false, true, true), (counts.AllRead, counts.MailFound, counts.TimeUsedUp));
+        Assert.Equal(("Projects", "it did not open"), counts.NotRead.Select(n => (n.FolderPath, n.Reason)).Single());
         ComFolderCount old = Assert.Single(counts.Folders);
         Assert.Equal(
             ("Contacts/Old", "Old", "01", null, false, true, true), (old.Path, old.Name, old.EntryId, old.Items, old.IsMailFolder, old.IsSyncIssues, old.IsOutbox));

@@ -6108,24 +6108,23 @@ namespace OutlookAI.Core.Services
             // WALK had already truncated, so the one truncation it could never see was the
             // one that lost whole folders rather than merely deferring them to a later page.
             bool morePages = window.HasMore;
-            bool walkCut = tree.WalkCapReached || tree.DepthLimitReached;
             return new FoldersOutcome
             {
                 Stores = byStore,
                 FolderTotal = folders.Count,
                 Offset = offset > 0 ? offset : (int?)null,
-                Truncated = morePages || walkCut,
+                Truncated = morePages || tree.WalkCapReached || tree.NotRead.Count > 0,
 
                 // Only the pageable half gets a continuation: the next call re-walks and
                 // stops at the same cap, so offering an offset past a walk cut would be an
                 // instruction that cannot work.
                 NextOffset = window.NextOffset,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
-                DepthLimitReached = tree.DepthLimitReached ? true : (bool?)null,
+                FoldersNotRead = NotReadView.Of(tree.NotRead),
                 StoresUnnamed = tree.StoresUnnamed > 0 ? tree.StoresUnnamed : (int?)null,
                 StoresUnopened = UnopenedStoreLines(tree.StoresUnopened),
                 Advice = DescribeFolderListingCoverage(
-                    tree.WalkCapReached, tree.DepthLimitReached, tree.StoresUnnamed, UnopenedStoreLines(tree.StoresUnopened)),
+                    tree.WalkCapReached, tree.NotRead.Count, tree.StoresUnnamed, UnopenedStoreLines(tree.StoresUnopened)),
             };
         }
 
@@ -6143,12 +6142,12 @@ namespace OutlookAI.Core.Services
         /// a code has to its sentence: the flags are what software branches on, these are what a person is told.
         /// <para>
         /// Pure and public so T1 pins the wording; reaching any of these states for real
-        /// needs a profile with 10 000 folders, a cyclic folder tree, or a store whose
-        /// DisplayName read fails - none of which a CI runner has.
+        /// needs a profile with 10 000 folders, a folder that does not open, or a store whose
+        /// DisplayName read fails - none of which a test machine has.
         /// </para>
         /// </summary>
         public static IReadOnlyList<string>? DescribeFolderListingCoverage(
-            bool walkCapReached, bool depthLimitReached, int storesUnnamed, IReadOnlyList<string>? storesUnopened = null)
+            bool walkCapReached, int foldersNotRead, int storesUnnamed, IReadOnlyList<string>? storesUnopened = null)
         {
             List<string> advice = new List<string>();
             if (storesUnopened != null && storesUnopened.Count > 0)
@@ -6167,12 +6166,12 @@ namespace OutlookAI.Core.Services
                     + "same place - so list one store at a time with store_id.");
             }
 
-            if (depthLimitReached)
+            if (foldersNotRead > 0)
             {
-                advice.Add("INCOMPLETE LISTING - folders nested deeper than "
-                    + OutlookComSession.FolderWalkDepthGuard.ToString(CultureInfo.InvariantCulture)
-                    + " levels were refused, so a subtree is missing. That depth means a pathological or cyclic "
-                    + "folder tree; the guard is what keeps the walk from taking the process down.");
+                advice.Add("INCOMPLETE LISTING - Outlook did not open "
+                    + (foldersNotRead == 1 ? "a folder" : foldersNotRead.ToString(CultureInfo.InvariantCulture) + " folders")
+                    + ", so what is in " + (foldersNotRead == 1 ? "it" : "them") + " is missing from this tree. foldersNotRead says where and "
+                    + "why. List again later; if it stays, tell the user.");
             }
 
             if (storesUnnamed > 0)

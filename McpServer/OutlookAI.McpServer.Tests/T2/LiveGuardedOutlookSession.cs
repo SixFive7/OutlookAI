@@ -343,10 +343,6 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap) => _inner.ListFolderPaths(storeDisplayName, absoluteWalkCap);
 
     /// <inheritdoc/>
-    public IReadOnlyList<IReadOnlyList<string>> FindFolderPathsByLeafName(string storeDisplayName, string leafName, int absoluteWalkCap)
-        => _inner.FindFolderPathsByLeafName(storeDisplayName, leafName, absoluteWalkCap);
-
-    /// <inheritdoc/>
     public ComSweepResult SweepFoldersNewerThan(
         DateTime sinceUtc,
         int perFolderCap,

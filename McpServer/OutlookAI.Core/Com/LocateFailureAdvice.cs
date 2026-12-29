@@ -36,6 +36,12 @@ namespace OutlookAI.Core.Com
                     + "is open: pass its storeId from list_accounts as store_id.";
             }
 
+            if (Mentions(token, "DelegateLeafWalkFailed"))
+            {
+                return "Outlook did not list every folder of that mailbox, so whether the mail's folder is still there is not known. "
+                    + "Check outlook_health and retry.";
+            }
+
             if (Mentions(token, "FolderNotFound"))
             {
                 return "Its folder no longer exists in Outlook - this hit is a stale index row (the search index keeps "
@@ -67,13 +73,6 @@ namespace OutlookAI.Core.Com
             }
 
             return "Re-run the search for fresh ids; if the same hit keeps failing, look for the mail in Outlook.";
-        }
-
-        /// <summary>True when the hit's folder is provably gone (the orphan-index-row case).</summary>
-        public static bool IsMissingLocation(string? locateError)
-        {
-            return locateError != null
-                && (Mentions(locateError, "FolderNotFound") || Mentions(locateError, "StoreNotFound"));
         }
 
         private static bool Mentions(string token, string needle)

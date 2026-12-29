@@ -4518,11 +4518,19 @@ published under the MIT License and stay under it.
   (`storesUnnamed`), and `list_accounts` gives its store ID, which narrows a search to it like any
   other account's.
 
-- 🐛 **The folder listing says when it is not the whole tree.**
+- 🐛 **The folder listing says when it is not the whole tree, and names each folder it could not open.**
   Walking the folders stops at built-in safety limits (10,000 folders, 64 levels deep) and the
   answer used to report itself as complete anyway, because "is there more" was worked out from the
-  already-shortened list. It now reports that the listing is short, which limit stopped it, and that
-  paging cannot reach the rest - list one account at a time instead.
+  already-shortened list. It now reports that the listing is short, and that paging cannot reach the
+  rest - list one account at a time instead. v3.1.0.325 also left out a folder Outlook did not open,
+  with everything below it, and never said so; an Outlook that went away during the walk gave a tree
+  with less in it. `list_folders` and `find_folder` now name each such folder with Outlook's reason in
+  `foldersNotRead`, a mailbox whose top folder does not open and a folder too deep to read included,
+  and an Outlook that went away is an error. A search's refusal over folders that were not all read
+  names them too. A mail in a shared mailbox's subfolder that is not found while folders did not open
+  is no longer called gone: the answer says that this is not known. Behind it, seven walks over
+  Outlook's folders, each with its own idea of a failure, are one (Q154), held by T1
+  `FolderWalkTests`.
 
 - 🐛 **A failed read, reply, open, save, send or archive is not tried again in every other account.**
   Only a mail that genuinely was not found where the assistant looked is now searched for elsewhere.

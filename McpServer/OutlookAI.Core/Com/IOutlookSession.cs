@@ -65,12 +65,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Store-relative folder paths for one store, bounded by
-        /// <paramref name="absoluteWalkCap"/> and reporting that bound for the same reason.
+        /// <paramref name="absoluteWalkCap"/>, and whether that is all of them.
         /// </summary>
         ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap);
-
-        /// <summary>Folder paths whose leaf segment matches <paramref name="leafName"/> (delegate-store resolution).</summary>
-        IReadOnlyList<IReadOnlyList<string>> FindFolderPathsByLeafName(string storeDisplayName, string leafName, int absoluteWalkCap);
 
         /// <summary>
         /// The freshness sweep: mail newer than <paramref name="sinceUtc"/> that the index

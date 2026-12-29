@@ -236,15 +236,15 @@ namespace OutlookAI.Core.Com
                     list.Shared = false;
                     if (entry.OpenFailure != null)
                     {
-                        list.AddNotRead(string.Empty, StoreOpenFailures.Describe(entry.OpenFailure));
+                        list.AddNotRead(StoreOpenFailures.Describe(entry.OpenFailure));
                     }
                     else if (entry.ExchangeStoreType == PublicFolders)
                     {
-                        list.AddNotRead(string.Empty, "public folders are read only when their folder is given by id");
+                        list.AddNotRead("public folders are read only when their folder is given by id");
                     }
                     else if (!ReadsTopFolder(entry.ExchangeStoreType, entry.IsCachedExchange, connectionMode))
                     {
-                        list.AddNotRead(string.Empty, "Outlook has no connection to its server and keeps no copy of it on this PC");
+                        list.AddNotRead("Outlook has no connection to its server and keeps no copy of it on this PC");
                     }
                     else
                     {
@@ -256,7 +256,7 @@ namespace OutlookAI.Core.Com
                 if (!found && storeEntryId != null)
                 {
                     list.Store = null;
-                    list.AddNotRead(string.Empty, "Outlook has no mailbox open with this id");
+                    list.AddNotRead("Outlook has no mailbox open with this id");
                 }
 
                 return new ComContactFolders(list.Folders, list.NotRead);
@@ -277,11 +277,8 @@ namespace OutlookAI.Core.Com
 
                 internal string? DeletedItems { get; set; }
 
-                /// <summary>Adds what is not read; an empty path is the whole mailbox.</summary>
-                internal void AddNotRead(string path, string reason)
-                {
-                    NotRead.Add(new ComNotRead(Store?.DisplayName, path.Length == 0 ? null : path, reason));
-                }
+                /// <summary>Adds the whole mailbox as not read.</summary>
+                internal void AddNotRead(string reason) => NotRead.Add(new ComNotRead(Store?.DisplayName, null, reason));
             }
 
             private void AddFoldersOf(object store, FolderList list)
@@ -294,15 +291,17 @@ namespace OutlookAI.Core.Com
                     list.DeletedItems = entryId;
                     if (deletedItems == DefaultFolderResolution.Unreadable)
                     {
-                        list.AddNotRead(string.Empty, "Outlook does not say which folder is its Deleted Items, so a deleted contacts folder can be in this list");
+                        list.AddNotRead("Outlook does not say which folder is its Deleted Items, so a deleted contacts folder can be in this list");
                     }
 
                     top = ((dynamic)store).GetRootFolder();
-                    AddBelow(top!, string.Empty, 1, list);
+                    FolderWalk walk = new FolderWalk(folder => AddFolder(folder, list), mailbox: list.Store?.DisplayName);
+                    walk.Below(top!);
+                    list.NotRead.AddRange(walk.NotRead);
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
-                    list.AddNotRead(string.Empty, StoreOpenFailures.Describe(DescribeComFailure(ex)));
+                    list.AddNotRead(StoreOpenFailures.Describe(DescribeComFailure(ex)));
                 }
                 finally
                 {
@@ -311,62 +310,25 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Adds every contacts folder below this one. Nothing is read below a folder Outlook hides, a search folder and
-            /// Deleted Items.
+            /// Adds a folder that holds contacts, and says whether the folders below it are read: not below one Outlook hides, a
+            /// search folder and Deleted Items.
             /// </summary>
-            private static void AddBelow(object folder, string path, int depth, FolderList list)
+            private static bool AddFolder(WalkedFolder folder, FolderList list)
             {
-                if (depth > FolderWalkDepthGuard)
+                FolderFacts facts = folder.Facts;
+                if (facts.Hidden || facts.IsSearchFolder || SameId(facts.EntryId, list.DeletedItems))
                 {
-                    list.AddNotRead(path, "its folders are nested too deep to read");
-                    return;
+                    return false;
                 }
 
-                object? children = null;
-                try
+                if (facts.IsContactsFolder)
                 {
-                    children = ((dynamic)folder).Folders;
-                    int count = ((dynamic)children!).Count;
-                    for (int i = 1; i <= count; i++)
-                    {
-                        string reached = path;
-                        object? child = null;
-                        try
-                        {
-                            child = ((dynamic)children!)[i];
-                            FolderFacts facts = ReadFolderFacts(child!);
-                            if (facts.Hidden || facts.IsSearchFolder || SameId(facts.EntryId, list.DeletedItems))
-                            {
-                                continue;
-                            }
-
-                            reached = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                            if (facts.IsContactsFolder)
-                            {
-                                list.Folders.Add(new ComContactFolder(
-                                    facts.EntryId ?? throw new COMException("Outlook gives no id for the folder."),
-                                    reached, list.StoreEntryId, list.Store!.DisplayName, list.Shared, hidden: false, facts.Items));
-                            }
-
-                            if (facts.HasFolders)
-                            {
-                                AddBelow(child!, reached, depth + 1, list);
-                            }
-                        }
-                        catch (Exception ex) when (IsRefusal(ex))
-                        {
-                            list.AddNotRead(reached, "Outlook does not open it, or a folder in it (" + DescribeComFailure(ex) + ")");
-                        }
-                        finally
-                        {
-                            Release(child);
-                        }
-                    }
+                    list.Folders.Add(new ComContactFolder(
+                        facts.EntryId ?? throw new COMException("Outlook gives no id for the folder."),
+                        folder.Path, list.StoreEntryId, list.Store!.DisplayName, list.Shared, hidden: false, facts.Items));
                 }
-                finally
-                {
-                    Release(children);
-                }
+
+                return true;
             }
 
             /// <summary>
@@ -793,12 +755,6 @@ namespace OutlookAI.Core.Com
                     Release(folder);
                 }
             }
-
-            /// <summary>
-            /// Whether Outlook refused one call. An Outlook that went away is none: that goes on to the gateway, which connects again
-            /// and reads once more.
-            /// </summary>
-            private static bool IsRefusal(Exception ex) => IsComCallFailure(ex) && !ComGateway.IsDisconnectException(ex);
         }
     }
 }

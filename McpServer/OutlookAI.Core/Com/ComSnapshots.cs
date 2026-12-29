@@ -326,16 +326,16 @@ namespace OutlookAI.Core.Com
         public ComFolderTree(
             IReadOnlyList<ComFolderInfo> folders,
             bool walkCapReached = false,
-            bool depthLimitReached = false,
             int storesUnnamed = 0,
             IReadOnlyList<ComStoreRoot>? stores = null,
-            IReadOnlyList<ComStoreRoot>? storesUnopened = null)
+            IReadOnlyList<ComStoreRoot>? storesUnopened = null,
+            IReadOnlyList<ComNotRead>? notRead = null)
         {
+            NotRead = notRead ?? Array.Empty<ComNotRead>();
             Stores = stores ?? Array.Empty<ComStoreRoot>();
             StoresUnopened = storesUnopened ?? Array.Empty<ComStoreRoot>();
             Folders = folders;
             WalkCapReached = walkCapReached;
-            DepthLimitReached = depthLimitReached;
             StoresUnnamed = storesUnnamed;
         }
 
@@ -351,8 +351,8 @@ namespace OutlookAI.Core.Com
         /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
         public bool WalkCapReached { get; }
 
-        /// <summary>True when the walk refused folders deeper than the depth guard.</summary>
-        public bool DepthLimitReached { get; }
+        /// <summary>The folders that would not open: they, or what is in them, are not in <see cref="Folders"/>.</summary>
+        public IReadOnlyList<ComNotRead> NotRead { get; }
 
         /// <summary>
         /// Stores in this walk carrying a <see cref="StoreNaming"/> label rather than a real
@@ -377,13 +377,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Creates a folder-path walk snapshot.</summary>
         public ComFolderPathList(
             IReadOnlyList<string> paths,
-            bool walkCapReached = false,
-            bool depthLimitReached = false,
+            bool incomplete = false,
             IReadOnlyList<IReadOnlyList<string>>? segments = null)
         {
             Paths = paths;
-            WalkCapReached = walkCapReached;
-            DepthLimitReached = depthLimitReached;
+            Incomplete = incomplete;
             Segments = segments;
         }
 
@@ -399,19 +397,14 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public IReadOnlyList<IReadOnlyList<string>>? Segments { get; }
 
-        /// <summary>True when the absolute walk cap stopped the traversal short of the tree.</summary>
-        public bool WalkCapReached { get; }
-
-        /// <summary>True when the walk refused folders deeper than the depth guard.</summary>
-        public bool DepthLimitReached { get; }
-
         /// <summary>
-        /// True when this list is SHORT of the store's real folder set for any reason. The
+        /// True when this list is SHORT of the store's real folder set for any reason: a folder that did not open, or more or
+        /// deeper ones than are read. The
         /// delegate index namespace is flat, so a folder scope there is matched by NAME
         /// against this list - a short list therefore under-returns mail, and the caller has
-        /// to be able to say so without knowing which bound did it.
+        /// to be able to say so.
         /// </summary>
-        public bool Incomplete => WalkCapReached || DepthLimitReached;
+        public bool Incomplete { get; }
     }
 
     /// <summary>One folder in a store tree (COM-free data).</summary>
@@ -419,8 +412,7 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>Creates a folder snapshot.</summary>
         public ComFolderInfo(
-            string storeDisplayName, string path, string name, long? itemCount, long? unreadCount, int childFolderCount,
-            string? entryId = null)
+            string storeDisplayName, string path, string name, long? itemCount, long? unreadCount, string? entryId = null)
         {
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
@@ -428,7 +420,6 @@ namespace OutlookAI.Core.Com
             Name = name;
             ItemCount = itemCount;
             UnreadCount = unreadCount;
-            ChildFolderCount = childFolderCount;
         }
 
         /// <summary>Containing store display name.</summary>
@@ -445,9 +436,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Unread items (PR_CONTENT_UNREAD) when available.</summary>
         public long? UnreadCount { get; }
-
-        /// <summary>Number of direct child folders.</summary>
-        public int ChildFolderCount { get; }
 
         /// <summary><c>Folder.EntryID</c> - what the folder's ID is built from (Q131); null when it would not read.</summary>
         public string? EntryId { get; }

@@ -532,8 +532,8 @@ public static partial class OutlookTools
         + "each store its storeId and rootFolderId. Paths are for reading only. To find one folder by name, use find_folder. "
         + "Traversal order is stable: stores sorted by display name, then depth-first with sibling folders sorted by name. "
         + "One call returns up to 1000 folders (virtually always the whole tree). truncated=true means this is NOT the "
-        + "whole tree: continue with offset=nextOffset when that is present; when it is absent the folder WALK itself was "
-        + "cut short (walkCapReached / depthLimitReached) and no offset can reach the rest - narrow with store_id. A store "
+        + "whole tree: continue with offset=nextOffset when that is present. No offset reaches the rest after walkCapReached - "
+        + "narrow with store_id - nor what foldersNotRead names, which Outlook would not open. A store "
         + "carrying nameUnreadable=true is listed under a placeholder label, not a name; its storeId still addresses it. "
         + "A store Outlook cannot open is not walked: storesUnopened names it with what it answered.")]
     public static async Task<CallToolResult> ListFolders(

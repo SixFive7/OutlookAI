@@ -293,17 +293,24 @@ namespace OutlookAI.Core.Com
             IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null)
         {
             FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId);
-            if (ownEntryId != null)
+            FolderWalk walk = new FolderWalk(
+                folder =>
+                {
+                    bool isStart = folder.Names.Count == 0;
+                    counting.Add(folder, isStart ? ownEntryId : folder.Facts.EntryId);
+                    return !isStart || includeSubfolders;
+                },
+                counting.MayGoOn);
+            if (ownEntryId == null)
             {
-                counting.Add(start, string.Empty, ReadFolderFacts(start), ownEntryId, isSyncIssues: false);
+                walk.Below(start);
+            }
+            else
+            {
+                walk.From(start);
             }
 
-            if (ownEntryId == null || includeSubfolders)
-            {
-                counting.AddBelow(start, string.Empty, 1, inSyncIssues: false);
-            }
-
-            return counting.Outcome();
+            return counting.Outcome(walk.NotRead);
         }
 
         /// <summary>
@@ -319,9 +326,12 @@ namespace OutlookAI.Core.Com
             private readonly string? _outboxEntryId;
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
-            private bool _allRead = true;
             private bool _mailFound;
             private bool _timeUsedUp;
+            private bool _tooMany;
+
+            /// <summary>How deep the folder of "Sync Issues" stands that the walk is in; null outside of them.</summary>
+            private int? _inSyncIssues;
 
             internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId)
             {
@@ -332,73 +342,39 @@ namespace OutlookAI.Core.Com
                 _timeBudgetMs = timeBudgetMs;
             }
 
-            internal ComFolderCounts Outcome()
+            internal ComFolderCounts Outcome(IReadOnlyList<ComNotRead> notRead)
             {
-                return new ComFolderCounts(_counts, _allRead && !_timeUsedUp, _mailFound, _timeUsedUp);
+                return new ComFolderCounts(_counts, notRead.Count == 0 && !_tooMany && !_timeUsedUp, _mailFound, _timeUsedUp, notRead);
             }
 
-            internal void Add(object folder, string path, FolderFacts facts, string? entryId, bool isSyncIssues)
+            internal void Add(WalkedFolder folder, string? entryId)
             {
+                FolderFacts facts = folder.Facts;
+                if (folder.Names.Count <= _inSyncIssues)
+                {
+                    _inSyncIssues = null;
+                }
+
+                if (_inSyncIssues == null && entryId != null && _syncIssues.Contains(entryId, StringComparer.OrdinalIgnoreCase))
+                {
+                    _inSyncIssues = folder.Names.Count;
+                }
+
+                bool isSyncIssues = _inSyncIssues != null;
                 bool isOutbox = entryId != null && string.Equals(entryId, _outboxEntryId, StringComparison.OrdinalIgnoreCase);
-                _counts.Add(new ComFolderCount(path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
-                _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder, facts);
+                _counts.Add(new ComFolderCount(folder.Path, facts.Name, entryId, facts.Items, facts.IsMailFolder, isSyncIssues, isOutbox));
+                _mailFound = _untilMail && !isSyncIssues && !isOutbox && HoldsMail(folder.Folder, facts);
             }
 
-            /// <summary>Adds every folder below this one.</summary>
-            internal void AddBelow(object folder, string path, int depth, bool inSyncIssues)
+            internal bool MayGoOn()
             {
                 if (Ended())
                 {
-                    return;
+                    return false;
                 }
 
-                if (depth > FolderWalkDepthGuard)
-                {
-                    _allRead = false;
-                    return;
-                }
-
-                object? children = null;
-                try
-                {
-                    children = ((dynamic)folder).Folders;
-                    int count = ((dynamic)children!).Count;
-                    for (int i = 1; i <= count && !Ended(); i++)
-                    {
-                        if (_counts.Count >= _maxFolders)
-                        {
-                            _allRead = false;
-                            return;
-                        }
-
-                        object? child = null;
-                        try
-                        {
-                            child = ((dynamic)children!)[i];
-                            FolderFacts facts = ReadFolderFacts(child!);
-                            string childPath = path.Length == 0 ? facts.Name : path + "/" + facts.Name;
-                            bool isSyncIssues = inSyncIssues
-                                || (facts.EntryId != null && _syncIssues.Contains(facts.EntryId, StringComparer.OrdinalIgnoreCase));
-                            Add(child!, childPath, facts, facts.EntryId, isSyncIssues);
-                            if (facts.HasFolders)
-                            {
-                                AddBelow(child!, childPath, depth + 1, isSyncIssues);
-                            }
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                            _allRead = false;
-                        }
-                        finally
-                        {
-                            Release(child);
-                        }
-                    }
-                }
-                finally
-                {
-                    Release(children);
-                }
+                _tooMany = _counts.Count >= _maxFolders;
+                return !_tooMany;
             }
 
             private bool Ended()
@@ -447,7 +423,7 @@ namespace OutlookAI.Core.Com
         /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
         /// that nothing below it is missed. A folder without the hidden flag is not hidden.
         /// </summary>
-        private static FolderFacts ReadFolderFacts(object folder)
+        internal static FolderFacts ReadFolderFacts(object folder)
         {
             object? accessor = null;
             try
@@ -484,7 +460,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>One folder's answer to <see cref="FolderFactProperties"/>.</summary>
-        private sealed class FolderFacts
+        internal sealed class FolderFacts
         {
             internal FolderFacts(string name, long? items, bool hasFolders, string? entryId, string? containerClass, bool hidden, bool isSearchFolder)
             {

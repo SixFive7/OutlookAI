@@ -1705,7 +1705,7 @@ namespace OutlookAI.Core.Com
                             {
                                 deliveryStore = acc.DeliveryStore;
                             }
-                            catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                            catch (Exception ex) when (IsRefusal(ex))
                             {
                                 // The account's own mailbox would not open: recorded, because it is what can name a
                                 // store that will not open (question 243 (d), StoreOpenFailures).
@@ -1854,7 +1854,7 @@ namespace OutlookAI.Core.Com
                                 displayName, storeId, exchangeType, cached, nameUnreadable, filePath, mappingSignature, profileSection,
                                 ownName, rootFolderEntryId, profilePosition: i));
                         }
-                        catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
                             // The store object itself would not answer anything at all: listed as one that would
                             // not open, never dropped.
@@ -2032,7 +2032,7 @@ namespace OutlookAI.Core.Com
                             name, storeId, type, cached, nameUnreadable: unnamed, rootFolderEntryId: rootEntryId, profilePosition: i));
                         objects.Add(probe);
                     }
-                    catch (Exception ex) when (StoreWalker.IsStoreOpenFailure(ex))
+                    catch (Exception ex) when (IsRefusal(ex))
                     {
                         Release(probe);
                         entries.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
@@ -2074,7 +2074,8 @@ namespace OutlookAI.Core.Com
             {
                 dynamic ns = _namespace!;
                 List<ComFolderInfo> result = new List<ComFolderInfo>();
-                FolderWalkBounds bounds = new FolderWalkBounds();
+                List<ComNotRead> notRead = new List<ComNotRead>();
+                bool capReached = false;
                 object stores = ns.Stores;
                 List<(string Name, int Index)> storeOrder = new List<(string, int)>();
                 List<ComStoreRoot> walkedStores = new List<ComStoreRoot>();
@@ -2154,7 +2155,7 @@ namespace OutlookAI.Core.Com
                         {
                             // Gap G3: stores after this one are never walked, so the answer
                             // is short of whole TREES and not merely of trailing folders.
-                            bounds.WalkCapReached = true;
+                            capReached = true;
                             break;
                         }
 
@@ -2166,10 +2167,11 @@ namespace OutlookAI.Core.Com
                             root = ((dynamic)store).GetRootFolder();
                             walkedStores.Add(new ComStoreRoot(
                                 name, walkedStoreId.Length == 0 ? null : walkedStoreId, TryReadFolderEntryId(root!), unnamedIndexes.Contains(index)));
-                            CollectFolders(root!, name, string.Empty, 1, absoluteWalkCap, result, bounds);
+                            capReached |= ListFrom(root!, name, absoluteWalkCap, result, notRead);
                         }
-                        catch (Exception ex) when (IsComCallFailure(ex))
+                        catch (Exception ex) when (IsRefusal(ex))
                         {
+                            notRead.Add(new ComNotRead(name, null, StoreOpenFailures.Describe(DescribeComFailure(ex))));
                         }
                         finally
                         {
@@ -2183,27 +2185,31 @@ namespace OutlookAI.Core.Com
                 }
 
                 return new ComFolderTree(
-                    result, bounds.WalkCapReached, bounds.DepthLimitReached, unnamed, walkedStores, unopenedStores);
+                    result, capReached, unnamed, walkedStores, unopenedStores, notRead);
             });
         }
 
         /// <summary>
-        /// What STOPPED a folder walk, carried down the recursion so the bound is reported
-        /// rather than merely obeyed (gap G3).
-        /// <para>
-        /// A mutable carrier rather than a return value because the walk is recursive and
-        /// the cap can fire at any depth: threading a bool back up through every frame is
-        /// how the flag went missing in the first place - the recursion returned void, the
-        /// caller saw a list, and a truncated tree was indistinguishable from a whole one.
-        /// </para>
+        /// STA-side: adds every folder of one store, below its top folder, in the order list_folders promises, and names what does
+        /// not open. Internal so T1 can hand it folders of its own.
         /// </summary>
-        private sealed class FolderWalkBounds
+        /// <returns>Whether the cap ended it.</returns>
+        internal static bool ListFrom(object root, string storeDisplayName, int absoluteWalkCap, List<ComFolderInfo> result, List<ComNotRead> notRead)
         {
-            /// <summary>True when the absolute walk cap ended the traversal early.</summary>
-            internal bool WalkCapReached { get; set; }
-
-            /// <summary>True when a folder below <see cref="FolderWalkDepthGuard"/> was refused.</summary>
-            internal bool DepthLimitReached { get; set; }
+            FolderWalk walk = new FolderWalk(
+                folder =>
+                {
+                    result.Add(new ComFolderInfo(
+                        storeDisplayName, folder.Path, folder.Facts.Name, folder.Facts.Items,
+                        TryGetPropertyLong(folder.Folder, "http://schemas.microsoft.com/mapi/proptag/0x36030003"), folder.Facts.EntryId));
+                    return true;
+                },
+                () => result.Count < absoluteWalkCap,
+                byName: true,
+                mailbox: storeDisplayName);
+            walk.Below(root);
+            notRead.AddRange(walk.NotRead);
+            return walk.LeftOut > 0;
         }
 
         /// <summary>
@@ -2227,15 +2233,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Folder cap for a folder-scoped sweep's subtree walk. Bounds the cost of
-        /// scoping a search to a folder with a large subtree (~10 ms per folder).
-        /// <para>
-        /// It counts folders VISITED, not folders successfully swept. Counting only
-        /// successes did not bound the walk at all: a non-mail folder (Calendar,
-        /// Contacts, Tasks, Notes, Journal) is never swept yet its subtree is still
-        /// walked, and a folder whose table will not open is counted as failed rather
-        /// than swept - so a wide subtree of either kind was walked in full at zero cap
-        /// cost, every visit paying its COM round trips.
-        /// </para>
+        /// scoping a search to a folder with a large subtree (~10 ms per folder), and so
+        /// counts every folder that is opened (<see cref="ScopedSweepBound"/>).
         /// </summary>
         public const int MaxScopedSweepFolders = 40;
 
@@ -2444,58 +2443,8 @@ namespace OutlookAI.Core.Com
             return plainAscii ? 1 : 6;
         }
 
-        /// <summary>Whether a folder-scoped sweep's subtree walk may visit a folder, and if not, why.</summary>
-        public enum SweepWalkVerdict
-        {
-            /// <summary>Inside every bound - visit the folder.</summary>
-            Visit = 0,
-
-            /// <summary>The tree is deeper than the recursion guard allows.</summary>
-            DepthLimit = 2,
-
-            /// <summary>The visited-folder cap is reached.</summary>
-            FolderCap = 3,
-        }
-
         /// <summary>
-        /// The descend/stop decision of the folder-scoped sweep walk, as a PURE function
-        /// so its bounds can be pinned in T1 - the walk itself only exists over live COM
-        /// folders and cannot be exercised there (same reason
-        /// <c>ComposeSurface.SelectWindowsToHide</c> is pure).
-        /// <para>
-        /// <paramref name="foldersVisited"/> counts folders REACHED, mail, non-mail and
-        /// unreadable alike; <paramref name="depth"/> is 0 at the scoped root. Time is no bound of
-        /// its own here: the walk had 2 seconds of it until 2026-12-28, which one folder of new mail
-        /// can take, and a search of one folder then read less than a search of everything.
-        /// </para>
-        /// </summary>
-        public static SweepWalkVerdict DecideSweepWalk(int foldersVisited, int depth)
-        {
-            // Most global bound first, so the reason reported is stable when both
-            // apply at the same folder.
-            //
-            // Same guard, same comparison as the full-tree walk (CollectFolders): real
-            // trees are a handful of levels, and C# recursion cannot survive a cyclic or
-            // pathological one - a StackOverflowException is uncatchable and would take
-            // the whole server process down.
-            if (depth > FolderWalkDepthGuard)
-            {
-                return SweepWalkVerdict.DepthLimit;
-            }
-
-            if (foldersVisited >= MaxScopedSweepFolders)
-            {
-                return SweepWalkVerdict.FolderCap;
-            }
-
-            return SweepWalkVerdict.Visit;
-        }
-
-        /// <summary>
-        /// Whether the WHOLE sweep's soft budget is spent. Pure and public for the same
-        /// reason <see cref="DecideSweepWalk"/> is: the walk it governs exists only over
-        /// live COM folders and cannot be exercised in T1, so the boundary is pinned here
-        /// instead.
+        /// Whether the WHOLE sweep's soft budget is spent. Pure and public so that T1 pins the boundary.
         /// <para>
         /// A non-positive budget means unbounded - that is what an in-process caller with a
         /// bound of its own asks for, and "no budget" must never become "no folders". The
@@ -2536,8 +2485,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Classifies ONE <c>Store.GetDefaultFolder</c> answer, as a PURE function so all
-        /// three outcomes can be pinned in T1 - making the call needs a real mailbox, the
-        /// same split as <see cref="DecideSweepWalk"/>.
+        /// three outcomes can be pinned in T1 - making the call needs a real mailbox.
         /// <para>
         /// The signal is the documented RETURN VALUE, not the error. Store.GetDefaultFolder
         /// (Office VBA reference, "Return value"): "If the default folder of the requested
@@ -3053,46 +3001,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>
-        /// Bounds state for ONE folder-scoped subtree walk: the visit counter
-        /// <see cref="DecideSweepWalk"/> is asked about. A folder the walk does not
-        /// reach counts as not read, and goes by the index's number.
-        /// </summary>
-        private sealed class ScopedSweepWalk
-        {
-            private readonly SweepTally _tally;
-
-            internal ScopedSweepWalk(SweepTally tally)
-            {
-                _tally = tally;
-            }
-
-            /// <summary>Folders REACHED so far - mail, non-mail and unreadable alike.</summary>
-            private int Visited { get; set; }
-
-            /// <summary>
-            /// Asks whether a folder at <paramref name="depth"/> may be visited WITHOUT
-            /// consuming a visit. Used to abandon
-            /// the remaining siblings of an already-bounded walk: reaching a child costs
-            /// two COM round trips (index + Name), so a refusal that is only made after
-            /// fetching it still pays for a folder it will never sweep.
-            /// </summary>
-            internal bool CanVisit(int depth) =>
-                !_tally.CheckSweepDeadline() && DecideSweepWalk(Visited, depth) == SweepWalkVerdict.Visit;
-
-            /// <summary>Admits the folder at <paramref name="depth"/> and counts the visit; false when a bound refuses it.</summary>
-            internal bool TryVisit(int depth)
-            {
-                if (!CanVisit(depth))
-                {
-                    return false;
-                }
-
-                Visited++;
-                return true;
-            }
-        }
-
         /// <summary>Why a single-folder sweep stopped.</summary>
         internal enum SweepOutcome
         {
@@ -3111,10 +3019,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// STA-side: the sweep of ONE folder named by its entry id, and its subfolders when
-        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits and
-        /// <see cref="FolderWalkDepthGuard"/> levels - see <see cref="DecideSweepWalk"/>). Only mail folders
-        /// (DefaultItemType 0) are swept, but non-mail folders still get their subtrees visited, which is precisely why the walk is bounded by folders VISITED rather
-        /// than by folders swept. The store - its name for showing, its id for its window and for re-opening
+        /// <paramref name="includeSubfolders"/> is set (bounded by <see cref="MaxScopedSweepFolders"/> visits and the time the
+        /// sweep has). Only the folders for mail are swept, which are the ones the count compares, and those below any other
+        /// folder are visited all the same: so the bound is on folders visited. The store - its name for showing, its id for its window and for re-opening
         /// the hits - is read off the folder. A folder that will not open is one skipped folder.
         /// </summary>
         private void SweepScopedFolderById(
@@ -3162,13 +3069,56 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                // The hits' folder path only from a walk that reached the store's top: a path cut short
-                // would print as a folder it is not.
-                SweepFolderTree(
-                    ns, opened, storeName, storeId, string.Join("/", segments), complete ? string.Join("/", segments) : null,
-                    WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, includeSubfolders,
-                    0, new ScopedSweepWalk(tally), // depth 0 = the scoped root
-                    items, sweptFolders, ref skipped, tally);
+                int failed = 0;
+                FolderWalk walk = new FolderWalk(
+                    folder =>
+                    {
+                        string path = string.Join("/", segments.Concat(folder.Names));
+
+                        // The hits' folder path only from a walk that reached the store's top: a path cut short
+                        // would print as a folder it is not.
+                        string? hitFolderPath = complete ? path : null;
+
+                        // Of this folder a search says how many mails the index lacks. A mail that was read in part here would make it refuse.
+                        if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
+                        {
+                            return false;
+                        }
+
+                        if (folder.Facts.IsMailFolder)
+                        {
+                            string label = storeName + "/" + path;
+                            SweepOutcome outcome = SweepFolder(
+                                ns, folder.Folder, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
+                                WindowFor(windows, storeId, sinceUtc), perFolderCap, includeBodies, items,
+                                tally,
+                                out int rowsUnreadable,
+                                out bool sortRefused);
+                            tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
+                            tally.RowsUnreadable += rowsUnreadable;
+                            if (outcome == SweepOutcome.Failed)
+                            {
+                                failed++;
+                            }
+                            else
+                            {
+                                sweptFolders.Add(label);
+                                tally.StoresRead.Add(storeId);
+                                if (outcome == SweepOutcome.ItemCapped)
+                                {
+                                    tally.ItemCapped.Add(label);
+                                }
+                            }
+                        }
+
+                        return includeSubfolders;
+                    },
+                    ScopedSweepBound(tally));
+                walk.From(opened);
+                tally.Failed += failed;
+
+                // A folder the walk does not reach counts as not read, and goes by the index's number.
+                skipped += failed + walk.NotRead.Count + walk.LeftOut;
             }
             finally
             {
@@ -3177,142 +3127,15 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <param name="relativePath">The folder's path for the swept-folder labels, as they always read.</param>
-        /// <param name="hitFolderPath">
-        /// The folder as every tool prints one, for its hits: names from the store's top joined by <c>/</c>,
-        /// empty for the top folder itself, null where a name on the way could not be read.
-        /// </param>
-        private void SweepFolderTree(
-            dynamic ns,
-            object folderObject,
-            string storeName,
-            string storeId,
-            string relativePath,
-            string? hitFolderPath,
-            DateTime sinceUtc,
-            int perFolderCap,
-            bool includeBodies,
-            bool includeSubfolders,
-            int depth,
-            ScopedSweepWalk walk,
-            List<ComMailBrief> items,
-            List<string> sweptFolders,
-            ref int skipped,
-            SweepTally tally)
+        /// <summary>
+        /// What ends the sweep of a folder and those below it: <see cref="MaxScopedSweepFolders"/> folders, the first one among
+        /// them, or its time. Every folder that is asked for counts, also one for something else than mail and one that does not
+        /// open. Internal for T1.
+        /// </summary>
+        internal static Func<bool> ScopedSweepBound(SweepTally tally)
         {
-            // Of this folder a search says how many mails the index lacks. A mail that was read in part here would make it refuse.
-            if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
-            {
-                return;
-            }
-
-            // Bounds are checked PER FOLDER, and against folders VISITED. The old check
-            // was `sweptFolders.Count >= MaxScopedSweepFolders`, which counted only
-            // SUCCESSFUL sweeps: a non-mail folder and a folder that failed to open were
-            // both walked - and recursed into - for free, so a wide subtree of them ran
-            // the walk with no bound at all, and no depth guard or clock behind it.
-            if (!walk.TryVisit(depth))
-            {
-                skipped++;
-                return;
-            }
-
-            dynamic folder = folderObject;
-
-            int defaultItemType = -1;
-            try
-            {
-                defaultItemType = (int)folder.DefaultItemType;
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-            }
-
-            if (defaultItemType == 0)
-            {
-                string label = storeName + "/" + relativePath;
-                SweepOutcome outcome = SweepFolder(
-                    ns, folderObject, storeName, storeId, null, string.IsNullOrEmpty(hitFolderPath) ? null : hitFolderPath,
-                    sinceUtc, perFolderCap, includeBodies, items,
-                    tally,
-                    out int rowsUnreadable,
-                    out bool sortRefused);
-                tally.SortRefused = AddSortRefusal(tally.SortRefused, sortRefused);
-
-                tally.RowsUnreadable += rowsUnreadable;
-                if (outcome == SweepOutcome.Failed)
-                {
-                    skipped++;
-                    tally.Failed++;
-                }
-                else
-                {
-                    sweptFolders.Add(label);
-                    tally.StoresRead.Add(storeId);
-                    if (outcome == SweepOutcome.ItemCapped)
-                    {
-                        tally.ItemCapped.Add(label);
-                    }
-                }
-            }
-
-            if (!includeSubfolders)
-            {
-                return;
-            }
-
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    // Once a bound has fired, the remaining siblings are refused HERE
-                    // rather than one call deeper: fetching a child and reading its Name
-                    // costs two COM round trips, and a folder with thousands of children
-                    // would otherwise pay them all just to reject each one. They are
-                    // still counted as skipped - an unvisited folder is a coverage hole,
-                    // not a non-event (soak fix 15).
-                    if (!walk.CanVisit(depth + 1))
-                    {
-                        skipped += count - i + 1;
-                        break;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        object childFolder = child!;
-                        string? readName = TryGetString(() => (string?)((dynamic)childFolder).Name);
-                        string childName = readName ?? "?";
-                        string? childHitPath = hitFolderPath == null || readName == null
-                            ? null
-                            : hitFolderPath.Length == 0 ? readName : hitFolderPath + "/" + readName;
-                        SweepFolderTree(
-                            ns, childFolder, storeName, storeId, relativePath + "/" + childName, childHitPath,
-                            sinceUtc, perFolderCap, includeBodies, includeSubfolders,
-                            depth + 1, walk,
-                            items, sweptFolders, ref skipped, tally);
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // A subtree we could not enumerate is a coverage hole, not a non-event:
-                // count it so foldersSkipped stops under-reporting (soak fix 15).
-                skipped++;
-            }
-            finally
-            {
-                Release(subFolders);
-            }
+            int folders = 1;
+            return () => ++folders <= MaxScopedSweepFolders && !tally.CheckSweepDeadline();
         }
 
         private static string DescribeSweptFolder(string storeName, object folderObject, string fallbackKind)
@@ -5300,7 +5123,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (Exception ex) when (IsComCallFailure(ex) && !ComGateway.IsDisconnectException(ex))
+            catch (Exception ex) when (IsRefusal(ex))
             {
             }
             finally
@@ -9510,12 +9333,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Store-relative folder PATHS of one store, names only - no PR_CONTENT_COUNT /
-        /// PR_CONTENT_UNREAD reads, no child counts, no sorting. Deliberately much cheaper
-        /// than <see cref="ListFolders"/>, because the index tier calls it to learn a
-        /// DELEGATE store's real nesting: the delegate index namespace is FLAT, so mapping
-        /// a requested subtree onto the leaf names it contains (and spotting leaf-name
-        /// collisions) needs the COM tree, and only Outlook has it.
+        /// The folders of one store by their names, for a search in a shared mailbox and for an item the index files under its
+        /// folder's own name: the index leaves out the folders above it there, and only Outlook has them.
         /// </summary>
         public ComFolderPathList ListFolderPaths(string storeDisplayName, int absoluteWalkCap)
         {
@@ -9532,278 +9351,53 @@ namespace OutlookAI.Core.Com
 
             return _runner.Run(() =>
             {
-                List<string> result = new List<string>();
-                List<IReadOnlyList<string>> segments = new List<IReadOnlyList<string>>();
-                FolderWalkBounds bounds = new FolderWalkBounds();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
-                if (store == null)
-                {
-                    return new ComFolderPathList(result, segments: segments);
-                }
-
+                object? store = null;
                 object? root = null;
                 try
                 {
-                    root = store.GetRootFolder();
-                    CollectFolderPaths(root!, string.Empty, new List<string>(), 1, absoluteWalkCap, result, segments, bounds);
+                    store = FindStoreByDisplayName(storeDisplayName);
+                    root = store == null ? null : ((dynamic)store).GetRootFolder();
+                    return root == null ? new ComFolderPathList(Array.Empty<string>()) : PathsFrom(root, absoluteWalkCap);
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsRefusal(ex))
                 {
+                    return new ComFolderPathList(Array.Empty<string>(), incomplete: true);
                 }
                 finally
                 {
                     Release(root);
-                    Release((object?)store);
+                    Release(store);
                 }
-
-                return new ComFolderPathList(result, bounds.WalkCapReached, bounds.DepthLimitReached, segments);
             });
         }
 
-        /// <summary>
-        /// Store-relative folder paths, as SEGMENTS, whose LEAF name equals
-        /// <paramref name="leafName"/>.
-        /// <para>
-        /// Exists because the delegate index namespace is FLAT (D42): a delegate item in
-        /// <c>Archive/AliExpress</c> is indexed as <c>&lt;host&gt;/1/&lt;delegate&gt;/AliExpress</c>,
-        /// so walking that path from the delegate store root hits nothing and every such
-        /// hit was unopenable. Resolving the leaf against the real COM tree restores them.
-        /// Names-only walk, same cost as <see cref="ListFolderPaths"/>; several matches are
-        /// possible (leaf collisions are a documented delegate reality) and all are
-        /// returned, shallowest first, for the caller to probe in order.
-        /// </para>
-        /// </summary>
-        public IReadOnlyList<IReadOnlyList<string>> FindFolderPathsByLeafName(
-            string storeDisplayName, string leafName, int absoluteWalkCap)
+        /// <summary>STA-side: the folders below this one by their names. Internal so T1 can hand it folders of its own.</summary>
+        internal static ComFolderPathList PathsFrom(object root, int absoluteWalkCap)
         {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(storeDisplayName))
-            {
-                throw new ArgumentException("Store display name must not be blank.", nameof(storeDisplayName));
-            }
-
-            if (string.IsNullOrWhiteSpace(leafName))
-            {
-                throw new ArgumentException("Leaf name must not be blank.", nameof(leafName));
-            }
-
-            return _runner.Run(() =>
-            {
-                List<IReadOnlyList<string>> matches = new List<IReadOnlyList<string>>();
-                dynamic? store = FindStoreByDisplayName(storeDisplayName);
-                if (store == null)
+            List<string> paths = new List<string>();
+            List<IReadOnlyList<string>> names = new List<IReadOnlyList<string>>();
+            FolderWalk walk = new FolderWalk(
+                folder =>
                 {
-                    return (IReadOnlyList<IReadOnlyList<string>>)matches;
-                }
-
-                object? root = null;
-                try
-                {
-                    root = store.GetRootFolder();
-                    CollectFolderSegmentsByLeaf(
-                        root!, new List<string>(), leafName, 1, absoluteWalkCap, matches);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(root);
-                    Release((object?)store);
-                }
-
-                matches.Sort((a, b) => a.Count.CompareTo(b.Count));
-                return (IReadOnlyList<IReadOnlyList<string>>)matches;
-            });
-        }
-
-        private void CollectFolderSegmentsByLeaf(
-            object folderObject,
-            List<string> parentSegments,
-            string leafName,
-            int depth,
-            int absoluteWalkCap,
-            List<IReadOnlyList<string>> matches)
-        {
-            if (depth > FolderWalkDepthGuard || matches.Count >= absoluteWalkCap)
-            {
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = TryGetString(() => (string?)((dynamic)child!).Name) ?? string.Empty;
-                        if (name.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        List<string> segments = new List<string>(parentSegments) { name };
-                        if (string.Equals(name, leafName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            matches.Add(segments);
-                        }
-
-                        CollectFolderSegmentsByLeaf(child!, segments, leafName, depth + 1, absoluteWalkCap, matches);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
-        }
-
-        private void CollectFolderPaths(
-            object folderObject,
-            string parentPath,
-            List<string> parentSegments,
-            int depth,
-            int absoluteWalkCap,
-            List<string> result,
-            List<IReadOnlyList<string>> segmentsResult,
-            FolderWalkBounds bounds)
-        {
-            if (depth > FolderWalkDepthGuard)
-            {
-                bounds.DepthLimitReached = true;
-                return;
-            }
-
-            if (result.Count >= absoluteWalkCap)
-            {
-                bounds.WalkCapReached = true;
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-                for (int i = 1; i <= count; i++)
-                {
-                    if (result.Count >= absoluteWalkCap)
-                    {
-                        bounds.WalkCapReached = true;
-                        return;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = TryGetString(() => (string?)((dynamic)child!).Name) ?? string.Empty;
-                        if (name.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        // The joined path for reading, and the names themselves beside it: a name may
-                        // hold '/', which the joined path cannot tell from nesting.
-                        string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
-                        List<string> segments = new List<string>(parentSegments) { name };
-                        result.Add(path);
-                        segmentsResult.Add(segments);
-                        CollectFolderPaths(child!, path, segments, depth + 1, absoluteWalkCap, result, segmentsResult, bounds);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (Exception ex) when (IsComCallFailure(ex))
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
+                    paths.Add(folder.Path);
+                    names.Add(folder.Names);
+                    return true;
+                },
+                () => paths.Count < absoluteWalkCap);
+            walk.Below(root);
+            return new ComFolderPathList(paths, walk.LeftOut > 0 || walk.NotRead.Count > 0, names);
         }
 
         /// <summary>
-        /// Recursion guard for the full-tree folder walk (real trees are a handful of levels).
-        /// Public since 2026-08-18 because the walk now REPORTS hitting it, and the sentence
-        /// that says so has to quote the number rather than restate it - a cap named in prose
-        /// beside a constant nobody compares it with is how the two drift.
+        /// How deep a <see cref="FolderWalk"/> goes; real trees are a handful of levels. A tree without an end would otherwise
+        /// end the process, because nothing can catch an overflow of the stack.
         /// </summary>
         public const int FolderWalkDepthGuard = 64;
 
         /// <summary>
-        /// One folder's children in the walk's STABLE ORDER: by name, case-insensitive
-        /// ordinal, with the provider's own collection position breaking ties. Returns the
-        /// (name, 1-based index) pairs so the caller re-fetches each child by index rather
-        /// than holding COM references across the sort.
-        /// <para>
-        /// ONE helper, called by every walk that needs a reproducible traversal, and that
-        /// sharing is the point rather than tidiness. Microsoft documents no ordering at all
-        /// for <c>Folder.Folders</c>, so the order is reproducible only because this code
-        /// makes it so - and a second copy of the comparator could drift into another order.
-        /// </para>
-        /// <para>
-        /// The price of ordering by NAME is that renaming a folder moves it in the walk.
-        /// Sorting on an EntryID nobody can read would make <c>list_folders</c>' promised order
-        /// meaningless to a human.
-        /// </para>
-        /// </summary>
-        private List<(string Name, int Index)> OrderSiblingsByName(dynamic folderCollection, int count)
-        {
-            List<(string Name, int Index)> order = new List<(string, int)>(count < 0 ? 0 : count);
-            for (int i = 1; i <= count; i++)
-            {
-                object? probe = null;
-                try
-                {
-                    probe = folderCollection[i];
-                    order.Add(((string)((dynamic)probe!).Name, i));
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-                finally
-                {
-                    Release(probe);
-                }
-            }
-
-            order.Sort(CompareSiblings);
-            return order;
-        }
-
-        /// <summary>
-        /// The walk order itself, as a pure comparison: folder name first
+        /// The order of a walk by name (<see cref="FolderWalk"/>), as a pure comparison: folder name first
         /// (<see cref="StringComparison.OrdinalIgnoreCase"/>), the provider's own collection
-        /// position second. Public and static so T1 can pin the order every walk promises,
-        /// over a rule that otherwise only exists inside a COM loop no test can run.
+        /// position second.
         /// <para>
         /// The tiebreak is not decoration. Two sibling folders may legitimately share a name
         /// (Outlook allows it in some stores, and a repaired PST can produce it), and without
@@ -9815,92 +9409,6 @@ namespace OutlookAI.Core.Com
         {
             int byName = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             return byName != 0 ? byName : a.Index.CompareTo(b.Index);
-        }
-
-        private void CollectFolders(
-            object folderObject,
-            string storeDisplayName,
-            string parentPath,
-            int depth,
-            int absoluteWalkCap,
-            List<ComFolderInfo> result,
-            FolderWalkBounds bounds)
-        {
-            if (depth > FolderWalkDepthGuard)
-            {
-                bounds.DepthLimitReached = true;
-                return;
-            }
-
-            dynamic folder = folderObject;
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = (dynamic)subFolders!;
-                int count = folderCollection.Count;
-
-                // Stable order leg 2: siblings sorted by name (case-insensitive
-                // ordinal; collection position breaks ties) so the flattened
-                // depth-first list - and with it any offset paging - is deterministic
-                // regardless of the provider's enumeration order.
-                List<(string Name, int Index)> order = OrderSiblingsByName(folderCollection, count);
-
-                foreach ((string name, int index) in order)
-                {
-                    if (result.Count >= absoluteWalkCap)
-                    {
-                        bounds.WalkCapReached = true;
-                        return;
-                    }
-
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[index];
-                        dynamic c = (dynamic)child!;
-                        string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
-                        long? itemCount = TryGetPropertyLong(c, "http://schemas.microsoft.com/mapi/proptag/0x36020003");
-                        long? unread = TryGetPropertyLong(c, "http://schemas.microsoft.com/mapi/proptag/0x36030003");
-                        int childCount = 0;
-                        object? grandChildren = null;
-                        try
-                        {
-                            grandChildren = c.Folders;
-                            childCount = (int)((dynamic)grandChildren!).Count;
-                        }
-                        catch (COMException)
-                        {
-                        }
-                        finally
-                        {
-                            Release(grandChildren);
-                        }
-
-                        result.Add(new ComFolderInfo(
-                            storeDisplayName, path, name, itemCount, unread, childCount, TryReadFolderEntryId(child!)));
-                        if (childCount > 0)
-                        {
-                            CollectFolders(child, storeDisplayName, path, depth + 1, absoluteWalkCap, result, bounds);
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-                // Folder without enumerable children.
-            }
-            finally
-            {
-                Release(subFolders);
-            }
         }
 
         private static string? TryGetSenderSmtp(dynamic item)
@@ -10105,6 +9613,9 @@ namespace OutlookAI.Core.Com
         /// which holds the rule, kept under this name for the code that has always called it so.
         /// </summary>
         public static bool IsComCallFailure(Exception ex) => ComObjects.IsCallFailure(ex);
+
+        /// <summary>Whether Outlook refused one call and is still there: <see cref="ComObjects.IsRefusal"/>.</summary>
+        internal static bool IsRefusal(Exception ex) => ComObjects.IsRefusal(ex);
 
         private static int FindTableColumn(dynamic table, string columnName)
         {
@@ -10581,7 +10092,17 @@ namespace OutlookAI.Core.Com
                 try
                 {
                     root = store.GetRootFolder();
-                    WalkFolder(root!, string.Empty, result);
+                    FolderWalk walk = new FolderWalk(folder =>
+                    {
+                        AddMails(folder, result);
+                        return true;
+                    });
+                    walk.From(root!);
+                    if (walk.NotRead.Count > 0)
+                    {
+                        throw new InvalidOperationException(
+                            "Outlook did not open every folder: " + ComNotRead.Join(walk.NotRead));
+                    }
                 }
                 finally
                 {
@@ -10593,13 +10114,12 @@ namespace OutlookAI.Core.Com
             });
         }
 
-        private void WalkFolder(object folderObject, string path, List<ComWalkedItem> result)
+        private static void AddMails(WalkedFolder folder, List<ComWalkedItem> result)
         {
-            dynamic folder = folderObject;
             object? items = null;
             try
             {
-                items = folder.Items;
+                items = ((dynamic)folder.Folder).Items;
                 dynamic itemCollection = items!;
                 int itemCount = itemCollection.Count;
                 for (int i = 1; i <= itemCount; i++)
@@ -10628,7 +10148,7 @@ namespace OutlookAI.Core.Com
                         string? subject = TryGetString(() => (string?)mail.Subject);
                         string? body = TryGetString(() => (string?)mail.Body);
                         DateTime? received = TryGetDateTime(() => (DateTime)mail.ReceivedTime);
-                        result.Add(new ComWalkedItem(entryId, subject, body, received, path, itemClass));
+                        result.Add(new ComWalkedItem(entryId, subject, body, received, folder.Path, itemClass));
                     }
                     finally
                     {
@@ -10636,44 +10156,9 @@ namespace OutlookAI.Core.Com
                     }
                 }
             }
-            catch (COMException)
-            {
-                // Folders whose items cannot be enumerated (e.g. search folders) are skipped.
-            }
             finally
             {
                 Release(items);
-            }
-
-            object? subFolders = null;
-            try
-            {
-                subFolders = folder.Folders;
-                dynamic folderCollection = subFolders!;
-                int folderCount = folderCollection.Count;
-                for (int i = 1; i <= folderCount; i++)
-                {
-                    object? child = null;
-                    try
-                    {
-                        child = folderCollection[i];
-                        string name = (string)((dynamic)child!).Name;
-                        string childPath = path.Length == 0 ? name : path + "/" + name;
-                        WalkFolder(child, childPath, result);
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
-                }
-            }
-            catch (COMException)
-            {
-                // No subfolders / inaccessible.
-            }
-            finally
-            {
-                Release(subFolders);
             }
         }
 

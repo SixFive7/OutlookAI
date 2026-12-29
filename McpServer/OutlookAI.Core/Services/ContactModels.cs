@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.Services
 {
@@ -19,7 +20,7 @@ namespace OutlookAI.Core.Services
         public IReadOnlyList<ContactFolderView> Folders { get; set; } = Array.Empty<ContactFolderView>();
 
         /// <summary>What could not be read; absent when everything was.</summary>
-        public IReadOnlyList<ContactNotReadView>? NotRead { get; set; }
+        public IReadOnlyList<NotReadView>? NotRead { get; set; }
 
         /// <summary>What follows from <see cref="NotRead"/>.</summary>
         public string? Advice { get; set; }
@@ -67,8 +68,16 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>A mailbox or a folder that could not be read.</summary>
-    public sealed class ContactNotReadView
+    public sealed class NotReadView
     {
+        /// <summary>One for each; null when all was read.</summary>
+        internal static IReadOnlyList<NotReadView>? Of(IReadOnlyList<Com.ComNotRead> notRead)
+        {
+            return notRead.Count == 0
+                ? null
+                : notRead.Select(n => new NotReadView { Store = n.StoreDisplayName, Folder = n.FolderPath, Reason = n.Reason }).ToList();
+        }
+
         /// <summary>The mailbox.</summary>
         public string? Store { get; set; }
 

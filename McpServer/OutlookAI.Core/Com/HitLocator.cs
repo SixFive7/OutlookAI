@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -155,6 +156,15 @@ namespace OutlookAI.Core.Com
         /// <summary>Backoff between delegate leaf-walk attempts.</summary>
         public const int DelegateLeafWalkRetryMs = 400;
 
+        /// <summary>The folders of this name in a mailbox, the ones nearest its top first; two folders can have one name.</summary>
+        public static IReadOnlyList<IReadOnlyList<string>> PathsTo(ComFolderPathList tree, string leafName)
+        {
+            return (tree.Segments ?? Array.Empty<IReadOnlyList<string>>())
+                .Where(names => names.Count > 0 && string.Equals(names[names.Count - 1], leafName, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(names => names.Count)
+                .ToList();
+        }
+
         private static ComOpenResult? TryResolveDelegateLeaf(
             IOutlookSession session,
             string storeDisplayName,
@@ -164,14 +174,11 @@ namespace OutlookAI.Core.Com
             int toleranceSeconds,
             ref string? error)
         {
-            // The tree walk is a burst of COM calls into a possibly busy Outlook, and a
-            // rejected enumeration surfaces as "no folders" rather than as an error. An
-            // empty answer is therefore retried before it is believed - live-bitten: the
-            // same delegate hit resolved standalone and reported FolderNotFound inside a
-            // full-suite run.
+            // A busy Outlook refuses some of the many calls of a walk, and the folder looked for can be the one it refused:
+            // a name that is not among the folders of a walk that did not read them all is looked for again.
             IReadOnlyList<IReadOnlyList<string>> candidates = Array.Empty<IReadOnlyList<string>>();
-            bool walkFailed = false;
-            for (int attempt = 0; attempt < DelegateLeafWalkAttempts; attempt++)
+            bool notAllRead = true;
+            for (int attempt = 0; attempt < DelegateLeafWalkAttempts && notAllRead && candidates.Count == 0; attempt++)
             {
                 if (attempt > 0)
                 {
@@ -180,25 +187,14 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    candidates = session.FindFolderPathsByLeafName(storeDisplayName, leafName, DelegateLeafWalkCap);
-                    walkFailed = false;
+                    ComFolderPathList tree = session.ListFolderPaths(storeDisplayName, DelegateLeafWalkCap);
+                    candidates = PathsTo(tree, leafName);
+                    notAllRead = tree.Incomplete;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    walkFailed = true;
-                    continue;
+                    notAllRead = true;
                 }
-
-                if (candidates.Count > 0)
-                {
-                    break;
-                }
-            }
-
-            if (walkFailed)
-            {
-                error = "DelegateLeafWalkFailed";
-                return null;
             }
 
             foreach (IReadOnlyList<string> candidate in candidates)
@@ -218,9 +214,13 @@ namespace OutlookAI.Core.Com
                 error = MoreInformative(error, leafError);
             }
 
-            // Say WHICH shape of failure this was: no folder of that name anywhere, or a
-            // folder that exists but no longer holds the item.
-            if (candidates.Count == 0)
+            // Say WHICH shape of failure this was: the folder can be one that was not read, no folder of that name
+            // anywhere, or a folder that exists but no longer holds the item.
+            if (notAllRead)
+            {
+                error = "DelegateLeafWalkFailed";
+            }
+            else if (candidates.Count == 0)
             {
                 error = "FolderNotFound";
             }

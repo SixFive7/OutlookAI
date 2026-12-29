@@ -137,7 +137,7 @@ public sealed class UnopenedStoreReportingTests
     public void ListFolders_SaysWhichStoresTreesAreMissing()
     {
         ComFolderTree tree = new ComFolderTree(
-            new[] { new ComFolderInfo(AliceMailbox.Store, "Inbox", "Inbox", 1, 0, 0) },
+            new[] { new ComFolderInfo(AliceMailbox.Store, "Inbox", "Inbox", 1, 0) },
             storesUnopened: new[] { new ComStoreRoot("(store 2, would not open)", null, null, nameUnreadable: true, openFailure: "COMException 0x80040111") });
 
         FoldersOutcome outcome = MailService.PageFolders(tree, 0);
@@ -155,7 +155,7 @@ public sealed class UnopenedStoreReportingTests
     public void FindFolder_SaysAFolderInAStoreThatWouldNotOpenIsNotListed()
     {
         ComFolderTree tree = new ComFolderTree(
-            new[] { new ComFolderInfo(AliceMailbox.Store, "Inbox", "Inbox", 1, 0, 0) },
+            new[] { new ComFolderInfo(AliceMailbox.Store, "Inbox", "Inbox", 1, 0) },
             storesUnopened: new[] { new ComStoreRoot("(store 2, would not open)", null, null, nameUnreadable: true, openFailure: "COMException 0x80040111") });
 
         FindFolderOutcome found = MailService.MatchFolders(tree, "Projects", Listing);

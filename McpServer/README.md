@@ -190,9 +190,16 @@ defaults are Outlook's to change. The signature data in the mailbox is never rea
   already has, whose `folderId` it then gives. No tool renames or deletes a folder.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or
-the walk itself stopped, at 10,000 folders (`walkCapReached`) or 64 levels deep
-(`depthLimitReached`), and `folderTotal` is only a lower bound. Paging does not get past that, since
-every call walks again and stops at the same place. Against the 10,000, ask for one store at a time.
+the walk did not read everything, and `folderTotal` is only a lower bound: it stopped at 10,000
+folders (`walkCapReached`), or it names in `foldersNotRead`, with the reason, what Outlook did not
+open. Paging does not get past the 10,000, since every call walks again and stops at the same place:
+ask for one store at a time.
+
+**A folder Outlook does not open** is named, and nothing else fails for it. Every walk over the
+folders of a store goes through `FolderWalk`, which goes on to the next one and keeps what it could
+not read; the caller says what that means for its answer. `list_folders`, `find_folder` and
+`list_contacts` name the folder, a search refuses (`foldersNotAllRead`), and an Outlook that went
+away ends the walk as an error. Write no loop of your own here either.
 
 **A store Outlook cannot open** is named, and nothing else fails for it (question 243). Every walk
 over the profile's stores goes through `StoreWalker`, which goes on to the next one: write no loop

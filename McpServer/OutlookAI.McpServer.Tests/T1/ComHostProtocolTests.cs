@@ -527,10 +527,10 @@ public sealed class ComHostProtocolTests
         // is, and a bound that reads as false in the parent puts the payload back to
         // reporting a cut-off tree as a complete answer.
         ComFolderTree original = new ComFolderTree(
-            new[] { new ComFolderInfo("alice@example.com", "Inbox", "Inbox", 12, 3, 0) },
+            new[] { new ComFolderInfo("alice@example.com", "Inbox", "Inbox", 12, 3) },
             walkCapReached: true,
-            depthLimitReached: true,
-            storesUnnamed: 2);
+            storesUnnamed: 2,
+            notRead: new[] { new ComNotRead("alice@example.com", "Inbox", "it did not open") });
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderTree? read = JsonSerializer.Deserialize<ComFolderTree>(json, ComHostProtocol.Json);
@@ -538,7 +538,7 @@ public sealed class ComHostProtocolTests
         Assert.NotNull(read);
         Assert.Single(read!.Folders);
         Assert.True(read.WalkCapReached);
-        Assert.True(read.DepthLimitReached);
+        Assert.Equal(("alice@example.com", "Inbox", "it did not open"), read.NotRead.Select(n => (n.StoreDisplayName, n.FolderPath, n.Reason)).Single());
         Assert.Equal(2, read.StoresUnnamed);
     }
 
@@ -549,15 +549,13 @@ public sealed class ComHostProtocolTests
         // listing (gap G4): a delegate folder scope is an OR of folder names taken from this
         // list, so the parent has to know the list is short of the mailbox's real folder set.
         ComFolderPathList original = new ComFolderPathList(
-            new[] { "Archive", "Archive/2024" }, walkCapReached: true, depthLimitReached: false);
+            new[] { "Archive", "Archive/2024" }, incomplete: true);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
         ComFolderPathList? read = JsonSerializer.Deserialize<ComFolderPathList>(json, ComHostProtocol.Json);
 
         Assert.NotNull(read);
         Assert.Equal(2, read!.Paths.Count);
-        Assert.True(read.WalkCapReached);
-        Assert.False(read.DepthLimitReached);
         Assert.True(read.Incomplete);
     }
 

@@ -48,6 +48,7 @@ public sealed class LocateFailureAdviceTests
     [Theory]
     [InlineData("url:FolderTooLargeForTimeOnlyProbe fallback:NoItemPathDisplay", "narrower folder")]
     [InlineData("url:RootFolderUnavailable fallback:RootFolderUnavailable", "outlook_health")]
+    [InlineData("url:DelegateLeafWalkFailed fallback:FolderNotFound", "is not known")]
     [InlineData("url:UrlNotParsable fallback:NoItemPathDisplay", "no usable location")]
     public void EveryKnownTokenGetsItsOwnRemedy(string token, string expected)
     {
@@ -65,14 +66,5 @@ public sealed class LocateFailureAdviceTests
         }
 
         Assert.Contains("(unknown)", LocateFailureAdvice.Describe(null), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void IsMissingLocation_IdentifiesTheOrphanClassOnly()
-    {
-        Assert.True(LocateFailureAdvice.IsMissingLocation("url:FolderNotFound fallback:FolderNotFound"));
-        Assert.True(LocateFailureAdvice.IsMissingLocation("url:StoreNotFound fallback:NoItemPathDisplay"));
-        Assert.False(LocateFailureAdvice.IsMissingLocation("url:NoSubjectTimeMatch fallback:NoSubjectTimeMatch"));
-        Assert.False(LocateFailureAdvice.IsMissingLocation(null));
     }
 }

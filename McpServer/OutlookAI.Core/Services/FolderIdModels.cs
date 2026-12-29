@@ -24,8 +24,8 @@ namespace OutlookAI.Core.Services
         /// <summary>True when the folder walk hit its cap, so a match beyond it is not listed.</summary>
         public bool? WalkCapReached { get; set; }
 
-        /// <summary>True when the walk refused folders deeper than its depth guard.</summary>
-        public bool? DepthLimitReached { get; set; }
+        /// <summary>The folders Outlook would not open: a folder in them is neither found nor ruled out. Null when every folder opened.</summary>
+        public IReadOnlyList<NotReadView>? FoldersNotRead { get; set; }
 
         /// <summary>
         /// The stores that would not open, each as its label and what it answered (question 243): not walked, so a

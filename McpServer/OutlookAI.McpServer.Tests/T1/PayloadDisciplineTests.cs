@@ -45,9 +45,7 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(10_000, MailService.FolderWalkAbsoluteCap);
 
         // The two bounds of the walk ITSELF, pinned since 2026-08-18 because the walk now
-        // reports hitting either one (gap G3) and both numbers are quoted in the advice that
-        // says so. Until then the depth guard was private, unpinned and restated as a literal
-        // "64" in a doc comment - a cap with no test is a cap whose creep nothing notices.
+        // reports hitting either one (gap G3) and both are named in the answer.
         Assert.Equal(64, OutlookComSession.FolderWalkDepthGuard);
 
         // Read body paging (soak fix D37: window served from the per-process body cache).
@@ -216,7 +214,7 @@ public sealed class PayloadDisciplineTests
         {
             // Two stores to prove grouping survives page slicing.
             string store = i <= count / 2 ? "Store A" : "Store B";
-            list.Add(new ComFolderInfo(store, $"F{i:D5}", $"F{i:D5}", i, 0, 0));
+            list.Add(new ComFolderInfo(store, $"F{i:D5}", $"F{i:D5}", i, 0));
         }
 
         return new ComFolderTree(list);
