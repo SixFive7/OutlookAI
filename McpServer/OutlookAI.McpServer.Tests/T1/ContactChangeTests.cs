@@ -583,6 +583,7 @@ public sealed class ContactChangeTests : IDisposable
             _ => Entry(action, ana),
         });
         Assert.Equal("applied", done.Entries[0].Outcome);
+        _contacts.Fails = null;
         _service.Dispose();
         _service = NewService();
 

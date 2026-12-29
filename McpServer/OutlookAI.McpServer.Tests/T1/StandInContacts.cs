@@ -390,6 +390,12 @@ public static class StandInContacts
         public string? Email1DisplayName { get => Get<string>(); set => Set(value); }
 
         /// <summary>A text.</summary>
+        public string? Email2DisplayName { get => Get<string>(); set => Set(value); }
+
+        /// <summary>A text.</summary>
+        public string? Email3DisplayName { get => Get<string>(); set => Set(value); }
+
+        /// <summary>A text.</summary>
         public string? MobileTelephoneNumber { get => Get<string>(); set => Set(value); }
 
         /// <summary>A date.</summary>
@@ -485,6 +491,7 @@ public static class StandInContacts
         {
             Written.Add("Move " + ((Folder)target).EntryID);
             Contact moved = new(EntryID + " moved") { Class = Class, FullName = FullName, Parent = target };
+            moved.Written.Clear();
             Moved?.Invoke(moved);
             return moved;
         }

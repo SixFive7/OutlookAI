@@ -233,7 +233,7 @@ public sealed class ContactWorkTests
         Assert.Equal(("Colour", "Blue"), Assert.Single(read.OwnFields!.Select(o => (o.Key, o.Value))));
 
         // The stand-in has these besides, empty; every other field was asked for under its own name, and refused.
-        string[] empty = { "FirstName", "Email1DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
+        string[] empty = { "FirstName", "Email1DisplayName", "Email2DisplayName", "Email3DisplayName", "MobileTelephoneNumber", "Children", "Companies" };
         Assert.Equal(ContactFields.All.Where(f => f.OnContact).Select(f => f.Name).Except(read.Values.Keys).Except(empty), read.Unread);
         Assert.Empty(contact.Written);
         Assert.Null(read.FormattedNotes);
