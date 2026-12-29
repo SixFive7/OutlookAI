@@ -71,7 +71,7 @@ namespace OutlookAI.Core.Services
             if (!folderScoped)
             {
                 // The flag is meaningless without a folder: the default set is shallow by
-                // construction (SweepFolder, not SweepFolderTree), so include_subfolders
+                // construction (SweepFolder, not SweepScopedFolderById), so include_subfolders
                 // cannot widen it and must not be allowed to imply that it did.
                 return SweepScopeDefaultFolders;
             }
@@ -786,10 +786,10 @@ namespace OutlookAI.Core.Services
             request.ScopeFolderEntryId = null;
             request.ScopeFolderPathShared = false;
             ForgetMailboxLists();
-            OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
+            IReadOnlyList<ComStoreDetail> stores = OrRefuse("Outlook's list of mailboxes", () => AskOutlook(GetStoreListing, null));
 
             string? folderFoundVia = null;
-            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, out folderFoundVia));
+            FolderScopeResolution? folderScope = OrRefuse("the index's list of mailboxes", () => ResolveSearchScope(request, stores, out folderFoundVia));
             bool indexAddressable = folderScope == null || folderScope.IndexAddressable;
             StoreIndexMap? map = request.ScopeStoreName == null ? TryGetStoreIndexMap(SearchIndexTimeoutSeconds) : null;
             return new SearchGround
@@ -1158,7 +1158,7 @@ namespace OutlookAI.Core.Services
             SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
 
             // The default folder set is shallow by construction (SweepFolder, not
-            // SweepFolderTree), so only a folder-scoped sweep can honor the flag.
+            // SweepScopedFolderById), so only a folder-scoped sweep can honor the flag.
             bool oneFolder = request.ScopeFolderEntryId != null;
             bool sweepRecursive = oneFolder && request.IncludeSubfolders;
 

@@ -549,10 +549,9 @@ published under the MIT License and stay under it.
   one year gets all its mail. A shorter period takes older mail off your PC, so OutlookAI first says
   what goes and for which account, and that it cannot search such a mailbox; without your yes
   nothing changes. Outlook takes it over when you restart it, which OutlookAI does not do for you.
-  A policy still comes first, and the window says so. The period was measured on the Exchange test
-  machine on 2026-11-17: Outlook goes by what is written while it runs, from its next start on. For
-  the box that is still to be measured, with the live class `LiveAccountCachedModeTests`
-  (Q145 (a)).
+  A policy still comes first, and the window says so. Measured on the Exchange test machine, the
+  period on 2026-11-17 and the box on 2026-12-29: what is written while Outlook runs is what it goes
+  by from its next start on, and what its own Account Settings show (Q145 (a)).
 
 - ✨ **OutlookAI Settings shows Outlook's Cached Mode settings and who sets them, and can change them.**
   There are four: how much mail Outlook keeps offline in accounts you add later, caching shared
@@ -2314,18 +2313,16 @@ published under the MIT License and stay under it.
   An Exchange folder ID no folder has is refused: Outlook in cached mode opens such an ID as an
   empty folder, which read as the top of the mailbox, so a search scoped to it answered for the
   whole mailbox. A search of one folder takes the folder's ID too, and a folder of a local data file
-  is found without Outlook, as it was by name (Q132): the ID carries the folder's node id, and the
-  Windows search index keeps that number on the folder's own row (`System.ProviderItemID`), so the
-  search finds the store by the identity its mail carries, then the folder's row. It searches where
-  the index files the folder's mail at that moment, also in the seconds after a rename or move
+  is looked up in the index alone, as it was by name (Q132): the ID carries the folder's node id,
+  and the Windows search index keeps that number on the folder's own row (`System.ProviderItemID`),
+  so the search finds the store by the identity its mail carries, then the folder's row. It searches
+  where the index files the folder's mail at that moment, also in the seconds after a rename or move
   before the index catches up, which a search by the folder's new name could not. Measured on the
-  indexed test machine in October: correct after renames and moves, about a tenth of a second. A
-  folder of an Exchange mailbox now needs Outlook, which is started when needed; v3.1.0.325 looked
-  it up in the index alone, by its name. While Outlook is not answering, such a search is refused
-  with a message saying so. Measured on the Exchange test machine in November, that index row
-  carries the offline file's own node number, which an Exchange folder's ID does not hold and which
-  changes when the file is rebuilt. Nothing remembers where a folder was: the ID is looked up every
-  time.
+  indexed test machine in October: correct after renames and moves, about a tenth of a second. Where
+  a folder of an Exchange mailbox is, Outlook says; v3.1.0.325 looked it up in the index alone, by
+  its name. Measured on the Exchange test machine in November, that index row carries the offline
+  file's own node number, which an Exchange folder's ID does not hold and which changes when the
+  file is rebuilt. Nothing remembers where a folder was: the ID is looked up every time.
 
 - 🔧 **A policy on Outlook's own search or its data file is shown as your organization's, and kept.**
   OutlookAI looked for a policy only on the Cached Mode settings. On the two other groups of the

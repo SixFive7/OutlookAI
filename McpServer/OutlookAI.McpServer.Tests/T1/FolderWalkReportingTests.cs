@@ -234,8 +234,8 @@ public sealed class FolderWalkReportingTests
         const string Root = AliceMailbox.StorePrefix + "/1/" + DelegateStore;
         string[] tree = { "Archive", "Archive/2024", "Archive/2025" };
 
-        FolderScopeResolution complete = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, false);
-        FolderScopeResolution cut = FolderScopeResolver.ForDelegateStore(Root, "Archive", includeSubfolders: true, tree, true);
+        FolderScopeResolution complete = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, false);
+        FolderScopeResolution cut = FolderPathScopes.OfDelegate(Root, "Archive", includeSubfolders: true, tree, true);
 
         Assert.Equal((complete.Kind, complete.Scope), (cut.Kind, cut.Scope));
         Assert.Equal(complete.FolderPaths, cut.FolderPaths);
