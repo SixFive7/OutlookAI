@@ -351,7 +351,8 @@ public sealed class LiveContactToolsTests : IDisposable
         async Task<(string Run, JsonElement Entry)> ChangeOne(object change)
         {
             JsonElement answer = await Call("change_contacts", new { changes = new[] { change } });
-            string run = KeepWired(answer.GetProperty("run").GetString()!);
+            Assert.True(answer.TryGetProperty("run", out JsonElement written), "Not done: " + answer.GetProperty("entries")[0]);
+            string run = KeepWired(written.GetString()!);
             Assert.True(answer.GetProperty("done").GetInt32() == 1, "Not done: " + answer.GetProperty("entries")[0]);
             return (run, answer.GetProperty("entries")[0]);
         }
@@ -419,8 +420,7 @@ public sealed class LiveContactToolsTests : IDisposable
     private ContactChangesOutcome Change(params ContactChangeRequest[] changes)
     {
         ContactChangesOutcome answer = Service.ChangeContacts(changes);
-        Keep(answer.Run);
-        Assert.All(answer.Entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
+        Keep(answer.Run, answer.Entries);
         Assert.Equal(changes.Length, answer.Done);
         return answer;
     }
@@ -429,8 +429,7 @@ public sealed class LiveContactToolsTests : IDisposable
     private ContactUndoOutcome Undo(ContactChangesOutcome changes)
     {
         ContactUndoOutcome answer = Service.UndoContactChanges(changes.Run!);
-        Keep(answer.Run);
-        Assert.All(answer.Entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
+        Keep(answer.Run, answer.Entries);
         Assert.Equal(changes.Done, answer.Done);
         return answer;
     }
@@ -473,11 +472,16 @@ public sealed class LiveContactToolsTests : IDisposable
         return id;
     }
 
-    /// <summary>Notes a run made in this process: its copies are removed when the test ends.</summary>
-    private void Keep(string? run)
+    /// <summary>Notes a run made in this process, whose copies are removed when the test ends, and asks that every entry of it is done.</summary>
+    private void Keep(string? run, IReadOnlyList<ContactChangeView> entries)
     {
+        if (run != null)
+        {
+            _copies.Add(ContactCopyFolder.OfRun(run));
+        }
+
+        Assert.All(entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
         Assert.NotNull(run);
-        _copies.Add(ContactCopyFolder.OfRun(run));
     }
 
     /// <summary>The same for a run of the server process, which copies to the folder of the person whose Outlook this is.</summary>

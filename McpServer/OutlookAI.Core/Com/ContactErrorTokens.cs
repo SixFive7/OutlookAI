@@ -56,7 +56,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The copy of a contact could not be made whole. The detail is what failed; files may be left.</summary>
         public const string CopyFailed = "CopyFailed";
 
-        /// <summary>It WAS written, and does not read back. The detail is the contact's entry id now, "unknown" when even that does not read.</summary>
+        /// <summary>It WAS written, and does not read back. The detail is why not.</summary>
         public const string WrittenUnreadable = "WrittenUnreadable";
     }
 }
