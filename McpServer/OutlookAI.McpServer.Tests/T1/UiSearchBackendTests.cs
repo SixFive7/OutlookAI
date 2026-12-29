@@ -88,8 +88,8 @@ public sealed class UiSearchBackendTests
 
         // Divergence: the user-visible list is not the agent's list.
         Assert.Contains("server-assisted", advice, StringComparison.Ordinal);
-        Assert.Contains("may differ from agent search results", advice, StringComparison.Ordinal);
-        Assert.Contains("server-capped", advice, StringComparison.Ordinal);
+        Assert.Contains("may diverge from what search finds", advice, StringComparison.Ordinal);
+        Assert.Contains("the mail server cuts it short", advice, StringComparison.Ordinal);
 
         // Recommendation: strong wording plus the concrete fix location.
         Assert.Contains("RECOMMENDED", advice, StringComparison.Ordinal);

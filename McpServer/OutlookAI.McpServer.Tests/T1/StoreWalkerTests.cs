@@ -259,12 +259,11 @@ public sealed class StoreWalkerTests
     {
         // The store that would not open may be the second entry of a mailbox whose first opened - an Exchange
         // mailbox's online entry beside its cached one - so what is lost is what only it holds, not "its mail". And
-        // an unscoped search still lists what the index holds of it, so it is not "left out of every answer": what
-        // holds either way is that none of it can be opened, and nothing newer than the index is found.
+        // a search that covers it is refused, never answered without it, unless the user has it left out.
         string line = Assert.Single(StoreOpenFailures.DescribeUnopened(Listing(unopenedAt: 2), null));
 
         Assert.EndsWith(
-            "Until Outlook can open it again, mail only that store holds cannot be opened, and none of it newer than the search index is found.",
+            "Until Outlook can open it again, mail only that store holds cannot be opened, and a search that covers it is refused unless the user has it left out of searches.",
             line,
             StringComparison.Ordinal);
         Assert.Equal(
