@@ -32,11 +32,14 @@
                    none of its guests can ever take - no such VM, no such checkpoint - ends there with
                    exit 4; a question Hyper-V does not answer is asked again (2026-12-28).
       3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
-                   Testbed/guest scripts in, swaps the server, tools, source and feed, and proves the
-                   suite TEST-READY: Install-DotnetSdk.ps1 -Execute, which ends with the four checks
+                   Testbed/guest scripts in - the scripts in one archive, made before the guest is
+                   taken - swaps the server, tools, source and feed, and proves the
+                   suite TEST-READY: Install-DotnetSdk.ps1 -Execute, which ends with the checks
                    -Verify makes - the last two build, list and run the suite there. They run a second
                    time, from a session of its own, only when that call installed the SDK or did not
-                   find it by its PATH (Test-SdkCheckNeedsNewSession).
+                   find it by its PATH (Test-SdkCheckNeedsNewSession). FROM A FROZEN CHECKPOINT that call
+                   runs beside step 4, below normal priority there, and step 5 waits for it (2026-12-28,
+                   Test-SuiteBuiltBeside): a guest is held shorter, and the suite starts once both are done.
       4. PREPARE - FROM A FROZEN CHECKPOINT (the default since Q130 (a)): Set-GuestClockFrozen.ps1
                    -Verify - the run stops unless it says FROZEN - then Outlook started NOT elevated on
                    the tier profile (Start-OutlookUnelevated.ps1), the state step 9a hands the suite
@@ -544,6 +547,7 @@ $ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
 $ReleasedServerFolder = 'released-server'
 $ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
 $SignatureDialogReading = 'signature-dialog.json'
+$GuestScriptsArchive = 'GuestScripts.zip'
 # The SDK a run's commit installs when its guest lacks it, and the SDK its verification looks for:
 # Install-DotnetSdk.ps1 -Execute and -Verify, the commit's own copy, told all three below, so that
 # copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
@@ -923,6 +927,32 @@ function Get-ReleasedServerLines {
 # alone, or did not say. The runner's self-test holds both phrases to that script.
 function Test-SdkCheckNeedsNewSession([string] $ExecuteOutput) {
     return -not ($ExecuteOutput.Contains('VERDICT: TEST-READY') -and $ExecuteOutput.Contains('skipping the installer') -and $ExecuteOutput.Contains('(found via PATH)'))
+}
+
+# Whether the suite is built and proven on the guest beside what prepares it, Outlook's start included, and not before:
+# from a frozen checkpoint, whose prepare restarts nothing, and only where the swap saw the SDK there - an installer
+# of its own beside the add-in's would meet it. Pure.
+function Test-SuiteBuiltBeside([bool] $StartIsFrozen, [string] $SwapOutput) {
+    return ($StartIsFrozen -and $SwapOutput -match '(?m)^SDK-THERE\s*$')
+}
+
+# What the guest's SDK check says of the run: $null when the suite is built and TEST-READY, else the stage and why. A
+# suite that does not build, list or run there is the commit's; an SDK that builds nothing at all, which the check's
+# own probe shows, is the guest's. Pure.
+function Get-SdkCheckRefusal([string] $Output) {
+    if ($Output -match 'FAIL rung 2') { return [pscustomobject]@{ Stage = 'INFRA'; Why = 'the SDK on the guest builds no project at all, so nothing is known about the suite - guest\sdk-execute.log' } }
+    if ($Output -match 'FAIL rung [34]') { return [pscustomobject]@{ Stage = 'BUILD'; Why = 'the suite is not TEST-READY on the guest - it did not build, enumerate or run there (guest\sdk-execute.log)' } }
+    if ($Output -notmatch 'SDK-EXECUTE-EXIT 0') { return [pscustomobject]@{ Stage = 'INFRA'; Why = 'staging failed: Install-DotnetSdk.ps1 -Execute failed - guest\sdk-execute.log' } }
+    return $null
+}
+
+# Files of several folders at the root of one archive, as the guest's folder holds them.
+function New-FlatArchive([string[]] $Files, [string] $Path) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+    try { foreach ($file in $Files) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, [System.IO.Path]::GetFileName($file)) } }
+    finally { $zip.Dispose() }
 }
 
 # The one target framework a project file names, or '' - a released server is published for its own.
@@ -1773,7 +1803,15 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one found by its folder alone is' $true (Test-SdkCheckNeedsNewSession $alreadyThere.Replace('(found via PATH)', '(found via DotnetRoot)'))
     Assert-SelfTestEqual 'one that is not TEST-READY is' $true (Test-SdkCheckNeedsNewSession $alreadyThere.Replace('TEST-READY', 'BROKEN'))
     Assert-SelfTestEqual 'and no answer is' $true (Test-SdkCheckNeedsNewSession '')
+    Assert-SelfTestEqual 'a suite that is TEST-READY lets the run go on' $true ($null -eq (Get-SdkCheckRefusal $alreadyThere))
+    $sdkRefusal = { param([string] $text) $x = Get-SdkCheckRefusal $text; "$($x.Stage): $($x.Why)" }
+    Assert-SelfTestEqual 'one that does not build there is the commit''s, whatever the probe after it says' 'BUILD: the suite is not TEST-READY on the guest - it did not build, enumerate or run there (guest\sdk-execute.log)' (& $sdkRefusal "  FAIL rung 3: x`r`n  OK   rung 2: the SDK restores, builds and runs net11.0-windows offline.`r`nVERDICT: BROKEN`r`nSDK-EXECUTE-EXIT 1")
+    Assert-SelfTestEqual 'nor is a suite that lists and does not run' 'BUILD' (& $sdkRefusal "  OK   rung 3: x`r`n  FAIL rung 4: x`r`nSDK-EXECUTE-EXIT 1").Substring(0, 5)
+    Assert-SelfTestEqual 'an SDK that builds nothing at all is the guest''s' 'INFRA: the SDK on the guest builds no project at all, so nothing is known about the suite - guest\sdk-execute.log' (& $sdkRefusal "  FAIL rung 3: x`r`n  FAIL rung 2: x`r`nVERDICT: BROKEN`r`nSDK-EXECUTE-EXIT 1")
+    Assert-SelfTestEqual 'and so is a check that did not end' @('INFRA', 'INFRA') @((& $sdkRefusal 'GUEST-CALL-THREW: x').Substring(0, 5), (& $sdkRefusal '').Substring(0, 5))
+    Assert-SelfTestEqual 'the suite is built beside the prepare from a frozen checkpoint whose guest has the SDK, and nowhere else' 'True|False|False|False' ((@((Test-SuiteBuiltBeside $true "SDK-THERE`r`nSWAP-DONE x"), (Test-SuiteBuiltBeside $true 'SWAP-DONE x'), (Test-SuiteBuiltBeside $false "SDK-THERE`r`nSWAP-DONE x"), (Test-SuiteBuiltBeside $true 'no SDK-THERE')) | ForEach-Object { "$_" }) -join '|')
     Assert-SelfTestEqual 'the guest script says these words' $true ($sdkScript.Contains("`$(`$existing.Path) - skipping the installer`"") -and $sdkScript.Contains("(found via `$(`$dotnet.From))`"") -and $sdkScript.Contains("From = 'PATH'") -and $sdkScript.Contains("`$VerdictTestReady = 'TEST-READY'") -and $sdkScript.Contains('Say "VERDICT: $verdict"'))
+    Assert-SelfTestEqual 'and those of a check that failed' $true ($sdkScript.Contains('FAIL rung 2: the throwaway console project') -and $sdkScript.Contains('FAIL rung 3: ') -and $sdkScript.Contains('FAIL rung 4: '))
     Assert-SelfTestEqual 'its -Execute goes on to the four checks: only -SkipVerify leaves them out, and the runner never passes it' '1|0' ("{0}|{1}" -f [regex]::Matches($sdkScript, '(?m)^\s*if \(\$SkipVerify\) \{').Count, [regex]::Matches($runner, 'Install-DotnetSdk\.ps1[^\r\n]*-Skip[V]erify').Count)
     $suiteLine = $runner.Substring($runner.LastIndexOf('& dotnet test McpServer'), 200)
     Assert-SelfTestEqual 'the suite runs what the check built, and builds nothing again' $true $suiteLine.Contains(' -c Release --no-build --filter ')
@@ -1901,6 +1939,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the lease is taken only once the start is decided under the gate''s claim' $true ($at['$start = Enter-TestbedStart -Look $look -Run $runId'] -gt $at['$look = Test-TestbedGate'] -and $at['$start = Enter-TestbedStart -Look $look -Run $runId'] -lt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['if (-not $start.Go) { $gated = $true'] -lt $at['$holder = Request-GuestLease $guest.Name 60'])
     Assert-SelfTestEqual 'its start is written once the lease is its, and the claim let go on every path' $true ($at['Register-TestbedStart -Start $start'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedStart $start }'] -gt $at['Register-TestbedStart -Start $start'])
     Assert-SelfTestEqual 'and the guest is touched only after all of it' $true ($at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['finally { Exit-TestbedStart $start }'] -and $at['# ---- STAGE.'] -gt $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'])
+    $raised = [regex]::Matches($runCode, '(?m)^\s*(Set-TestbedRunnerPriority \$(?:true|false)|# ---- STAGE\.|Say ''lease released'')')
+    Assert-SelfTestEqual 'the runner is at normal priority from the guest it takes until it has let it go' 'Set-TestbedRunnerPriority $true|# ---- STAGE.|Say ''lease released''|Set-TestbedRunnerPriority $false' (@($raised | ForEach-Object { $_.Groups[1].Value }) -join '|')
     Assert-SelfTestEqual 'the gate comes before the turn''s place in the queue, so a turn it holds back keeps the ticket and tries no guest' $true ($at['$look = Test-TestbedGate'] -lt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$ahead = Get-TestbedQueueTurn'] -lt $at['$held = Get-TestbedLease -VMName $guest.Name'])
     Assert-SelfTestEqual 'a run waiting for a guest holds a ticket and reads its turn on every pass' $true ($at['$ticket = Join-TestbedQueue -Run $runId'] -gt 0 -and $at['$ahead = Get-TestbedQueueTurn'] -gt $at['$ticket = Join-TestbedQueue -Run $runId'])
     Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['-Ask { Get-GuestRunRefusal $guest }'])
@@ -2012,7 +2052,7 @@ function Invoke-SelfTest {
     $poolWait = [string]$poolBody['Wait-TestbedHeartbeat']
     $poolRestore = [string]$poolBody['Restore-TestbedCheckpoint']
     Assert-SelfTestEqual 'the heartbeat is one narrow query on the guest''s id, every 2 s' $true ($runCode.Contains('Wait-TestbedHeartbeat -Id (Get-TestbedVmId $facts.Name)') -and $poolRestore.Contains('Wait-TestbedHeartbeat -Id (Get-TestbedVmId $Name)') -and $poolWait.Contains('Test-TestbedHeartbeat $Id') -and $poolWait.Contains('Start-Sleep -Seconds $TestbedHeartbeatSeconds') -and -not $runCode.Contains("Get-VMIntegrationService -VMName `$facts.Name -Name 'Heartbeat'"))
-    Assert-SelfTestEqual 'the run''s guest calls share one PowerShell Direct session, opened by the guest''s id' $true ($runCode.Contains('Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name)') -and -not $runCode.Contains('Invoke-Command -VMName') -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 2 -and $runCode.Contains('$out = Invoke-Command -Session $session -ScriptBlock'))
+    Assert-SelfTestEqual 'the run''s guest calls share one PowerShell Direct session, opened by the guest''s id' $true ($runCode.Contains('Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name)') -and -not $runCode.Contains('Invoke-Command -VMName') -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 3 -and $runCode.Contains('$out = Invoke-Command -Session $session -ScriptBlock $GuestCall '))
     Assert-SelfTestEqual 'and each guest call starts as a session of its own did: no exit code from the call before, the folder it started in' $true ($runCode.Contains('$global:LASTEXITCODE = $null') -and $runCode.Contains('Set-Location -LiteralPath $global:OutlookAIGuestStart') -and $runCode.IndexOf('$global:LASTEXITCODE = $null') -lt $runCode.IndexOf('"RUN-REGISTER-EXIT: $LASTEXITCODE"'))
     $restoreAt = $runCode.IndexOf('function Restore-Guest')
     $restoreText = ''
@@ -2233,7 +2273,7 @@ function Invoke-SelfTest {
     $holdScript = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$ClockHoldScript"))
     Assert-SelfTestEqual 'the guest script prints the line this verdict reads' $true ($holdScript.Contains('return "CLOCK-HOLD adjustment=$Adjustment increment=$Increment disabled=$Disabled"') -and $holdScript.Contains('Write-Host "CLOCK-HOLD-FAILED $why"'))
     $holdAt = $runCode.IndexOf('$o = Invoke-Guest ''clock-hold''')
-    Assert-SelfTestEqual 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf('-Path $guestScripts -Destination $GuestRoot') -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
+    Assert-SelfTestEqual 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -gt 0 -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
     Assert-SelfTestEqual 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify"))
     Assert-SelfTestEqual 'a clock not held stops the run before the tests, as staging that failed' $true ($runCode.Contains('if (-not $clockHold.Held) { throw "the guest''s hourly clock check is still on'))
     Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($runCode.Contains('Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"') -and $runCode.Contains('$_.Name -ne $ClockHoldScript'))
@@ -2464,14 +2504,28 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'summary.txt names every move' "clock      MOVED in 1 of 3 guest calls: during 'live' the guest's clock ran 9300.0 s and this host's 2100.0 s, +7200.0 s apart; its zone 'UTC' throughout (guest-clock.log)" (Format-GuestClockSummary $records)
     Assert-SelfTestEqual 'or says the clock kept time, over how many calls, in which zone' "clock      the guest's clock kept to this host's, within 60 s, over every guest call it was read around: 1 of 2, in 'W. Europe Standard Time' (guest-clock.log)" (Format-GuestClockSummary @($records[0], $records[2]))
     Assert-SelfTestEqual 'and a run with no guest call says so' 'clock      no guest call was made' (Format-GuestClockSummary @())
-    $invokeGuestAt = $runCode.IndexOf('function Invoke-Guest(')
-    $invokeGuest = ''
-    if ($invokeGuestAt -ge 0) { $invokeGuest = $runCode.Substring($invokeGuestAt, [Math]::Min(3200, $runCode.Length - $invokeGuestAt)) }
-    $marks = @{}
-    foreach ($mark in @('$session = Get-GuestSession', '$hostBefore = [DateTime]::UtcNow', '$out = Invoke-Command -Session $session -ScriptBlock', '"GUEST-CLOCK-BEFORE $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"', 'Set-ExecutionPolicy -Scope Process', '"GUEST-CLOCK-AFTER $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"', '$hostAfter = [DateTime]::UtcNow', 'Add-GuestClockRecord $Name $out $hostBefore $hostAfter')) { $marks[$mark] = $invokeGuest.IndexOf($mark) }
-    Assert-SelfTestEqual 'a guest call reads this host''s clock with the session open, the guest''s first and last, and this host''s again after' $true ($marks['$session = Get-GuestSession'] -ge 0 -and $marks['$hostBefore = [DateTime]::UtcNow'] -gt $marks['$session = Get-GuestSession'] -and $marks['$out = Invoke-Command -Session $session -ScriptBlock'] -gt $marks['$hostBefore = [DateTime]::UtcNow'] -and $marks['"GUEST-CLOCK-BEFORE $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"'] -gt $marks['$out = Invoke-Command -Session $session -ScriptBlock'] -and $marks['Set-ExecutionPolicy -Scope Process'] -gt $marks['"GUEST-CLOCK-BEFORE $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"'] -and $marks['"GUEST-CLOCK-AFTER $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"'] -gt $marks['Set-ExecutionPolicy -Scope Process'] -and $marks['$hostAfter = [DateTime]::UtcNow'] -gt $marks['"GUEST-CLOCK-AFTER $([DateTime]::UtcNow.ToString(''o'')) $([TimeZoneInfo]::Local.Id)"'] -and $marks['Add-GuestClockRecord $Name $out $hostBefore $hostAfter'] -gt $marks['$hostAfter = [DateTime]::UtcNow'])
-    Assert-SelfTestEqual 'and the guest reads its zone afresh each time, as its session''s process keeps the first it read' 2 ([regex]::Matches($invokeGuest, [regex]::Escape('[TimeZoneInfo]::ClearCachedData()'))).Count
-    Assert-SelfTestEqual 'every guest call goes through it: the only other is the clock read before the suite' $true (([regex]::Matches($runCode, '(?m)^\s*\$o = Invoke-Guest ')).Count -ge 10 -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 2)
+    $runAst = [System.Management.Automation.Language.Parser]::ParseInput($runCode, [ref] $null, [ref] $null)
+    $runBody = @{}
+    foreach ($fn in $runAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $runBody[$fn.Name] = $fn.Body.Extent.Text }
+    $guestCallBlock = [string]($runAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$GuestCall' }, $false) | ForEach-Object { $_.Right.Extent.Text } | Select-Object -First 1)
+    # Whether each text stands in the code, after the one before it.
+    $inOrder = { param([string] $code, [string[]] $texts) $at = -1; foreach ($text in $texts) { $at = $code.IndexOf($text, $at + 1); if ($at -lt 0) { return "not found in its place: $text" } }; return 'in order' }
+    $clockRead = { param([string] $when) "`"GUEST-CLOCK-$when `$([DateTime]::UtcNow.ToString('o')) `$([TimeZoneInfo]::Local.Id)`"" }
+    Assert-SelfTestEqual 'a guest call reads the guest''s clock first and last' 'in order' (& $inOrder $guestCallBlock @((& $clockRead 'BEFORE'), 'Set-ExecutionPolicy -Scope Process', (& $clockRead 'AFTER')))
+    Assert-SelfTestEqual 'and this host''s with the session open, before and after' 'in order' (& $inOrder ([string]$runBody['Invoke-Guest']) @('$session = Get-GuestSession', '$hostBefore = [DateTime]::UtcNow', '$out = Invoke-Command -Session $session -ScriptBlock $GuestCall ', '$hostAfter = [DateTime]::UtcNow', 'Add-GuestClockRecord $Name $out $hostBefore $hostAfter'))
+    Assert-SelfTestEqual 'one that runs beside others too, until it ended and not until it was waited for' 'in order|in order' ("{0}|{1}" -f (& $inOrder ([string]$runBody['Start-GuestCall']) @('$session = Open-TestbedSession', '$before = [DateTime]::UtcNow', 'Invoke-Command -Session $session -ScriptBlock $GuestCall ', '-AsJob')), (& $inOrder ([string]$runBody['Complete-GuestCall']) @('Wait-Job -Job $Call.Job', '$Call.Job.PSEndTime', 'Receive-Job -Job $Call.Job', 'Add-GuestClockRecord $Call.Name $out $Call.Before $after', 'Stop-GuestCall $Call', "if (`$state -ne 'Completed') { throw")))
+    Assert-SelfTestEqual 'and the guest reads its zone afresh each time, as its session''s process keeps the first it read' 2 ([regex]::Matches($guestCallBlock, [regex]::Escape('[TimeZoneInfo]::ClearCachedData()'))).Count
+    Assert-SelfTestEqual 'every guest call goes through these: the only other is the clock read before the suite' $true (([regex]::Matches($runCode, '(?m)^\s*\$o = Invoke-Guest ')).Count -ge 10 -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 3 -and ([regex]::Matches($runCode, 'Invoke-Command -Session \$session -ScriptBlock \$GuestCall ')).Count -eq 2)
+    Assert-SelfTestEqual 'only the call beside others gives way to them on the guest' $true ($runBody['Start-GuestCall'].Contains('$TimeoutSeconds, $true, $true -AsJob') -and $runBody['Invoke-Guest'].Contains('([bool]$Session0), $false 2>&1') -and $guestCallBlock.Contains("if (`$belowNormal) { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' }"))
+    Assert-SelfTestEqual 'the scripts are packed before a guest is taken; the suite''s build starts after the swap, which reads the add-in''s installer once, and the suite only once it is TEST-READY' 'in order' (& $inOrder $runCode @('New-FlatArchive $guestScripts', '# ---- LEASE:', '"INSTALLER-READ ', "Invoke-Guest 'swap'", '$builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o', "if (`$builtBeside) { `$suiteBuild = Start-GuestCall 'sdk-execute' `$sdkCheck 1800 }", "else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' `$sdkCheck 1800 -Session0) }", "'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify", "Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'", 'Confirm-SuiteReady (Complete-GuestCall $call)', '$suiteStarted = $true', "Invoke-Guest 'live'", 'Restore-Guest $restOn', 'Stop-GuestCall $suiteBuild'))
+    $flatScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-flat-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        foreach ($name in 'a\one.ps1', 'b\two.cs') { New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $flatScratch $name)) | Out-Null; [System.IO.File]::WriteAllText((Join-Path $flatScratch $name), $name) }
+        New-FlatArchive @((Join-Path $flatScratch 'a\one.ps1'), (Join-Path $flatScratch 'b\two.cs')) (Join-Path $flatScratch 'flat.zip')
+        Expand-Archive -LiteralPath (Join-Path $flatScratch 'flat.zip') -DestinationPath (Join-Path $flatScratch 'out') -Force
+        Assert-SelfTestEqual 'the archive holds each file at its root, whatever folder it came from' 'one.ps1=a\one.ps1|two.cs=b\two.cs' ((@(Get-ChildItem -LiteralPath (Join-Path $flatScratch 'out') -Recurse -File | Sort-Object Name | ForEach-Object { "$($_.FullName.Substring((Join-Path $flatScratch 'out').Length + 1))=$([System.IO.File]::ReadAllText($_.FullName))" })) -join '|')
+    }
+    finally { Remove-Item -LiteralPath $flatScratch -Recurse -Force -ErrorAction SilentlyContinue }
     $asTheRunKeepsThem = New-Object System.Collections.Generic.List[object]
     foreach ($record in $records) { $asTheRunKeepsThem.Add($record) }
     $listJson = New-GuestClockSummaryJson $asTheRunKeepsThem.ToArray()
@@ -2777,6 +2831,8 @@ $huntAddIn = 'as the checkpoint holds it'
 $huntClrTrace = $null
 $huntClrExceptions = $null
 $suiteStarted = $false
+# The suite's build on the guest while it runs beside the prepare (Start-GuestCall), else $null.
+$suiteBuild = $null
 $gaveUp = $false
 $stage = ''
 $stageWhy = ''
@@ -2852,6 +2908,30 @@ function Restore-Guest([string] $Name) {
     Close-GuestSession
     [void](Restore-TestbedCheckpoint -Name $facts.Name -Checkpoint $Name -Start)
 }
+# What a guest call runs on the guest, whichever way it is started (Invoke-Guest and Start-GuestCall, below).
+$GuestCall = {
+    param($text, $timeout, $inSession0, $belowNormal)
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = $null
+    # The process of this session and all it starts, which a call beside others gives way with.
+    if ($belowNormal) { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' }
+    if ($null -eq $global:OutlookAIGuestStart) { $global:OutlookAIGuestStart = (Get-Location).Path }
+    Set-Location -LiteralPath $global:OutlookAIGuestStart
+    # The guest's clock and zone, first and last (Read-GuestClock) - the zone read afresh each time,
+    # as a process that has read it once keeps it.
+    [TimeZoneInfo]::ClearCachedData()
+    "GUEST-CLOCK-BEFORE $([DateTime]::UtcNow.ToString('o')) $([TimeZoneInfo]::Local.Id)"
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    if ($inSession0) {
+        try { & ([scriptblock]::Create($text)) *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" }
+    }
+    else {
+        try { & 'C:\OutlookAI-Q5\Register-InteractiveTask.ps1' -Script $text -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" }
+        "RUN-REGISTER-EXIT: $LASTEXITCODE"
+    }
+    [TimeZoneInfo]::ClearCachedData()
+    "GUEST-CLOCK-AFTER $([DateTime]::UtcNow.ToString('o')) $([TimeZoneInfo]::Local.Id)"
+}
 # One piece of work on the guest; its whole output goes to guest\<name>.log. Session 1 through
 # Register-InteractiveTask.ps1 at RunLevel Limited (where Outlook runs, NOT elevated), or session 0
 # over PowerShell Direct for work that needs no desktop - both over the run's one session, each call
@@ -2863,31 +2943,49 @@ function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [
     # The session first, so that this host's two readings of its clock hold the call and nothing more.
     $session = Get-GuestSession
     $hostBefore = [DateTime]::UtcNow
-    $out = Invoke-Command -Session $session -ScriptBlock {
-        param($text, $timeout, $inSession0)
-        $ErrorActionPreference = 'Continue'
-        $global:LASTEXITCODE = $null
-        if ($null -eq $global:OutlookAIGuestStart) { $global:OutlookAIGuestStart = (Get-Location).Path }
-        Set-Location -LiteralPath $global:OutlookAIGuestStart
-        # The guest's clock and zone, first and last (Read-GuestClock) - the zone read afresh each time,
-        # as a process that has read it once keeps it.
-        [TimeZoneInfo]::ClearCachedData()
-        "GUEST-CLOCK-BEFORE $([DateTime]::UtcNow.ToString('o')) $([TimeZoneInfo]::Local.Id)"
-        Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-        if ($inSession0) {
-            try { & ([scriptblock]::Create($text)) *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" }
-        }
-        else {
-            try { & 'C:\OutlookAI-Q5\Register-InteractiveTask.ps1' -Script $text -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" }
-            "RUN-REGISTER-EXIT: $LASTEXITCODE"
-        }
-        [TimeZoneInfo]::ClearCachedData()
-        "GUEST-CLOCK-AFTER $([DateTime]::UtcNow.ToString('o')) $([TimeZoneInfo]::Local.Id)"
-    } -ArgumentList $Script, $TimeoutSeconds, ([bool]$Session0) 2>&1 | Out-String -Width 400
+    $out = Invoke-Command -Session $session -ScriptBlock $GuestCall -ArgumentList $Script, $TimeoutSeconds, ([bool]$Session0), $false 2>&1 | Out-String -Width 400
     $hostAfter = [DateTime]::UtcNow
     [System.IO.File]::WriteAllText((Join-Path $runDir "guest\$Name.log"), $out)
     Add-GuestClockRecord $Name $out $hostBefore $hostAfter
     return $out
+}
+# Session 0 work beside the run's other guest calls (2026-12-28): over a session of its own, since a session takes one
+# call at a time, and below normal priority there, so that the Outlook starting meanwhile gets the processors first.
+# Complete-GuestCall waits for it and gives what Invoke-Guest gives.
+function Start-GuestCall([string] $Name, [string] $Script, [int] $TimeoutSeconds) {
+    $session = Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name) -Credential $credential -Say { param($line) Say $line }
+    $before = [DateTime]::UtcNow
+    $job = Invoke-Command -Session $session -ScriptBlock $GuestCall -ArgumentList $Script, $TimeoutSeconds, $true, $true -AsJob
+    return [pscustomobject]@{ Name = $Name; Session = $session; Job = $job; Before = $before }
+}
+function Complete-GuestCall([object] $Call) {
+    # The lease is renewed as long as the call takes: the other calls meanwhile set it to their own length.
+    do { Use-Lease 60 } while ($null -eq (Wait-Job -Job $Call.Job -Timeout 600))
+    $after = [DateTime]::UtcNow
+    if ($null -ne $Call.Job.PSEndTime) { $after = ([DateTime]$Call.Job.PSEndTime).ToUniversalTime() }
+    $state = [string]$Call.Job.State
+    $out = Receive-Job -Job $Call.Job -ErrorAction Continue 2>&1 | Out-String -Width 400
+    [System.IO.File]::WriteAllText((Join-Path $runDir "guest\$($Call.Name).log"), $out)
+    Add-GuestClockRecord $Call.Name $out $Call.Before $after
+    Stop-GuestCall $Call
+    if ($state -ne 'Completed') { throw "the guest call '$($Call.Name)' ended $state - guest\$($Call.Name).log" }
+    return $out
+}
+# Lets a call go: one that is done, or one whose guest was restored under it, which ends its connection.
+function Stop-GuestCall([object] $Call) {
+    if ($Call.Job.State -eq 'Running') { [void](Wait-Job -Job $Call.Job -Timeout 30) }
+    try { Remove-Job -Job $Call.Job -Force -ErrorAction SilentlyContinue } catch { }
+    try { Remove-PSSession -Session $Call.Session -ErrorAction SilentlyContinue } catch { }
+}
+# The suite built and TEST-READY on the guest by what the SDK check said, or the run ends here with its stage and why.
+function Confirm-SuiteReady([string] $Output) {
+    $refusal = Get-SdkCheckRefusal $Output
+    if ($null -eq $refusal -and (Test-SdkCheckNeedsNewSession $Output)) {
+        Close-GuestSession
+        $again = Invoke-Guest 'sdk-verify' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -Verify; `"SDK-VERIFY-EXIT `$LASTEXITCODE`"" 1800 -Session0
+        if ($again -notmatch 'VERDICT: TEST-READY') { $refusal = [pscustomobject]@{ Stage = 'BUILD'; Why = 'the suite is not TEST-READY on the guest - it did not build or enumerate there (guest\sdk-verify.log)' } }
+    }
+    if ($null -ne $refusal) { $script:stage = $refusal.Stage; $script:stageWhy = $refusal.Why; throw $refusal.Why }
 }
 # The guest's own listing of its crash dumps, for ConvertFrom-DumpListing: at the arming, and again after the suite.
 function Get-DumpListCommand { return "Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }" }
@@ -3017,6 +3115,19 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed for $ReleasedServer ($LASTEXITCODE) - publish-released.log" }
             Move-Item -LiteralPath (Join-Path $runDir 'released\McpServer.zip') -Destination (Join-Path $runDir 'released\ReleasedServer.zip')
         }
+        # The commit's guest scripts - but the crash-dump arming is THIS checkout's, whatever commit is
+        # tested, so an older commit (a bisection) is dumped the same way. In one archive, made here while the run
+        # holds no guest: one by one they were 47 copies with the guest held.
+        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $_.Name -ne $CrashDumpScript -and $_.Name -ne $FirstChanceScript -and $_.Name -ne $ClockHoldScript } | ForEach-Object { $_.FullName })
+        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$CrashDumpScript"))
+        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"))
+        # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
+        # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
+        $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
+        if (Test-Path -LiteralPath $nativeWindows) { $guestScripts += $nativeWindows }
+        # The hunt's debugger, THIS checkout's too - and on the guest at all only in a hunting run.
+        if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }
+        New-FlatArchive $guestScripts (Join-Path $runDir "payload\$GuestScriptsArchive")
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'New-LiveTestSettings.ps1') -VMName $facts.Source -RepoRoot $tree -CredentialRoot $CredentialRepoRoot -OutPath (Join-Path $runDir 'live-test-settings.json') -SharedMailboxName $SharedMailboxName *> (Join-Path $runDir 'settings.log')
@@ -3106,6 +3217,7 @@ try {
         }
     }
     finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }
+    Set-TestbedRunnerPriority $true
     Say "gate: $(Format-TestbedGateOpen -Look $look -PendingPercent $leaseStart.PendingPercent -PendingCount $leaseStart.PendingCount)"
     if ($Kind) {
         Use-Guest $takenGuest
@@ -3131,28 +3243,17 @@ try {
             Restore-Guest $Checkpoint
             Say "restored $Checkpoint"
         }
-        $files = @((Join-Path $runDir 'payload\McpServer.zip'), (Join-Path $runDir 'payload\Tools.zip'), (Join-Path $runDir 'livetier\Source.zip'), (Join-Path $runDir 'livetier\NuGet.zip'), (Join-Path $runDir 'live-test-settings.json'))
+        $files = @((Join-Path $runDir "payload\$GuestScriptsArchive"), (Join-Path $runDir 'payload\McpServer.zip'), (Join-Path $runDir 'payload\Tools.zip'), (Join-Path $runDir 'livetier\Source.zip'), (Join-Path $runDir 'livetier\NuGet.zip'), (Join-Path $runDir 'live-test-settings.json'))
         if ($WithAddIn) { $files += (Join-Path $runDir 'addin\AddIn.zip') }
         if ($ReleasedServer) { $files += (Join-Path $runDir 'released\ReleasedServer.zip') }
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $files -Destination $GuestPayloadDir *> (Join-Path $runDir 'copy.log')
+        & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -Session (Get-GuestSession) -Path $files -Destination $GuestPayloadDir *> (Join-Path $runDir 'copy.log')
         if ($WithAddIn) {
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-            & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $VstoRuntimePath -Destination "$GuestRoot\media" *>> (Join-Path $runDir 'copy.log')
+            & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -Session (Get-GuestSession) -Path $VstoRuntimePath -Destination "$GuestRoot\media" *>> (Join-Path $runDir 'copy.log')
         }
-        # The commit's guest scripts - but the crash-dump arming is THIS checkout's, whatever commit is
-        # tested, so an older commit (a bisection) is dumped the same way.
-        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $_.Name -ne $CrashDumpScript -and $_.Name -ne $FirstChanceScript -and $_.Name -ne $ClockHoldScript } | ForEach-Object { $_.FullName })
-        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$CrashDumpScript"))
-        $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$ClockHoldScript"))
-        # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
-        # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
-        $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
-        if (Test-Path -LiteralPath $nativeWindows) { $guestScripts += $nativeWindows }
-        # The hunt's debugger, THIS checkout's too - and on the guest at all only in a hunting run.
-        if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }
-        # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-        & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $guestScripts -Destination $GuestRoot *>> (Join-Path $runDir 'copy.log')
+        $o = Invoke-Guest 'scripts' "`$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$GuestPayloadDir\$GuestScriptsArchive' -DestinationPath '$GuestRoot' -Force; 'SCRIPTS-THERE'" 300 -Session0
+        if ($o -notmatch 'SCRIPTS-THERE') { throw 'the guest scripts did not reach the guest - guest\scripts.log' }
         # The clock held (THE CLOCK HELD, above), as soon as the script is on the guest after the restore: the
         # check would come 38 to 54 minutes after it, and none of what follows sets the clock.
         if ($startIsFrozen) {
@@ -3171,18 +3272,26 @@ if (@(Get-Process -Name $swapGuard -ErrorAction SilentlyContinue).Count -gt 0) {
 if ('$($facts.Exchange)' -eq 'True') { Get-ChildItem -LiteralPath '$GuestRoot' -Directory | Where-Object { `$_.Name -match '\.pre-\d{8}T\d{6}Z`$' } | Remove-Item -Recurse -Force }
 `$stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
 foreach (`$name in 'server', 'tools', 'src', 'nuget-offline') { `$from = Join-Path '$GuestRoot' `$name; if (Test-Path -LiteralPath `$from) { Rename-Item -LiteralPath `$from -NewName "`$name.pre-`$stamp" } }
-Expand-Archive -LiteralPath '$GuestPayloadDir\McpServer.zip' -DestinationPath '$GuestRoot\server' -Force
-Expand-Archive -LiteralPath '$GuestPayloadDir\Tools.zip' -DestinationPath '$GuestRoot\tools' -Force
-Expand-Archive -LiteralPath '$GuestPayloadDir\Source.zip' -DestinationPath '$GuestRoot\src' -Force
-Expand-Archive -LiteralPath '$GuestPayloadDir\NuGet.zip' -DestinationPath '$GuestRoot\nuget-offline' -Force
-if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; Expand-Archive -LiteralPath '$GuestPayloadDir\AddIn.zip' -DestinationPath '$GuestRoot\addin' -Force }
-if (Test-Path -LiteralPath '$GuestPayloadDir\ReleasedServer.zip') { if (Test-Path -LiteralPath '$GuestRoot\$ReleasedServerFolder') { Remove-Item -LiteralPath '$GuestRoot\$ReleasedServerFolder' -Recurse -Force }; Expand-Archive -LiteralPath '$GuestPayloadDir\ReleasedServer.zip' -DestinationPath '$GuestRoot\$ReleasedServerFolder' -Force }
+# The framework's own unpacking, into folders that are not there: Expand-Archive takes several times as long.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\McpServer.zip', '$GuestRoot\server')
+[System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\Tools.zip', '$GuestRoot\tools')
+[System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\Source.zip', '$GuestRoot\src')
+[System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\NuGet.zip', '$GuestRoot\nuget-offline')
+if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\AddIn.zip', '$GuestRoot\addin')
+    # The installer's first read, here where the guest does nothing else: beside the build of the suite it took 191 s
+    # (2026-12-29), and 3 to 19 s in the eight runs before that, which built the suite first. Later reads are quick.
+    `$read = [System.Diagnostics.Stopwatch]::StartNew(); Get-ChildItem -LiteralPath '$GuestRoot\addin' -Filter '*.exe' | Get-FileHash | Out-Null; "INSTALLER-READ `$([int]`$read.Elapsed.TotalSeconds) s" }
+if (Test-Path -LiteralPath '$GuestPayloadDir\ReleasedServer.zip') { if (Test-Path -LiteralPath '$GuestRoot\$ReleasedServerFolder') { Remove-Item -LiteralPath '$GuestRoot\$ReleasedServerFolder' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\ReleasedServer.zip', '$GuestRoot\$ReleasedServerFolder') }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$GuestSettingsPath') | Out-Null
 Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '$GuestSettingsPath' -Force
+if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*')) { 'SDK-THERE' }
 "SWAP-DONE settings `$((Get-FileHash '$GuestSettingsPath').Hash)"
 "@
         $o = Invoke-Guest 'swap' $swap 900 -Session0
         if ($o -notmatch 'SWAP-DONE') { throw 'the payload swap did not finish - guest\swap.log' }
+        if ($o -match 'INSTALLER-READ (\d+) s') { Say "add-in     its installer read for the first time, before the suite is built there: $($Matches[1]) s" }
+        $builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o
         # Crash dumps: armed after the restore, on every run. A guest that cannot be armed is still
         # tested - the dump is evidence, not a verdict - and the summary says it was not armed.
         $o = Invoke-Guest 'crash-dumps-arm' "& '$GuestRoot\$CrashDumpScript' -Execute -DumpFolder '$GuestDumpDir'; `"DUMPS-EXIT `$LASTEXITCODE`"; $(Get-DumpListCommand)" 300 -Session0
@@ -3198,18 +3307,13 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
             Say "crash dumps proven: $($crashDumpState['proven']) - guest\crash-dumps-prove.log"
         }
         $sdkNamed = "-InstallerPath '$GuestRoot\media\$SdkInstallerName' -ExpectedSdkVersionPrefix '$SdkVersionPrefix'"
-        $o = Invoke-Guest 'sdk-execute' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -ExpectedSha512 '$SdkSha512' -Execute; `"SDK-EXECUTE-EXIT `$LASTEXITCODE`"" 1800 -Session0
-        if ($o -match 'FAIL rung [34]') { $stage = 'BUILD'; $stageWhy = 'the suite is not TEST-READY on the guest - it did not build, enumerate or run there (guest\sdk-execute.log)'; throw $stageWhy }
-        if ($o -notmatch 'SDK-EXECUTE-EXIT 0') { throw 'Install-DotnetSdk.ps1 -Execute failed - guest\sdk-execute.log' }
-        if (Test-SdkCheckNeedsNewSession $o) {
-            Close-GuestSession
-            $o = Invoke-Guest 'sdk-verify' "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -Verify; `"SDK-VERIFY-EXIT `$LASTEXITCODE`"" 1800 -Session0
-            if ($o -notmatch 'VERDICT: TEST-READY') { $stage = 'BUILD'; $stageWhy = 'the suite is not TEST-READY on the guest - it did not build or enumerate there (guest\sdk-verify.log)'; throw $stageWhy }
-        }
+        $sdkCheck = "Set-Location '$GuestRoot'; & .\Install-DotnetSdk.ps1 $sdkNamed -ExpectedSha512 '$SdkSha512' -Execute; `"SDK-EXECUTE-EXIT `$LASTEXITCODE`""
+        if ($builtBeside) { $suiteBuild = Start-GuestCall 'sdk-execute' $sdkCheck 1800 }
+        else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' $sdkCheck 1800 -Session0) }
     }
     catch { if (-not $stage) { $stage = 'INFRA'; $stageWhy = "staging failed: $($_.Exception.Message)" }; throw }
     $timings['stage'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
-    Say "staged: TEST-READY ($($timings['stage']))"
+    Say "staged: $(if ($builtBeside) { 'the suite is being built there, beside what follows' } else { 'TEST-READY' }) ($($timings['stage']))"
 
     # ---- PREPARE: from a frozen checkpoint the clock guard only; otherwise a graceful restart and the hub rebuild.
     $t0 = Get-Date
@@ -3379,6 +3483,17 @@ Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '
     catch { if (-not $stage) { $stage = 'INFRA'; $stageWhy = "preparing the guest failed: $($_.Exception.Message)" }; throw }
     $timings['prepare'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "prepared: $($prepared -join ', ') ($($timings['prepare']))"
+    if ($null -ne $suiteBuild) {
+        $t0 = Get-Date
+        try {
+            $call = $suiteBuild
+            $suiteBuild = $null
+            Confirm-SuiteReady (Complete-GuestCall $call)
+        }
+        catch { if (-not $stage) { $stage = 'INFRA'; $stageWhy = "building the suite on the guest failed: $($_.Exception.Message)" }; throw }
+        $timings['suiteReady'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
+        Say "suite: TEST-READY, $($timings['suiteReady']) after Outlook was"
+    }
 
     # ---- RUN: the suite, NOT elevated, opted in for this run only.
     $t0 = Get-Date
@@ -3520,6 +3635,7 @@ finally {
                 }
                 catch { Say "RESTORING $restOn FAILED: $($_.Exception.Message)" }
             }
+            if ($null -ne $suiteBuild) { Stop-GuestCall $suiteBuild; $suiteBuild = $null }
             $restSettings = Join-Path $runDir 'live-test-settings.json'
             if ($checkpointActions['restedOn'] -and (Test-Path -LiteralPath $restSettings)) {
                 try {
@@ -3545,6 +3661,7 @@ finally {
         }
     }
     catch { Say "releasing the lease failed: $($_.Exception.Message)" }
+    Set-TestbedRunnerPriority $false
 }
 
 # ---- REPORT.

@@ -2232,7 +2232,12 @@ published under the MIT License and stay under it.
   the build runner's janitor, which WMI starts at normal. A build of the mail server's projects outside
   Visual Studio now compiles in processes of its own, which inherit the priority of the build, and the
   janitor is started below normal. The price is time: on a full PC the test project took 98, 71 and 73 s
-  to build with the compiler server and 140, 120 and 116 s without it.
+  to build with the compiler server and 140, 120 and 116 s without it. A runner itself goes to normal
+  priority while it holds a test machine, and back once it lets it go: it builds nothing then, and
+  below normal its small steps waited for a processor with the machine idle. Its own steps were 204 of
+  the 615 seconds a live run held its machine on the full PC of 2026-12-28. On 2026-12-29, with the PC
+  84 to 93 % busy, they were 62 to 76 in three runs without this and 49 in one with it, which copied
+  the add-in as well.
   Two lower settings were measured and left: at idle priority a build that took 28 s at normal took
   396 s, because every other low-priority program goes before it, and Windows' efficiency mode is not
   handed down to the programs a build starts. For the virtual machines nothing works and nothing is
@@ -2282,7 +2287,10 @@ published under the MIT License and stay under it.
   `Testbed/guest/McpStdioClient.ps1`, and the personal-data check's calls of git send no such mark
   from any console now. The one that measures how busy the machine is waits until the suite has
   ended, and the pass in the other time zone comes last, alone. A run with a filter of its own keeps
-  the suite in one piece.
+  the suite in one piece. The build before them uses the compiler server, which every other build
+  goes without so that it gives way to the maintainer's programs: inside the machine nobody else's
+  program waits, and without the server 19 of that afternoon's and evening's 20 builds took 153 to
+  339 seconds there. The server ends with the build.
 
 - ⚡ **A test run has its NuGet packages ready before it takes a build machine.**
   The build machines' base holds a package feed from before the move to .NET 11, so since 2026-12-15
@@ -2291,8 +2299,10 @@ published under the MIT License and stay under it.
   That cost 1 to 2 minutes a run on a quiet PC and 2.5 to 9 on the full one of the night of 2026-12-28.
   Now `Testbed/host/PackageFeedStore.ps1` has them ready before the run queues, staged once for all
   runs, of every checkout, that need the same ones, and the run adds to the machine's feed only what
-  that lacks. Which ones a run needs is decided by the git ids of all project, property and NuGet files
-  of its commit, the SDK's version and the staging script; every use checks the SHA-256 of the copy. The
+  that lacks. Which ones a run needs is read from what its commit's project files say about packages,
+  frameworks and SDKs, and from the SDK's version, so one set is staged once whatever else changes in
+  those files: the first way, their git ids, had staged the same 45 packages 18 times in 15
+  hours, 2 to 13 minutes each. Every use checks the SHA-256 of the copy. The
   machine still restores offline and still names a package it misses, after which the run stages its own
   as before. That night a staging took 7 minutes 51 seconds and a copy from the store 2 to 11 seconds.
   New is that a package the feed has only in another version than the commit asks for counts as missing:
@@ -2307,14 +2317,21 @@ published under the MIT License and stay under it.
 
 - ⚡ **A live run builds the suite and proves it once on the test machine, where it did so three times.**
   `Testbed/host/Invoke-LiveTierOnGuest.ps1` ran the whole SDK check twice, each time with an offline
-  build of the suite and a list of its tests, and `dotnet test` then built once more before the first
-  test. The second check is there for a machine the first one has just installed the SDK on, and the
-  checkpoints have carried the SDK since 2026-11-18. By the median of each day it cost 24 to 52 seconds
-  on quiet days and the third build 30 to 43; on the night of 2026-12-28, with the PC full, 101 and 62 to
-  76. All of it was time in which the run held the machine. Now the check runs again only when the first
-  one ran the installer or did not find the SDK on `PATH`, and the suite runs with `--no-build`: the
-  folder it runs from was unpacked fresh for this run and built by that check. A suite that does not
-  build is refused as before, with the check's own words.
+  build of the suite and a list of its tests, and `dotnet test` then built once more before the
+  first test. The second check is there for a machine the first one has just installed the SDK on,
+  and the checkpoints have carried the SDK since 2026-11-18. By the median of each day it cost 24 to
+  52 seconds on quiet days and the third build 30 to 43; on the night of 2026-12-28, with the PC
+  full, 101 and 62 to 76. All of it was time in which the run held the machine. Now the check runs
+  again only when the first one ran the installer or did not find the SDK on `PATH`, and the suite
+  runs with `--no-build`: the folder it runs from was unpacked fresh for this run and built by that
+  check. A suite that does not build is refused as before, with the check's own words. That check
+  now also runs beside the start of Outlook, below normal priority, where Outlook waited for it
+  before: from a frozen checkpoint, and only where the machine has the SDK. The suite starts once
+  both are done, and no test sees a difference. The check's throwaway project, which shows that the
+  SDK works at all, runs only after the suite did not build or run, to say which of the two is at
+  fault: a commit whose suite does not build is told from a machine whose SDK builds nothing. And
+  the 47 scripts a machine gets go in one archive, made before the machine is taken, over the
+  connection the run has open, where each was a copy of its own.
 
 - ✅ **A live run says how many of its passed tests did their work, and which did not.**
   A whole tier of 2026-12-28 read "203 passed" while 53 of those tests had not run and 6 had found
