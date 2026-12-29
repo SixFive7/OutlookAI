@@ -131,17 +131,17 @@ public sealed class PaneLayoutTests
 
     /// <summary>
     /// The pane as the last release drew it: at its design's width the frames, the buttons and what stands under them are where
-    /// the fixed numbers of 3.1 had them.
+    /// the fixed numbers of 3.1 had them, 30 higher since the pane has no heading of its own.
     /// </summary>
     [Fact]
-    public void TheShippedButtons_AtTheDesignsWidth_StandWhereTheyDidInTheLastRelease()
+    public void TheShippedButtons_AtTheDesignsWidth_StandAsTheyDidInTheLastRelease()
     {
         PaneLayout layout = Lay(PaneLayout.DesignWidth, 1f, Shipped);
 
-        Assert.Equal(new Rectangle(10, 40, 240, 122), layout.QuickActions);
+        Assert.Equal(new Rectangle(10, 10, 240, 122), layout.QuickActions);
         Assert.Equal(new Rectangle(10, 88, 220, 26), layout.SelectSignature);
-        Assert.Equal(new Rectangle(10, 167, 240, 170), layout.Instruction);
-        Assert.Equal(new Rectangle(10, 342, 240, 32), layout.Status);
+        Assert.Equal(new Rectangle(10, 137, 240, PaneLayout.InstructionHeight), layout.Instruction);
+        Assert.Equal(new Rectangle(10, 312, 240, 32), layout.Status);
         Assert.Equal(new Point(10, 22), layout.QuickButtons.Location);
         Assert.Equal(
             new[] { new Rectangle(0, 0, 70, 28), new Rectangle(75, 0, 70, 28), new Rectangle(150, 0, 70, 28), new Rectangle(0, 33, 70, 28), new Rectangle(75, 33, 70, 28), new Rectangle(150, 33, 70, 28) },
@@ -235,7 +235,7 @@ public sealed class PaneLayoutTests
         Assert.Contains("() => ClientSize.Width,", layoutPane, StringComparison.Ordinal);
         Assert.Contains("AdjustFormScrollbars(AutoScroll);", layoutPane, StringComparison.Ordinal);
         string place = SourceText.CodeOnly(SourceText.MemberBody(pane, "private void Place(", "        ", path));
-        foreach (string control in new[] { "lblTitle.SetBounds(", "grpQuickActions.SetBounds(", "pnlQuickButtons.Bounds", "btnSelectSignature.Bounds", "PlaceBelow(grpInstruction", "PlaceBelow(lblStatus", "PlaceBelow(btnStop", "layout.InnerWidth" })
+        foreach (string control in new[] { "grpQuickActions.SetBounds(", "pnlQuickButtons.Bounds", "btnSelectSignature.Bounds", "PlaceBelow(grpInstruction", "PlaceBelow(lblStatus", "PlaceBelow(btnStop", "layout.InnerWidth" })
         {
             Assert.Contains(control, place, StringComparison.Ordinal);
         }
@@ -245,6 +245,6 @@ public sealed class PaneLayoutTests
 
         string[] anchored = designer.Split('\n').Where(l => l.Contains(".Anchor = ", StringComparison.Ordinal))
             .Select(l => l.Trim().Split('.')[1]).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "btnStop", "grpInstruction", "grpQuickActions", "lblStatus", "lblTitle" }, anchored);
+        Assert.Equal(new[] { "btnStop", "grpInstruction", "grpQuickActions", "lblStatus" }, anchored);
     }
 }

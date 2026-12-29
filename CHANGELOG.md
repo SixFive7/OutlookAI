@@ -640,7 +640,8 @@ published under the MIT License and stay under it.
   working when that model retired. The Model group on the Claude Code tab can also let Claude Code
   decide, by your own model setting, ask for the newest Fable, Sonnet or Haiku, or take a specific
   model id that you type. The list says that Fable costs extra on some Claude plans: Claude Code asks
-  a person first, and does not ask when a program like OutlookAI starts it. "Best available",
+  a person first, and does not ask when a program like OutlookAI starts it. Every line says what it
+  is good for, so that nobody has to know Claude's models to choose. "Best available",
   "Opus", "Opus while planning" and the two with the extended context, which an earlier build
   offered too, can no longer be chosen there: by the documentation of December 2026 each gives the
   sidebar the same model as another entry, and one that is chosen already goes on and shows as that
@@ -707,9 +708,9 @@ published under the MIT License and stay under it.
   made, and in one build of 2026-12-28 the window opened in no Outlook at all. The test program for
   what needs a process of its own now compiles the window from the add-in's files, opens it with an
   empty registry and goes through its six tabs, once with a mailbox that searches leave out and once
-  without. It turns the mouse wheel over every list, presses the arrow key in it, and closes the window
-  as Outlook does with a prompt that was typed and not applied. It also fails on what the window
-  catches and only tells a debugger.
+  without. It says that Windows loaded its drawing style anew, turns the mouse wheel over every list,
+  presses the arrow key in it, and closes the window as Outlook does with a prompt that was typed and
+  not applied. It also fails on what the window catches and only tells a debugger.
 
 - ✅ **Live tests break Windows Search on a test machine and repair it with `fix_search`.**
   For question 260: a service that is off, an index that stands still with two services depending on
@@ -1976,6 +1977,18 @@ published under the MIT License and stay under it.
   that nothing about that path was verified, and that line is the one place the gap is written down.
 
 ### Changed
+
+- 🔧 **The Settings button has a gear, and OutlookAI Settings has an icon of its own.**
+  The Settings button on Outlook's Home tab showed the picture of the AI Assistant button. It now
+  shows a window with a gear, `ComAddInsDialog` from Office's own set. The window had the icon that
+  Windows Forms gives a window without one. Now it is a mail with a spark, drawn for OutlookAI:
+  `OutlookAI.svg` is the drawing, and `OutlookAI.ico` holds it at 16, 24, 32, 48 and 64 pixels.
+
+- 🔧 **The sidebar says its name once: AI Assistant.**
+  Outlook writes "AI Assistant" above it, and right under that the sidebar called itself "AI Writing
+  Assistant". That second heading is gone, so everything stands a line higher, and at 200 % one more
+  button shows without scrolling. The sidebar read the scale of the screen off the place under that
+  heading; it now reads it off the height of the instruction's frame.
 
 - ⚡ **The AI pane opens without reading all your signatures first.**
   Each time it opened, or got the next reply, it read the beginning of every signature to know
@@ -4323,6 +4336,13 @@ published under the MIT License and stay under it.
   have that theme's own colour for it. The scroll bars, the frame around the instruction box and the
   frames around the groups were white in the dark AI pane, because Windows draws those light unless a
   window asks for its dark parts. OutlookAI asks now, in the pane and in OutlookAI Settings.
+
+- 🐛 **Buttons keep their edges when the screen's scale changes while Outlook is open.**
+  Windows then loads its drawing style anew, and what the AI pane and OutlookAI Settings painted at
+  that moment came out as bare captions: no button faces, no frames around the groups, no line under
+  the instruction box. That stayed until something else had the window painted again. It was seen on a
+  test machine in the light look, from 100 to 150 %. Both windows are now painted again as soon as
+  Windows says that its style is loaded.
 
 - 🐛 **OutlookAI can be read in a contrast theme of Windows, and its grey text is darker.**
   In a dark contrast theme the AI pane and OutlookAI Settings wrote Windows' own white text on a light
