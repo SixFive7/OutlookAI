@@ -172,7 +172,7 @@
       * INDEX UNREACHABLE is a DIFFERENT machine. outlook_health sets
         index.provider = "unavailable: <exception>" and index.perStore stays NULL - and because
         the server serialises with JsonIgnoreCondition.WhenWritingNull, the per-store block is
-        ABSENT FROM THE PAYLOAD ENTIRELY. The instrument section 1.1 tells you to read is the
+        ABSENT FROM THE PAYLOAD ENTIRELY: the reading a check of the index state needs is the
         one thing that state removes.
 
     SO THIS SCRIPT NEVER DISABLES THE WINDOWS SEARCH SERVICE, and neither should anything else

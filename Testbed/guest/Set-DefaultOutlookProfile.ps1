@@ -145,6 +145,12 @@
 .PARAMETER Name
     The profile to make default. It MUST already exist - see the refusal above.
 
+.PARAMETER CreateEmpty
+    First make the profile, as an empty subkey of the Profiles key, and refuse when one of that name is there
+    already. An empty profile has no account: Outlook's next start opens its own account setup, exactly as its first
+    start on a machine without a profile does, and Testbed/host/Invoke-ExchangeSignIn.ps1 -Mode NewProfile answers
+    that. For the Exchange VM's second profile (Docs/live-tier-on-the-vm.md section 4.21).
+
 .PARAMETER ListOnly
     Report the profiles, which one is default and what the prompt setting is. Changes nothing.
 
@@ -172,6 +178,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Set')] [string] $Name,
     [Parameter(Mandatory = $true, ParameterSetName = 'List')] [switch] $ListOnly,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
+    [Parameter(ParameterSetName = 'Set')] [switch] $CreateEmpty,
     [Parameter(ParameterSetName = 'Set')] [switch] $LeavePromptAlone,
     [string] $OfficeVersion,
     [string[]] $ExpectedUser = @('vmadmin'),
@@ -353,6 +360,20 @@ above. Casing does not matter - the name written is always the profile's own spe
     }
 }
 
+# Whether -CreateEmpty may make a profile of this name: 'Create', or 'InvalidName' or 'AlreadyThere' with the refusal.
+# A registry key name may hold nearly anything, a backslash makes two keys of it, and Outlook shows a profile's name in
+# its own dialogs: so letters, digits, spaces, hyphens, underscores and dots. Pure.
+function Resolve-EmptyProfile {
+    param([string] $RequestedName, [string[]] $ProfileNames)
+    if ($RequestedName -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}\z') {
+        return [pscustomobject]@{ Decision = 'InvalidName'; Message = "REFUSING: '$RequestedName' is not a name -CreateEmpty makes a profile under - letters, digits, spaces, hyphens, underscores and dots." }
+    }
+    if (@($ProfileNames | Where-Object { $_ -eq $RequestedName }).Count -gt 0) {
+        return [pscustomobject]@{ Decision = 'AlreadyThere'; Message = "REFUSING: a profile named '$RequestedName' is already there, and -CreateEmpty makes a new one only. Leave -CreateEmpty out to make it the default." }
+    }
+    return [pscustomobject]@{ Decision = 'Create'; Message = "an empty profile '$RequestedName', whose account Outlook asks for at its next start" }
+}
+
 # =============================================================================================
 # SELF-TEST. Pure: reads no registry, starts no process, needs no guest. Runs anywhere.
 # =============================================================================================
@@ -521,6 +542,15 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and the empty value is reported honestly' $true ($decision.Message -like '*<not set>*')
 
     Write-Host ''
+    Write-Host '== making an empty profile =='
+    Assert-SelfTestEqual 'a new name is made' 'Create' (Resolve-EmptyProfile 'OutlookAI-Shared' $profiles).Decision
+    Assert-SelfTestEqual 'also on a machine with no profile at all' 'Create' (Resolve-EmptyProfile 'OutlookAI-Shared' $null).Decision
+    Assert-SelfTestEqual 'one that is there is refused, in any casing' @('AlreadyThere', 'AlreadyThere') @((Resolve-EmptyProfile 'Outlook' $profiles).Decision, (Resolve-EmptyProfile 'OUTLOOK' $profiles).Decision)
+    foreach ($bad in @('', ' x', 'a\b', 'a/b', "a`n", ('a' * 64))) {
+        Assert-SelfTestEqual "'$bad' is no name for one" 'InvalidName' (Resolve-EmptyProfile $bad $profiles).Decision
+    }
+
+    Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine can stand in for them:'
     Write-Host '  * reading the Office version keys and the shape of each Outlook subkey out of HKCU'
     Write-Host '  * reading DefaultProfile, PickLogonProfile and the Profiles subkeys'
@@ -589,6 +619,21 @@ if ($ListOnly) {
     Write-Host ''
     Write-Host 'Read-only. Nothing changed.'
     return
+}
+
+if ($CreateEmpty) {
+    $empty = Resolve-EmptyProfile -RequestedName $Name -ProfileNames $profileNames
+    if ($empty.Decision -ne 'Create') { throw $empty.Message }
+    Write-Host ''
+    if (-not $Execute) {
+        Write-Host "would make $($empty.Message), and make it the default. Dry run. Nothing written. Re-run with -Execute."
+        return
+    }
+    Assert-OutlookNotRunning $OutlookRewritesProfileWhy
+    if (-not (Test-Path -LiteralPath $profilesKeyPath)) { New-Item -Path $profilesKeyPath | Out-Null }
+    New-Item -Path "$profilesKeyPath\$Name" | Out-Null
+    $profileNames = Get-OutlookProfileName -ProfilesKeyPath $profilesKeyPath
+    Write-Host "made $($empty.Message)."
 }
 
 $decision = Resolve-DefaultProfileChange -RequestedName $Name -ProfileNames $profileNames `

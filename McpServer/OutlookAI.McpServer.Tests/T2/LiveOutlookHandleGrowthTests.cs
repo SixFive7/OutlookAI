@@ -37,12 +37,16 @@ public sealed class LiveOutlookHandleGrowthTests
     /// <summary>How long one step's calls may take in all.</summary>
     private static readonly TimeSpan StepBudget = TimeSpan.FromMinutes(10);
 
+    /// <summary>How long a draft's window stands before it is closed again: the add-in's pane comes in as it is activated.</summary>
+    private static readonly TimeSpan ShownFor = TimeSpan.FromSeconds(2);
+
     /// <summary>How long Outlook is left alone before the last reading.</summary>
     private static readonly TimeSpan IdleWait = TimeSpan.FromMinutes(4);
 
     private readonly LiveQ149Fixture _fixture;
     private readonly ITestOutputHelper _output;
     private int _step;
+    private int _windowsWithThePane;
 
     public LiveOutlookHandleGrowthTests(LiveQ149Fixture fixture, ITestOutputHelper output)
     {
@@ -143,6 +147,69 @@ public sealed class LiveOutlookHandleGrowthTests
         }
 
         Reading(Leg, "after the plain client let go, against the leg's start", legStart, pid);
+    }
+
+    /// <summary>
+    /// Whether Outlook gets back the window objects a draft's window takes, of which Windows allows a program 10,000 USER
+    /// and 10,000 GDI: 200 drafts shown for two seconds and closed, the counts after every twenty of them, and after one,
+    /// five and ten minutes with nobody calling. With -WithAddIn every window has the tested add-in's pane; with
+    /// -WithoutAddIn it is what Outlook itself leaves.
+    /// </summary>
+    [Fact]
+    [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
+    [Trait("Requires", "Transport")]
+    public void TwoHundredDraftsShownAndClosed()
+    {
+        if (!_fixture.Begin(_output))
+        {
+            return;
+        }
+
+        FreshWindowedOutlook();
+        const string Leg = "shown";
+        string source = Q149Drafts.SeedSelfSentSource(Run, "handles-shown", out _);
+        Q149Drafts.Refuse(Q149ProbeGuards.RefuseEntryId(source, Run.Created));
+        int pid = OnlyOutlook();
+        using Q149OutlookClient client = Q149OutlookClient.Connect(new Stopwatch(), allowStart: false);
+        Begins(Leg, client);
+        string store = Q149Drafts.HubStoreId(Run, client);
+        List<string> replies = Enumerable.Range(0, 20).Select(i => SaveDerived(client, source, store, forward: false, i)).ToList();
+
+        // Once, unmeasured, as in the plain leg: what Outlook and the add-in load the first time.
+        OnDraft(client, replies[0], store, DraftStep.Show, 0);
+        ProcessHandleReading first = Settled(pid);
+        IReadOnlyDictionary<string, int> windows = ProcessHandleCensus.WindowsByClass(pid);
+        _windowsWithThePane = 0;
+        for (int part = 1; part <= 10; part++)
+        {
+            Step(Leg, "a saved reply: " + Describe(DraftStep.Show) + ", part " + part.ToString(CultureInfo.InvariantCulture), replies.Count,
+                i => OnDraft(client, replies[i], store, DraftStep.Show, i));
+        }
+
+        Run.Log("handles, " + Leg + ": the add-in's pane stood in " + _windowsWithThePane.ToString(CultureInfo.InvariantCulture) + " of the 200 windows");
+        Reading(Leg, "after the 200", first, pid);
+        WindowsLeft(Leg, "after the 200", windows, pid);
+        foreach ((int wait, int idle) in new[] { (1, 1), (4, 5), (5, 10) })
+        {
+            Thread.Sleep(TimeSpan.FromMinutes(wait));
+            Reading(Leg, "after " + idle.ToString(CultureInfo.InvariantCulture) + " idle minute(s)", first, pid);
+        }
+
+        WindowsLeft(Leg, "after 10 idle minutes", windows, pid);
+    }
+
+    /// <summary>Which windows Outlook has more or fewer of than <paramref name="before"/>, by class.</summary>
+    private void WindowsLeft(string leg, string name, IReadOnlyDictionary<string, int> before, int pid)
+    {
+        IReadOnlyDictionary<string, int> now = ProcessHandleCensus.WindowsByClass(pid);
+        IEnumerable<string> changed = now.Keys.Union(before.Keys, StringComparer.Ordinal)
+            .Select(c => (Class: c, Growth: now.GetValueOrDefault(c) - before.GetValueOrDefault(c)))
+            .Where(c => c.Growth != 0)
+            .OrderByDescending(c => Math.Abs(c.Growth)).ThenBy(c => c.Class, StringComparer.Ordinal)
+            .Select(c => c.Growth.ToString("+0;-0", CultureInfo.InvariantCulture) + " " + c.Class);
+        Run.Log("handles, " + leg + ": windows " + name + ", " + before.Values.Sum().ToString(CultureInfo.InvariantCulture) + " -> "
+            + now.Values.Sum().ToString(CultureInfo.InvariantCulture) + ": " + string.Join(", ", changed));
     }
 
     [Fact]
@@ -256,13 +323,13 @@ public sealed class LiveOutlookHandleGrowthTests
     }
 
     /// <summary>
-    /// A server leg's first calls, unmeasured, as in the plain leg: one draft once Outlook has settled, one thread, and the
+    /// A server leg's first calls, unmeasured, as in the plain leg: one draft, which waits until Outlook has settled, one thread, and the
     /// search for the mails the reads read.
     /// </summary>
     private async Task<IReadOnlyList<string>> WarmUp(McpStdioClient server, string leg, string source)
     {
         LiveStoreWriteGuard.Assert(Run.Hub, StoreWriteKind.Draft, "handles warm-up reply_draft, " + leg);
-        _ = await DraftOnceOutlookHasSettled(server, "reply_draft", new { id = source, body = "warm-up " + Run.Marker, display = false });
+        _ = await Draft(server, "reply_draft", new { id = source, body = "warm-up " + Run.Marker, display = false });
         _ = await server.CallToolAsync("thread", new { id = source });
         JsonElement found = await server.CallToolAsync("search", new { query = Run.Settings.ProbeTerm, top = 50 });
         List<string> hits = found.GetProperty("hits").EnumerateArray().Select(h => h.GetProperty("id").GetString()!).ToList();
@@ -729,6 +796,9 @@ public sealed class LiveOutlookHandleGrowthTests
 
         /// <summary>Open, Display, Close(olDiscard) on its inspector.</summary>
         Display,
+
+        /// <summary>Display, with the window left standing for <see cref="ShownFor"/> before the close.</summary>
+        Show,
     }
 
     private static string Describe(DraftStep step) => step switch
@@ -741,6 +811,7 @@ public sealed class LiveOutlookHandleGrowthTests
         DraftStep.Editor => "GetInspector, the form page and Word's editor, closed discarding",
         DraftStep.EditAndSave => "edited in Word's editor, closed saving",
         DraftStep.Display => "displayed, closed discarding",
+        DraftStep.Show => "shown for two seconds, closed discarding",
         _ => step.ToString(),
     };
 
@@ -764,7 +835,7 @@ public sealed class LiveOutlookHandleGrowthTests
                     return;
                 }
 
-                if (step == DraftStep.Display)
+                if (step is DraftStep.Display or DraftStep.Show)
                 {
                     ((dynamic)item).Display(false);
                 }
@@ -774,6 +845,15 @@ public sealed class LiveOutlookHandleGrowthTests
                 bool save = false;
                 try
                 {
+                    if (step == DraftStep.Show)
+                    {
+                        Thread.Sleep(ShownFor);
+                        if (LivePaneTests.PaneControls.Find(LiveComposeProbe.WindowOf(inspector), "WindowsForms10.BUTTON", "Edit current draft") != IntPtr.Zero)
+                        {
+                            _windowsWithThePane++;
+                        }
+                    }
+
                     if (step is DraftStep.FormPage or DraftStep.Editor or DraftStep.EditAndSave)
                     {
                         Q149Editor.AddMessageFormPage(inspector, new Q149Attempt("handles-form-page", i));
@@ -953,37 +1033,6 @@ public sealed class LiveOutlookHandleGrowthTests
         return Recorded(tool, answer, isError);
     }
 
-    /// <summary>
-    /// The first draft in an Outlook the test has just started. The product opens no mailbox in an Outlook younger than
-    /// <see cref="OutlookStartPolicy.MinimumAgeMilliseconds"/>, nor before the add-in has stamped and Outlook's main thread
-    /// is idle (Q175 (a)), and answers OutlookStarting at once; so the call is made again, five seconds apart, for as long
-    /// as starting may last (<see cref="OutlookStartPolicy.StartingLimitMilliseconds"/>) and half a minute more.
-    /// </summary>
-    private async Task<string> DraftOnceOutlookHasSettled(McpStdioClient server, string tool, object arguments)
-    {
-        Stopwatch waited = Stopwatch.StartNew();
-        int refused = 0;
-        while (true)
-        {
-            (JsonElement answer, bool isError) = await server.CallToolWithIsErrorAsync(tool, arguments);
-            bool starting = answer.ValueKind == JsonValueKind.Object
-                && answer.TryGetProperty("error", out JsonElement error)
-                && error.ValueKind == JsonValueKind.Object
-                && error.TryGetProperty("type", out JsonElement type)
-                && type.ValueKind == JsonValueKind.String
-                && type.GetString() == "OutlookStarting";
-            if (!starting || waited.ElapsedMilliseconds >= OutlookStartPolicy.StartingLimitMilliseconds + 30_000)
-            {
-                Run.Log("handles: " + tool + " answered OutlookStarting " + refused.ToString(CultureInfo.InvariantCulture)
-                    + " time(s) before it was answered, " + (waited.ElapsedMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) + " s");
-                return Recorded(tool, answer, isError);
-            }
-
-            refused++;
-            await Task.Delay(5_000);
-        }
-    }
-
     /// <summary>A draft tool's answer: its EntryID, recorded for the sweep. A tool error stops the test.</summary>
     private string Recorded(string tool, JsonElement answer, bool isError)
     {
@@ -1145,7 +1194,9 @@ public sealed class LiveOutlookHandleGrowthTests
         Run.Write(line);
         Run.Log("handles, " + leg + ": " + name + " x" + calls.ToString(CultureInfo.InvariantCulture) + ": "
             + (all / (double)calls).ToString("0.00", CultureInfo.InvariantCulture) + " a call (" + ProcessHandleCensus.Describe(growth) + "), "
-            + (ms / calls).ToString(CultureInfo.InvariantCulture) + " ms a call, " + after.Total.ToString(CultureInfo.InvariantCulture) + " in all");
+            + (ms / calls).ToString(CultureInfo.InvariantCulture) + " ms a call, " + after.Total.ToString(CultureInfo.InvariantCulture) + " in all; USER "
+            + before.UserObjects.ToString(CultureInfo.InvariantCulture) + " -> " + after.UserObjects.ToString(CultureInfo.InvariantCulture) + ", GDI "
+            + before.GdiObjects.ToString(CultureInfo.InvariantCulture) + " -> " + after.GdiObjects.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>

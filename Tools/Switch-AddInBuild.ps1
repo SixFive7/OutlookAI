@@ -328,8 +328,9 @@ function Format-RegValue {
 # The [Registry] entries for the add-in key and for Resiliency\DoNotDisableAddinList, and the
 # AppId that names the uninstall entry. Every other [Registry] line is SKIPPED ON PURPOSE and
 # reported as such: today that is HKCU\Software\OutlookAI\InstallDir, which must keep naming the
-# installed release (see WHAT IT NEVER DOES). A line this parser cannot read is a refusal, never
-# a silent skip - a spec that quietly lost a value would register a different add-in.
+# installed release (see WHAT IT NEVER DOES). A line that only takes a value of OutlookAI's own key
+# away writes nothing and is passed over. A line this parser cannot read is a refusal, never a
+# silent skip - a spec that quietly lost a value would register a different add-in.
 function Get-InstallerSpec {
     param([string] $IssText)
     if (-not $IssText) { throw 'Installer.iss is empty or missing.' }
@@ -346,6 +347,7 @@ function Get-InstallerSpec {
         $header = [regex]::Match($line, '^\[(\w+)\]$')
         if ($header.Success) { $section = $header.Groups[1].Value; continue }
         if ($section -ne 'Registry') { continue }
+        if ($line -match '^Root:\s*HKCU;\s*Subkey:\s*"Software\\OutlookAI(\\[^"]*)?";\s*ValueType:\s*none;\s*ValueName:\s*"[^"]+";\s*Flags:\s*deletevalue dontcreatekey$') { continue }
         $m = [regex]::Match($line, '^Root:\s*(\w+);\s*Subkey:\s*"([^"]*)";\s*ValueType:\s*(\w+);\s*ValueName:\s*"([^"]*)";\s*ValueData:\s*"([^"]*)"')
         if (-not $m.Success) { throw "Installer.iss [Registry] has a line this script cannot read, so it will not guess what the installer writes: $line" }
         $root = $m.Groups[1].Value
@@ -1166,6 +1168,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a minimal file parses' '{11111111-2222-3333-4444-555555555555}_is1' (Get-InstallerSpec $good).UninstallKeyName
     Assert-SelfTestThrows 'no AppId is refused' { Get-InstallerSpec ($good.Replace('AppId=', 'Id=')) } 'AppId'
     Assert-SelfTestThrows 'a [Registry] line it cannot read is refused, not skipped' { Get-InstallerSpec ($good.Replace('[Code]', 'Root: HKCU; Subkey: "x"; broken')) } 'cannot read'
+    $delete = 'Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Status"; Flags: deletevalue dontcreatekey'
+    Assert-SelfTestEqual 'a line that takes a value of its own key away writes nothing' 0 @((Get-InstallerSpec ($good.Replace('[Code]', "$delete`r`n[Code]"))).Skipped).Count
+    Assert-SelfTestThrows 'one that takes a value of the registration away is refused' { Get-InstallerSpec ($good.Replace('[Code]', $delete.Replace('Software\OutlookAI\Mcp', 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'))) } 'cannot read'
     Assert-SelfTestThrows 'a registration that is not |vstolocal is refused' { Get-InstallerSpec ($good.Replace('|vstolocal', '')) } 'vstolocal'
     Assert-SelfTestThrows 'an HKLM line is refused' { Get-InstallerSpec ($good.Replace('Root: HKCU; Subkey: "Software\Microsoft\Office\16.0', 'Root: HKLM; Subkey: "Software\Microsoft\Office\16.0')) } 'HKLM'
     Assert-SelfTestThrows 'a constant other than {app} is refused' { Expand-SpecData -Template '{localappdata}\x' -AppDir 'C:\a' } '{app}'

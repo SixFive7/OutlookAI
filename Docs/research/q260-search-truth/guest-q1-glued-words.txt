@@ -1,0 +1,78 @@
+The test's own output. <sid> stands for the guest's account id, (at) for the @ of an address a word is glued to.
+
+000.0 Windows build 26200.8037 25H2
+000.1   nlhtml.dll 2008.0.26100.1 (WinBuild.160101.0800)
+000.1   mssrch.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   tquery.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.1   mssph.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.2   mssvp.dll 7.0.26100.7019 (WinBuild.160101.0800)
+000.2   mssphtb.dll absent
+000.2   NaturalLanguage6.dll 10.0.26100.7309
+000.2   SearchIndexer.exe 7.0.26100.7019 (WinBuild.160101.0800)
+000.3   Outlook 16.0.0.17932
+000.3   store 'tier@vm.invalid' type 3 data file True instant search True
+000.3   store 'identity@vm.invalid' type 3 data file True instant search True
+000.3   store 'bystander@vm.invalid' type 3 data file True instant search True
+000.3   store 'Corpus A' type 3 data file True instant search True
+000.3   store 'throwaway@vm.invalid' type 3 data file True instant search True
+000.3   catalog status 0 paused 0 items 181013 to index 0/0/0 indexer 10.0.26100.7920
+006.4 handed 21 raw mails to the sink
+007.1 control words in the index: 0 of 42
+011.7 control words in the index: 17 of 42
+014.1 control words in the index: 42 of 42
+014.2 Q1 received | control: plain words | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qraacontrol here\n qraawordone plain qraawordtwo\n"
+014.3 Q1 received | link, address ends in a letter | word 1 MISSED | word 2 FOUND | glued form found: abcqrabwordone | the index's text: "qrabcontrol here\n see  https://example.com/abcqrabwordone qrabwordtwo end\n"
+014.4 Q1 received | link, address is a bare host | word 1 MISSED | word 2 FOUND | glued form found: comqracwordone | the index's text: "qraccontrol here\n see  https://example.comqracwordone qracwordtwo end\n"
+014.4 Q1 received | link, address ends in a slash | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qradcontrol here\n see  https://example.com/abc/qradwordone qradwordtwo end\n"
+014.5 Q1 received | link, address ends in a digit | word 1 MISSED | word 2 FOUND | glued form found: abc7qraewordone | the index's text: "qraecontrol here\n see  https://example.com/abc7qraewordone qraewordtwo end\n"
+014.6 Q1 received | link, address ends in .html | word 1 MISSED | word 2 FOUND | glued form found: htmlqrafwordone | the index's text: "qrafcontrol here\n see  https://example.com/abc.htmlqrafwordone qrafwordtwo end\n"
+014.6 Q1 received | link, address with a query | word 1 MISSED | word 2 FOUND | glued form found: xyzqragwordone | the index's text: "qragcontrol here\n see  https://example.com/abc?id=xyzqragwordone qragwordtwo end\n"
+014.7 Q1 received | link to a mail address | word 1 MISSED | word 2 FOUND | glued form found: comqrahwordone | the index's text: "qrahcontrol here\n see  mailto:help(at)example.comqrahwordone qrahwordtwo end\n"
+014.7 Q1 received | link, a space before its text | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qraicontrol here\n see  https://example.com/abc qraiwordone qraiwordtwo end\n"
+014.7 Q1 received | link, its text in a span | word 1 MISSED | word 2 FOUND | glued form found: abcqrajwordone | the index's text: "qrajcontrol here\n see  https://example.com/abcqrajwordone qrajwordtwo\n"
+014.8 Q1 received | word right after a link | word 1 MISSED | word 2 FOUND | glued form found: clickqrakwordone | the index's text: "qrakcontrol here\n https://example.com/abc clickqrakwordone qrakwordtwo\n"
+014.8 Q1 received | image with alt text, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qralcontrol here\n logo https://example.com/logo.png qralwordone qralwordtwo\n"
+014.9 Q1 received | image without alt text, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qramcontrol here\n https://example.com/logo.png qramwordone qramwordtwo\n"
+014.9 Q1 received | embedded image, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qrancontrol here\n cid:image001.png@01DC0000.00000000 qranwordone qranwordtwo\n"
+015.0 Q1 received | new paragraph, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qraocontrol here\n first\n qraowordone\n qraowordtwo\n"
+015.1 Q1 received | new paragraph, a line break between | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qrapcontrol here\n first\n qrapwordone\n qrapwordtwo\n"
+015.1 Q1 received | new div, no white space | word 1 MISSED | word 2 MISSED | glued form found: firstqraqwordone | the index's text: "qraqcontrol here\n firstqraqwordoneqraqwordtwo"
+015.1 Q1 received | line break tag, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qrarcontrol here\n first\nqrarwordone\nqrarwordtwo"
+015.2 Q1 received | table cells, no white space | word 1 MISSED | word 2 MISSED | glued form found: firstqraswordone | the index's text: "qrascontrol here\n firstqraswordoneqraswordtwo"
+015.2 Q1 received | list items, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qratcontrol here\n first\n\nqratwordone\n\nqratwordtwo\n\n"
+015.3 Q1 received | heading, then text | word 1 MISSED | word 2 MISSED | glued form found: firstqrauwordone | the index's text: "qraucontrol here\n firstqrauwordoneqrauwordtwo"
+015.3 Q1 draft | control: plain words | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdaacontrol here\n qdaawordone plain qdaawordtwo\n"
+015.4 Q1 draft | link, address ends in a letter | word 1 MISSED | word 2 FOUND | glued form found: abcqdabwordone | the index's text: "qdabcontrol here\n see  https://example.com/abcqdabwordone qdabwordtwo end\n"
+015.5 Q1 draft | link, address is a bare host | word 1 MISSED | word 2 FOUND | glued form found: comqdacwordone | the index's text: "qdaccontrol here\n see  https://example.comqdacwordone qdacwordtwo end\n"
+015.5 Q1 draft | link, address ends in a slash | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdadcontrol here\n see  https://example.com/abc/qdadwordone qdadwordtwo end\n"
+015.6 Q1 draft | link, address ends in a digit | word 1 MISSED | word 2 FOUND | glued form found: abc7qdaewordone | the index's text: "qdaecontrol here\n see  https://example.com/abc7qdaewordone qdaewordtwo end\n"
+015.7 Q1 draft | link, address ends in .html | word 1 MISSED | word 2 FOUND | glued form found: htmlqdafwordone | the index's text: "qdafcontrol here\n see  https://example.com/abc.htmlqdafwordone qdafwordtwo end\n"
+015.8 Q1 draft | link, address with a query | word 1 MISSED | word 2 FOUND | glued form found: xyzqdagwordone | the index's text: "qdagcontrol here\n see  https://example.com/abc?id=xyzqdagwordone qdagwordtwo end\n"
+015.8 Q1 draft | link to a mail address | word 1 MISSED | word 2 FOUND | glued form found: comqdahwordone | the index's text: "qdahcontrol here\n see  mailto:help(at)example.comqdahwordone qdahwordtwo end\n"
+015.9 Q1 draft | link, a space before its text | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdaicontrol here\n see  https://example.com/abc qdaiwordone qdaiwordtwo end\n"
+016.0 Q1 draft | link, its text in a span | word 1 MISSED | word 2 FOUND | glued form found: abcqdajwordone | the index's text: "qdajcontrol here\n see  https://example.com/abcqdajwordone qdajwordtwo\n"
+016.0 Q1 draft | word right after a link | word 1 MISSED | word 2 FOUND | glued form found: clickqdakwordone | the index's text: "qdakcontrol here\n https://example.com/abc clickqdakwordone qdakwordtwo\n"
+016.1 Q1 draft | image with alt text, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdalcontrol here\n logo https://example.com/logo.png qdalwordone qdalwordtwo\n"
+016.3 Q1 draft | image without alt text, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdamcontrol here\n https://example.com/logo.png qdamwordone qdamwordtwo\n"
+016.4 Q1 draft | embedded image, then the word | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdancontrol here\n cid:image001.png@01DC0000.00000000 qdanwordone qdanwordtwo\n"
+016.5 Q1 draft | new paragraph, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdaocontrol here\n first\n qdaowordone\n qdaowordtwo\n"
+016.6 Q1 draft | new paragraph, a line break between | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdapcontrol here\n first\n qdapwordone\n qdapwordtwo\n"
+016.6 Q1 draft | new div, no white space | word 1 MISSED | word 2 MISSED | glued form found: firstqdaqwordone | the index's text: "qdaqcontrol here\n firstqdaqwordoneqdaqwordtwo"
+016.7 Q1 draft | line break tag, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdarcontrol here\n first\nqdarwordone\nqdarwordtwo"
+016.8 Q1 draft | table cells, no white space | word 1 MISSED | word 2 MISSED | glued form found: firstqdaswordone | the index's text: "qdascontrol here\n firstqdaswordoneqdaswordtwo"
+016.8 Q1 draft | list items, no white space | word 1 FOUND | word 2 FOUND | glued form found: - | the index's text: "qdatcontrol here\n first\n\nqdatwordone\n\nqdatwordtwo\n\n"
+016.9 Q1 draft | heading, then text | word 1 MISSED | word 2 MISSED | glued form found: firstqdauwordone | the index's text: "qdaucontrol here\n firstqdauwordoneqdauwordtwo"
+016.9 Q1 mails with a missed word: 22 of 42
+022.0 Q1 box | control: plain words | word 1 shown 1 (list settled after 1065 ms, view table 1)
+026.3 Q1 box | link, address ends in a letter | word 1 shown 0 (list settled after 447 ms, view table 0)
+030.5 Q1 box | link, address is a bare host | word 1 shown 0 (list settled after 449 ms, view table 0)
+034.8 Q1 box | link, address ends in a slash | word 1 shown 1 (list settled after 456 ms, view table 1)
+039.1 Q1 box | link, address ends in a digit | word 1 shown 0 (list settled after 449 ms, view table 0)
+043.3 Q1 box | link, address ends in .html | word 1 shown 0 (list settled after 447 ms, view table 0)
+047.6 Q1 box | link, address with a query | word 1 shown 0 (list settled after 447 ms, view table 0)
+051.8 Q1 box | link to a mail address | word 1 shown 0 (list settled after 431 ms, view table 0)
+056.1 Q1 box | link, a space before its text | word 1 shown 1 (list settled after 438 ms, view table 1)
+060.3 Q1 box | link, its text in a span | word 1 shown 0 (list settled after 448 ms, view table 0)
+064.5 Q1 box | word right after a link | word 1 shown 0 (list settled after 431 ms, view table 0)
+068.8 Q1 box | image with alt text, then the word | word 1 shown 1 (list settled after 453 ms, view table 1)
+080.6 removed 84 tagged items

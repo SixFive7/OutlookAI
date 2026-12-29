@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 
@@ -9,33 +10,33 @@ namespace OutlookAI.Services
 {
     public static class ThemeService
     {
-        public static bool IsDarkMode { get; private set; }
+        private static volatile ThemePalette _palette = ThemePalette.Light;
 
-        public static Color Background { get; private set; }
-        public static Color ControlBackground { get; private set; }
-        public static Color TextBoxBackground { get; private set; }
-        public static Color Text { get; private set; }
-        public static Color SecondaryText { get; private set; }
-        public static Color Accent { get; private set; }
-        public static Color Border { get; private set; }
-        public static Color StatusError { get; private set; }
-        public static Color StatusSuccess { get; private set; }
-        public static Color LinkError { get; private set; }
-        public static Color ButtonFace { get; private set; }
-        public static Color ButtonText { get; private set; }
-        public static Color ResultBackground { get; private set; }
+        public static bool IsDarkMode { get { return _palette.IsDark; } }
+
+        public static Color Background { get { return _palette.Background; } }
+        public static Color TextBoxBackground { get { return _palette.TextBoxBackground; } }
+        public static Color Text { get { return _palette.Text; } }
+        public static Color SecondaryText { get { return _palette.SecondaryText; } }
+        public static Color Accent { get { return _palette.Accent; } }
+        public static Color Border { get { return _palette.Border; } }
+        public static Color StatusError { get { return _palette.StatusError; } }
+        public static Color StatusSuccess { get { return _palette.StatusSuccess; } }
+        public static Color LinkError { get { return _palette.LinkError; } }
+        public static Color ButtonFace { get { return _palette.ButtonFace; } }
+        public static Color ButtonText { get { return _palette.ButtonText; } }
+        public static Color RestingTab { get { return _palette.RestingTab; } }
 
         static ThemeService()
         {
-            SetLightDefaults();
             try { Detect(); } catch { }
 
             try
             {
                 // Re-detect on ANY preference change. Windows dark/light app-mode toggles
                 // arrive under inconsistent categories (General/Color/VisualStyle), so we must
-                // not filter by category. Detect() is cheap and ThemeChanged fires only on a
-                // real light<->dark flip.
+                // not filter by category. Detect() is cheap and ThemeChanged fires only when
+                // the look really changes. A contrast theme switched on or off comes this way too.
                 SystemEvents.UserPreferenceChanged += (s, e) =>
                 {
                     try { Detect(); } catch { }
@@ -44,58 +45,15 @@ namespace OutlookAI.Services
             catch { }
         }
 
-        private static void SetLightDefaults()
-        {
-            IsDarkMode = false;
-            Background = Color.FromArgb(250, 249, 248);
-            ControlBackground = SystemColors.Control;
-            TextBoxBackground = SystemColors.Window;
-            Text = SystemColors.ControlText;
-            SecondaryText = Color.Gray;
-            Accent = Color.FromArgb(0, 120, 212);
-            Border = SystemColors.ControlDark;
-            StatusError = Color.DarkRed;
-            StatusSuccess = Color.DarkGreen;
-            LinkError = Color.IndianRed;
-            ButtonFace = SystemColors.ButtonFace;
-            ButtonText = SystemColors.ControlText;
-            ResultBackground = SystemColors.Window;
-        }
-
-        /// <summary>Raised when the detected theme actually flips (light&lt;-&gt;dark) at runtime.
+        /// <summary>Raised when the look actually changes (light, dark, a contrast theme) at runtime.
         /// May fire on a non-UI thread (driven by SystemEvents.UserPreferenceChanged).</summary>
         public static event EventHandler ThemeChanged;
 
         public static void Detect()
         {
-            ApplyMode(DetectDarkMode());
-        }
-
-        private static void ApplyMode(bool dark)
-        {
-            bool changed = dark != IsDarkMode;
-            IsDarkMode = dark;
-
-            if (dark)
-            {
-                Background = Color.FromArgb(32, 32, 32);
-                ControlBackground = Color.FromArgb(45, 45, 48);
-                TextBoxBackground = Color.FromArgb(51, 51, 55);
-                Text = Color.FromArgb(230, 230, 230);
-                SecondaryText = Color.FromArgb(160, 160, 160);
-                Accent = Color.FromArgb(75, 156, 245);
-                Border = Color.FromArgb(70, 70, 74);
-                StatusError = Color.FromArgb(255, 120, 120);
-                StatusSuccess = Color.FromArgb(120, 220, 120);
-                LinkError = Color.FromArgb(255, 140, 140);
-                ButtonFace = Color.FromArgb(55, 55, 60);
-                ButtonText = Color.FromArgb(230, 230, 230);
-                ResultBackground = Color.FromArgb(40, 40, 44);
-            }
-            else
-            {
-                SetLightDefaults();
-            }
+            ThemePalette palette = ThemePalette.For(SystemInformation.HighContrast, DetectDarkMode());
+            bool changed = !ReferenceEquals(palette, _palette);
+            _palette = palette;
 
             // Notify open panes only when the theme actually changed (not on every
             // unrelated UserPreferenceChanged). Isolate handlers so one can't break the rest.

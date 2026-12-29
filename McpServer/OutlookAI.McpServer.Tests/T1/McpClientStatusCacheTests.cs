@@ -54,6 +54,12 @@ public sealed class McpClientStatusCacheTests
 
         public bool ClaimFree { get; set; } = true;
 
+        /// <summary>How long each claim was waited for.</summary>
+        public List<TimeSpan> Waited { get; } = new();
+
+        /// <summary>What the process that has the claim does before it lets go.</summary>
+        public Action WhileWaiting { get; set; } = () => { };
+
         public McpClientStatusCache Cache()
         {
             return new McpClientStatusCache(
@@ -61,11 +67,16 @@ public sealed class McpClientStatusCacheTests
                 () =>
                 {
                     Taken++;
-                    return new McpClientStatusReading(Docs.Tool, null, null);
+                    return new McpClientStatusReading(null, null);
                 },
                 () => Now,
                 Queued.Add,
-                () => ClaimFree ? new Claim() : null);
+                wait =>
+                {
+                    Waited.Add(wait);
+                    WhileWaiting();
+                    return ClaimFree ? new Claim() : null;
+                });
         }
 
         public void RunQueued()
@@ -84,7 +95,7 @@ public sealed class McpClientStatusCacheTests
         }
     }
 
-    private static McpClientStatusReading Answered() => new McpClientStatusReading(Docs.Tool, null, null);
+    private static McpClientStatusReading Answered() => new McpClientStatusReading(null, null);
 
     [Fact]
     public void AFreshReadingIsShown_AndRegisterAiIsNotAsked()
@@ -150,6 +161,7 @@ public sealed class McpClientStatusCacheTests
         rig.RunQueued();
         Assert.Equal(0, rig.Taken);
         Assert.Equal(0, rig.Store.Writes);
+        Assert.Equal(TimeSpan.Zero, Assert.Single(rig.Waited));
 
         rig.ClaimFree = true;
         Assert.True(cache.Current().Refreshing);
@@ -171,6 +183,29 @@ public sealed class McpClientStatusCacheTests
         Assert.Equal(1, rig.Store.Writes);
     }
 
+    /// <summary>OutlookAI Settings wait for the answer: for a pass that is going, whose own reading they then show, and else for a new one.</summary>
+    [Fact]
+    public void APersonWaitsForTheReading_AndGetsTheOneOfThePassThatRan()
+    {
+        var rig = new Rig();
+        McpClientStatusReading taken = rig.Cache().Read();
+        Assert.Equal((1, 1), (rig.Taken, rig.Store.Writes));
+        Assert.Same(taken, rig.Store.Reading);
+        Assert.Equal(McpClientReconciler.ClaimWait, Assert.Single(rig.Waited));
+        Assert.Empty(rig.Queued);
+
+        rig.Store.Forget();
+        McpClientStatusReading passed = Answered();
+        rig.WhileWaiting = () => rig.Store.Write(passed, rig.Now);
+        Assert.Same(passed, rig.Cache().Read());
+        Assert.Equal(1, rig.Taken);
+
+        rig.ClaimFree = false;
+        Assert.Contains("another OutlookAI process is still busy", rig.Cache().Read().Problem, StringComparison.Ordinal);
+        rig.WhileWaiting = () => throw new IOException("no mutex.");
+        Assert.Equal("no mutex", rig.Cache().Read().Problem);
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(-10, true)]
@@ -188,7 +223,7 @@ public sealed class McpClientStatusCacheTests
     [Fact]
     public void AStoreThatThrowsIsNoReading_AndTheCallStillAnswers()
     {
-        var cache = new McpClientStatusCache(new ThrowingStore(), () => Answered(), () => DateTime.UtcNow, _ => { }, () => null);
+        var cache = new McpClientStatusCache(new ThrowingStore(), () => Answered(), () => DateTime.UtcNow, _ => { }, _ => null);
 
         McpClientStatusSnapshot snapshot = cache.Current();
 

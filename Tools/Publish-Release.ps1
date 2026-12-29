@@ -75,7 +75,8 @@
           exception to "no self-test on the workstation". Either failing refuses the release.
        7. SECURITY (Q125, 2026-10-04 - what the dependency review did on GitHub until 2026-10-03):
           Tools/Test-VulnerablePackages.ps1 - no NuGet package of the MCP server's projects, direct
-          or transitive, with a known vulnerability, from nuget.org's advisories. Anything but
+          or transitive, with a known vulnerability, from nuget.org's advisories, and no security
+          release of .NET after the runtime setup fetches (2026-12-28). Anything but
           exit 0 refuses. It needs the internet. Until 2026-11-18 this step also ran CodeQL's C#
           security queries; CodeQL's licence covers only open-source code, so it went when
           OutlookAI moved to its FSL-based licence (Q173 (b)), and every build now holds the calls
@@ -1424,7 +1425,7 @@ $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $Vuln
 $record.vulnerablePackages = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = (Join-Path $vulnDir 'summary.txt') }
 if ($r.TimedOut -or $r.ExitCode -ne 0) {
     Show-LogTail $r.Out 25
-    throw "REFUSING TO RELEASE: $($VulnerablePackagesScript.Replace('\', '/')) exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a NuGet package with a known vulnerability, 3 not checked, 4 refused. Log: $($r.Out)"
+    throw "REFUSING TO RELEASE: $($VulnerablePackagesScript.Replace('\', '/')) exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a NuGet package with a known vulnerability or a security release of .NET after the pinned one, 3 not checked, 4 refused. Log: $($r.Out)"
 }
 Say '  OK  no known vulnerability in any NuGet package of the MCP server''s projects (nuget.org''s advisories)'
 

@@ -125,6 +125,28 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
         }
     }
 
+    /// <summary>
+    /// A RegisterAI that takes nearly all of the wait has a whole answer too. What is left of the wait was once all the
+    /// time its last output got, so that answer could read as cut off (the release review, 2026-12-28).
+    /// </summary>
+    [Fact]
+    public void ARunThatEndsJustBeforeItsWaitStillHandsOverItsLastOutput()
+    {
+        TimeSpan wait = TimeSpan.FromSeconds(10);
+        DateTime ends = DateTime.UtcNow + wait - TimeSpan.FromMilliseconds(800);
+        static string Until(DateTime utc) => "$ms = ([DateTime]::new(" + utc.Ticks + ", 'Utc') - [DateTime]::UtcNow).TotalMilliseconds; if ($ms -gt 0) { Start-Sleep -Milliseconds $ms }; ";
+
+        // The rest comes through the same pipe 1.5 s after the stand-in has ended: past the wait, within the drain.
+        string rest = Until(ends.AddMilliseconds(1500)) + "[Console]::Out.Write(',\"exitCode\":0}')";
+        string script = "$null = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -NoNewWindow -PassThru -ArgumentList '"
+            + string.Join("','", Script(rest)) + "'; [Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1'); [Console]::Out.Flush(); " + Until(ends) + "exit 0";
+
+        RegisterAiRun run = new RegisterAiTool(_standIn).Run(Script(script), wait);
+
+        Assert.False(run.TimedOut, "the stand-in was not done within its wait");
+        Assert.Equal(0, JsonTree.Integer(JsonTree.Parse(run.Output), "exitCode"));
+    }
+
     [Fact]
     public void AToolThatIsNotThereIsAnAnswer_AndNothingIsLookedForOnPathOrInTheWorkingDirectory()
     {

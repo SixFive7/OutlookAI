@@ -1,3 +1,6 @@
+using System;
+using System.IO;
+
 namespace OutlookAI.RuntimeSetup
 {
     /// <summary>
@@ -7,8 +10,8 @@ namespace OutlookAI.RuntimeSetup
     /// log saying why. One optional argument, <c>--from &lt;folder&gt;</c>: a folder - setup passes its
     /// own - where Microsoft's runtime package may already be, under the name Microsoft gives it
     /// (<see cref="PrivateRuntime.PackageFileName"/>); it is held to the same length and SHA-512 as a
-    /// download would be. Everything else is <see cref="PrivateRuntime"/>'s: this reads the arguments
-    /// and nothing more.
+    /// download would be. It prints how far the download is, for setup to show. Everything else is
+    /// <see cref="PrivateRuntime"/>'s: this reads the arguments and nothing more.
     /// <para>
     /// Setup runs it for one more step, with <c>--reconcile-clients install|update</c> and, from the
     /// uninstaller, <c>--unregister-clients</c>: the mail server's entries in the AI apps
@@ -28,7 +31,19 @@ namespace OutlookAI.RuntimeSetup
             else if (args.Length != 0)
                 return (int)PrivateRuntime.ExitCode.BadArguments;
 
-            return (int)PrivateRuntime.Run(from);
+            return (int)PrivateRuntime.Run(from, Print);
+        }
+
+        private static void Print(string line)
+        {
+            try
+            {
+                Console.Out.WriteLine(line);
+            }
+            catch (IOException)
+            {
+                // Nobody reads any more; the runtime is still wanted.
+            }
         }
     }
 }
